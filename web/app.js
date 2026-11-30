@@ -263,6 +263,9 @@ const toolLabel = (b) => {
   if (n === 'mcp__bot__remember') return ['brain', T('זוכר', 'Remember') + ': ' + String(i.text || '').slice(0, 50)];
   if (n === 'mcp__bot__save_skill') return ['spark', T('שומר סקיל', 'Save skill') + ': ' + (i.name || '')];
   if (n === 'mcp__bot__routine') return ['clock', T('שגרה', 'Routine') + ' ' + (i.op || '')];
+  if (n === 'mcp__bot__build') return ['spark', T('בונה כלי: ', 'Building a tool: ') + String(i.goal || '').slice(0, 60)];
+  if (n === 'mcp__bot__skill_run') return ['spark', T('מריץ את הסקיל ', 'Running the skill ') + (i.name || '')];
+  if (n === 'mcp__bot__seen') return ['clock', T('בודק מה כבר טופל', 'Checking what was already handled')];
   if (n === 'mcp__bot__team') return ['devices', i.op === 'create' ? T('יוצר את הבוט ', 'Creating the bot ') + (i.name || '') : i.op === 'update' ? T('מעדכן את הבוט ', 'Updating the bot ') + (i.bot_name || '') : T('בודק את הצוות', 'Checking the team')];
   if (n === 'mcp__bot__message_bot') return ['devices', T('פונה ל', 'Asking ') + (i.bot_name || '')];
   if (n === 'mcp__bot__list_devices') return ['devices', T('בודק מכשירים מחוברים', 'Checking connected devices')];

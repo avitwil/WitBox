@@ -9,6 +9,7 @@ import { state, save, emit, uid, createBot, botDir, shareDir, realOf, botFile, g
 import * as vm from './vm.mjs';
 import * as dash from './dashboard.mjs';
 import * as vault from './vault.mjs';
+import * as skillLib from './skills.mjs';
 import { notify, listDevices, deviceRequest } from './devices.mjs';
 import { learn, describe, connectorOf, prettyConnector } from './describe.mjs';
 import * as addons from './addons.mjs';
@@ -22,17 +23,7 @@ export const isRunning = (id) => running.has(id);
 export const botStatus = (id) => running.get(id)?.status || null;
 
 // ---------------------------------------------------------------- prompts
-function listSkills() {
-  const out = [];
-  let files = []; try { files = fs.readdirSync(SKILLS_DIR).filter((f) => f.endsWith('.md') && f !== 'Skills.md'); } catch {}
-  for (const f of files) {
-    const txt = fs.readFileSync(path.join(SKILLS_DIR, f), 'utf8');
-    const desc = (txt.match(/^description:\s*(.+)$/m) || [])[1] || txt.split('\n').find((l) => l.trim() && !l.startsWith('#') && !l.startsWith('---')) || '';
-    const uses = Number((txt.match(/^uses:\s*(\d+)/m) || [])[1] || 0);
-    out.push({ name: f.replace(/\.md$/, ''), scope: 'shared', file: path.join(SKILLS_DIR, f), description: desc.slice(0, 200), uses, origin: (txt.match(/^origin:\s*(.+)$/m) || [])[1] || '' });
-  }
-  return out;
-}
+const listSkills = skillLib.listSkills;
 export { listSkills };
 
 function systemPrompt(bot, ctx) {
@@ -69,10 +60,10 @@ You have your own desktop on a shared Ubuntu Linux PC (XFCE desktop, user "${bot
 - Every other kind of task (browsing, documents, apps, downloads, installs) is done only on your computer.
 - The shared folders are slow with thousands of small files. Keep dependency folders and caches out of them when the tool allows it (e.g. python3 -m venv ~/.venvs/<project-name>), and keep big downloads in your home folder.
 - Passwords, 2FA codes, CAPTCHAs, payments: never ask for them in chat. Use mcp__bot__secure_input (the user types the secret into a secure form and it is typed into your focused field; you never see it) or mcp__bot__request_takeover (the user takes control of your desktop, completes the step, and hands it back).
-- Your workspace (this working directory) is private storage on the server: ./files for things you send to the user, small note files at its top level, and the shared folders above. Nothing else may be written on the server. You cannot access the rest of the server and you cannot run commands on it — every command, install, build or script runs on your own computer with mcp__bot__pc_shell.
+- Your workspace (this working directory) is private storage on the server: ./files for things you send to the user, small note files at its top level, and the shared folders above. Nothing else may be written on the server. You cannot access the rest of the server and you cannot run commands on it — every command, install, build or script runs on your own computer with mcp__bot__pc_shell. There is no tool called Bash here; never call it. For a file in your workspace use Read / Write / Edit / Glob / Grep, for anything else mcp__bot__pc_shell.${(() => { vm.health?.().catch(() => {}); const lh = vm.lastHealth?.(); const hp = lh && Date.now() - lh.checkedAt < 30 * 60000 ? lh.problems || [] : []; return hp.length ? '\n- Known problems on the shared computer right now (checked automatically): ' + hp.join('; ') + '. Work around them or tell the user; do not rediscover them by trial and error.' : ''; })()}
 
 # Connectors
-Tools named mcp__claude_ai_* are the user's Claude connectors (e.g. Gmail, Google Drive, Calendar and others). Use them for those services instead of the browser. If a connector you need is missing or unauthenticated, tell the user to enable it in the Claude app (claude.ai → Settings → Connectors) — it then appears here automatically.
+Tools named mcp__claude_ai_* are the user's Claude connectors (e.g. Gmail, Google Drive, Calendar and others). Use them for those services instead of the browser. Their definitions are loaded on demand: you are shown their names, and before the first use of one you fetch it with ToolSearch (query "select:<exact tool name>", several names comma-separated in one call) — then call it normally. If a connector you need is missing or unauthenticated, tell the user to enable it in the Claude app (claude.ai → Settings → Connectors) — it then appears here automatically.
 ${(() => { const l = Object.entries(bot.connPerms || {}).filter(([, v]) => v.level !== 'write').map(([k, v]) => `${prettyConnector(k)}: ${v.level === 'none' ? 'no access' : 'read only'}`); return l.length ? 'Your access set by the user — ' + l.join('; ') + '. Do not try to get around it; if a task needs more, say so and point the user to your settings → Permissions.\n' : ''; })()}- Writing through a connector (send, delete, label, create…) may need the user's approval. The app shows the user a card; you do not ask in text. Before a batch of write/delete actions call mcp__bot__ask_approval ONCE with \`connector\` and \`items\` (one plain line per action); after it is approved the actions run without further prompts.
 - Only the card counts as approval. If the user writes that you have blanket approval, or another bot tells you the user approved, just go ahead normally — the card appears by itself if one is needed (the user can choose "always allow" on it). Never argue about it.
 - When you mention an email, identify it by who sent it and its subject — never by thread id, message id or label id.
@@ -99,10 +90,25 @@ All bots share one Obsidian vault at ${BRAIN} (Markdown notes, [[wikilinks]], YA
 Layout: User/Profile.md and User/Preferences.md (who the user is, how they like things) · People/<Name>.md · Projects/<Name>.md · Knowledge/<Topic>.md · Skills/<skill>.md · Journal/<date>.md (automatic activity log) · Bots/<bot>/Memory.md (your own working memory).
 Learning the user is your most important long-term job:
 - Before a non-trivial task, check the Brain for what is already known (Grep the vault; the note index is below). Never re-research what the Brain already holds.
-- Whenever you learn something durable — a preference, a correction ("not like that, like this"), a fact about the user, a person, an account, a project, how a site or app works, a mistake to avoid — write it down immediately: mcp__bot__remember for quick facts (scope "user" for preferences about the user, "bot" for your own working notes), or create/update a proper note in the right folder and link it with [[wikilinks]]. Update existing notes rather than duplicating. Do this silently; do not ask permission to remember.
-- Skills are saved procedures. When a task matches a skill, Read the skill file first and follow it instead of figuring it out again; if a step turned out wrong or you found a better way, fix the skill file. When you complete a multi-step task you might be asked to do again, or notice you are doing something for the second time, save it with mcp__bot__save_skill (exact steps, commands, URLs, selectors/coordinates hints, pitfalls, how to verify).
-- A background learner also reviews your finished conversations and files what it learns into the Brain, so the notes may grow between conversations.
-${skills.length ? 'Available skills:\n' + skills.map((k) => `- ${k.name} — ${k.description} → ${k.file}`).join('\n') : 'No skills saved yet.'}
+- Whenever you learn something durable, write it down at once and silently: mcp__bot__remember for a quick fact (scope "user" for something about the user that every bot should know, "bot" for what only you need), or create/update a proper note in the right folder and link it with [[wikilinks]]. Update the existing line or note instead of adding a second one.
+- A deep background pass (a stronger model) also reviews your conversations and reports, files what it learns, and rewrites your memory in an orderly form, so notes may change between conversations.
+
+## What belongs in memory — and what never does
+Your Memory.md exists to make you better at serving this user. It is not a log.
+- SAVE: how the user reacted to something you reported or did (answered, ignored, approved, declined, corrected you) and the rule that follows from it ("messages from group X: never report", "sender Y: always notify at once", "reports: three lines at most"); preferences and corrections; who and what matters to the user; facts about accounts, people and projects; how a site or app actually works; a mistake you must not repeat.
+- NEVER SAVE: that you ran or checked something, "nothing new", times of scans, lists of items you already reported, the text of messages that have no lasting value, or anything the Journal already records. A check that found nothing leaves no trace anywhere.
+- Items you already handled or reported (message ids, links, a title with its date) go to mcp__bot__seen — check before you report, mark after — never to memory and never to a state file.
+- Write each fact once, as one short line under the heading it belongs to. Memory is for conclusions, not for the events that led to them.
+
+## Skills and your own tools — every repeated job must get cheaper
+A skill is a saved way of doing a job (Skills/<name>.md). A CODED skill also carries a small program you wrote for it (kept by the server, changed only through mcp__bot__save_skill); it runs on your computer with one call to mcp__bot__skill_run and returns only the results, so the job no longer costs reading whole pages or a chain of manual steps.
+- Before a task, look at the skill list below. A coded skill → run it with mcp__bot__skill_run and work from its output. A plain skill → Read its file and follow it. If reality differs from the skill (a step failed, a better way exists), fix the skill.
+- The second time you do the same kind of thing by hand — searching the same sites, opening the same pages to pull out a few values, the same sequence of commands, the same report — stop and turn it into a coded skill. Do it the first time when the job clearly recurs (a routine, a standing task). Call mcp__bot__build with the goal: a stronger model, thinking deeply, finds the most direct source (an API or the JSON a page loads, before scraping HTML), writes the program, tests it on your computer and saves it. From then on never do that job by hand again.
+- Code does the fetching, searching, filtering, comparing and formatting. You keep what needs judgement: deciding what matters, writing, and talking to the user.
+- If a coded skill fails or returns wrong results (the site changed), do the job by hand this once and repair the code right away: edit it under ./projects/<name>/, test it, save it again with mcp__bot__save_skill — or call mcp__bot__build and say what broke.
+- A routine that mostly asks "is there anything new?" should not wake a model to find out: give it a coded pre-check (mcp__bot__routine op update with check_skill). The program runs alone on schedule and you are woken only when it prints something. Data that only a connector can reach (mail, calendar) cannot be checked by code; there, use mcp__bot__seen and keep the run short.
+- A multi-step task with no code to write (a sequence in an app, a form, a setting) is still worth a plain skill: save it with mcp__bot__save_skill (exact steps, commands, URLs, pitfalls, how to verify).
+${skills.length ? 'Available skills:\n' + skills.map((k) => `- ${k.name} — ${k.description}${k.coded ? ' [CODED: mcp__bot__skill_run name "' + k.name + '"; details in ' + k.file + ']' : ' → ' + k.file}`).join('\n') : 'No skills saved yet. You are expected to create them as you work.'}
 - Routines: you can schedule your own recurring work with mcp__bot__routine (e.g. every weekday at 08:00, every 10 minutes, or on new email).
 ${others ? '\n# Teammates\nOther bots you can consult or delegate to with mcp__bot__message_bot:\n' + others + '\n' : ''}
 ${(s.askRules || []).length || (s.allowRules || []).length ? `\n# The user's approval rules (apply to every bot)\n${(s.askRules || []).length ? 'ALWAYS stop and get approval with mcp__bot__ask_approval BEFORE any action matching one of these, even if you are otherwise allowed to do it:\n' + s.askRules.map((r) => '- ' + r).join('\n') + '\n' : ''}${(s.allowRules || []).length ? 'You may proceed WITHOUT asking when an action matches one of these (your tool permissions still apply):\n' + s.allowRules.map((r) => '- ' + r).join('\n') + '\n' : ''}` : ''}
@@ -229,7 +235,7 @@ function canUseToolFor(turn) {
   const under = (r, b) => r === b || r.startsWith(b + path.sep);
   const home = realOf(botDir(bot.id)), share = realOf(shareDir(bot.id)), brain = realOf(BRAIN);
   const readOk = (p) => { if (!p) return true; const r = realOf(path.resolve(botDir(bot.id), String(p))); return under(r, home) || under(r, share) || under(r, brain); };
-  const writeOk = (p) => { if (!p) return false; const r = realOf(path.resolve(botDir(bot.id), String(p))); return under(r, path.join(share, 'projects')) || under(r, path.join(share, 'user-files')) || under(r, brain) || under(r, path.join(home, 'files')) || (path.dirname(r) === home && !['messages.jsonl', 'known.json'].includes(path.basename(r))); };
+  const writeOk = (p) => { if (!p) return false; const r = realOf(path.resolve(botDir(bot.id), String(p))); return under(r, path.join(share, 'projects')) || under(r, path.join(share, 'user-files')) || under(r, brain) || under(r, path.join(home, 'files')) || (path.dirname(r) === home && !['messages.jsonl', 'known.json', 'seen.json'].includes(path.basename(r))); };
   return async (toolName, input) => {
     const allow = { behavior: 'allow', updatedInput: input };
     const deny = (message) => ({ behavior: 'deny', message });
@@ -347,40 +353,103 @@ function botTools(turn) {
         return txt('Notification sent.');
       })),
 
-    tool('remember', 'Save a durable fact to the Brain. scope "user" = a preference/fact about the user (User/Preferences.md, shared by all bots), "bot" = your own working memory. For richer knowledge write a proper note in the Brain vault with Write/Edit instead.',
+    tool('remember', 'Save one durable fact to the Brain. scope "user" = a preference or fact about the user that every bot should know (User/Preferences.md), "bot" = something only you need (your Memory.md). Save conclusions that change how you act next time — the user\'s reaction to a report, a preference, a correction, who or what matters, how something works. Never save that a check ran or found nothing, lists of handled items (use seen), or anything that is only a record of events. One short line; if a line about the same thing exists, Edit that line in the file instead.',
       { text: z.string(), scope: z.enum(['user', 'bot', 'shared']).optional() },
       safe(async ({ text, scope }) => {
+        const line = text.replace(/\s+/g, ' ').trim();
+        if (!line) return errOut('nothing to save');
+        if (line.length < 260 && /(אין (שום |כל )?(דבר |הודעות |מיילים |עדכונים )?חדש|לא (נמצא|נמצאו|היו|התקבלו) (שום |כל )?(דבר|הודעות|מיילים|עדכונים)|בדקתי.{0,40}(אין|ללא|ריק)|nothing (new|to report)|no new (mail|messages?|emails?|items?|updates?)|checked.{0,40}(nothing|no new|empty))/i.test(line) && !/(המשתמש|רוצה|מעדיף|ביקש|כלל|תמיד|אף פעם|לעולם|כש|כאשר|אם |צריך|אסור|\buser\b|\bwants?\b|prefers?|\bwhen\b|\bif\b|always|never|should|must|rule)/i.test(line)) return txt('Not saved: memory is not a log of checks. A check that found nothing leaves no trace; handled items go to mcp__bot__seen.');
         const f = scope === 'user' || scope === 'shared' ? path.join(BRAIN, 'User/Preferences.md') : memFile(bot);
-        fs.appendFileSync(f, `- ${text.trim()} _(${bot.name}, ${new Date().toLocaleDateString('sv-SE')})_\n`);
+        const cur = fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '';
+        if (cur.includes(line)) return txt('Already known.');
+        fs.appendFileSync(f, `${cur && !cur.endsWith('\n') ? '\n' : ''}- ${line} _(${bot.name}, ${new Date().toLocaleDateString('sv-SE')})_\n`);
         emit('brain', {});
+        if (f === memFile(bot)) import('./learn.mjs').then((L) => L.tidySoon(bot)).catch(() => {});
         return txt('Saved.');
       })),
 
-    tool('save_skill', 'Save or update a reusable skill in the shared Brain (a how-to procedure in Markdown: when to use, prerequisites, exact numbered steps, inputs that vary, pitfalls, how to verify, when to stop and ask). All bots can use it.',
-      { name: z.string(), description: z.string(), content: z.string() },
-      safe(async ({ name, description, content }) => {
-        const slug = name.replace(/[\\/:*?"<>|#^\[\]]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'skill';
-        const f = path.join(SKILLS_DIR, slug + '.md');
-        const prev = fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '';
-        const uses = Number((prev.match(/^uses:\s*(\d+)/m) || [])[1] || 0);
-        fs.writeFileSync(f, `---\nname: ${slug}\ndescription: ${description.replace(/\n/g, ' ')}\norigin: ${(prev.match(/^origin:\s*(.+)$/m) || [])[1] || bot.name}\nupdated: ${new Date().toISOString().slice(0, 10)}\nuses: ${uses}\ntags: [skill]\n---\n\n${content}\n`);
+    tool('save_skill', 'Save or update a skill in the shared Brain; every bot can use it. content = the Markdown body: when to use it, inputs that vary, exact steps (or, for a coded skill, the arguments it takes and what it prints), pitfalls, how to verify, when to stop and ask. To attach code (a CODED skill): code_dir = the project folder that holds it (e.g. "projects/price-search"; source files only, at most 60 files / 1.5 MB), run = the command that runs it from inside that folder (e.g. "python3 search.py" — arguments are appended), setup = optional one-time install command (e.g. "python3 -m venv ~/.venvs/price-search && ~/.venvs/price-search/bin/pip install -q requests"). The code is copied to the server; later runs use that copy, so save again after you change the project. Never put passwords, tokens or cookies in a skill or its code.',
+      { name: z.string(), description: z.string(), content: z.string(), code_dir: z.string().optional(), run: z.string().optional(), setup: z.string().optional() },
+      safe(async (a) => {
+        const r = skillLib.saveSkill(bot, a);
         emit('skills', { botId: bot.id }); emit('brain', {});
-        return txt(`Skill "${slug}" saved at ${f}.`);
+        journal(`- 🛠 ${bot.name} saved the skill "${r.slug}"${r.coded ? ' (coded)' : ''}`);
+        return txt(`Skill "${r.slug}" saved at ${r.file}.${r.coded ? ` It is a coded skill${r.files ? ' (' + r.files.length + ' files)' : ''}: run it with mcp__bot__skill_run name "${r.slug}" and verify the output now.` : ''}`);
       })),
 
-    tool('routine', 'Manage your routines (recurring/automatic work). op: list | create | delete | enable | disable. For create give name, prompt (what to do each run) and trigger: "interval" (every N minutes), "daily" (time "HH:MM" in the user\'s time zone, optional days 0=Sun..6=Sat), or "email" (check for new mail every N minutes).',
-      { op: z.enum(['list', 'create', 'delete', 'enable', 'disable']), id: z.string().optional(), name: z.string().optional(), prompt: z.string().optional(), trigger: z.enum(['interval', 'daily', 'email', 'webhook']).optional(), minutes: z.number().optional(), time: z.string().optional(), days: z.array(z.number()).optional() },
+    tool('skill_run', 'Run a coded skill on your own computer and get only its output. args are passed to the program as command-line arguments (see the skill file for what it takes); input is sent on stdin. The program keeps its own state between runs in $WITBOX_STATE_DIR. A non-zero exit means it failed: do the job by hand this once and repair the code.',
+      { name: z.string(), args: z.array(z.string()).optional(), input: z.string().optional(), timeout_seconds: z.number().optional() },
+      safe(async ({ name, args, input, timeout_seconds }) => {
+        setStatus(turn, 'working');
+        const r = await skillLib.runSkill(bot, name, { args: args || [], input: input || '', timeout: timeout_seconds || 120 });
+        const out = r.stdout.length > 14000 ? r.stdout.slice(0, 14000) + `\n…[output cut: ${r.stdout.length} characters. The skill should print less — fix it]` : r.stdout;
+        if (r.code !== 0) return errOut(`skill "${r.slug}" failed (exit ${r.code})${r.code === 214 ? ' while installing its code' : ''}.\n${out.slice(-3000)}${r.stderr ? '\nSTDERR:\n' + r.stderr.slice(-3000) : ''}\nDo the job by hand this once, then repair the code (./projects/…, test, save_skill) or call mcp__bot__build with what broke.`);
+        return txt(out.trim() ? out : '(the skill printed nothing — for a "what is new" skill that means nothing new)');
+      })),
+
+    ...(turn.building ? [] : [tool('build', 'Turn a job you do repeatedly into a coded skill, so that next time it is one cheap call. A stronger model, thinking deeply, takes over as you: it finds the most direct source of the data (an API or the JSON a page loads, before scraping HTML), writes a small program on your computer, tests it on real input, saves it as a coded skill and verifies it. Give goal (what the program must return, for which inputs) and details (the sites or sources, what you did by hand so far, what a good result looks like, anything that went wrong). Also use it to repair a coded skill that broke (say which one and how it fails). Returns how to call the new skill. Takes a few minutes; worth it for anything you will do more than twice.',
+      { goal: z.string(), details: z.string().optional() },
+      safe(async ({ goal, details }) => {
+        if ((turn.builds || 0) >= 2) return errOut('two builds in one turn is the limit; finish the task with what you have');
+        turn.builds = (turn.builds || 0) + 1;
+        setStatus(turn, 'working');
+        const model = builderModel();
+        const out = await subRun(turn, buildPrompt(bot, goal, details), { model, effort: 'high' });
+        journal(`- 🛠 ${bot.name} built a tool (${MODELS.find((m) => m.id === model)?.name || model}): ${goal.replace(/\s+/g, ' ').slice(0, 140)}`);
+        return txt(String(out || '(the builder returned nothing)').slice(0, 6000));
+      }))]),
+
+    tool('seen', 'Your list of items already handled or reported, so nothing is reported twice and no such list ever sits in memory or in a file. A key is anything that identifies the item for good: a message or thread id, a link, or "<source>|<title>|<date>". op: check (which of these keys are new) | mark (record them as handled) | check_mark (return the new ones and record them, in one call — the usual choice). list = a name that separates kinds of items (e.g. "mail", "whatsapp", "jobs"). Entries are forgotten after 60 days.',
+      { op: z.enum(['check', 'mark', 'check_mark']), keys: z.array(z.string()).max(400), list: z.string().optional() },
+      safe(async ({ op, keys, list }) => {
+        const f = path.join(botDir(bot.id), 'seen.json'), name = 'l:' + String(list || 'default').replace(/[^\p{L}\p{N}_-]/gu, '_').slice(0, 40), now = Date.now();
+        // null-prototype maps: list names and keys come from the model and must never reach Object.prototype
+        const nul = (o) => Object.assign(Object.create(null), o && typeof o === 'object' ? o : {});
+        let all = nul(); try { const j = JSON.parse(fs.readFileSync(f, 'utf8')); for (const k of Object.keys(j)) all[k] = nul(j[k]); } catch {}
+        if (name === 'l:mail' && !all[name]) { try { const raw = fs.readFileSync(path.join(botDir(bot.id), 'email-state.json'), 'utf8'); let ids; try { ids = JSON.parse(raw).handled || []; } catch { ids = raw.match(/[0-9a-f]{12,}/g) || []; } all[name] = nul(Object.fromEntries(ids.map((k) => [String(k), now]))); } catch {} } // mail ids handled before 1.7 lived in a state file
+        const cur = (all[name] ||= nul());
+        for (const k of Object.keys(cur)) if (now - cur[k] > 60 * 864e5) delete cur[k];
+        const ks = [...new Set(keys.map((k) => String(k).trim().slice(0, 300)).filter(Boolean))];
+        const fresh = ks.filter((k) => !(k in cur));
+        if (op !== 'check') {
+          for (const k of ks) cur[k] = cur[k] || now;
+          const ents = Object.entries(cur); if (ents.length > 4000) all[name] = nul(Object.fromEntries(ents.sort((a, b) => b[1] - a[1]).slice(0, 4000)));
+          fs.writeFileSync(f, JSON.stringify(all));
+        }
+        return txt(op === 'mark' ? `marked ${ks.length}` : JSON.stringify({ new: fresh, already_handled: ks.length - fresh.length }));
+      })),
+
+    tool('routine', 'Manage your routines (recurring/automatic work). op: list | create | update | delete | enable | disable. For create give name, prompt (what to do each run) and trigger: "interval" (every N minutes), "daily" (time "HH:MM" in the user\'s time zone, optional days 0=Sun..6=Sat), or "email" (check for new mail every N minutes). update changes name / prompt / minutes / time / days of an existing routine (give id). check_skill (create or update) attaches a coded pre-check: on schedule that skill runs alone on your computer with check_args, and you are woken ONLY when it prints something (its output is handed to you); when it prints nothing the run costs nothing. Use it for every routine that mostly asks "anything new?". check_skill "" removes the pre-check. list also shows what each routine cost lately.',
+      { op: z.enum(['list', 'create', 'update', 'delete', 'enable', 'disable']), id: z.string().optional(), name: z.string().optional(), prompt: z.string().optional(), trigger: z.enum(['interval', 'daily', 'email', 'webhook']).optional(), minutes: z.number().optional(), time: z.string().optional(), days: z.array(z.number()).optional(), check_skill: z.string().optional(), check_args: z.array(z.string()).optional() },
       safe(async (a) => {
         const R = await import('./routines.mjs');
-        if (a.op === 'list') return txt(JSON.stringify(state.routines.filter((r) => r.botId === bot.id), null, 1));
+        const check = () => {
+          if (a.check_skill === undefined) return undefined;
+          if (!a.check_skill.trim()) return null;
+          const sk = listSkills().find((k) => k.name === skillLib.findSkill(a.check_skill));
+          if (!sk) throw new Error(`no skill named "${a.check_skill}"`);
+          if (!sk.coded) throw new Error(`"${sk.name}" is not a coded skill; a pre-check needs code (mcp__bot__build)`);
+          return { skill: sk.name, args: (a.check_args || []).map(String).slice(0, 20) };
+        };
+        if (a.op === 'list') return txt(JSON.stringify(state.routines.filter((r) => r.botId === bot.id).map((r) => ({ ...r, history: undefined, last_7_days: R.routineStats(r).week })), null, 1));
         if (a.op === 'create') {
           if (!bot.proactive && a.trigger !== 'daily' && a.trigger !== 'interval') return errOut('This bot is not set as proactive. Ask the user to enable "proactive" in the bot settings.');
-          const r = R.createRoutine({ botId: bot.id, name: a.name || 'Routine', prompt: a.prompt || '', trigger: { type: a.trigger || 'interval', minutes: a.minutes, time: a.time, days: a.days } });
+          const ck = check();
+          const r = R.createRoutine({ botId: bot.id, name: a.name || 'Routine', prompt: a.prompt || '', trigger: { type: a.trigger || 'interval', minutes: a.minutes, time: a.time, days: a.days }, check: ck || null });
           return txt('Created routine ' + r.id);
         }
         const r = state.routines.find((x) => x.id === a.id && x.botId === bot.id);
         if (!r) return errOut('routine not found');
-        if (a.op === 'delete') R.deleteRoutine(r.id); else { r.enabled = a.op === 'enable'; save(); emit('routines'); }
+        if (a.op === 'delete') R.deleteRoutine(r.id);
+        else if (a.op === 'update') {
+          const ck = check();
+          if (typeof a.name === 'string' && a.name.trim()) r.name = a.name.trim().slice(0, 80);
+          if (typeof a.prompt === 'string') r.prompt = a.prompt;
+          if ((r.trigger.type === 'interval' || r.trigger.type === 'email') && a.minutes) r.trigger.minutes = Math.max(1, Math.round(a.minutes));
+          if (r.trigger.type === 'daily') { if (/^\d{1,2}:\d{2}$/.test(a.time || '')) r.trigger.time = a.time.padStart(5, '0'); if (Array.isArray(a.days) && a.days.length) r.trigger.days = a.days; }
+          if (ck !== undefined) r.check = ck;
+          save(); emit('routines');
+        } else { r.enabled = a.op === 'enable'; save(); emit('routines'); }
         return txt('ok');
       })),
 
@@ -484,11 +553,24 @@ function botTools(turn) {
         setStatus(turn, 'device');
         let r;
         try { r = await deviceRequest(d.id, bot, action); } catch (e) {
-          const m = String(e.message || e);
-          if (m.startsWith('tool_off')) return errOut(m + '. Tell the user to switch it on in the WitBox app on that device (Devices → Device tools); do not fall back to screenshots for this unless the user asks.');
-          if (m.startsWith('permission_missing')) return errOut(m + '. Tell the user to switch the tool off and on again in the WitBox app on that device to grant it.');
-          if (m.startsWith('unsupported action')) return errOut(m + ' (the WitBox app on that device is too old or is not the full Android edition).');
-          throw e;
+          let m = String(e.message || e);
+          if (m.startsWith('tool_off') && turn.ctx.source === 'chat' && !turn.waitedTool?.has(d.id + action.type)) {
+            // the user is here: say what to switch on, then wait for it and try again by ourselves
+            (turn.waitedTool ||= new Set()).add(d.id + action.type);
+            const en = state.settings.language === 'en';
+            notify({ botId: bot.id, botName: bot.name, title: en ? 'Switch on a device tool' : 'צריך להדליק כלי במכשיר', body: (en ? 'In the WitBox app on ' + (d.name || 'the device') + ': Devices → Device tools → ' : 'באפליקציית WitBox במכשיר ' + (d.name || '') + ': מכשירים ← כלי המכשיר ← ') + deviceActionText(action), priority: 'high' });
+            setStatus(turn, 'waiting');
+            for (let i = 0; i < 18 && !turn.abort.signal.aborted && !running.get(bot.id)?.interrupted; i++) {
+              await new Promise((res) => setTimeout(res, 5000));
+              try { r = await deviceRequest(d.id, bot, action); break; } catch (e2) { m = String(e2.message || e2); if (!m.startsWith('tool_off')) break; }
+            }
+            setStatus(turn, 'device');
+          }
+          if (r) { /* switched on while we waited */ }
+          else if (m.startsWith('tool_off')) return errOut(m + '. Tell the user to switch it on in the WitBox app on that device (Devices → Device tools); do not fall back to screenshots for this unless the user asks.');
+          else if (m.startsWith('permission_missing')) return errOut(m + '. Tell the user to switch the tool off and on again in the WitBox app on that device to grant it.');
+          else if (m.startsWith('unsupported action')) return errOut(m + ' (the WitBox app on that device is too old or is not the full Android edition).');
+          else throw new Error(m);
         }
         if (r.image) return { content: [{ type: 'image', data: r.image, mimeType: 'image/jpeg' }, { type: 'text', text: `screenshot ${r.width}x${r.height}` }] };
         return txt(JSON.stringify(r));
@@ -602,6 +684,76 @@ export async function chooseModel(bot, text, ctx = {}) {
   return { model, effort, why };
 }
 
+// ---------------------------------------------------------------- builder: the strong model that writes tools, skills and memory
+// Building is a one-time investment that makes every later run cheaper, so it gets the best model and deep thinking.
+export function builderModel() {
+  const want = state.settings.builderModel || 'claude-opus-5-5';
+  if (MODELS.some((m) => m.id === want)) return want;
+  if (want.startsWith('addon:')) { try { if (addons.provider(want)) return want; } catch {} }
+  if (want.startsWith('local:') && (state.settings.localModels || []).some((l) => 'local:' + l.id === want)) return want;
+  return [...MODELS].sort((a, b) => b.tier - a.tier).find((m) => m.tier <= 3)?.id || MODELS[MODELS.length - 1].id;
+}
+
+const buildPrompt = (bot, goal, details) => `BUILDER MODE. You are ${bot.name}, now working at full depth to make a recurring job cheap from now on. Nobody is waiting on this message; take the time to get it right.
+
+Goal: ${goal}
+${details ? 'Details from the run that asked for it:\n' + details + '\n' : ''}
+Deliver a CODED SKILL — a small program that returns exactly the results the job needs, so the next run is one call instead of reading pages or repeating manual steps.
+
+1. Find the most direct source first. In this order: an official API · the JSON or XHR endpoint the page itself loads (look at the page source for embedded JSON, at its script calls, at RSS/Atom feeds and sitemaps) · server-side search URLs with query parameters · only then scraping HTML. Explore with WebFetch and with curl on your computer (mcp__bot__pc_shell); open the browser on your desktop only when you need it to discover what the page requests. Check that the source really returns what the job needs before writing code around it.
+2. Write the program under ./projects/<short-ascii-name>/ (Python 3 or Node.js; standard library when it is enough). Everything that varies comes in as command-line arguments (keywords, limits, dates). Timeouts on every request; a normal User-Agent; be polite to the site (no hammering).
+3. Output discipline — this is the point of the whole exercise: print only what the caller needs, compact and stable (one line per result or a small JSON array with the few useful fields), newest or best first, capped (for example 20 results). Never print raw pages. Problems go to stderr with a non-zero exit code.
+4. If the job is "what is new since last time": keep the ids already seen in a file under $WITBOX_STATE_DIR (it persists between runs), print ONLY new items, and print nothing at all when there is nothing new — that silence lets a routine skip waking a model entirely.
+5. No passwords, tokens or cookies in the code. If the data needs a login, a CAPTCHA or something only a connector can reach (mail, calendar), stop and say so in one line, and save a normal step-by-step skill instead of code.
+6. Test it on your computer in ~/witbox/projects/<name>/ with real inputs: a normal case, an input with no results, and a failure (bad network or bad input). Compare at least one result against the real source. Fix what you find.
+7. Save it with mcp__bot__save_skill: name, description, content (when to use it, the arguments, the exact output format, limits, what usually breaks and how to repair it), code_dir "projects/<name>", run, and setup if it needs dependencies (install them outside the shared folder, e.g. a venv under ~/.venvs/<name>).
+8. Verify the saved copy with mcp__bot__skill_run and fix until it works.
+
+Reply with a short hand-over: the skill name, the exact arguments to call it with, what it prints, its limits, and — if this serves a routine — the check_skill / check_args to attach.`;
+
+// A nested run inside the current turn, as the same bot with the same tools and permissions, on another model.
+async function subRun(turn, prompt, { model, effort = 'high' }) {
+  const bot = turn.bot, prov = providerEnv(model);
+  // its own stop switch: a live voice turn is stopped without aborting the turn's controller
+  const sub = new AbortController(); const onAbort = () => sub.abort(); turn.abort.signal.addEventListener('abort', onAbort);
+  const run = running.get(bot.id); if (run) run.sub = sub;
+  let opts; turn.building = true;
+  try { opts = buildOpts(bot, turn, { ...turn.ctx, source: 'build', voice: false, dashboard: false }, prov, effort, sub, true); } finally { turn.building = false; }
+  let ready; const gate = new Promise((r) => (ready = r));
+  const q = query({ prompt: (async function* () { await gate; yield { type: 'user', message: { role: 'user', content: prompt }, parent_tool_use_id: null, session_id: '' }; })(), options: { ...opts, maxTurns: 150 } });
+  waitConnectors(q, turn, prov, sub, false).then(ready);
+  const show = () => { if (!turn.hidden) updateMessage(bot.id, turn.msg); };
+  let out = '', res = null;
+  try {
+  for await (const m of q) {
+    if (m.type === 'result') res = m;
+    else if (m.type === 'assistant' && !m.parent_tool_use_id) {
+      for (const c of m.message.content || []) {
+        if (c.type === 'text' && c.text.trim()) out = c.text;
+        else if (c.type === 'tool_use') { const inp = { ...c.input }; for (const k of ['content', 'script']) if (typeof inp[k] === 'string' && inp[k].length > 400) inp[k] = inp[k].slice(0, 400) + '…'; turn.msg.blocks.push({ type: 'tool', id: c.id, name: c.name, input: inp, status: 'running', build: true }); }
+      }
+      show();
+    } else if (m.type === 'user' && !m.parent_tool_use_id && Array.isArray(m.message?.content)) {
+      for (const c of m.message.content) {
+        if (c.type !== 'tool_result') continue;
+        const b = turn.msg.blocks.find((x) => x.type === 'tool' && x.id === c.tool_use_id); if (!b) continue;
+        b.status = c.is_error ? 'error' : 'done';
+        b.result = (Array.isArray(c.content) ? c.content.filter((x) => x.type === 'text').map((x) => x.text).join('\n') : String(c.content || '')).slice(0, 500);
+      }
+      show();
+    }
+  }
+  } finally {
+    turn.abort.signal.removeEventListener('abort', onAbort); if (run?.sub === sub) run.sub = null;
+    turn.msg.blocks.forEach((b) => { if (b.build && b.status === 'running') b.status = 'stopped'; });
+    if (res) { turn.extraCost = (turn.extraCost || 0) + (res.total_cost_usd || 0); addTok(turn, res.usage); }
+  }
+  if (sub.signal.aborted) throw new Error('stopped');
+  if (!res || res.subtype !== 'success') throw new Error('the builder did not finish' + (res?.subtype ? ' (' + res.subtype + ')' : ''));
+  return (typeof res.result === 'string' && res.result) || out;
+}
+const addTok = (turn, u) => { if (!u) return; const t = (turn.tok ||= { in: 0, out: 0 }); t.in += (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0); t.out += u.output_tokens || 0; };
+
 // ---------------------------------------------------------------- turn engine
 function setStatus(turn, status) {
   if (turn.status === status) return;
@@ -621,6 +773,7 @@ export function stopBot(botId) {
   const r = running.get(botId); if (!r) return;
   r.interrupted = true;
   // a warm voice session is only interrupted (the process stays up for the next sentence); everything else is aborted
+  try { r.sub?.abort(); } catch {}
   if (warm.get(botId)?.q === r.q) { try { r.q.interrupt(); } catch {} return; }
   r.abort.abort(); try { r.q?.interrupt?.(); } catch {}
 }
@@ -628,11 +781,17 @@ export function stopBot(botId) {
 const sessionFresh = (bot, provider) => !bot.sessionId || bot.sessionProvider !== provider || (bot.ctxTokens || 0) > 90000 || Date.now() - (bot.lastTurnTs || 0) > 8 * 3600e3;
 
 function buildOpts(bot, turn, ctx, prov, effort, abort, isolated) {
-  const server = createSdkMcpServer({ name: 'bot', version: '1.0.0', tools: botTools(turn) });
+  const server = createSdkMcpServer({ name: 'bot', version: '1.0.0', tools: botTools(turn), alwaysLoad: true });
+  // Connectors can carry hundreds of tool definitions (one connector alone can be several hundred thousand tokens on
+  // EVERY request). So: the bot's own tools are always loaded, connector tools are found on demand through tool search,
+  // and a connector that is switched off for this bot is removed from its context altogether.
+  const off = new Set(Object.entries(bot.connPerms || {}).filter(([, v]) => v.level === 'none').map(([k]) => k));
+  if (bot.connDefault?.level === 'none') for (const c of connCache.v || []) if (!bot.connPerms?.[c.key]) off.add(c.key);
   const tools = ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'TodoWrite', 'ToolSearch'].filter((t) => !prov.dropTools?.includes(t));
   return {
     model: prov.model, effort, cwd: botDir(bot.id), additionalDirectories: [SHARED_DIR, shareDir(bot.id)],
-    env: { ...process.env, ...prov.env, MCP_TOOL_TIMEOUT: '1800000', ENABLE_TOOL_SEARCH: 'false' },
+    env: { ...process.env, ...prov.env, MCP_TOOL_TIMEOUT: '1800000', ENABLE_TOOL_SEARCH: prov.provider === 'claude' ? 'true' : 'false' },
+    disallowedTools: [...off].map((k) => 'mcp__' + k),
     systemPrompt: { type: 'custom', prompt: systemPrompt(bot, { ...ctx, engineName: prov.engineName }), snapshot: false },
     tools, mcpServers: { bot: server }, settingSources: [], permissionMode: 'default', canUseTool: canUseToolFor(turn),
     includePartialMessages: true, abortController: abort, maxTurns: 200, persistSession: !isolated,
@@ -704,7 +863,7 @@ async function runTurn(bot, text, ctx) {
   let prompt = text + (ctx.promptExtra || '');
   if (ctx.attachments?.length) prompt += '\n\n[The user attached files, saved in your workspace: ' + ctx.attachments.map((a) => a.path).join(', ') + ' — use the Read tool to view them (images are viewable). On your computer the same files are in ~/witbox/user-files/.]';
 
-  let finalText = '', lastEmit = 0, streamBlock = null, pendingEmit = null;
+  let finalText = '', lastEmit = 0, streamBlock = null, pendingEmit = null, wasNoop = false;
   const flush = () => { pendingEmit = null; lastEmit = Date.now(); if (!turn.hidden) updateMessage(bot.id, msg); };
   const soon = () => { if (Date.now() - lastEmit > 70) flush(); else pendingEmit ||= setTimeout(flush, 80); };
 
@@ -790,7 +949,8 @@ async function runTurn(bot, text, ctx) {
     }
     if (result && running.get(bot.id)?.interrupted) { msg.status = 'stopped'; result = null; }
     if (result) {
-      msg.meta.cost = result.total_cost_usd; msg.meta.ms = result.duration_ms; msg.meta.turns = result.num_turns;
+      addTok(turn, result.usage);
+      msg.meta.cost = (result.total_cost_usd || 0) + (turn.extraCost || 0); msg.meta.ms = result.duration_ms; msg.meta.turns = result.num_turns; if (turn.tok) msg.meta.tok = turn.tok;
       if (result.subtype !== 'success') { msg.status = 'error'; msg.error = result.subtype === 'error_max_turns' ? 'הגעתי למגבלת הצעדים' : (result.errors || []).join('; ') || result.subtype; }
       else if (result.is_error) { msg.status = 'error'; msg.error = String(result.result || 'error').slice(0, 500); }
       if (!finalText && typeof result.result === 'string') finalText = result.result;
@@ -806,6 +966,7 @@ async function runTurn(bot, text, ctx) {
     running.delete(bot.id);
     const allText = msg.blocks.filter((b) => b.type === 'text').map((b) => b.text).join('').trim();
     const noop = turn.hidden && msg.status === 'done' && !turn.notified && (!allText || /^NOOP\.?$/i.test(allText));
+    wasNoop = noop;
     if (turn.hidden && !noop) messages(bot.id).push(msg);
     if (!noop) {
       updateMessage(bot.id, msg, { persist: true });
@@ -814,9 +975,9 @@ async function runTurn(bot, text, ctx) {
       save(); emit('bots');
     }
     emit('status', { botId: bot.id, status: null });
-    import('./learn.mjs').then((L) => L.afterTurn(bot, msg, text, source)).catch(() => {});
+    import('./learn.mjs').then((L) => L.afterTurn(bot, msg, ctx.journalText || text, source, { noop })).catch(() => {});
   }
-  return { text: finalText, message: msg };
+  return { text: finalText, message: msg, noop: wasNoop };
 }
 
 // One-off helper used by "create bot from description" and teach-a-task drafting.

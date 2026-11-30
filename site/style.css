@@ -210,3 +210,12 @@ html{overflow-x:clip}
 @keyframes splashUp{from{opacity:0;transform:translateY(46px) scale(.9);filter:blur(6px)}to{opacity:1;transform:none;filter:none}}
 @media (prefers-reduced-motion:reduce){#splash img{animation:none}}
 html.intro,html.intro body{overflow:hidden}
+
+.vers{display:flex;flex-direction:column;gap:18px;max-width:900px}
+.ver{border:1px solid var(--line);border-radius:var(--r);padding:26px;background:var(--bg2)}
+.ver h2{font-size:30px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.ver .when{color:var(--tx3,#8a8a93);font-size:14px;margin-top:2px}
+.ver h3{font-size:19px;margin:14px 0 8px;color:var(--acc2)}
+.ver ul{margin:0;padding-inline-start:20px;color:var(--tx2);font-size:15.5px;line-height:1.6}.ver li{margin:5px 0}.ver li b{color:var(--tx)}
+.ver .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
+.ver .old{margin-top:14px;font-size:14px;color:var(--tx2)}.ver .old a{color:var(--acc2)}

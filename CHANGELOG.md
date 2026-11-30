@@ -1,0 +1,92 @@
+# WitBox changelog
+
+Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
+
+## [1.7.0](https://github.com/avitwil/WitBox/releases/tag/v1.7.0) — 30 November 2026
+
+**Bots that get cheaper and faster over time**
+
+- **Coded skills.** Repeated work turns into a small program the bot writes for itself and tests on its own computer. From then on it runs the program and gets only the results, instead of reading whole pages.
+- **A model for building and learning.** A strong model, thinking deeply, writes the tools, skills and memory (Settings → Models). Everyday runs stay on the cheapest model that is enough.
+- **Routines that do not wake a model for nothing.** A routine can have a coded pre-check: it runs alone, and the model is woken only when something new was found.
+- **Connectors load on demand.** Until now every request of every bot carried the definitions of every tool of every connector, sometimes hundreds of thousands of tokens. Now a bot loads only the tool it needs, and a connector that is off for a bot is not loaded at all.
+- **Memory that is rewritten.** A bot's memory holds conclusions only. "Checked, nothing new" is not stored anywhere, and once a day the memory is rewritten in order (the previous text is backed up).
+- **Learning from your reactions.** What you answered to a report, what you approved and what you declined become rules the bot follows.
+- **A built-in "already handled" list** for every bot, so the same item is never reported twice.
+- **What each routine costs** (Settings → Usage): runs, how many were saved by code, tokens per run and the trend against the previous week.
+- **The shared computer:** an automatic health check (internet, browser, tools) and Chrome that opens without first-run screens.
+- When a device tool is off, the bot waits for you to switch it on and tries again by itself.
+
+## [1.6.0](https://github.com/avitwil/WitBox/releases/tag/v1.6.0) — 30 November 2026
+
+**The main bot builds the team; add-on packages**
+
+- **The main bot creates bots.** Tell it "create a bot that…" and it creates it at once, with a name, a role, instructions and tasks. It can also update another bot's profile, with your approval.
+- **Add-ons** (Settings → Add-ons): packages that add capabilities to the server, off until switched on.
+- **OpenAI add-on (experimental):** bots on GPT models, image generation, speech and transcription, and consulting GPT.
+
+## [1.5.0](https://github.com/avitwil/WitBox/releases/tag/v1.5.0) — 21 November 2026
+
+**Phone tools for bots (Android, full edition)**
+
+- Bots use the phone as text instead of screenshots: **SMS**, **call log and dialling**, **contacts**, **calendar** and **location**.
+- **Messages from other apps** (WhatsApp, Telegram and others): read incoming notifications and answer through them.
+- **The screen as text:** the bot reads what is on screen and taps by text, and takes a screenshot only when it has to.
+- Every tool is a switch on the device itself, off by default. Verification codes are hidden, and every send or call needs approval.
+
+## [1.4.0](https://github.com/avitwil/WitBox/releases/tag/v1.4.0) — 21 November 2026
+
+**Every bot gets a folder shared with its own computer**
+
+- Three folders on every bot's desktop, shared with the server: **User files**, **Projects** and **Claude Code sessions**.
+- Coding tasks: files are written in the Projects folder and everything runs on the bot's own computer. Nothing a bot writes is executed on the server.
+- One bot's folder is not visible to other bots. A restart button for the shared computer.
+
+## [1.3.0](https://github.com/avitwil/WitBox/releases/tag/v1.3.0) — 21 November 2026
+
+**Clearer chat, simpler permissions**
+
+- Email actions are shown the way a person reads them: who sent the message and its subject, without technical ids.
+- One approval card per task, with three choices: allow all for this action, always allow, deny.
+- A new permissions screen: a separate level for every connector and every device.
+- Rules in plain language: you see which settings they change and confirm before anything is applied.
+- Bots no longer run commands on the server at all. Every command runs on the bot's own computer.
+
+## [1.2.3](https://github.com/avitwil/WitBox/releases/tag/v1.2.3) — 19 November 2026
+
+**Fix for a crash on a fresh install**
+
+- Fixed a crash on the very first start of a fresh installation. Anyone who installed 1.1.0–1.2.2 on a new machine should install this version.
+- Several screenshots corrected.
+
+## [1.2.2](https://github.com/avitwil/WitBox/releases/tag/v1.2.2) — 19 November 2026
+
+**New intro film**
+
+- A new intro film in which the whole logo stays in frame from start to end.
+
+## [1.2.1](https://github.com/avitwil/WitBox/releases/tag/v1.2.1) — 19 November 2026
+
+**A sharper intro film**
+
+- The intro film is smaller and sharper, on a black background that blends into the page.
+
+## [1.2.0](https://github.com/avitwil/WitBox/releases/tag/v1.2.0) — 19 November 2026
+
+**Intro film**
+
+- The WitBox intro film plays when the app starts (tap to skip), and once per visit on the website.
+
+## [1.1.1](https://github.com/avitwil/WitBox/releases/tag/v1.1.1) — 18 November 2026
+
+**A longer opening animation**
+
+- The opening logo animation is three seconds longer.
+
+## [1.1.0](https://github.com/avitwil/WitBox/releases/tag/v1.1.0) — 18 November 2026
+
+**The first public release**
+
+- A personal team of bots on your own Claude subscription: a main bot and specialists, each with its own computer.
+- A shared Brain (an Obsidian vault) with continuous learning, a widget dashboard, routines, voice chat, a password vault and control of your own devices.
+- A Linux server, a Windows installer, and apps for Android, Windows and Linux. Everything goes through your Tailscale network only.

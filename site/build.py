@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generates the WitBox website (index.html, download.html, terms.html) — every text in Hebrew and English.
+"""Generates the WitBox website (index.html, download.html, whatsnew.html, terms.html) and CHANGELOG.md / CHANGELOG.he.md — every text in Hebrew and English.
 Run:  python3 site/build.py     (writes next to this file; the site is plain static files)"""
 import os, html
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -42,12 +42,12 @@ s.addEventListener('click',end)})()</script>
 def page(name, title_he, title_en, desc, body, active=''):
     nav = f'''<header class="nav"><div class="wrap">
 <a class="brand" href="index.html"><img src="img/icon-192.png" alt="" width="34" height="34">WitBox</a>
-<nav><a href="index.html#features">{t('יכולות','Features')}</a><a href="index.html#private">{t('פרטיות','Privacy')}</a><a href="index.html#compare">{t('השוואה','Compare')}</a><a href="download.html" class="keep">{t('הורדה','Download')}</a><a href="{REPO}" rel="noopener">GitHub</a></nav>
+<nav><a href="index.html#features">{t('יכולות','Features')}</a><a href="index.html#private">{t('פרטיות','Privacy')}</a><a href="index.html#compare">{t('השוואה','Compare')}</a><a href="whatsnew.html">{t('מה חדש','What\'s new')}</a><a href="download.html" class="keep">{t('הורדה','Download')}</a><a href="{REPO}" rel="noopener">GitHub</a></nav>
 <button class="langbtn" type="button" aria-label="Language">{t('English','עברית')}</button>
 </div></header>'''
     foot = f'''<footer><div class="wrap">
 <div><b style="color:var(--tx)">WitBox</b> · {t('נוצר ע"י Avi Twil','Created by Avi Twil')} · <a href="mailto:{MAIL}">{MAIL}</a></div>
-<nav><a href="download.html">{t('הורדה','Download')}</a><a href="terms.html">{t('תנאי שימוש והסרת אחריות','Terms of use and disclaimer')}</a><a href="{REPO}" rel="noopener">GitHub</a></nav>
+<nav><a href="download.html">{t('הורדה','Download')}</a><a href="whatsnew.html">{t('מה חדש','What\'s new')}</a><a href="terms.html">{t('תנאי שימוש והסרת אחריות','Terms of use and disclaimer')}</a><a href="{REPO}" rel="noopener">GitHub</a></nav>
 <div style="flex-basis:100%;font-size:13px">{t('WitBox הוא פרויקט עצמאי בקוד פתוח (רישיון MIT). אינו קשור ל-Anthropic, ל-xAI, ל-Nous Research או ל-Tailscale. כל סימני המסחר שייכים לבעליהם.','WitBox is an independent open-source project (MIT licence). Not affiliated with Anthropic, xAI, Nous Research or Tailscale. All trademarks belong to their owners.')}</div>
 </div></footer>'''
     doc = f'''<!doctype html>
@@ -170,6 +170,7 @@ home = f'''
     {card('hand', 'שליטה במכשיר', 'Device control', 'אפשר לתת לבוט להפעיל את הטלפון או המחשב שבידכם, באישור מהמכשיר עצמו.', 'Let a bot operate the phone or PC in your hands, approved on that device.')}
     {card('phone', 'כלי הטלפון', 'Phone tools', 'באנדרואיד הבוט קורא SMS, שיחות, אנשי קשר, יומן והודעות נכנסות מכל אפליקציה כטקסט, בלי צילומי מסך. כל כלי הוא מתג במכשיר, וקודי אימות מוסתרים.', 'On Android a bot reads SMS, calls, contacts, the calendar and incoming messages of any app as text, without screenshots. Every tool is a switch on the device, and verification codes are hidden.')}
     {card('team', 'הבוט הראשי בונה את הצוות', 'The main bot builds the team', 'כותבים לבוט הראשי "צור בוט ש…" והוא יוצר אותו מיד, עם שם, תפקיד, הוראות ומשימות. הבוט החדש מקבל מחשב משלו והרשאות ברירת מחדל.', 'Tell the main bot "create a bot that…" and it creates it at once, with a name, a role, instructions and tasks. The new bot gets its own computer and the default permissions.')}
+    {card('spark', 'בוטים שנעשים יעילים עם הזמן', 'Bots that get cheaper over time', 'עבודה שחוזרת על עצמה הופכת לקוד שהבוט כותב לעצמו: מודל חזק בונה ובודק תוכנית קטנה, ומהפעם הבאה היא רצה לבד ומחזירה רק את התוצאות. שגרה מעירה מודל רק כשיש משהו חדש, והזיכרון נכתב מחדש בצורה מסודרת.', 'Repeated work turns into code the bot writes for itself: a strong model builds and tests a small program, and from then on it runs alone and returns only the results. A routine wakes a model only when something is new, and memory is rewritten in order.')}
   </div>
 </div></section>
 
@@ -282,3 +283,48 @@ terms = f'''
 </div></section></main>'''
 page('terms.html', 'תנאי שימוש והסרת אחריות — WitBox', 'Terms of use and disclaimer — WitBox', 'WitBox terms of use and disclaimer: the software is provided as is, and responsibility for its use lies with the user alone.', terms)
 print('site built')
+
+
+# ------------------------------------------------------------------ what's new (version history)
+import os, re, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from versions import VERSIONS, SITE_DOWNLOADS
+MONTHS_HE = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר']
+MONTHS_EN = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+def _date(d, he):
+    y, m, day = (int(x) for x in d.split('-'))
+    return f'{day} ב{MONTHS_HE[m - 1]} {y}' if he else f'{day} {MONTHS_EN[m - 1]} {y}'
+def _ver(i, x):
+    rel = f'{REPO}/releases/download/v{x["v"]}/'
+    lis = lambda items: '<ul>' + ''.join(f'<li>{b}</li>' for b in items) + '</ul>'
+    if i < SITE_DOWNLOADS:
+        btns = [(t('שרת לינוקס', 'Linux server'), rel + 'witbox-linux-x86_64.tar.gz', True), ('install.sh', rel + 'install.sh', False), ('Windows', rel + 'WitBox-Setup.exe', False),
+                ('Android', rel + 'WitBox.apk', False), (t('Android מלאה', 'Android full'), rel + 'WitBox-full.apk', False), ('SHA256SUMS', rel + 'SHA256SUMS', False)]
+        down = '<div class="row">' + ''.join(f'<a class="btn sm{" primary" if p else ""}" href="{u}">{ic("dl")}{lab}</a>' for lab, u, p in btns) + '</div>'
+    else:
+        down = f'<p class="old">{t("הגרסה הזו כבר לא מוצעת להורדה באתר.", "This version is no longer offered for download here.")} <a href="{REPO}/releases/tag/v{x["v"]}" rel="noopener">{t("לעמוד הגרסה ב-GitHub", "Its page on GitHub")}</a></p>'
+    tag = f' <span class="tag">{t("הגרסה הנוכחית", "Current version")}</span>' if i == 0 else ''
+    return f'<article class="ver reveal" id="v{x["v"]}"><h2>{x["v"]}{tag}</h2><div class="when">{t(_date(x["date"], True), _date(x["date"], False))}</div><h3>{t(x["he_title"], x["en_title"])}</h3>{t(lis(x["he"]), lis(x["en"]), "div")}{down}</article>'
+whatsnew = f"""
+<main><section class="page-head"><div class="wrap">
+  <div class="kicker">{t('מה חדש', "What's new")}</div><h1 style="font-size:clamp(34px,5.4vw,58px);font-weight:900">{t('כל הגרסאות של WitBox', 'Every version of WitBox')}</h1>
+  {t(f'מה נוסף ומה השתנה בכל גרסה, מהראשונה ועד האחרונה. מכאן אפשר להוריד את {SITE_DOWNLOADS} הגרסאות האחרונות; כל הגרסאות נשארות זמינות ב-<a href="{REPO}/releases" rel="noopener" style="color:var(--acc2)">GitHub Releases</a>.',
+     f'What was added and what changed in every version, from the first to the latest. The {SITE_DOWNLOADS} newest versions can be downloaded here; every version stays available on <a href="{REPO}/releases" rel="noopener" style="color:var(--acc2)">GitHub Releases</a>.', 'p')}
+</div></section>
+<section style="padding-top:26px"><div class="wrap vers">
+{''.join(_ver(i, x) for i, x in enumerate(VERSIONS))}
+</div></section>
+</main>"""
+page('whatsnew.html', 'מה חדש — WitBox', "What's new — WitBox", 'What is new in every version of WitBox, from the first release to the latest, with downloads of recent versions.', whatsnew)
+
+# CHANGELOG.md / CHANGELOG.he.md in the repository, from the same list
+_md = lambda h: re.sub(r'</?b>', '**', h)
+def _changelog(he):
+    out = ['# ' + ('מה חדש ב-WitBox' if he else 'WitBox changelog'), '',
+           ('כל הגרסאות, מהאחרונה לראשונה. את כל הגרסאות אפשר להוריד מ-[GitHub Releases](%s/releases). [English](CHANGELOG.md)' if he else 'Every version, newest first. All versions can be downloaded from [GitHub Releases](%s/releases). [עברית](CHANGELOG.he.md)') % REPO, '']
+    for x in VERSIONS:
+        out += [f'## [{x["v"]}]({REPO}/releases/tag/v{x["v"]}) — {_date(x["date"], he)}', '', '**' + (x['he_title'] if he else x['en_title']) + '**', ''] + ['- ' + _md(b) for b in (x['he'] if he else x['en'])] + ['']
+    return '\n'.join(out)
+_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+open(os.path.join(_root, 'CHANGELOG.md'), 'w').write(_changelog(False))
+open(os.path.join(_root, 'CHANGELOG.he.md'), 'w').write(_changelog(True))

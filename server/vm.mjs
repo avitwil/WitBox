@@ -42,13 +42,15 @@ export async function vmStatus() {
   const [rdp, ssh] = await Promise.all([portOpen(RDP_PORT), portOpen(SSH_PORT)]);
   const ready = running && rdp && ssh && fs.existsSync(path.join(DATA, 'vm_ready'));
   vmCache = { t: Date.now(), v: { running, rdp, ssh, ready, cpus: VM_CPUS, memGb: VM_RAM_GB, os: OS_NAME } };
+  if (ready) onVmReady(); else pcChecked = setupDone = false; // a VM that comes (back) up gets the setup + health check again
   return vmCache.v;
 }
 
 export async function vmStart() {
   if ((await vmStatus()).running) return;
   spawn('setsid', [path.join(ROOT, 'vm', 'run-vm.sh')], { detached: true, stdio: 'ignore' }).unref();
-  vmCache.t = 0; shared.clear();
+  vmCache.t = 0; shared.clear(); pcChecked = setupDone = false;
+  const t0 = Date.now(), iv = setInterval(() => vmStatus().then((s) => { if (s.ready || Date.now() - t0 > 15 * 60000) clearInterval(iv); }).catch(() => {}), 10000); iv.unref(); // notice "ready" even if nobody asks
 }
 
 const SSH_OPTS = ['-i', KEY, '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null', '-o', 'LogLevel=ERROR', '-o', 'ConnectTimeout=8', '-o', 'BatchMode=yes'];
@@ -62,6 +64,62 @@ export async function pcExec(script, { user = null, timeout = 120000 } = {}) {
   const r = await run('ssh', [...SSH_OPTS, '-p', String(SSH_PORT), `${user || ADMIN_USER}@127.0.0.1`, asRoot ? 'sudo -n bash -s' : 'bash -s'], { timeout, input: pre + script + '\n' });
   return { code: r.code, stdout: r.stdout, stderr: r.stderr || '' };
 }
+
+// ---- setup + health of the shared computer -----------------------------------------------------------------------
+// ensurePcSetup applies vm/pc-setup.sh (Chrome sandbox profile, policies and no-first-run defaults for every bot user).
+// The script's version is kept inside the VM, so a repeat costs one SSH round trip. health() checks what bots stumble on
+// (DNS, internet, Chrome, tools, disk) and answers with plain sentences a bot can act on; cached 10 minutes, never throws.
+// Both run by themselves once whenever the server sees the VM ready (start-up, vmStart, after a reboot it noticed).
+const SETUP_SH = path.join(ROOT, 'vm', 'pc-setup.sh');
+let setupDone = false, pcChecked = false;
+export async function ensurePcSetup({ force = false } = {}) {
+  try {
+    if (setupDone && !force) return { ok: true, changed: false };
+    if (!(await vmStatus()).ready) return { ok: false, changed: false, error: 'The shared computer is not running' };
+    const src = fs.readFileSync(SETUP_SH), ver = crypto.createHash('sha1').update(src).digest('hex').slice(0, 12); // = sha1sum | cut -c1-12 in build-vm.sh
+    const r = await pcExec(`export WITBOX_SETUP_VERSION=${ver}${force ? ' WITBOX_SETUP_FORCE=1' : ''}\n` + src.toString('utf8'), { timeout: 180000 });
+    const ok = /^setup-(ok|current)$/m.test(r.stdout);
+    if (ok) setupDone = true; else console.error('shared computer setup failed:', (r.stdout + r.stderr).trim().slice(-300));
+    return { ok, changed: /^setup-ok$/m.test(r.stdout) };
+  } catch (e) { return { ok: false, changed: false, error: e.message }; }
+}
+
+// One root script, about 2 s when all is well. A problem = one "P:" line. Several names are tried because a home router
+// may refuse single domains (it answered NXDOMAIN for example.com), which is not an outage.
+const HEALTH_SH = `
+p() { echo "P:$*"; }
+dns=0; for h in www.google.com github.com pypi.org; do timeout 4 getent ahostsv4 $h >/dev/null 2>&1 && { dns=1; break; }; done
+if [ $dns = 0 ]; then
+  if timeout 8 curl -sk -o /dev/null -m 6 https://1.1.1.1; then p "Web addresses do not resolve in the shared computer (DNS lookup failed), although the internet is reachable by IP address"
+  else p "No internet access from the shared computer (DNS lookup failed and no connection to the internet)"; fi
+elif ! timeout 12 curl -sS -o /dev/null -m 10 https://www.google.com/generate_204 2>/dev/null; then p "No internet access from the shared computer (an HTTPS request to www.google.com failed)"; fi
+if ! command -v google-chrome >/dev/null; then p "Google Chrome is not installed in the shared computer"
+elif ! timeout 20 google-chrome --version >/dev/null 2>&1; then p "Google Chrome is installed in the shared computer but does not start (google-chrome --version failed)"; fi
+for t in python3 node git; do command -v $t >/dev/null || p "$t is not installed in the shared computer"; done
+free=$(df -Pm / | awk 'NR==2 {print $4}'); [ "$free" -ge 1024 ] 2>/dev/null || p "The shared computer is almost out of disk space (only $free MB free on /)"
+echo HEALTH-DONE`;
+let lastH = null, lastReal = 0, hRun = null;
+export const lastHealth = () => lastH;
+export function health({ force = false } = {}) {
+  if (!force && lastH && Date.now() - lastReal < 10 * 60000) return Promise.resolve(lastH);
+  if (hRun) return hRun;
+  const done = (problems, real) => { lastReal = real ? Date.now() : 0; return (lastH = { ok: !problems.length, checkedAt: Date.now(), problems }); };
+  hRun = (async () => {
+    try {
+      if (!(await vmStatus()).ready) return done(['The shared computer is not running'], false);
+      const r = await pcExec(HEALTH_SH, { timeout: 90000 });
+      if (!r.stdout.includes('HEALTH-DONE')) return done(['The shared computer did not answer the health check'], false);
+      return done(r.stdout.split('\n').filter((l) => l.startsWith('P:')).map((l) => l.slice(2).trim()), true);
+    } catch (e) { return done(['The health check of the shared computer failed: ' + e.message], false); }
+    finally { hRun = null; }
+  })();
+  return hRun;
+}
+function onVmReady() {
+  if (pcChecked) return; pcChecked = true;
+  (async () => { await ensurePcSetup(); const h = await health({ force: true }); if (!h.ok) console.log('shared computer health:', h.problems.join('; ')); })().catch(() => {});
+}
+setTimeout(() => vmStatus().catch(() => {}), 15000).unref(); // a VM that is already up when the server starts
 
 const shq = (v) => "'" + String(v).replace(/'/g, "'\\''") + "'";
 export async function ensurePcUser(bot) {

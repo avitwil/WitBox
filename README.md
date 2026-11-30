@@ -11,7 +11,7 @@
 <p align="center">
   <a href="https://witbox.avitwil.io">Website</a> ·
   <a href="https://witbox.avitwil.io/download.html">Download</a> ·
-  <a href="README.he.md">עברית</a> ·
+  <a href="README.he.md">עברית</a> · <a href="CHANGELOG.md">What's new</a> ·
   <a href="mailto:witbox@avitwil.io">witbox@avitwil.io</a>
 </p>
 
@@ -96,6 +96,7 @@ browser on your tailnet). Start a task at your desk, follow it from your phone, 
 - **Artifacts** — boards, sheets, documents and diagrams open in a panel next to the chat.
 - **Device control** — optionally let a bot operate the phone or PC you are holding; approved on that device only.
 - **Phone tools (Android, full edition)** — SMS, calls, contacts, calendar, location and incoming messages of any app as text instead of screenshots; one switch per tool on the phone, verification codes hidden, and every outgoing SMS, call or reply is approved in a chat card first.
+- **Bots that get cheaper and faster over time** — repeated work turns into code the bot writes for itself: a strong model builds and tests a small program, and from then on it runs alone and returns only the results. A routine with a coded pre-check wakes a model only when something is new, and each bot's memory is rewritten in order instead of piling up.
 - **Add-ons** — packages that add capabilities to the server, off until switched on in Settings → Add-ons. The first one: **OpenAI** — bots on GPT models, image generation, speech and transcription (with an API key), and consulting GPT (also with a ChatGPT subscription). Package format: [docs/ADDONS.md](docs/ADDONS.md).
 - Hebrew and English interface, light and dark themes.
 

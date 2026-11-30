@@ -37,9 +37,6 @@ write_files:
       Package: firefox*
       Pin: release o=Ubuntu
       Pin-Priority: -1
-  - path: /etc/opt/chrome/policies/managed/witbox.json
-    content: |
-      {"DefaultBrowserSettingEnabled": false, "PromotionalTabsEnabled": false, "BrowserSignin": 0, "MetricsReportingEnabled": false}
   - path: /usr/local/bin/cb-display
     permissions: "0755"
     content: |

@@ -59,7 +59,7 @@ const sameOrigin = (req) => { const o = req.headers.origin; if (!o) return true;
 async function fullState() {
   return {
     bots: state.bots.map((b) => ({ ...publicBot(b), status: agent.botStatus(b.id), desktop: vm.desktopInfo(b.id) })),
-    routines: state.routines,
+    routines: state.routines.map(({ history, ...r }) => ({ ...r, stats: routines.routineStats({ history }) })),
     settings: state.settings,
     models: [...MODELS, ...addons.models()], efforts: EFFORTS,
     devices: devices.listDevices(),
@@ -130,7 +130,7 @@ async function api(req, res, url) {
   if (p === '/connectors' && M === 'GET') return json(res, 200, { connectors: await agent.connectorStatus(url.searchParams.get('refresh') === '1') });
   if (p === '/settings' && M === 'PATCH') {
     const b = await readJson(req);
-    for (const k of ['autoModels', 'localModels', 'language', 'userName', 'voiceLang', 'voiceRate', 'voiceName', 'mainBotId', 'groups', 'timezone', 'approvalMode', 'askRules', 'allowRules', 'devView']) if (k in b) state.settings[k] = b[k];
+    for (const k of ['autoModels', 'localModels', 'language', 'userName', 'voiceLang', 'voiceRate', 'voiceName', 'mainBotId', 'builderModel', 'groups', 'timezone', 'approvalMode', 'askRules', 'allowRules', 'devView']) if (k in b) state.settings[k] = b[k];
     save(); emit('settings');
     return json(res, 200, state.settings);
   }
@@ -286,7 +286,7 @@ async function api(req, res, url) {
       const f = inside(BRAIN, rel);
       if (M === 'GET') return fs.existsSync(f) ? json(res, 200, { path: rel, text: fs.readFileSync(f, 'utf8') }) : json(res, 404, { error: 'not found' });
       if (M === 'PUT') { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, String((await readJson(req)).text ?? '')); emit('brain', {}); return json(res, 200, { ok: true }); }
-      if (M === 'DELETE') { fs.rmSync(f, { force: true }); emit('brain', {}); return json(res, 200, { ok: true }); }
+      if (M === 'DELETE') { fs.rmSync(f, { force: true }); if (/^Skills\/[^/]+\.md$/.test(rel)) (await import('./skills.mjs')).forgetSkill(path.basename(rel, '.md')); emit('brain', {}); return json(res, 200, { ok: true }); }
     }
     if (p === '/brain/search' && M === 'GET') {
       const q = (url.searchParams.get('q') || '').toLowerCase(); const hits = [];
@@ -296,6 +296,7 @@ async function api(req, res, url) {
     }
   }
   if (p === '/skills' && M === 'GET') return json(res, 200, { skills: agent.listSkills().map((s) => ({ ...s, path: 'Skills/' + s.name + '.md', file: undefined })) });
+  if (p === '/learn/tidy' && M === 'POST') { const b = await readJson(req); const bot = getBot(b.botId); if (bot) learn.consolidate(bot).catch((e) => console.error('tidy', e.message)); return json(res, 200, { ok: !!bot }); }
   if (p === '/learn' && M === 'POST') { const b = await readJson(req); const bot = getBot(b.botId); if (bot) (await import('./learn.mjs')).reflect(bot, { force: true }); return json(res, 200, { ok: !!bot }); }
 
   // ---- approvals / secrets
@@ -303,10 +304,18 @@ async function api(req, res, url) {
   if (seg[0] === 'secrets' && seg[1] && M === 'POST') { const b = await readJson(req); return json(res, 200, { ok: agent.resolveSecret(seg[1], b.cancel ? null : String(b.value ?? '')) }); }
 
   // ---- routines
+  if (p === '/routines/stats' && M === 'GET') { // what every routine costs, per day, so the user can see the bots getting cheaper
+    const dayOf = (t) => new Date(t).toLocaleDateString('sv-SE', { timeZone: state.settings.timezone && state.settings.timezone !== 'auto' ? state.settings.timezone : undefined });
+    return json(res, 200, { routines: state.routines.map((r) => {
+      const days = {};
+      for (const x of r.history || []) { const d = (days[dayOf(x.t)] ||= { runs: 0, skipped: 0, tokens: 0, cost: 0 }); d.runs++; if (x.k === 'skip') d.skipped++; d.tokens += (x.i || 0) + (x.o || 0); d.cost += x.c || 0; }
+      return { id: r.id, name: r.name, botId: r.botId, enabled: r.enabled, trigger: r.trigger, check: r.check || null, ...routines.routineStats(r), days: Object.entries(days).sort().slice(-14).map(([day, v]) => ({ day, ...v, cost: Math.round(v.cost * 1000) / 1000 })) };
+    }) });
+  }
   if (p === '/routines' && M === 'POST') return json(res, 200, routines.createRoutine(await readJson(req)));
   if (seg[0] === 'routines' && seg[1]) {
     const r = state.routines.find((x) => x.id === seg[1]); if (!r) return json(res, 404, { error: 'not found' });
-    if (M === 'PATCH') { const b = await readJson(req); for (const k of ['name', 'prompt', 'enabled', 'model']) if (k in b) r[k] = b[k]; if (b.trigger) r.trigger = { ...r.trigger, ...b.trigger }; save(); emit('routines'); return json(res, 200, r); }
+    if (M === 'PATCH') { const b = await readJson(req); for (const k of ['name', 'prompt', 'enabled', 'model']) if (k in b) r[k] = b[k]; if (b.trigger) r.trigger = { ...r.trigger, ...b.trigger }; if ('check' in b && !b.check) r.check = null; save(); emit('routines'); return json(res, 200, r); }
     if (M === 'DELETE') { routines.deleteRoutine(r.id); return json(res, 200, { ok: true }); }
     if (seg[2] === 'run' && M === 'POST') { routines.runRoutine(r); return json(res, 200, { ok: true }); }
   }
@@ -471,7 +480,7 @@ const prevMask = process.umask(0o177);
 bus.on('event', (e) => { if (e.type === 'share-missing') devices.notify({ botId: '', botName: 'WitBox', title: state.settings.language === 'en' ? 'Restart the shared computer' : 'צריך להפעיל מחדש את המחשב המשותף', body: state.settings.language === 'en' ? 'The folders shared between each bot and its computer start working after one restart: Settings → Computer → Restart.' : 'התיקיות המשותפות בין כל בוט למחשב שלו יתחילו לעבוד אחרי הפעלה מחדש אחת: הגדרות ← מחשב ← הפעלה מחדש.', priority: 'normal', url: '/#/settings/computer' }); });
 server.listen(SOCK, () => { process.umask(prevMask); fs.chmodSync(SOCK, 0o600); console.log('WitBox server on unix:' + SOCK); });
 if (process.env.PORT) http.createServer((q, s) => server.emit('request', q, s)).on('upgrade', (q, s, h) => server.emit('upgrade', q, s, h)).listen(Number(process.env.PORT), '127.0.0.1', () => console.log('dev TCP port ' + process.env.PORT));
-if (!process.env.WITBOX_NO_SCHEDULER) routines.startScheduler(); // WITBOX_NO_SCHEDULER=1: demo / development instance, never runs routines on its own
+if (!process.env.WITBOX_NO_SCHEDULER) { routines.startScheduler(); learn.startDaily(); } // WITBOX_NO_SCHEDULER=1: demo / development instance, never runs routines on its own
 // First run: nobody is allowed in yet — let in the tailnet user who owns this machine (and nobody else).
 if (!state.settings.allowedLogins?.length) vm.run('tailscale', ['status', '--json'], { timeout: 8000 }).then((r) => { try { const j = JSON.parse(r.stdout); const login = j.User?.[j.Self?.UserID]?.LoginName; if (login) { state.settings.allowedLogins = [login]; save(); console.log('access granted to the tailnet owner: ' + login); } else console.log('could not detect the tailnet owner; add it to settings.allowedLogins in data/state.json'); } catch { console.log('tailscale is not running: nobody can connect until it is, then restart witbox'); } });
 process.on('SIGTERM', () => { vm.stopAllDesktops(); process.exit(0); });
