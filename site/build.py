@@ -145,6 +145,11 @@ home = f'''
     'Every bot has its own user and desktop on a virtual Linux computer running on your server: browser, office suite, terminal, files. They all work in parallel while you watch live.',
     [('השתלטות על העכבר והמקלדת להתחברות או CAPTCHA', 'Take over mouse and keyboard for a login or a CAPTCHA'), ('"למד משימה": מדגימים פעם אחת, והבוט שומר סקיל', '"Teach a task": show it once, the bot saves a skill'), ('סיסמאות מוקלדות מהכספת; המודל לא רואה אותן', 'Passwords are typed from the vault; the model never sees them')],
     shot('computer', "A bot's own computer"))}
+  {feature(t('חדש', 'New'), 'שולחן עבודה שעובדים עליו יחד', 'A desktop you work on together',
+    'שולחן העבודה של הבוטים נראה ומתנהג כמו מחשב מודרני: סרגל משימות, תפריט התחל עם כל האפליקציות, מצב בהיר וכהה ומראה זכוכית. הוא בנוי לשניים: הבוט ואתם.',
+    'The bots\' desktop looks and behaves like a modern PC: a taskbar, a start menu with every app, light and dark modes and a glass look. It is built for two: the bot and you.',
+    [('סרגל שיחה בתוך שולחן העבודה, נפתח ונסגר בקליק', 'A chat sidebar inside the desktop, one click to open or close'), ('שליטה משותפת: העכבר והמקלדת שלכם לצד הבוט, בזמן שהוא עובד', 'Shared control: your mouse and keyboard next to the bot while it works'), ('מדברים עם הבוט בקול תוך כדי עבודה', 'Talk to the bot by voice while you work'), ('עברית מובנית: מקלדת, מחוון שפה והקלדה מהטלפון', 'Hebrew built in: keyboard, language indicator and typing from a phone')],
+    shot('desktop', "The bot's desktop in dark mode with the chat sidebar"))}
   {feature('03', 'למידה מתמשכת, כמו Hermes', 'Continuous learning, Hermes-style',
     'אחרי שיחות, לולאת למידה מתייקת במוח משותף את מה שהתגלה עליכם: העדפות, אנשים, פרויקטים ותיקונים. עבודה שחוזרת על עצמה הופכת לסקיל. המערכת משתפרת מאינטראקציה לאינטראקציה.',
     'After conversations, a learning loop files what it found out about you into a shared Brain: preferences, people, projects, corrections. Repeated work becomes a skill. The system improves with every interaction.',

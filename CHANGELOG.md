@@ -2,6 +2,13 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.10.2](https://github.com/avitwil/WitBox/releases/tag/v1.10.2) — 1 December 2026
+
+**A fix for opening programs on the desktop, and new screenshots**
+
+- **Fix:** after a bot's desktop ended uncleanly, the bot's commands that open a graphical program (a browser, for example) failed because they addressed a screen that no longer existed. A bot now always finds its live screen, and leftovers of old screens are cleaned up.
+- The screenshots on the website and on GitHub show the new desktop in dark mode, with the chat sidebar and shared control.
+
 ## [1.10.1](https://github.com/avitwil/WitBox/releases/tag/v1.10.1) — 1 December 2026
 
 **Fast typing and a mouse pointer on phones**

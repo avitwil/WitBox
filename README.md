@@ -55,6 +55,22 @@ in parallel. You can watch any desktop live, **take over** the mouse and keyboar
 
 ![A bot's own computer, live](docs/screenshots/en/computer.jpg)
 
+### A desktop you work on together
+The bots' desktop looks and behaves like a modern PC, and it is built for two — the bot and you.
+
+- **Taskbar and start menu** — pinned apps and open windows at the bottom, a start button with every installed app and
+  type-to-search, sharp at 1920×1200.
+- **Light and dark** — a moon button switches the mode; in dark mode the WitBox logo is the wallpaper. Taskbar and
+  window frames have a translucent glass look.
+- **A chat sidebar inside the desktop** — an orange tab on the right edge opens the conversation with the bot, in the
+  same design as the app. Open windows shrink beside it.
+- **Shared control** — your mouse and keyboard work on the desktop while the bot keeps working; write to it from the
+  sidebar or talk to it by voice. *Take over* still pauses the bot until you hand control back.
+- **Hebrew built in** — English and Hebrew keyboard (Alt+Shift), a language indicator, and Hebrew typed on your own
+  device arrives as written, on phones too.
+
+![The bot's desktop in dark mode, with the chat sidebar](docs/screenshots/en/desktop.jpg)
+
 ### Continuous learning — the Brain
 WitBox learns you the way Hermes Agent does: after conversations, a learning loop files what it found out —
 your preferences, people, projects, corrections — into a shared **Brain**, and turns repeated work into reusable

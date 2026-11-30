@@ -1,6 +1,11 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.10.2', date='2026-12-01', he_title='תיקון לפתיחת תוכנות על שולחן העבודה, וצילומי מסך חדשים', en_title='A fix for opening programs on the desktop, and new screenshots',
+         he=['<b>תיקון:</b> אחרי ששולחן עבודה של בוט נסגר בצורה לא נקייה, פקודות של הבוט שפותחות תוכנה גרפית (למשל דפדפן) נכשלו כי פנו למסך שכבר לא קיים. עכשיו הבוט תמיד מוצא את המסך הפעיל שלו, ושאריות של מסכים ישנים מנוקות.',
+             'צילומי המסך באתר וב-GitHub מציגים את שולחן העבודה החדש במצב כהה, עם סרגל השיחה ושליטה משותפת.'],
+         en=['<b>Fix:</b> after a bot\'s desktop ended uncleanly, the bot\'s commands that open a graphical program (a browser, for example) failed because they addressed a screen that no longer existed. A bot now always finds its live screen, and leftovers of old screens are cleaned up.',
+             'The screenshots on the website and on GitHub show the new desktop in dark mode, with the chat sidebar and shared control.']),
     dict(v='1.10.1', date='2026-12-01', he_title='הקלדה מהירה ומצביע עכבר בטלפון', en_title='Fast typing and a mouse pointer on phones',
          he=['<b>ההשהיה בהקלדה תוקנה:</b> כל טקסט בעברית (וכל הדבקה של בוט) חיכה חמש שניות בלי סיבה. עכשיו זה לוקח כעשירית שנייה.',
              '<b>הקלדה חיה בטלפון:</b> מה שכותבים בשדה "הקלד כאן" מופיע על שולחן העבודה תוך כדי כתיבה, כולל מחיקות, בלי ללחוץ Enter.',

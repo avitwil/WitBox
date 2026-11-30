@@ -9,6 +9,23 @@ FAIL=""
 IN="${WITBOX_DESKTOP_IN:-/usr/share/witbox/desktop.in}"
 if [ -z "${WITBOX_SETUP_FORCE:-}" ] && [ -n "${WITBOX_SETUP_VERSION:-}" ] && [ "$(cat "$M" 2>/dev/null)" = "$WITBOX_SETUP_VERSION" ]; then echo setup-current; exit 0; fi
 
+# ---- which screen is mine? -----------------------------------------------------------------------------------------
+# Commands a bot runs (pc_shell) find their desktop through cb-display. It used to take the first X socket owned by the
+# user, which after a session ended uncleanly was a dead leftover — GUI programs then failed with "cannot open display".
+# Now: the display of the user's running X server; leftovers of sessions that no longer exist are removed.
+cat > /usr/local/bin/cb-display <<'CBD'
+#!/bin/sh
+# prints the X display of the calling user's desktop session (empty if none)
+d="$(pgrep -u "$(id -u)" -a -x Xorg 2>/dev/null | sed -n 's/^[0-9]* [^ ]* \(:[0-9][0-9]*\)\( .*\)\{0,1\}$/\1/p' | tail -n 1)"
+[ -n "$d" ] && { echo "$d"; exit 0; }
+for s in /tmp/.X11-unix/X*; do [ -O "$s" ] && { echo ":${s#/tmp/.X11-unix/X}"; exit 0; }; done
+CBD
+chmod 755 /usr/local/bin/cb-display
+for s in /tmp/.X11-unix/X*; do
+  [ -S "$s" ] || continue; n="${s#/tmp/.X11-unix/X}"
+  pgrep -a -x Xorg 2>/dev/null | grep -q " :$n\( \|$\)" || pgrep -a -x Xvfb 2>/dev/null | grep -q " :$n\( \|$\)" || rm -f "$s" "/tmp/.X$n-lock"
+done
+
 # ---- Google Chrome that just works for every bot user -------------------------------------------------------------
 if [ -x /opt/google/chrome/chrome ]; then
   # Sandbox. Ubuntu 24.04 blocks unprivileged user namespaces (kernel.apparmor_restrict_unprivileged_userns=1) unless an
