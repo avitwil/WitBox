@@ -9,6 +9,7 @@ Every version, newest first. All versions can be downloaded from [GitHub Release
 - **Higher resolution:** the bots' desktop is drawn at 1920×1200 at 150% scale, so it is sharp on your screen. The bot keeps working from a scaled-down picture of the same size as before, so it costs it nothing more.
 - **Dark mode:** a moon button in the taskbar switches between light and dark. In dark mode the WitBox logo is the wallpaper, and the chat sidebar goes dark too.
 - **A glass look:** the taskbar and the window frames are translucent and the wallpaper shows through them.
+- **The chat sidebar in the design of the app:** the same colours, bubbles and composer as the WitBox interface, light and dark, with a clean rounded tab.
 
 ## [1.9.1](https://github.com/avitwil/WitBox/releases/tag/v1.9.1) — 1 December 2026
 
