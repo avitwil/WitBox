@@ -403,3 +403,7 @@ a.dcard:hover,button.dcard:hover{border-color:var(--line2);background:var(--bg3)
 .trow:first-child{border-top:0;padding-top:2px}
 .trow:last-child{padding-bottom:2px}
 .trow>.grow{flex:1;min-width:0}
+
+/* add-ons */
+.acode{font-size:26px;font-weight:700;letter-spacing:2px;text-align:center;padding:12px;margin-top:8px;border-radius:12px;background:var(--bg3);user-select:all}
+.adv{padding:4px 0 8px} .adv summary{cursor:pointer;color:var(--tx2);font-size:13.5px;padding:8px 0} .adv .srow{padding:8px 0;min-height:44px}

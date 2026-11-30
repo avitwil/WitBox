@@ -293,7 +293,7 @@ export function settingsPage(arg) {
   });
   const saveS = async (p) => { Object.assign(S.settings, p); await patch('/settings', p); };
   const autoBox = h('div');
-  const drawAuto = () => autoBox.replaceChildren(...modelOptions().map(([id, label]) => h('div', { class: 'row', style: { padding: '7px 0' } }, h('div', { class: 'grow' }, label), sw((S.settings.autoModels || []).includes(id), async (v) => { const set = new Set(S.settings.autoModels || []); v ? set.add(id) : set.delete(id); await saveS({ autoModels: [...set] }); }))));
+  const drawAuto = () => autoBox.replaceChildren(...modelOptions().filter(([id]) => !id.startsWith('addon:')).map(([id, label]) => h('div', { class: 'row', style: { padding: '7px 0' } }, h('div', { class: 'grow' }, label), sw((S.settings.autoModels || []).includes(id), async (v) => { const set = new Set(S.settings.autoModels || []); v ? set.add(id) : set.delete(id); await saveS({ autoModels: [...set] }); }))));
   drawAuto();
   const localBox = h('div');
   const drawLocal = () => localBox.replaceChildren(...(S.settings.localModels || []).map((l) => h('div', { class: 'row', style: { padding: '6px 0' } }, h('div', { class: 'grow' }, h('b', {}, '⌂ ' + l.name), h('div', { class: 'tiny', dir: 'ltr', style: { textAlign: 'start' } }, l.baseUrl + ' · ' + l.model)), ibtn('trash', '', async () => { await saveS({ localModels: S.settings.localModels.filter((x) => x.id !== l.id), autoModels: (S.settings.autoModels || []).filter((x) => x !== 'local:' + l.id) }); drawLocal(); drawAuto(); }))),
@@ -307,7 +307,7 @@ export function settingsPage(arg) {
   loadConn();
   const vm = S.vm || {};
   const cat = arg || (matchMedia('(min-width: 821px)').matches ? 'general' : '');
-  const CATS = [['general', 'gear', T('כללי', 'General')], ['computer', 'monitor', T('מחשב', 'Computer')], ['permissions', 'shield', T('הרשאות', 'Permissions')], ['vault', 'vault', T('כספת', 'Vault')], ['models', 'spark', T('מודלים', 'Models')], ['connectors', 'cloud', T('קונקטורים', 'Connectors')], ['usage', 'usage', T('שימוש', 'Usage')], ['updates', 'dl', T('עדכונים', 'Updates')]];
+  const CATS = [['general', 'gear', T('כללי', 'General')], ['computer', 'monitor', T('מחשב', 'Computer')], ['permissions', 'shield', T('הרשאות', 'Permissions')], ['vault', 'vault', T('כספת', 'Vault')], ['models', 'spark', T('מודלים', 'Models')], ['connectors', 'cloud', T('קונקטורים', 'Connectors')], ['addons', 'grid', T('תוספות', 'Add-ons')], ['usage', 'usage', T('שימוש', 'Usage')], ['updates', 'dl', T('עדכונים', 'Updates')]];
   const row = (title, sub, ctl) => h('div', { class: 'srow' }, h('div', { class: 'grow' }, h('div', {}, title), sub ? h('div', { class: 'tiny' }, sub) : null), ctl);
   const group = (title, ...rows) => [h('h4', { class: 'sgt' }, title), h('div', { class: 'sgroup' }, rows)];
   const pref = (k, d) => localStorage[k] ?? d;
@@ -362,6 +362,49 @@ export function settingsPage(arg) {
     models: () => content.replaceChildren(h('h2', {}, T('מודלים', 'Models')),
       ...group(T('מודלים מותרים במצב אוטומטי', 'Models allowed in auto mode'), h('div', { class: 'srow plain' }, h('div', { class: 'grow' }, h('div', { class: 'tiny', style: { marginBottom: '4px' } }, T('בוט במצב אוטומטי יבחר רק מתוך המודלים שמסומנים כאן — הזול ביותר שמספיק למשימה.', 'Auto-mode bots only pick from the models enabled here — the cheapest that fits the task.')), autoBox))),
       ...group(T('מודלים מקומיים', 'Local models'), h('div', { class: 'srow plain' }, h('div', { class: 'grow' }, h('div', { class: 'tiny', style: { marginBottom: '4px' } }, T('חיבור מודל שרץ מקומית (Ollama, LM Studio, llama.cpp…) עם API תואם Anthropic.', 'Connect a locally running model with an Anthropic-compatible API.')), localBox)))),
+    addons: () => {
+      // Add-on packages: each one describes its own settings (fields), status lines and actions; this screen only draws them.
+      const L = (o, k) => T(o[k], o[k + 'En'] || o[k]) || '';
+      const send = async (id, body) => (await patch('/addons/' + id, body)).addons;
+      const result = (r) => {
+        if (!r || (!r.text && !r.url && !r.code)) return;
+        const close = modal(h('div', { class: 'sheet', style: { width: 'min(460px,100%)' } }, h('div', { class: 'body' }, r.title ? h('h3', { style: { marginTop: 0 } }, r.title) : null, h('p', { dir: 'auto', style: { whiteSpace: 'pre-wrap', margin: '6px 0' } }, r.text || ''),
+          r.url ? h('p', {}, h('a', { href: r.url, target: '_blank', dir: 'ltr' }, r.url)) : null, r.code ? h('div', { class: 'acode', dir: 'ltr' }, r.code) : null),
+          h('div', { class: 'foot' }, h('button', { class: 'btn primary', onclick: () => { close(); load(); } }, T('סגירה', 'Close')))));
+      };
+      const control = (a, f) => {
+        if (f.type === 'toggle') return sw(!!f.value, (v) => send(a.id, { settings: { [f.key]: v } }));
+        if (f.type === 'select') return sel((f.options || []).map(([k, he, en]) => [k, T(he, en || he)]), f.value, (v) => send(a.id, { settings: { [f.key]: v } }));
+        if (f.type === 'secret') return h('span', { class: 'row' }, h('input', { class: 'in', type: 'password', autocomplete: 'off', dir: 'ltr', style: { width: '170px' }, placeholder: f.set ? '••••••••' : T('הדבקה כאן', 'Paste here'), onchange: async (e) => { if (e.target.value.trim()) { render(await send(a.id, { secrets: { [f.key]: e.target.value } })); toast(T('נשמר', 'Saved')); } } }),
+          f.set ? ibtn('trash', T('מחיקת המפתח', 'Delete the key'), async () => { if (await confirmDlg(T('למחוק את המפתח מהשרת?', 'Delete the key from the server?'), T('מחיקה', 'Delete'), true)) render(await send(a.id, { secrets: { [f.key]: '' } })); }) : null);
+        return h('input', { class: 'in', dir: 'ltr', style: { width: '210px' }, value: f.value ?? '', onchange: (e) => send(a.id, { settings: { [f.key]: e.target.value } }) });
+      };
+      const fieldRow = (a, f) => {
+        const need = f.needs && !a.fields.find((x) => x.key === f.needs)?.set ? a.fields.find((x) => x.key === f.needs) : null;
+        return row(h('span', {}, L(f, 'label'), f.type === 'secret' ? h('span', { class: 'pill ' + (f.set ? 'ok' : 'warn'), style: { marginInlineStart: '8px' } }, f.set ? T('מוגדר', 'set') : T('לא מוגדר', 'not set')) : null, need ? h('span', { class: 'pill warn', style: { marginInlineStart: '8px' } }, T('דורש ', 'needs ') + L(need, 'label')) : null), L(f, 'hint') || null, control(a, f));
+      };
+      const card = (a) => {
+        const head = h('div', { class: 'sgroup' }, row(h('b', {}, L(a, 'name'), a.version ? h('span', { class: 'tiny', style: { marginInlineStart: '8px', fontWeight: 400 } }, a.version) : null), L(a, 'description'), sw(a.enabled, async (v) => render(await send(a.id, { enabled: v })))));
+        if (!a.enabled) return [head];
+        const out = [head];
+        if (a.status?.lines?.length) out.push(h('div', { class: 'sgroup' }, a.status.lines.map((l) => row(l.label, null, h('span', { class: 'pill ' + (l.ok ? 'ok' : 'warn') }, l.text))),
+          a.actions.length ? h('div', { class: 'srow', style: { flexWrap: 'wrap', gap: '8px' } }, a.actions.map((x) => h('button', { class: 'btn sm', onclick: async (e) => { e.target.disabled = true; try { result(await post(`/addons/${a.id}/action/${x.name}`)); } catch (err) { toast(String(err.message)); } e.target.disabled = false; } }, L(x, 'label')))) : null));
+        const groups = [...new Set(a.fields.map((f) => f.group || ''))];
+        for (const g of groups) {
+          const fs = a.fields.filter((f) => (f.group || '') === g), main = fs.filter((f) => !f.advanced), adv = fs.filter((f) => f.advanced);
+          const meta = (a.groups || []).find((x) => x.id === g);
+          out.push(h('h4', { class: 'sgt' }, meta ? L(meta, 'title') : L(a, 'name')), h('div', { class: 'sgroup' }, main.map((f) => fieldRow(a, f)),
+            adv.length ? h('details', { class: 'adv' }, h('summary', {}, T('מתקדם', 'Advanced')), adv.map((f) => fieldRow(a, f))) : null));
+        }
+        return out;
+      };
+      const render = (list) => content.replaceChildren(h('h2', {}, T('תוספות', 'Add-ons')),
+        h('p', { class: 'tiny', style: { margin: '-6px 4px 14px' } }, T('חבילות שמוסיפות יכולות לשרת ולבוטים. כל חבילה כבויה עד שמפעילים אותה, והמפתחות שלה נשמרים מוצפנים בשרת בלבד.', 'Packages that add capabilities to the server and the bots. Each one is off until you switch it on, and its keys are stored encrypted on the server only.')),
+        ...(list.length ? list.flatMap(card) : [h('div', { class: 'muted' }, T('אין חבילות מותקנות.', 'No packages installed.'))]));
+      const load = () => api('/addons').then((r) => render(r.addons)).catch((e) => content.replaceChildren(String(e.message)));
+      if (!content.querySelector('.sgroup')) content.replaceChildren(h('h2', {}, T('תוספות', 'Add-ons')));
+      load();
+    },
     connectors: () => content.replaceChildren(h('h2', {}, T('קונקטורים', 'Connectors')), connBox),
     usage: () => content.replaceChildren(h('h2', {}, T('שימוש', 'Usage')), usageBox, h('p', { class: 'tiny' }, T('הכול רץ על מנוי ה-Claude שלך; אין חיוב נפרד ב-WitBox.', 'Everything runs on your Claude subscription; WitBox has no separate billing.'))),
     updates: () => {

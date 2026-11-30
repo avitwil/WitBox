@@ -5,12 +5,13 @@ import path from 'node:path';
 import { z } from 'zod';
 import { query, tool, createSdkMcpServer } from '@anthropic-ai/claude-agent-sdk';
 import os from 'node:os';
-import { state, save, emit, uid, botDir, shareDir, realOf, botFile, getBot, addMessage, updateMessage, messages, MODELS, SHARED_DIR, SKILLS_DIR, BRAIN, memFile, journal, DATA, inside, tz } from './store.mjs';
+import { state, save, emit, uid, createBot, botDir, shareDir, realOf, botFile, getBot, addMessage, updateMessage, messages, MODELS, SHARED_DIR, SKILLS_DIR, BRAIN, memFile, journal, DATA, inside, tz } from './store.mjs';
 import * as vm from './vm.mjs';
 import * as dash from './dashboard.mjs';
 import * as vault from './vault.mjs';
 import { notify, listDevices, deviceRequest } from './devices.mjs';
 import { learn, describe, connectorOf, prettyConnector } from './describe.mjs';
+import * as addons from './addons.mjs';
 
 const running = new Map();   // botId -> {abort, msg}
 const chains = new Map();    // botId -> Promise (turn queue)
@@ -44,9 +45,9 @@ function systemPrompt(bot, ctx) {
   const s = state.settings;
   const mainBot = state.bots.find((b) => b.id === s.mainBotId);
   const team = mainBot?.id === bot.id
-    ? `\n# You are the main bot\nYou are ${s.userName || 'the user'}'s MAIN bot — the lead of the bot team and the one they talk to most. Handle everyday requests yourself; when a request belongs to a teammate's speciality, delegate it with mcp__bot__message_bot and relay the result briefly. Teammates may message you with reports ("message from <bot>"): tell the user what matters in a short message of your own, and skip what does not need their attention.\n`
+    ? `\n# You are the main bot\nYou are ${s.userName || 'the user'}'s MAIN bot — the lead of the bot team and the one they talk to most. Handle everyday requests yourself; when a request belongs to a teammate's speciality, delegate it with mcp__bot__message_bot and relay the result briefly. You manage the team: when the user asks for a new bot, create it yourself with mcp__bot__team (op create) — write its profile from what the user said and what the Brain knows, then tell the user in one or two lines what you created. Never answer that bots can only be created in the app. You can also update a teammate's profile with op update. Deleting a bot is done by the user in the app. Teammates may message you with reports ("message from <bot>"): tell the user what matters in a short message of your own, and skip what does not need their attention.\n`
     : mainBot ? `\n# Team\nThe team's main bot is ${mainBot.name}; the user follows that chat most closely. When you find something the user should know while working unattended (a routine), alert with mcp__bot__notify and, when it needs follow-up or context, also report it to ${mainBot.name} with mcp__bot__message_bot.\n` : '';
-  return `You are ${bot.name}${bot.title ? ', ' + bot.title : ''} — one of ${s.userName || 'the user'}'s personal bots in WitBox, a self-hosted team of AI agents. You are powered by Claude.
+  return `You are ${bot.name}${bot.title ? ', ' + bot.title : ''} — one of ${s.userName || 'the user'}'s personal bots in WitBox, a self-hosted team of AI agents. You are powered by ${ctx.engineName || 'Claude'}.
 
 # Your profile
 ${bot.description ? 'About you: ' + bot.description + '\n' : ''}${bot.instructions ? 'Your role and instructions:\n' + bot.instructions + '\n' : ''}${bot.tasks ? 'Your standing tasks:\n' + bot.tasks + '\n' : ''}${bot.interests?.length ? 'Your areas of interest: ' + bot.interests.join(', ') + '\n' : ''}${bot.rules ? 'Rules from the user (always obey):\n' + bot.rules + '\n' : ''}
@@ -105,7 +106,7 @@ ${skills.length ? 'Available skills:\n' + skills.map((k) => `- ${k.name} — ${k
 - Routines: you can schedule your own recurring work with mcp__bot__routine (e.g. every weekday at 08:00, every 10 minutes, or on new email).
 ${others ? '\n# Teammates\nOther bots you can consult or delegate to with mcp__bot__message_bot:\n' + others + '\n' : ''}
 ${(s.askRules || []).length || (s.allowRules || []).length ? `\n# The user's approval rules (apply to every bot)\n${(s.askRules || []).length ? 'ALWAYS stop and get approval with mcp__bot__ask_approval BEFORE any action matching one of these, even if you are otherwise allowed to do it:\n' + s.askRules.map((r) => '- ' + r).join('\n') + '\n' : ''}${(s.allowRules || []).length ? 'You may proceed WITHOUT asking when an action matches one of these (your tool permissions still apply):\n' + s.allowRules.map((r) => '- ' + r).join('\n') + '\n' : ''}` : ''}
-# Vault
+${addons.promptSections(bot)}# Vault
 The user keeps logins and contact details in a vault. mcp__bot__vault_list shows what exists (never passwords). To sign in on your desktop: click the field, then mcp__bot__vault_fill types the username or the password straight into it — you never see the password. Never ask the user to paste a password in chat.
 ${team}# Local devices
 The user may let you control the device they are currently using (Windows/Linux PC or Android) through the WitBox app: mcp__bot__list_devices then mcp__bot__device_control. Each device decides locally (always / ask / never) whether you are allowed. Only use it when the user asks for something on that device.
@@ -492,6 +493,44 @@ function botTools(turn) {
         if (r.image) return { content: [{ type: 'image', data: r.image, mimeType: 'image/jpeg' }, { type: 'text', text: `screenshot ${r.width}x${r.height}` }] };
         return txt(JSON.stringify(r));
       })),
+    // the main bot manages the team: it creates bots and edits their profiles on the user's request
+    ...(state.settings.mainBotId === bot.id ? [tool('team', 'Manage the bot team (only the main bot has this). op: list (every bot with its id and profile) | create (a new bot; give name and as much of the profile as you can) | update (change the profile of an existing bot: give bot_name and ONLY the fields the user asked to change; leave every other field out). Profile fields: name (short, 1-2 words), title (job title, 2-5 words), description (one sentence), instructions (the bot\'s role, how it should work, limits, tone; 4-12 lines), tasks (standing responsibilities, lines starting with "- "), interests (3-8 short topics), emoji (one emoji), proactive (true = it may start work on its own). Write the profile in the user\'s language. Every new bot gets its own computer (Linux user and desktop on the shared PC), its own workspace and memory, and the default permissions (it asks before using devices, the vault and before writing through connectors); permissions and connectors are changed by the user in the app. Recurring work is not part of the profile: after creating the bot, ask it with message_bot to create its own routine. Creating runs at once; updating another bot asks the user first.',
+      { op: z.enum(['list', 'create', 'update']), bot_name: z.string().optional().describe('update: the current name of the bot to change'), name: z.string().optional(), title: z.string().optional(), description: z.string().optional(), instructions: z.string().optional(), tasks: z.string().optional(), interests: z.array(z.string()).optional(), emoji: z.string().optional(), proactive: z.boolean().optional() },
+      safe(async ({ op, bot_name, ...f }) => {
+        const en = state.settings.language === 'en';
+        const cut = (v, n) => String(v ?? '').trim().slice(0, n);
+        const clean = {};
+        for (const [k, n] of [['name', 40], ['title', 80], ['description', 400], ['instructions', 8000], ['tasks', 4000], ['emoji', 8]]) if (typeof f[k] === 'string') clean[k] = cut(f[k], n);
+        if (Array.isArray(f.interests)) clean.interests = f.interests.map((x) => cut(x, 40)).filter(Boolean).slice(0, 12);
+        if (typeof f.proactive === 'boolean') clean.proactive = f.proactive;
+        const view = (b) => ({ id: b.id, name: b.name, title: b.title, description: b.description, instructions: b.instructions, tasks: b.tasks, interests: b.interests, proactive: !!b.proactive, main: state.settings.mainBotId === b.id, hidden: !!b.hidden });
+        if (op === 'list') return txt(JSON.stringify(state.bots.map(view), null, 1));
+        if (op === 'create') {
+          if (!clean.name) return errOut('name is required');
+          if (state.bots.some((b) => b.name.toLowerCase() === clean.name.toLowerCase())) return errOut(`a bot named "${clean.name}" already exists; choose another name or use op update`);
+          if (state.bots.length >= 40) return errOut('the team is full (40 bots)');
+          if (strictMode() && (await askUser(turn, { title: (en ? 'Create a new bot: ' : 'יצירת בוט חדש: ') + clean.name, detail: [clean.title, clean.description].filter(Boolean).join(' · ') })) === 'deny') return errOut('The user did not approve this.');
+          const nb = createBot(clean);
+          journal(`${bot.name} created the bot "${nb.name}"${nb.title ? ' (' + nb.title + ')' : ''}`);
+          return txt(`Created the bot "${nb.name}" (id ${nb.id}). It is in the user's bot list now and you can reach it with message_bot. Its desktop starts the first time it is needed.`);
+        }
+        const q = cut(bot_name, 80).toLowerCase();
+        if (!q) return errOut('bot_name is required');
+        const target = state.bots.find((b) => b.name.toLowerCase() === q) || state.bots.find((b) => b.name.toLowerCase().includes(q));
+        if (!target) return errOut('no such bot');
+        if (!Object.keys(clean).length) return errOut('nothing to change');
+        if ('name' in clean && !clean.name) return errOut('name cannot be empty');
+        if (clean.name && state.bots.some((b) => b.id !== target.id && b.name.toLowerCase() === clean.name.toLowerCase())) return errOut(`a bot named "${clean.name}" already exists`);
+        const LBL = en ? { name: 'Name', title: 'Title', description: 'Description', instructions: 'Instructions', tasks: 'Tasks', interests: 'Interests', emoji: 'Emoji', proactive: 'Works on its own' } : { name: 'שם', title: 'תפקיד', description: 'תיאור', instructions: 'הוראות', tasks: 'משימות', interests: 'תחומי עניין', emoji: 'אימוג׳י', proactive: 'יוזם בעצמו' };
+        const show = (v) => { const t = Array.isArray(v) ? v.join(', ') : typeof v === 'boolean' ? (v ? (en ? 'yes' : 'כן') : (en ? 'no' : 'לא')) : String(v); return t.length > 160 ? t.slice(0, 160) + '…' : t; };
+        if (target.id !== bot.id && (await askUser(turn, { title: (en ? 'Change the bot: ' : 'שינוי הבוט: ') + target.name, items: Object.entries(clean).map(([k, v]) => `${LBL[k]}: ${show(v)}`) })) === 'deny') return errOut('The user did not approve this.');
+        Object.assign(target, clean);
+        save(); emit('bots');
+        journal(`${bot.name} updated the bot "${target.name}" (${Object.keys(clean).join(', ')})`);
+        return txt(`Updated "${target.name}": ${Object.keys(clean).join(', ')}.`);
+      }))] : []),
+    // tools of the add-on packages that are switched on (Settings → Add-ons)
+    ...addons.tools(turn, { tool, z, txt, errOut, safe, uid, botDir: botDir(bot.id), botFile: (rel) => botFile(bot.id, rel), pushBlock: (b) => pushBlock(turn, b), setStatus: (st) => setStatus(turn, st), askUser: (ask) => askUser(turn, ask) }),
   ];
 }
 
@@ -522,6 +561,8 @@ export function resolveLocal(modelId) {
   return state.settings.localModels.find((l) => 'local:' + l.id === modelId) || null;
 }
 function providerEnv(modelId) {
+  const ad = addons.provider(modelId); // a model that an add-on provides: { model, env, provider, engineName, dropTools }
+  if (ad) return ad;
   const lm = resolveLocal(modelId);
   if (!lm) return { model: modelId, env: {}, provider: 'claude' };
   return { model: lm.model, provider: 'local:' + lm.id, env: { ANTHROPIC_BASE_URL: lm.baseUrl.replace(/\/+$/, ''), ANTHROPIC_AUTH_TOKEN: lm.apiKey || 'local', ANTHROPIC_API_KEY: '', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_TELEMETRY: '1' } };
@@ -588,11 +629,11 @@ const sessionFresh = (bot, provider) => !bot.sessionId || bot.sessionProvider !=
 
 function buildOpts(bot, turn, ctx, prov, effort, abort, isolated) {
   const server = createSdkMcpServer({ name: 'bot', version: '1.0.0', tools: botTools(turn) });
-  const tools = ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'TodoWrite', 'ToolSearch'];
+  const tools = ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'TodoWrite', 'ToolSearch'].filter((t) => !prov.dropTools?.includes(t));
   return {
     model: prov.model, effort, cwd: botDir(bot.id), additionalDirectories: [SHARED_DIR, shareDir(bot.id)],
     env: { ...process.env, ...prov.env, MCP_TOOL_TIMEOUT: '1800000', ENABLE_TOOL_SEARCH: 'false' },
-    systemPrompt: { type: 'custom', prompt: systemPrompt(bot, ctx), snapshot: false },
+    systemPrompt: { type: 'custom', prompt: systemPrompt(bot, { ...ctx, engineName: prov.engineName }), snapshot: false },
     tools, mcpServers: { bot: server }, settingSources: [], permissionMode: 'default', canUseTool: canUseToolFor(turn),
     includePartialMessages: true, abortController: abort, maxTurns: 200, persistSession: !isolated,
     ...(prov.provider !== 'claude' ? { strictMcpConfig: true } : {}),

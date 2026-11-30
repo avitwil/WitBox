@@ -14,6 +14,9 @@ import * as devices from './devices.mjs';
 import * as vault from './vault.mjs';
 import * as learn from './learn.mjs';
 import * as dash from './dashboard.mjs';
+import * as addons from './addons.mjs';
+
+await addons.loadAddons();
 
 const VERSION = (() => { try { return fs.readFileSync(path.join(ROOT, 'VERSION'), 'utf8').trim(); } catch { return 'dev'; } })();
 const WEB = path.join(ROOT, 'web');
@@ -58,7 +61,7 @@ async function fullState() {
     bots: state.bots.map((b) => ({ ...publicBot(b), status: agent.botStatus(b.id), desktop: vm.desktopInfo(b.id) })),
     routines: state.routines,
     settings: state.settings,
-    models: MODELS, efforts: EFFORTS,
+    models: [...MODELS, ...addons.models()], efforts: EFFORTS,
     devices: devices.listDevices(),
     inbox: state.inbox.slice(0, 50),
     dashboard: dash.publicState(),
@@ -95,14 +98,19 @@ async function api(req, res, url) {
   if (p === '/tts' && M === 'POST') { // local neural Hebrew voice for voice chat (tts/server.py)
     const b = await readJson(req); const text = String(b.text || '').slice(0, 1200);
     if (!text.trim()) return json(res, 400, { error: 'empty' });
+    const av = addons.voice(); // an add-on that took over speech for voice chat; on failure the local voice answers
+    if (av?.tts) try { const a = await av.tts(text); res.writeHead(200, { 'content-type': a.type, 'content-length': a.buf.length, 'cache-control': 'no-store' }); return res.end(a.buf); } catch (e) { console.error('add-on tts', e.message); }
     try { const wav = await ttsRequest({ text, rate: Number(b.rate) || 1 }); res.writeHead(200, { 'content-type': 'audio/wav', 'content-length': wav.length, 'cache-control': 'no-store' }); return res.end(wav); }
     catch (e) { return json(res, 503, { error: 'tts unavailable: ' + e.message }); }
   }
   if (p === '/stt' && M === 'POST') { // server-side speech-to-text (whisper.cpp) for clients without a speech API
+    const audio = await readBody(req, 30 * 1024 * 1024);
+    const av = addons.voice();
+    if (av?.stt) try { return json(res, 200, { text: await av.stt(audio, (url.searchParams.get('lang') || 'he').slice(0, 2)) }); } catch (e) { console.error('add-on stt', e.message); }
     const mdir = path.join(DATA, 'models'); let model = null; try { const f = fs.readdirSync(mdir).filter((x) => /^ggml-.*\.bin$/.test(x)).sort()[0]; if (f) model = path.join(mdir, f); } catch {}
     if (!model) return json(res, 200, { error: 'speech model not installed' });
     const id = uid(8), src = path.join(os.tmpdir(), `cb-stt-${id}.bin`), wav = path.join(os.tmpdir(), `cb-stt-${id}.wav`);
-    fs.writeFileSync(src, await readBody(req, 30 * 1024 * 1024));
+    fs.writeFileSync(src, audio);
     try {
       const f = await vm.run('ffmpeg', ['-y', '-loglevel', 'error', '-i', src, '-ar', '16000', '-ac', '1', wav], { timeout: 30000 });
       if (f.code !== 0) return json(res, 200, { error: 'audio decode failed' });
@@ -110,6 +118,14 @@ async function api(req, res, url) {
       const w = await vm.run('whisper-cli', ['-m', model, '-l', lang, '-nt', '-np', '-t', String(Math.max(2, Math.min(8, os.cpus().length))), '-f', wav], { timeout: 120000 });
       return json(res, 200, { text: (w.stdout || '').replace(/\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim() });
     } finally { fs.rmSync(src, { force: true }); fs.rmSync(wav, { force: true }); }
+  }
+  // ---- add-on packages (Settings → Add-ons)
+  if (p === '/addons' && M === 'GET') return json(res, 200, { addons: await addons.publicList() });
+  if (seg[0] === 'addons' && seg[1]) {
+    try {
+      if (!seg[2] && M === 'PATCH') { await addons.update(seg[1], await readJson(req)); return json(res, 200, { addons: await addons.publicList() }); }
+      if (seg[2] === 'action' && seg[3] && M === 'POST') return json(res, 200, (await addons.action(seg[1], seg[3], await readJson(req))) || {});
+    } catch (e) { return json(res, 400, { error: String(e.message || e) }); }
   }
   if (p === '/connectors' && M === 'GET') return json(res, 200, { connectors: await agent.connectorStatus(url.searchParams.get('refresh') === '1') });
   if (p === '/settings' && M === 'PATCH') {

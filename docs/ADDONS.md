@@ -1,0 +1,85 @@
+# WitBox add-on packages
+
+An add-on is a folder with one file, `addon.mjs`, that plugs a capability into the server without changing its core.
+
+| Where | For |
+|---|---|
+| `<install>/addons/<id>/addon.mjs` | packages that ship with WitBox |
+| `<data>/addons/<id>/addon.mjs` | packages the owner of the server added |
+
+Every package is **off** until it is switched on in **Settings → Add-ons**. An add-on runs inside the server process with
+the server's rights, so install only packages you trust. The server loads add-ons at start-up; restart it after adding one.
+
+## The contract
+
+`addon.mjs` default-exports an object. Only `id` and `name` are required.
+
+```js
+export default {
+  id: 'example',                 // a-z, 0-9, "-" (2–32 chars); also the folder of its data
+  version: '1.0.0',
+  name: 'דוגמה', nameEn: 'Example',
+  description: '…', descriptionEn: '…',
+
+  // Settings shown on the Add-ons screen. type: secret | text | toggle | select.
+  groups: [{ id: 'conn', title: 'חיבור', titleEn: 'Connection' }],
+  fields: [
+    { key: 'apiKey', type: 'secret', group: 'conn', label: 'מפתח', labelEn: 'Key', hint: '…', hintEn: '…' },
+    { key: 'feature', type: 'toggle', default: true, needs: 'apiKey', label: '…' },
+    { key: 'mode', type: 'select', default: 'a', options: [['a', 'א', 'A'], ['b', 'ב', 'B']], label: '…' },
+    { key: 'model', type: 'text', default: 'x', advanced: true, label: '…' },
+  ],
+
+  async init(ctx) {},                      // once, at server start
+  async changed(ctx, patch) {},            // after the user changed something
+  async status(ctx) { return { lines: [{ ok: true, label: 'Connection', text: 'connected' }] }; },
+  actions: [{ name: 'test', label: 'בדיקה', labelEn: 'Test', run: async (ctx) => ({ title: '…', text: '…' /* url, code */ }) }],
+
+  // What the add-on gives the bots (all optional, all called only while the add-on is on):
+  prompt(ctx, bot) { return '# Example\n- when to use mcp__bot__example_tool …\n'; },
+  tools(ctx, turn, kit) {                  // added to every bot's own tool server (mcp__bot__<name>)
+    const { tool, z, txt, errOut, safe } = kit;
+    return [tool('example_tool', 'What it does.', { text: z.string() }, safe(async ({ text }) => txt('ok ' + text)))];
+  },
+  models(ctx) { return [{ id: 'model-x', name: 'Model X', note: '…', noteEn: '…' }]; },   // shown as addon:<id>:model-x
+  provider(ctx, model) { return { model, env: { ANTHROPIC_BASE_URL: '…', ANTHROPIC_AUTH_TOKEN: '…' }, engineName: 'Model X', dropTools: ['WebSearch'] }; },
+  voice(ctx) { return { tts: async (text) => ({ type: 'audio/mpeg', buf }), stt: async (buf, lang) => 'text' }; },
+};
+```
+
+### `ctx`
+
+| | |
+|---|---|
+| `ctx.settings` | current values of the non-secret fields (defaults filled in) |
+| `ctx.setSettings({…})` | change settings from code |
+| `ctx.secret(key)` / `ctx.hasSecret(key)` | a secret field, decrypted / whether it is set |
+| `ctx.dataDir` | a private folder for the add-on's own files |
+| `ctx.enabled`, `ctx.language()`, `ctx.log()` | |
+
+Secrets are encrypted at rest with the vault key (`data/vault.key`), are never sent to a client, and must never be put
+into a prompt or a tool result.
+
+### `kit` (for tools)
+
+`tool`, `z` (zod), `txt(text)`, `errOut(text)`, `safe(fn)`, `uid(n)`, `botDir` (the bot's workspace), `botFile(rel)`
+(a workspace path, refused if it leads outside), `pushBlock(block)` (add a block to the chat message, e.g.
+`{ type: 'file', name, path: 'files/x.png', size }`), `setStatus('working')`, `askUser({ title, items })` (an approval card;
+returns `'deny'` when refused).
+
+### Model providers
+
+The bot engine speaks the Anthropic Messages API. `provider()` returns the environment that points the engine at an
+endpoint speaking that API — a local translator, as the OpenAI add-on does (`addons/openai/proxy.mjs`). Bots on such
+models keep their computer, tools, memory and approvals; Claude connectors are not attached to them.
+
+## The OpenAI add-on
+
+| Connection | Gives |
+|---|---|
+| API key (billed per use by OpenAI) | bots on GPT models, image generation, speech and transcription tools, voice chat through OpenAI, consulting GPT |
+| ChatGPT subscription (the Codex CLI signed in on the server) | consulting GPT only |
+
+OpenAI offers its models to other programs only through the API key; a ChatGPT subscription can be used from the server
+only through the Codex CLI, and WitBox runs it with every tool that could touch the server switched off — so it answers
+questions and nothing else.

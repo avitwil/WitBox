@@ -169,6 +169,7 @@ home = f'''
     {card('lock', 'כספת מוצפנת', 'Encrypted vault', 'פרטי התחברות נשמרים מוצפנים על השרת שלכם ומוקלדים עבור הבוט.', 'Logins are stored encrypted on your server and typed for the bot.')}
     {card('hand', 'שליטה במכשיר', 'Device control', 'אפשר לתת לבוט להפעיל את הטלפון או המחשב שבידכם, באישור מהמכשיר עצמו.', 'Let a bot operate the phone or PC in your hands, approved on that device.')}
     {card('phone', 'כלי הטלפון', 'Phone tools', 'באנדרואיד הבוט קורא SMS, שיחות, אנשי קשר, יומן והודעות נכנסות מכל אפליקציה כטקסט, בלי צילומי מסך. כל כלי הוא מתג במכשיר, וקודי אימות מוסתרים.', 'On Android a bot reads SMS, calls, contacts, the calendar and incoming messages of any app as text, without screenshots. Every tool is a switch on the device, and verification codes are hidden.')}
+    {card('team', 'הבוט הראשי בונה את הצוות', 'The main bot builds the team', 'כותבים לבוט הראשי "צור בוט ש…" והוא יוצר אותו מיד, עם שם, תפקיד, הוראות ומשימות. הבוט החדש מקבל מחשב משלו והרשאות ברירת מחדל.', 'Tell the main bot "create a bot that…" and it creates it at once, with a name, a role, instructions and tasks. The new bot gets its own computer and the default permissions.')}
   </div>
 </div></section>
 

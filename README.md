@@ -96,6 +96,7 @@ browser on your tailnet). Start a task at your desk, follow it from your phone, 
 - **Artifacts** — boards, sheets, documents and diagrams open in a panel next to the chat.
 - **Device control** — optionally let a bot operate the phone or PC you are holding; approved on that device only.
 - **Phone tools (Android, full edition)** — SMS, calls, contacts, calendar, location and incoming messages of any app as text instead of screenshots; one switch per tool on the phone, verification codes hidden, and every outgoing SMS, call or reply is approved in a chat card first.
+- **Add-ons** — packages that add capabilities to the server, off until switched on in Settings → Add-ons. The first one: **OpenAI** — bots on GPT models, image generation, speech and transcription (with an API key), and consulting GPT (also with a ChatGPT subscription). Package format: [docs/ADDONS.md](docs/ADDONS.md).
 - Hebrew and English interface, light and dark themes.
 
 ## How WitBox compares
@@ -205,7 +206,7 @@ server address that the installer printed.
 
 1. Open WitBox — it starts on the dashboard. Press **Go to chat**, then **+** to create your first bot: describe in
    plain words what it should do and WitBox drafts the name, role and instructions.
-2. Right-click (or long-press) a bot → **Set as main bot**. The main bot handles everyday requests and delegates.
+2. Right-click (or long-press) a bot → **Set as main bot**. The main bot handles everyday requests and delegates. It also builds the team for you: ask it "create a bot that…" and it creates the bot with a full profile.
 3. Connect your services at [claude.ai → Settings → Connectors](https://claude.ai/settings/connectors); they appear in WitBox automatically.
 4. Ask for a widget: *"Put the weather for my city on the dashboard."*
 5. Make a bot proactive in its settings and give it a routine.
