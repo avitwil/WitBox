@@ -5,7 +5,7 @@ WitBox app) can read the chat, write to the bot and ask for a voice conversation
 
 It talks only to the WitBox server's desk channel (address and token in ~/.config/witbox-chat.json, written by the
 server): this bot's own conversation, nothing else. It cannot approve anything: approvals stay in the app."""
-import ctypes, fcntl, json, os, sys, threading, time, urllib.request
+import ctypes, fcntl, json, os, re, sys, threading, time, urllib.request
 import gi
 gi.require_version('Gtk', '3.0'); gi.require_version('Gdk', '3.0')
 from gi.repository import Gtk, Gdk, GLib, Pango
@@ -61,6 +61,23 @@ def call(c, path, body=None):
         try: return e.code, json.loads(e.read().decode() or '{}')
         except Exception: return e.code, {}
     except Exception: return 0, {}
+
+
+def markup(text):
+    """The few Markdown marks the bots use, as Pango markup; everything else is shown as written."""
+    t = GLib.markup_escape_text(text)
+    t = re.sub(r'\*\*(.+?)\*\*', r'<b>\1</b>', t)
+    t = re.sub(r'(?m)^#{1,4}\s+(.+)$', r'<b>\1</b>', t)
+    t = re.sub(r'`([^`\n]+)`', r'<tt>\1</tt>', t)
+    t = re.sub(r'(?m)^(\s*)[-*]\s+', r'\1• ', t)
+    return t
+
+
+def rtl(text):
+    for ch in text:
+        if '\u0590' <= ch <= '\u08ff' or '\ufb1d' <= ch <= '\ufdff': return True
+        if ch.isalpha(): return False
+    return False
 
 
 def set_strut(win, right, height):
@@ -202,7 +219,7 @@ class Sidebar:
             if m.get('approval'): extra.append(T['approval'])
             if m.get('from'): extra.insert(0, '↪ ' + m['from'])
             if text:
-                l = Gtk.Label(label=text, xalign=0); l.set_line_wrap(True); l.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR); l.set_selectable(True); l.set_max_width_chars(34); l.set_width_chars(1)
+                l = Gtk.Label(xalign=1 if rtl(text) else 0); l.set_markup(markup(text)); l.set_line_wrap(True); l.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR); l.set_selectable(True); l.set_max_width_chars(34); l.set_width_chars(1)
                 l.get_style_context().add_class('wb-me' if mine else 'wb-bot'); l.set_halign(Gtk.Align.END if mine else Gtk.Align.START)
                 self.list.pack_start(l, False, False, 0)
             if extra:

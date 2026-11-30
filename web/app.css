@@ -410,22 +410,8 @@ a.dcard:hover,button.dcard:hover{border-color:var(--line2);background:var(--bg3)
 
 .spark{display:flex;align-items:flex-end;gap:2px;height:28px;direction:ltr}.spark i{display:block;width:5px;background:var(--acc);border-radius:2px;opacity:.8}
 
-/* work mode: the bot's desktop fills the window, the chat is a drawer on the right edge */
-.app.work{grid-template-columns:minmax(0,1fr)!important}
-.app.work .sidebar,.app.work .details{display:none!important}
-.app.work .panel{grid-column:1;grid-row:1;position:static;border:0}
-.app.work .main{display:flex!important;position:fixed;top:0;bottom:0;right:0;left:auto;width:min(420px,94vw);z-index:45;transform:translateX(105%);transition:transform .22s ease;border-left:1px solid var(--line);box-shadow:-18px 0 50px #0009}
-.app.work.work-open .main{transform:none}
-.app.work .main .hside .back,.app.work .main .hside .iconbtn.back{display:none}
-.workhandle{position:absolute;right:0;top:50%;transform:translateY(-50%);z-index:46;width:30px;height:86px;border-radius:14px 0 0 14px;background:var(--acc);color:#fff;display:grid;place-items:center;box-shadow:-4px 0 18px #0007}
-.workhandle svg{width:18px;height:18px}
-@media (max-width: 899px){.app.work.work-open .workhandle{position:fixed;right:min(420px,94vw)}}
-.workhandle.new::after{content:'';position:absolute;top:8px;left:6px;width:9px;height:9px;border-radius:50%;background:#fff;box-shadow:0 0 0 2px var(--acc)}
 /* a voice conversation that stays out of the way while you work on the desktop */
 .voice.mini{inset:auto;left:16px;bottom:120px;width:250px;padding:16px 14px;gap:10px;border-radius:20px;border:1px solid var(--line);background:#141416f2;box-shadow:0 14px 50px #000a}
 .voice.mini .orb{width:64px;height:64px;box-shadow:0 0 30px #d9775766}
 .voice.mini .said{font-size:12.5px;min-height:0;max-height:2.8em;overflow:hidden}.voice.mini .cap{font-size:13px;min-height:0;max-height:4.4em}
 .voice.mini .row{gap:6px}.voice.mini .btn{padding:6px 10px;font-size:12.5px}
-@media (min-width: 900px){.app.work.work-open .panel{margin-right:min(420px,94vw)}}
-.app.work .panel{transition:margin-right .22s ease}
-@media (max-width: 520px){.app.work.work-open .workhandle{position:fixed;right:auto;left:0;border-radius:0 14px 14px 0}}

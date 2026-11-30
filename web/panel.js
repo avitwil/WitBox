@@ -10,7 +10,6 @@ export function closePanel() {
   if (rfb) { try { rfb.disconnect(); } catch {} rfb = null; }
   const { kind, botId } = panelState;
   if (kind === 'computer' && botId && (deskInfo(botId).takeover || deskInfo(botId).shared) && !deskInfo(botId).teaching) post(`/bots/${botId}/desktop`, { action: 'release' }).catch(() => {});
-  $app.classList.remove('work', 'work-open');
   panelState.kind = null; panelState.botId = null; redraw = null;
   $panel.hidden = true; $panel.replaceChildren(); $app.classList.remove('with-panel');
   document.querySelector('.head .iconbtn.on')?.classList.remove('on');
@@ -21,8 +20,6 @@ function showPanel(kind, botId, ...children) {
   $panel.hidden = false; $app.classList.add('with-panel'); $panel.replaceChildren(...children);
 }
 const deskInfo = (botId) => (botId === 'admin' ? S.adminDesktop : S.bots.find((b) => b.id === botId)?.desktop) || { running: false };
-// a reply that arrives while the chat drawer is closed puts a dot on its handle
-window.addEventListener('cb-stream', (e) => { const hd = document.querySelector('.workhandle'); if (hd && e.detail.botId === panelState.botId && e.detail.message.status !== 'streaming' && !$app.classList.contains('work-open')) hd.classList.add('new'); });
 export function onDesktopEvent(botId) { if (panelState.kind === 'computer' && panelState.botId === botId) redraw?.(); }
 
 const KS = { Escape: 0xff1b, Tab: 0xff09, Enter: 0xff0d, Backspace: 0xff08, Delete: 0xffff, Win: 0xffeb, Ctrl: 0xffe3, Alt: 0xffe9, Shift: 0xffe1, Up: 0xff52, Down: 0xff54, Left: 0xff51, Right: 0xff53, F5: 0xffc2, F11: 0xffc8 };
@@ -35,18 +32,9 @@ export async function openComputer(botId, { takeover = false } = {}) {
   const bar = h('div', { class: 'screenbar' });
   const keys = h('div', { class: 'keys', hidden: true });
   const wrap = h('div', { class: 'screenwrap' }, screen, overlay);
-  // Work mode: the desktop fills the window and the chat with the bot becomes a drawer on the right edge that opens
-  // and closes with one click — watch, share control, type or talk to the bot without leaving its desktop.
-  const handle = h('button', { class: 'workhandle', title: T('השיחה עם הבוט', 'Chat with the bot'), onclick: () => { if (!$app.classList.contains('work')) { setWork(true); $app.classList.add('work-open'); } else $app.classList.toggle('work-open'); handle.classList.remove('new'); } }, icon('chat'));
-  const workBtn = ibtn('grid', T('מצב עבודה: שולחן עבודה מלא עם השיחה בצד', 'Work mode: full desktop with the chat at the side'), () => setWork(!$app.classList.contains('work')));
-  function setWork(on) {
-    if (on && botId !== 'admin' && location.hash !== '#/bot/' + botId) location.hash = '#/bot/' + botId; // the drawer is the bot's real chat
-    $app.classList.toggle('work', on); $app.classList.toggle('work-open', on && matchMedia('(min-width: 1100px)').matches && botId !== 'admin'); workBtn.classList.toggle('on', on);
-  }
-  if (botId !== 'admin') wrap.append(handle); // always there, on the right edge of the desktop: one click opens the chat beside it
   showPanel('computer', botId,
     h('header', { class: 'head' }, h('div', { class: 'ttl' }, h('b', {}, T('המחשב של ', 'Computer of ') + bot.name), h('small', {}, 'Ubuntu · ' + (botId === 'admin' ? T('מנהל המערכת', 'administrator') : T('שולחן עבודה פרטי', 'private desktop')))),
-      workBtn, ibtn('expand', T('מסך מלא', 'Fullscreen'), () => (document.fullscreenElement ? document.exitFullscreen() : wrap.requestFullscreen?.())), ibtn('x', T('סגור', 'Close'), closePanel)),
+      ibtn('expand', T('מסך מלא', 'Fullscreen'), () => (document.fullscreenElement ? document.exitFullscreen() : wrap.requestFullscreen?.())), ibtn('x', T('סגור', 'Close'), closePanel)),
     wrap, keys, bar);
 
   const act = async (action, extra) => { try { const info = await post(`/bots/${botId}/desktop`, { action, ...extra }); if (botId === 'admin') S.adminDesktop = info; else if (S.bots.find((b) => b.id === botId)) S.bots.find((b) => b.id === botId).desktop = info; redraw(); } catch (e) { toast(e.message, 5000); overlay.hidden = false; overlay.replaceChildren(h('div', {}, '⚠ ' + e.message)); } };
@@ -73,6 +61,20 @@ export async function openComputer(botId, { takeover = false } = {}) {
       });
     }).catch((e) => toast('noVNC: ' + e.message));
   }
+  // Typing in Hebrew (or any non-Latin script): key codes of such letters do not survive the way to the bot's computer,
+  // so they are collected for a moment and pasted there as text. Latin typing and shortcuts go through untouched.
+  let tbuf = '', tT = null, tBusy = Promise.resolve();
+  const AFTER = { Enter: 0xff0d, Backspace: 0xff08, Tab: 0xff09 };
+  const flushText = () => { clearTimeout(tT); const text = tbuf; tbuf = ''; if (!text) return tBusy; return (tBusy = tBusy.then(() => post(`/bots/${botId}/desktop`, { action: 'type', text }).catch((e) => toast(e.message)))); };
+  screen.addEventListener('keydown', (e) => {
+    const d = deskInfo(botId); if (!(d.takeover || d.shared) || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+    const one = [...e.key].length === 1, wide = one && e.key.codePointAt(0) > 0x7f;
+    if (wide || (one && tbuf)) { e.preventDefault(); e.stopImmediatePropagation(); tbuf += e.key; clearTimeout(tT); tT = setTimeout(flushText, 260); }
+    else if (tbuf && !['Shift', 'CapsLock'].includes(e.key)) { // a control key right after such text: keep the order
+      e.preventDefault(); e.stopImmediatePropagation(); const ks = AFTER[e.key];
+      flushText().then(() => { if (ks && rfb) { rfb.sendKey(ks, null, true); rfb.sendKey(ks, null, false); } });
+    }
+  }, true);
   const sendKey = (...names) => { if (!rfb) return; for (const n of names) rfb.sendKey(KS[n] ?? n.charCodeAt(0), null, true); for (const n of [...names].reverse()) rfb.sendKey(KS[n] ?? n.charCodeAt(0), null, false); };
 
   redraw = () => {
@@ -87,7 +89,7 @@ export async function openComputer(botId, { takeover = false } = {}) {
     if (rfb) rfb.viewOnly = !mine;
     keys.hidden = !mine;
     if (mine && !keys.childElementCount) {
-      const ti = h('input', { class: 'in', style: { width: '150px', padding: '4px 8px', flex: 'none' }, placeholder: T('הקלד כאן…', 'Type here…'), onkeydown: (e) => { if (e.key === 'Enter') { for (const ch of ti.value) { const cp = ch.codePointAt(0); const ks = cp < 0x100 ? cp : 0x01000000 + cp; rfb?.sendKey(ks, null, true); rfb?.sendKey(ks, null, false); } if (!ti.value) sendKey('Enter'); ti.value = ''; } } });
+      const ti = h('input', { class: 'in', style: { width: '150px', padding: '4px 8px', flex: 'none' }, placeholder: T('הקלד כאן…', 'Type here…'), onkeydown: (e) => { if (e.key === 'Enter' && /[^\x00-\x7f]/.test(ti.value)) { post(`/bots/${botId}/desktop`, { action: 'type', text: ti.value }).catch((er) => toast(er.message)); ti.value = ''; return; } if (e.key === 'Enter') { for (const ch of ti.value) { const cp = ch.codePointAt(0); const ks = cp < 0x100 ? cp : 0x01000000 + cp; rfb?.sendKey(ks, null, true); rfb?.sendKey(ks, null, false); } if (!ti.value) sendKey('Enter'); ti.value = ''; } } });
       keys.append(ti, ...[['Esc', ['Escape']], ['Tab', ['Tab']], ['Enter', ['Enter']], ['⌫', ['Backspace']], ['Win', ['Win']], ['Ctrl+C', ['Ctrl', 'c']], ['Ctrl+V', ['Ctrl', 'v']], ['Ctrl+A', ['Ctrl', 'a']], ['Alt+Tab', ['Alt', 'Tab']], ['Alt+F4', ['Alt', 0xffc1]], ['Ctrl+Alt+Del', null]].map(([l, k]) => h('button', { onclick: () => (k ? (typeof k[1] === 'number' ? (rfb?.sendKey(KS.Alt, null, true), rfb?.sendKey(k[1], null, true), rfb?.sendKey(k[1], null, false), rfb?.sendKey(KS.Alt, null, false)) : sendKey(...k)) : rfb?.sendCtrlAltDel()) }, l)));
     }
     const live = h('span', { class: 'live' + (d.takeover ? ' you' : '') }, h('i'), d.teaching ? T('מקליט הדגמה', 'Recording demo') : d.takeover ? T('אתה בשליטה, הבוט ממתין', 'You are in control, the bot waits') : d.shared ? T('שליטה משותפת: אתה והבוט יחד', 'Shared control: you and the bot together') : T('שידור חי · צפייה בלבד', 'Live · view only'));

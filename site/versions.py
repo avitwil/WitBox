@@ -1,6 +1,15 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.9.1', date='2026-12-01', he_title='עברית במחשב של הבוטים', en_title='Hebrew on the bots\' computer',
+         he=['<b>עברית במחשב המשותף:</b> מקלדת אנגלית ועברית (Alt+Shift מחליף), מחוון שפה בסרגל המשימות, אזור שפה עברי וחבילת השפה העברית. שפת התצוגה נשארת אנגלית.',
+             '<b>הקלדה בעברית מהמכשיר שלכם:</b> בשליטה משותפת או בהשתלטות, טקסט בעברית שאתם מקלידים על שולחן העבודה מגיע כמו שהוא.',
+             'סרגל השיחה נמצא עכשיו רק בתוך שולחן העבודה של הבוט; המגירה שבממשק האפליקציה הוסרה.',
+             'בסרגל: הדגשות ורשימות מוצגות כראוי, וטקסט בעברית מיושר לימין.'],
+         en=['<b>Hebrew on the shared computer:</b> English and Hebrew keyboard (Alt+Shift switches), a language indicator in the taskbar, the Hebrew locale and language pack. The display language stays English.',
+             '<b>Typing Hebrew from your own device:</b> in shared control or take-over, Hebrew text you type on the desktop arrives as written.',
+             'The chat sidebar now lives only inside the bot\'s desktop; the drawer in the app interface was removed.',
+             'In the sidebar: bold text and lists are shown properly, and Hebrew text is right-aligned.']),
     dict(v='1.9.0', date='2026-11-30', he_title='סרגל שיחה בתוך שולחן העבודה של הבוט', en_title='A chat sidebar inside the bot\'s desktop',
          he=['<b>סרגל צד בתוך שולחן העבודה:</b> לשונית כתומה בקצה הימני של שולחן העבודה של כל בוט פותחת וסוגרת בקליק סרגל עם השיחה עם הבוט. חלונות פתוחים מתכווצים לצדו ולא מוסתרים.',
              '<b>כותבים לבוט מתוך שולחן העבודה:</b> כשאתם בשליטה משותפת או בהשתלטות, מקלידים בסרגל והבוט עונה שם.',

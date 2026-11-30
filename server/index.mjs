@@ -258,6 +258,10 @@ async function api(req, res, url) {
       if (b.action === 'start') await vm.ensureDesktop(bot);
       else if (b.action === 'stop') vm.stopDesktop(bot.id);
       else if (b.action === 'takeover') { await vm.ensureDesktop(bot); vm.setTakeover(bot.id, true); }
+      else if (b.action === 'type') { // text the user typed that cannot travel as key codes (Hebrew…): pasted on the desktop, only while the user holds control
+        const di = vm.desktopInfo(bot.id); if (!di.running || !(di.takeover || di.shared)) return json(res, 409, { error: 'not in control' });
+        await vm.desktopAction(bot.id, { action: 'type', text: String(b.text || '').slice(0, 2000) });
+      }
       else if (b.action === 'share') { await vm.ensureDesktop(bot); vm.setShared(bot.id, true); }
       else if (b.action === 'release') { vm.setShared(bot.id, false); vm.setTakeover(bot.id, false); }
       else if (b.action === 'teach_start') { await vm.ensureDesktop(bot); vm.teachStart(bot); }

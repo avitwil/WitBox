@@ -2,6 +2,15 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.9.1](https://github.com/avitwil/WitBox/releases/tag/v1.9.1) — 1 December 2026
+
+**Hebrew on the bots' computer**
+
+- **Hebrew on the shared computer:** English and Hebrew keyboard (Alt+Shift switches), a language indicator in the taskbar, the Hebrew locale and language pack. The display language stays English.
+- **Typing Hebrew from your own device:** in shared control or take-over, Hebrew text you type on the desktop arrives as written.
+- The chat sidebar now lives only inside the bot's desktop; the drawer in the app interface was removed.
+- In the sidebar: bold text and lists are shown properly, and Hebrew text is right-aligned.
+
 ## [1.9.0](https://github.com/avitwil/WitBox/releases/tag/v1.9.0) — 30 November 2026
 
 **A chat sidebar inside the bot's desktop**

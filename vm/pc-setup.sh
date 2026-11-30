@@ -50,8 +50,14 @@ if [ -d "$IN" ] && command -v xfce4-panel >/dev/null; then
   # NEEDRESTART_SUSPEND: installing a package must never restart services here — a restart of xrdp disconnects every bot's desktop
   export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 NEEDRESTART_MODE=l
   APT="apt-get -o DPkg::Lock::Timeout=180 -y -q"
-  need=""; for p in arc-theme fonts-inter xfce4-whiskermenu-plugin xfce4-pulseaudio-plugin python3-gi gir1.2-gtk-3.0; do dpkg -s $p >/dev/null 2>&1 || need="$need $p"; done
+  need=""; for p in arc-theme fonts-inter xfce4-whiskermenu-plugin xfce4-pulseaudio-plugin xfce4-xkb-plugin python3-gi gir1.2-gtk-3.0 language-pack-he fonts-noto-core; do dpkg -s $p >/dev/null 2>&1 || need="$need $p"; done
   [ -z "$need" ] || { timeout 300 apt-get -o DPkg::Lock::Timeout=180 update -q >/dev/null 2>&1 9>&-; timeout 900 $APT install $need >/dev/null 2>&1 9>&- || echo "desktop: could not install$need"; }
+  # Hebrew: the locale exists, both keyboard layouts are there (Alt+Shift switches, the taskbar shows which one is on)
+  # and Hebrew text has proper fonts. The display language of the desktop stays English.
+  locale -a 2>/dev/null | grep -qi '^he_IL\.utf-\?8$' || { locale-gen he_IL.UTF-8 >/dev/null 2>&1 9>&- || echo "desktop: could not generate the Hebrew locale"; }
+  if [ -f /etc/default/keyboard ] && ! grep -q '^XKBLAYOUT="us,il"' /etc/default/keyboard; then
+    sed -i -e 's/^XKBLAYOUT=.*/XKBLAYOUT="us,il"/' -e 's/^XKBVARIANT=.*/XKBVARIANT=","/' -e 's/^XKBOPTIONS=.*/XKBOPTIONS="grp:alt_shift_toggle"/' /etc/default/keyboard
+  fi
   # the start menu is the heart of the new taskbar: without it the old desktop stays as it is, and the next run tries again
   dpkg -s xfce4-whiskermenu-plugin >/dev/null 2>&1 || FAIL="the start menu plugin is not installed"
 fi
