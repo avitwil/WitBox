@@ -1,6 +1,13 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.10.1', date='2026-12-01', he_title='הקלדה מהירה ומצביע עכבר בטלפון', en_title='Fast typing and a mouse pointer on phones',
+         he=['<b>ההשהיה בהקלדה תוקנה:</b> כל טקסט בעברית (וכל הדבקה של בוט) חיכה חמש שניות בלי סיבה. עכשיו זה לוקח כעשירית שנייה.',
+             '<b>הקלדה חיה בטלפון:</b> מה שכותבים בשדה "הקלד כאן" מופיע על שולחן העבודה תוך כדי כתיבה, כולל מחיקות, בלי ללחוץ Enter.',
+             '<b>מצביע עכבר באנדרואיד:</b> על מסכי מגע, וגם כשמחובר עכבר למכשיר, מוצג חץ במקום שבו נמצא המצביע בשולחן העבודה של הבוט.'],
+         en=['<b>The typing delay is fixed:</b> every Hebrew text (and every paste by a bot) waited five seconds for no reason. It now takes about a tenth of a second.',
+             '<b>Live typing on phones:</b> what you write in the "Type here" field appears on the desktop as you write, deletions included, without pressing Enter.',
+             '<b>A mouse pointer on Android:</b> on touch screens, and also with a mouse connected to the device, an arrow is drawn where the pointer on the bot\'s desktop is.']),
     dict(v='1.10.0', date='2026-12-01', he_title='שולחן עבודה חד יותר, מצב כהה ומראה זכוכית', en_title='A sharper desktop, dark mode and a glass look',
          he=['<b>רזולוציה גבוהה:</b> שולחן העבודה של הבוטים מוצג ב-1920×1200 בהגדלה של 150%, כך שהוא חד במסך שלכם. הבוט ממשיך לעבוד מתמונה מוקטנת באותו גודל כמו קודם, כך שזה לא עולה לו יותר.',
              '<b>מצב כהה:</b> כפתור ירח בסרגל המשימות מחליף בין מצב בהיר לכהה. במצב כהה הלוגו של WitBox הוא הרקע, וגם סרגל השיחה מתכהה.',

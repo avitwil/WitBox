@@ -75,6 +75,15 @@ export async function openComputer(botId, { takeover = false } = {}) {
       flushText().then(() => { if (ks && rfb) { rfb.sendKey(ks, null, true); rfb.sendKey(ks, null, false); } });
     }
   }, true);
+  // Phones and tablets do not draw a mouse pointer over the bot's desktop — not for a finger, and in the Android app
+  // not for a connected mouse either. Draw one ourselves, at the last touch or mouse position, which is where the
+  // pointer on the bot's desktop is.
+  if (navigator.maxTouchPoints > 0) {
+    const tptr = h('div', { class: 'touchptr', hidden: true }); wrap.append(tptr);
+    const at = (x, y) => { const r = wrap.getBoundingClientRect(); tptr.hidden = false; tptr.style.left = (x - r.left) + 'px'; tptr.style.top = (y - r.top) + 'px'; };
+    for (const ev of ['touchstart', 'touchmove', 'touchend']) screen.addEventListener(ev, (e) => { const t = e.touches[0] || e.changedTouches[0]; if (t) at(t.clientX, t.clientY); }, { capture: true, passive: true });
+    for (const ev of ['pointermove', 'pointerdown', 'mousemove']) screen.addEventListener(ev, (e) => { if (e.pointerType !== 'touch') at(e.clientX, e.clientY); }, { capture: true, passive: true });
+  }
   const sendKey = (...names) => { if (!rfb) return; for (const n of names) rfb.sendKey(KS[n] ?? n.charCodeAt(0), null, true); for (const n of [...names].reverse()) rfb.sendKey(KS[n] ?? n.charCodeAt(0), null, false); };
 
   redraw = () => {
@@ -89,7 +98,20 @@ export async function openComputer(botId, { takeover = false } = {}) {
     if (rfb) rfb.viewOnly = !mine;
     keys.hidden = !mine;
     if (mine && !keys.childElementCount) {
-      const ti = h('input', { class: 'in', style: { width: '150px', padding: '4px 8px', flex: 'none' }, placeholder: T('הקלד כאן…', 'Type here…'), onkeydown: (e) => { if (e.key === 'Enter' && /[^\x00-\x7f]/.test(ti.value)) { post(`/bots/${botId}/desktop`, { action: 'type', text: ti.value }).catch((er) => toast(er.message)); ti.value = ''; return; } if (e.key === 'Enter') { for (const ch of ti.value) { const cp = ch.codePointAt(0); const ks = cp < 0x100 ? cp : 0x01000000 + cp; rfb?.sendKey(ks, null, true); rfb?.sendKey(ks, null, false); } if (!ti.value) sendKey('Enter'); ti.value = ''; } } });
+      // "Type here": what you write appears on the bot's desktop as you write it (on a phone this is the keyboard).
+      // The field is compared with what was already sent: new characters are typed, removed ones are erased, in order.
+      let sentVal = '', chain = Promise.resolve(), pend = '', pendT = null;
+      const tapKey = (ks, n = 1) => { for (let k = 0; k < n; k++) { rfb?.sendKey(ks, null, true); rfb?.sendKey(ks, null, false); } };
+      const flushPend = () => { clearTimeout(pendT); const text = pend; pend = ''; if (text) chain = chain.then(() => (/[^\x00-\x7f]/.test(text) ? post(`/bots/${botId}/desktop`, { action: 'type', text }).catch((er) => toast(er.message)) : [...text].forEach((ch) => tapKey(ch.codePointAt(0))))); return chain; };
+      const sync = () => {
+        const v = ti.value; let p = 0; while (p < sentVal.length && p < v.length && sentVal[p] === v[p]) p++;
+        const erase = [...sentVal.slice(p)].length, add = v.slice(p); sentVal = v;
+        if (erase) { flushPend(); chain = chain.then(() => tapKey(KS.Backspace, erase)); }
+        if (add) { pend += add; clearTimeout(pendT); pendT = setTimeout(flushPend, /[^\x00-\x7f]/.test(pend) ? 350 : 0); }
+      };
+      const ti = h('input', { class: 'in', style: { width: '170px', padding: '4px 8px', flex: 'none' }, placeholder: T('הקלד כאן…', 'Type here…'), autocapitalize: 'off', autocomplete: 'off', spellcheck: false,
+        oninput: () => sync(), oncompositionend: () => sync(),
+        onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); sync(); flushPend().then(() => tapKey(KS.Enter)); ti.value = ''; sentVal = ''; } else if (e.key === 'Backspace' && !ti.value) tapKey(KS.Backspace); } });
       keys.append(ti, ...[['Esc', ['Escape']], ['Tab', ['Tab']], ['Enter', ['Enter']], ['⌫', ['Backspace']], ['Win', ['Win']], ['Ctrl+C', ['Ctrl', 'c']], ['Ctrl+V', ['Ctrl', 'v']], ['Ctrl+A', ['Ctrl', 'a']], ['Alt+Tab', ['Alt', 'Tab']], ['Alt+F4', ['Alt', 0xffc1]], ['Ctrl+Alt+Del', null]].map(([l, k]) => h('button', { onclick: () => (k ? (typeof k[1] === 'number' ? (rfb?.sendKey(KS.Alt, null, true), rfb?.sendKey(k[1], null, true), rfb?.sendKey(k[1], null, false), rfb?.sendKey(KS.Alt, null, false)) : sendKey(...k)) : rfb?.sendCtrlAltDel()) }, l)));
     }
     const live = h('span', { class: 'live' + (d.takeover ? ' you' : '') }, h('i'), d.teaching ? T('מקליט הדגמה', 'Recording demo') : d.takeover ? T('אתה בשליטה, הבוט ממתין', 'You are in control, the bot waits') : d.shared ? T('שליטה משותפת: אתה והבוט יחד', 'Shared control: you and the bot together') : T('שידור חי · צפייה בלבד', 'Live · view only'));

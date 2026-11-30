@@ -2,6 +2,14 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.10.1](https://github.com/avitwil/WitBox/releases/tag/v1.10.1) — 1 December 2026
+
+**Fast typing and a mouse pointer on phones**
+
+- **The typing delay is fixed:** every Hebrew text (and every paste by a bot) waited five seconds for no reason. It now takes about a tenth of a second.
+- **Live typing on phones:** what you write in the "Type here" field appears on the desktop as you write, deletions included, without pressing Enter.
+- **A mouse pointer on Android:** on touch screens, and also with a mouse connected to the device, an arrow is drawn where the pointer on the bot's desktop is.
+
 ## [1.10.0](https://github.com/avitwil/WitBox/releases/tag/v1.10.0) — 1 December 2026
 
 **A sharper desktop, dark mode and a glass look**

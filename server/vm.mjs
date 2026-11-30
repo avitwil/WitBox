@@ -276,6 +276,20 @@ const xdo = (d, args) => run('xdotool', args, { env: { DISPLAY: d.disp }, timeou
 const KEYMAP = { ctrl: 'ctrl', control: 'ctrl', alt: 'alt', shift: 'shift', win: 'super', super: 'super', cmd: 'super', meta: 'super', enter: 'Return', return: 'Return', esc: 'Escape', escape: 'Escape', tab: 'Tab', backspace: 'BackSpace', delete: 'Delete', del: 'Delete', space: 'space', up: 'Up', down: 'Down', left: 'Left', right: 'Right', home: 'Home', end: 'End', pageup: 'Page_Up', pagedown: 'Page_Down', page_up: 'Page_Up', page_down: 'Page_Down', insert: 'Insert', printscreen: 'Print' };
 const normKeys = (k) => k.split('+').map((p) => { const t = p.trim(); return KEYMAP[t.toLowerCase()] || (/^f\d+$/i.test(t) ? t.toUpperCase() : t); }).join('+');
 
+// xclip stays alive in the background to serve the clipboard. Waiting for it to "finish" (as a normal command run does,
+// through its output pipes) meant every pasted text cost the full five-second timeout; hand it the text and move on.
+function setClipboard(disp, text) {
+  return new Promise((resolve) => {
+    let done = false; const fin = () => { if (!done) { done = true; resolve(); } };
+    try {
+      const c = spawn('xclip', ['-selection', 'clipboard', '-display', disp], { stdio: ['pipe', 'ignore', 'ignore'], detached: true });
+      c.on('error', fin); c.stdin.on('error', fin);
+      c.stdin.end(text, () => setTimeout(fin, 120)); c.unref();
+    } catch { fin(); }
+    setTimeout(fin, 2000);
+  });
+}
+
 export async function desktopAction(botId, a) {
   const d = desks.get(botId); if (!d) throw new Error('desktop not running');
   const xy = (x, y) => [String(Math.round(Math.max(0, Math.min(W - 1, x * SX)))), String(Math.round(Math.max(0, Math.min(H - 1, y * SX))))]; // the bot's coordinates are in its scaled-down picture
@@ -296,8 +310,8 @@ export async function desktopAction(botId, a) {
       if (/^[\x20-\x7e\n\t]*$/.test(text) && text.length < 400) {
         await xdo(d, ['type', '--delay', '14', '--', text]);
       } else { // unicode / long text: paste through the RDP clipboard
-        await run('xclip', ['-selection', 'clipboard', '-display', d.disp], { input: text, timeout: 5000 });
-        await new Promise((r) => setTimeout(r, 400));
+        await setClipboard(d.disp, text);
+        await new Promise((r) => setTimeout(r, 300));
         await xdo(d, ['key', 'ctrl+v']);
       }
       break;
