@@ -11,27 +11,75 @@ gi.require_version('Gtk', '3.0'); gi.require_version('Gdk', '3.0')
 from gi.repository import Gtk, Gdk, GLib, Pango
 
 CFG = os.path.expanduser('~/.config/witbox-chat.json')
-W, BAR, HANDLE_W, HANDLE_H = 360, 46, 20, 108
+MODEF = os.path.expanduser('~/.config/witbox-desktop.theme')
+W, BAR, HANDLE_W, HANDLE_H = 360, 46, 22, 96   # at 96 dpi; metrics() scales them to the screen
+
+
+def metrics():
+    """Sizes follow the desktop's text scale (a 1920-wide bot desktop is drawn at 150%)."""
+    global W, BAR, HANDLE_W, HANDLE_H
+    k = max(1.0, (Gdk.Screen.get_default().get_resolution() or 96) / 96.0)
+    W, BAR, HANDLE_W, HANDLE_H = int(360 * k), int(46 * k + 0.5), int(22 * k), int(96 * k)
 
 lock = open(os.path.expanduser('~/.config/witbox-chat.lock'), 'w')
 try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
 except OSError: sys.exit(0)          # already running in this session
 
-CSS = b"""
-.wb-panel { background: #f4f6fb; border-left: 1px solid #c9d1e3; }
-.wb-head { background: #ffffff; border-bottom: 1px solid #dfe4ef; padding: 10px 12px; }
-.wb-name { font-weight: 700; font-size: 15px; color: #1b2233; }
-.wb-status { font-size: 11.5px; color: #6a7388; }
-.wb-me { background: #2f63d8; color: #ffffff; border-radius: 14px 14px 4px 14px; padding: 8px 11px; }
-.wb-me selection { background: #16307a; color: #ffffff; }
-.wb-bot { background: #ffffff; color: #1b2233; border-radius: 14px 14px 14px 4px; padding: 8px 11px; border: 1px solid #dfe4ef; }
-.wb-note { color: #7a8398; font-size: 11.5px; }
-.wb-foot { background: #ffffff; border-top: 1px solid #dfe4ef; padding: 8px; }
-.wb-info { color: #a2501f; font-size: 11.5px; padding: 2px 6px; }
-.wb-handle { background: #d97757; border-radius: 12px 0 0 12px; }
-.wb-handle.new { background: #2f63d8; }
-.wb-handle label { color: #ffffff; font-weight: 700; font-size: 15px; }
-button.wb-btn { padding: 4px 9px; min-height: 0; }
+# The same look as the WitBox app (its colour tokens, bubbles, pill-shaped composer and round send button), light and dark.
+CSS_LIGHT = b"""
+.wb-panel { background: #f6f6f7; border-left: 1px solid #e3e3e8; }
+.wb-head { background: #f6f6f7; border-bottom: 1px solid #e3e3e8; padding: 10px 12px; }
+.wb-avatar { border-radius: 999px; min-width: 34px; min-height: 34px; color: #ffffff; font-weight: 700; }
+.wb-name { font-weight: 700; font-size: 15px; color: #17171a; }
+.wb-status { font-size: 11.5px; color: #5c5c68; }
+.wb-me { background: #e2e2e7; color: #17171a; border-radius: 20px 20px 7px 20px; padding: 9px 14px; }
+.wb-bot { background: #ffffff; color: #17171a; border-radius: 20px; padding: 10px 15px; border: 1px solid #e3e3e8; }
+.wb-me selection, .wb-bot selection { background: #d97757; color: #ffffff; }
+.wb-note { color: #8c8c98; font-size: 11.5px; }
+.wb-foot { background: #f6f6f7; padding: 6px 10px 12px 10px; }
+.wb-cbox { background: #ffffff; border: 1px solid #d2d2d9; border-radius: 26px; padding: 4px; }
+entry.wb-entry { background: transparent; background-image: none; border: none; box-shadow: none; color: #17171a; caret-color: #17171a; padding: 6px 8px; min-height: 30px; }
+entry.wb-entry placeholder { color: #8c8c98; }
+.wb-info { color: #e8906f; font-size: 11.5px; padding: 2px 12px; }
+button.wb-icon { border-radius: 999px; min-width: 36px; min-height: 36px; padding: 0; border: none; box-shadow: none; background: transparent; background-image: none; color: #5c5c68; }
+button.wb-icon:hover { background: #ececef; }
+button.wb-send { border-radius: 999px; min-width: 36px; min-height: 36px; padding: 0; border: none; box-shadow: none; background: #17171a; background-image: none; color: #ffffff; }
+button.wb-stop { border-radius: 999px; padding: 3px 12px; min-height: 0; border: none; box-shadow: none; background: #ef6b6b; background-image: none; color: #ffffff; font-size: 12px; }
+scrolledwindow, viewport { background: transparent; }
+window.wb-hwin { background: transparent; }
+.wb-handle { background-color: #d97757; background-image: linear-gradient(180deg, #e8906f, #d97757 55%, #c9663f); border-radius: 14px 0 0 14px; border: 1px solid rgba(255,255,255,0.28); border-right-width: 0; }
+.wb-handle.flat { border-radius: 0; }
+.wb-handle:hover { background-image: linear-gradient(180deg, #f0a585, #e08363 55%, #d97757); }
+.wb-handle.new { background-color: #6c8eef; background-image: linear-gradient(180deg, #8aa5f5, #6c8eef 55%, #5576dc); }
+.wb-handle image { color: #ffffff; }
+"""
+
+CSS_DARK = b"""
+.wb-panel { background: #0b0b0c; border-left: 1px solid #232327; }
+.wb-head { background: #0b0b0c; border-bottom: 1px solid #232327; padding: 10px 12px; }
+.wb-avatar { border-radius: 999px; min-width: 34px; min-height: 34px; color: #ffffff; font-weight: 700; }
+.wb-name { font-weight: 700; font-size: 15px; color: #f2f2f3; }
+.wb-status { font-size: 11.5px; color: #a3a3ab; }
+.wb-me { background: #222226; color: #f2f2f3; border-radius: 20px 20px 7px 20px; padding: 9px 14px; }
+.wb-bot { background: #111113; color: #f2f2f3; border-radius: 20px; padding: 10px 15px; border: 1px solid #232327; }
+.wb-me selection, .wb-bot selection { background: #d97757; color: #ffffff; }
+.wb-note { color: #6d6d76; font-size: 11.5px; }
+.wb-foot { background: #0b0b0c; padding: 6px 10px 12px 10px; }
+.wb-cbox { background: #111113; border: 1px solid #2f2f35; border-radius: 26px; padding: 4px; }
+entry.wb-entry { background: transparent; background-image: none; border: none; box-shadow: none; color: #f2f2f3; caret-color: #f2f2f3; padding: 6px 8px; min-height: 30px; }
+entry.wb-entry placeholder { color: #6d6d76; }
+.wb-info { color: #e8906f; font-size: 11.5px; padding: 2px 12px; }
+button.wb-icon { border-radius: 999px; min-width: 36px; min-height: 36px; padding: 0; border: none; box-shadow: none; background: transparent; background-image: none; color: #a3a3ab; }
+button.wb-icon:hover { background: #18181b; }
+button.wb-send { border-radius: 999px; min-width: 36px; min-height: 36px; padding: 0; border: none; box-shadow: none; background: #f2f2f3; background-image: none; color: #000000; }
+button.wb-stop { border-radius: 999px; padding: 3px 12px; min-height: 0; border: none; box-shadow: none; background: #ef6b6b; background-image: none; color: #ffffff; font-size: 12px; }
+scrolledwindow, viewport { background: transparent; }
+window.wb-hwin { background: transparent; }
+.wb-handle { background-color: #d97757; background-image: linear-gradient(180deg, #e8906f, #d97757 55%, #c9663f); border-radius: 14px 0 0 14px; border: 1px solid rgba(255,255,255,0.28); border-right-width: 0; }
+.wb-handle.flat { border-radius: 0; }
+.wb-handle:hover { background-image: linear-gradient(180deg, #f0a585, #e08363 55%, #d97757); }
+.wb-handle.new { background-color: #6c8eef; background-image: linear-gradient(180deg, #8aa5f5, #6c8eef 55%, #5576dc); }
+.wb-handle image { color: #ffffff; }
 """
 
 TXT = {
@@ -105,18 +153,28 @@ class Sidebar:
         self.open = False; self.sig = None; self.last_bot_ts = 0; self.seen_ts = time.time() * 1000; self.busy = False; self.info_until = 0
         mon = Gdk.Display.get_default().get_primary_monitor() or Gdk.Display.get_default().get_monitor(0)
         g = mon.get_geometry(); self.sw, self.sh, self.ox, self.oy = g.width, g.height, g.x, g.y
-        prov = Gtk.CssProvider(); prov.load_from_data(CSS)
-        Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        metrics()
+        self.prov = Gtk.CssProvider(); self.mode = None; self.theme()
+        Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), self.prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        Gdk.Screen.get_default().connect('size-changed', lambda *_: self.relayout()); Gdk.Screen.get_default().connect('monitors-changed', lambda *_: self.relayout()); Gdk.Screen.get_default().connect('notify::resolution', lambda *_: self.relayout())
 
         # the handle: always on the right edge, one click opens or closes the panel
+        # A see-through window, so only the rounded tab itself is drawn (no square corners around it).
         self.handle = Gtk.Window(type=Gtk.WindowType.POPUP); self.handle.set_default_size(HANDLE_W, HANDLE_H); self.handle.set_keep_above(True)
-        eb = Gtk.EventBox(); eb.get_style_context().add_class('wb-handle'); self.hlabel = Gtk.Label(label='‹'); eb.add(self.hlabel)
+        scr = Gdk.Screen.get_default(); vis = scr.get_rgba_visual(); glass = bool(vis) and scr.is_composited()
+        if glass: self.handle.set_visual(vis); self.handle.set_app_paintable(True)
+        self.handle.get_style_context().add_class('wb-hwin')
+        eb = Gtk.EventBox(); eb.get_style_context().add_class('wb-handle')
+        if not glass: eb.get_style_context().add_class('flat')
+        self.himg = Gtk.Image.new_from_icon_name('pan-start-symbolic', Gtk.IconSize.BUTTON); eb.add(self.himg)
+        eb.set_events(eb.get_events() | Gdk.EventMask.ENTER_NOTIFY_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK)
+        eb.connect('enter-notify-event', lambda w, *_: w.set_state_flags(Gtk.StateFlags.PRELIGHT, False)); eb.connect('leave-notify-event', lambda w, *_: w.unset_state_flags(Gtk.StateFlags.PRELIGHT))
         eb.connect('button-press-event', lambda *_: self.toggle()); self.handle.add(eb); self.hbox = eb
         self.handle.show_all()
 
         # the panel
         w = self.win = Gtk.Window(type=Gtk.WindowType.TOPLEVEL); w.set_title('WitBox chat'); w.set_decorated(False); w.set_type_hint(Gdk.WindowTypeHint.DOCK)
-        w.set_keep_above(True); w.set_skip_taskbar_hint(True); w.set_skip_pager_hint(True); w.stick(); w.set_accept_focus(True)
+        w.set_opacity(0.96); w.set_keep_above(True); w.set_skip_taskbar_hint(True); w.set_skip_pager_hint(True); w.stick(); w.set_accept_focus(True)
         w.set_default_size(W, self.sh - BAR); w.set_size_request(W, self.sh - BAR); w.get_style_context().add_class('wb-panel')
         w.connect('delete-event', lambda *_: (self.toggle(False), True)[1])
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); w.add(root)
@@ -125,26 +183,47 @@ class Sidebar:
         self.name = Gtk.Label(xalign=0); self.name.get_style_context().add_class('wb-name')
         self.status = Gtk.Label(xalign=0); self.status.get_style_context().add_class('wb-status')
         tb.pack_start(self.name, False, False, 0); tb.pack_start(self.status, False, False, 0)
-        self.stopb = Gtk.Button(label=self.T['stop']); self.stopb.set_no_show_all(True); self.stopb.get_style_context().add_class('wb-btn'); self.stopb.connect('clicked', lambda *_: self.bg(lambda: call(self.c, '/desk/stop', {})))
-        closeb = Gtk.Button(label='✕'); closeb.get_style_context().add_class('wb-btn'); closeb.set_tooltip_text(self.T['close']); closeb.connect('clicked', lambda *_: self.toggle(False))
-        head.pack_start(tb, True, True, 0); head.pack_end(closeb, False, False, 0); head.pack_end(self.stopb, False, False, 0)
+        self.stopb = Gtk.Button(label=self.T['stop']); self.stopb.set_no_show_all(True); self.stopb.set_valign(Gtk.Align.CENTER); self.stopb.get_style_context().add_class('wb-stop'); self.stopb.connect('clicked', lambda *_: self.bg(lambda: call(self.c, '/desk/stop', {})))
+        closeb = Gtk.Button(label='✕'); closeb.set_valign(Gtk.Align.CENTER); closeb.get_style_context().add_class('wb-icon'); closeb.set_tooltip_text(self.T['close']); closeb.connect('clicked', lambda *_: self.toggle(False))
+        self.avatar = Gtk.Label(label=''); self.avatar.get_style_context().add_class('wb-avatar'); self.avatar.set_valign(Gtk.Align.CENTER)
+        self.avprov = Gtk.CssProvider(); self.avatar.get_style_context().add_provider(self.avprov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
+        head.pack_start(self.avatar, False, False, 0); head.pack_start(tb, True, True, 0); head.pack_end(closeb, False, False, 0); head.pack_end(self.stopb, False, False, 0)
         root.pack_start(head, False, False, 0)
         self.scroll = Gtk.ScrolledWindow(); self.scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         self.list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8); self.list.set_border_width(10)
         self.scroll.add(self.list); root.pack_start(self.scroll, True, True, 0)
         self.info = Gtk.Label(xalign=0); self.info.set_line_wrap(True); self.info.get_style_context().add_class('wb-info'); root.pack_start(self.info, False, False, 0)
-        foot = Gtk.Box(spacing=6); foot.get_style_context().add_class('wb-foot')
-        self.entry = Gtk.Entry(); self.entry.connect('activate', lambda *_: self.send())
-        sendb = Gtk.Button(label=self.T['send']); sendb.get_style_context().add_class('wb-btn'); sendb.get_style_context().add_class('suggested-action'); sendb.connect('clicked', lambda *_: self.send())
-        talkb = Gtk.Button(label='🎤'); talkb.get_style_context().add_class('wb-btn'); talkb.set_tooltip_text(self.T['talk']); talkb.connect('clicked', lambda *_: self.voice())
-        foot.pack_start(talkb, False, False, 0); foot.pack_start(self.entry, True, True, 0); foot.pack_start(sendb, False, False, 0)
+        foot = Gtk.Box(); foot.get_style_context().add_class('wb-foot')
+        cbox = Gtk.Box(spacing=2); cbox.get_style_context().add_class('wb-cbox')
+        self.entry = Gtk.Entry(); self.entry.set_has_frame(False); self.entry.get_style_context().add_class('wb-entry'); self.entry.connect('activate', lambda *_: self.send())
+        sendb = Gtk.Button(); sendb.add(Gtk.Image.new_from_icon_name('go-up-symbolic', Gtk.IconSize.BUTTON)); sendb.set_tooltip_text(self.T['send']); sendb.get_style_context().add_class('wb-send'); sendb.set_valign(Gtk.Align.CENTER); sendb.connect('clicked', lambda *_: self.send())
+        talkb = Gtk.Button(); talkb.add(Gtk.Image.new_from_icon_name('audio-input-microphone-symbolic', Gtk.IconSize.BUTTON)); talkb.set_tooltip_text(self.T['talk']); talkb.get_style_context().add_class('wb-icon'); talkb.set_valign(Gtk.Align.CENTER); talkb.connect('clicked', lambda *_: self.voice())
+        cbox.pack_start(self.entry, True, True, 0); cbox.pack_start(talkb, False, False, 0); cbox.pack_start(sendb, False, False, 0)
+        foot.pack_start(cbox, True, True, 0)
         root.pack_start(foot, False, False, 0)
         self.place(); self.render({'messages': []}, None)
         threading.Thread(target=self.loop, daemon=True).start()
 
+    def theme(self):
+        """Light or dark, following the desktop's own switch (the moon button in the taskbar)."""
+        try: mode = 'dark' if open(MODEF).read().strip() == 'dark' else 'light'
+        except Exception: mode = 'light'
+        if mode != self.mode:
+            self.mode = mode; self.prov.load_from_data(CSS_DARK if mode == 'dark' else CSS_LIGHT)
+
+    def relayout(self):
+        """The screen changed size or scale: put the tab and the panel back on the right edge."""
+        metrics()
+        mon = Gdk.Display.get_default().get_primary_monitor() or Gdk.Display.get_default().get_monitor(0)
+        g = mon.get_geometry(); self.sw, self.sh, self.ox, self.oy = g.width, g.height, g.x, g.y
+        self.handle.resize(HANDLE_W, HANDLE_H); self.win.set_size_request(W, self.sh - BAR)
+        if self.open:
+            self.win.resize(W, self.sh - BAR); self.win.move(self.ox + self.sw - W, self.oy); set_strut(self.win, W, self.sh)
+        self.place(); return False
+
     def place(self):
         self.handle.move(self.ox + self.sw - HANDLE_W - (W if self.open else 0), self.oy + (self.sh - BAR - HANDLE_H) // 2)
-        self.hlabel.set_text('›' if self.open else '‹')
+        self.himg.set_from_icon_name('pan-end-symbolic' if self.open else 'pan-start-symbolic', Gtk.IconSize.BUTTON)
 
     def toggle(self, to=None):
         self.open = (not self.open) if to is None else to
@@ -186,20 +265,25 @@ class Sidebar:
             if not self.c:
                 self.c = cfg()
                 if self.c: self.T = TXT.get(self.c.get('lang', 'he'), TXT['he'])
-                else: GLib.idle_add(lambda: (self.status.set_text(self.T['nocfg']), False)[1]); time.sleep(4); continue
+                else: GLib.idle_add(lambda: (self.theme(), self.status.set_text(self.T['nocfg']), False)[2]); time.sleep(4); continue
+            GLib.idle_add(lambda: (self.theme(), False)[1])
             code, r = call(self.c, '/desk/messages')
             if code == 401: self.c = None; time.sleep(3); continue     # the token changed: read the file again
             GLib.idle_add(self.render, r if code == 200 else None, code)
             time.sleep(1.4 if self.open or self.busy else 4)
 
     def render(self, r, code):
-        T = self.T
+        T = self.T; self.theme()
         if time.time() > self.info_until: self.info.set_text('')
         if r is None:
             self.status.set_text(T['err'] if code is not None else T['wait']); return False
         bot = r.get('bot') or {}; st = bot.get('status')
         self.busy = bool(st); self.stopb.set_visible(bool(st))
-        self.name.set_text(T['title'] + (bot.get('name') or (self.c or {}).get('name') or '')); self.status.set_text(T.get(st, T['working']) if st else T['idle'])
+        nm = bot.get('name') or (self.c or {}).get('name') or ''
+        self.name.set_text(nm); self.status.set_text(T.get(st, T['working']) if st else T['idle'])
+        self.avatar.set_text((bot.get('emoji') or nm[:1] or '•'))
+        col = bot.get('color') or '#d97757'
+        if re.fullmatch(r'#[0-9a-fA-F]{6}', col) and col != getattr(self, 'avcol', None): self.avcol = col; self.avprov.load_from_data(('.wb-avatar { background: %s; }' % col).encode())
         self.entry.set_placeholder_text(T['ph'] + (bot.get('name') or '') + '…')
         msgs = r.get('messages') or []
         newest = max([m.get('ts', 0) for m in msgs if m.get('role') == 'assistant'] or [0])

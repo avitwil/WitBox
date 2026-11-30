@@ -45,7 +45,7 @@ export function start() {
       if (!bot) return json(401, { error: 'unauthorized' });
       const p = (req.url || '').split('?')[0], en = state.settings.language === 'en';
       if (req.method === 'GET' && p === '/desk/messages') {
-        return json(200, { bot: { name: bot.name, status: agent.botStatus(bot.id) }, control: vm.desktopInfo(bot.id), messages: messages(bot.id).slice(-40).map(view).filter((m) => m.text || m.tools || m.approval) });
+        return json(200, { bot: { name: bot.name, emoji: bot.emoji || '', color: bot.color || '', status: agent.botStatus(bot.id) }, control: vm.desktopInfo(bot.id), messages: messages(bot.id).slice(-40).map(view).filter((m) => m.text || m.tools || m.approval) });
       }
       if (req.method !== 'POST') return json(404, { error: 'not found' });
       let body = ''; for await (const c of req) { body += c; if (body.length > 20000) return json(413, { error: 'too large' }); }

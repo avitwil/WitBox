@@ -82,39 +82,47 @@ if [ -d "$IN" ] && command -v xfce4-panel >/dev/null && [ -z "$FAIL" ]; then
     rm -rf "$t"
   fi
   install -d -m 755 /usr/share/witbox/desktop
-  install -m 644 "$IN/wallpaper.jpg" "$IN/start.png" /usr/share/witbox/desktop/
+  install -m 644 "$IN/wallpaper.jpg" "$IN/wallpaper-dark.jpg" "$IN/start.png" /usr/share/witbox/desktop/
   install -m 755 "$IN/witbox-desktop" /usr/local/bin/witbox-desktop
   install -m 755 "$IN/witbox-chat" /usr/local/bin/witbox-chat
-  cat "$IN/wallpaper.jpg" "$IN/start.png" "$IN/witbox-desktop" | sha1sum | cut -c1-12 > /usr/share/witbox/desktop/version
+  cat "$IN/wallpaper.jpg" "$IN/wallpaper-dark.jpg" "$IN/start.png" "$IN/witbox-desktop" | sha1sum | cut -c1-12 > /usr/share/witbox/desktop/version
   rm -rf "$IN"
-  # every session applies the look when it starts (once per version)…
+  # every session applies the look when it starts (once per version and screen size)…
   printf '[Desktop Entry]\nType=Application\nName=WitBox desktop\nExec=/usr/local/bin/witbox-desktop\nOnlyShowIn=XFCE;\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\n' > /etc/xdg/autostart/witbox-desktop.desktop
   # the chat sidebar (vm/desktop/witbox-chat) starts with every session; a newer copy replaces the one that is running
   printf '[Desktop Entry]\nType=Application\nName=WitBox chat\nExec=/usr/local/bin/witbox-chat\nOnlyShowIn=XFCE;\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\n' > /etc/xdg/autostart/witbox-chat.desktop
-  CHATV="$(sha1sum < /usr/local/bin/witbox-chat | cut -c1-12)"
-  # …and the sessions that are open right now get it at once
-  # Only a real session counts (the session program itself, owned by a normal user, on a local display). Its own
-  # environment is handed back to it entry by entry, quoted — never word-split or globbed by root — and the run is
-  # bounded, so a process that only pretends to be a session can neither see anything nor hold this script up.
-  for pid in $(pgrep -x xfce4-session); do
-    [ "$(readlink /proc/$pid/exe 2>/dev/null)" = /usr/bin/xfce4-session ] || continue
-    u="$(stat -c %U /proc/$pid 2>/dev/null)"; uid="$(stat -c %u /proc/$pid 2>/dev/null)"
-    [ -n "$u" ] && [ "${uid:-0}" -ge 1000 ] && [ "${uid:-0}" -lt 60000 ] || continue
-    envv=(); disp=""
-    while IFS= read -r -d '' kv; do
-      [[ "$kv" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]] || continue
-      case "$kv" in DISPLAY=*) disp="${kv#DISPLAY=}";; LD_*|BASH_ENV=*|ENV=*) continue;; esac
-      envv+=("$kv")
-    done < /proc/$pid/environ 2>/dev/null
-    [[ "$disp" =~ ^:[0-9]+(\.[0-9]+)?$ ]] || continue
-    timeout 180 runuser -u "$u" -- env -i "${envv[@]}" /usr/local/bin/witbox-desktop >/dev/null 2>&1 9>&- &
-    # the sidebar: restart it when its program changed, start it when it is not running
-    if [ "$(cat "/run/witbox-chat.$u" 2>/dev/null)" != "$CHATV" ] || ! pgrep -u "$u" -f '^python3 /usr/local/bin/witbox-chat' >/dev/null; then
-      pkill -u "$u" -f '^python3 /usr/local/bin/witbox-chat' 2>/dev/null; echo "$CHATV" > "/run/witbox-chat.$u"
-      sleep 1; timeout 20 runuser -u "$u" -- env -i "${envv[@]}" setsid -f /usr/local/bin/witbox-chat >/dev/null 2>&1 9>&-   # setsid -f returns at once; the sidebar lives on by itself
-    fi
-  done
-  wait
+  # …and the sessions that are open right now get it at once. The server runs the same helper for one user whenever it
+  # connects to that user's desktop (the screen size of a session can change between connections).
+  cat > /usr/local/sbin/witbox-sessions <<'SESS'
+#!/bin/bash
+# usage (root): witbox-sessions [user]   — apply the WitBox desktop look and (re)start the chat sidebar in open sessions.
+# Only a real session counts (the session program itself, owned by a normal user, on a local display). Its own
+# environment is handed back to it entry by entry, quoted — never word-split or globbed by root — and every run is
+# bounded, so a process that only pretends to be a session can neither see anything nor hold this up.
+CHATV="$(sha1sum < /usr/local/bin/witbox-chat 2>/dev/null | cut -c1-12)"
+for pid in $(pgrep -x xfce4-session); do
+  [ "$(readlink /proc/$pid/exe 2>/dev/null)" = /usr/bin/xfce4-session ] || continue
+  u="$(stat -c %U /proc/$pid 2>/dev/null)"; uid="$(stat -c %u /proc/$pid 2>/dev/null)"
+  [ -n "$u" ] && [ "${uid:-0}" -ge 1000 ] && [ "${uid:-0}" -lt 60000 ] || continue
+  [ -z "$1" ] || [ "$1" = "$u" ] || continue
+  envv=(); disp=""
+  while IFS= read -r -d '' kv; do
+    [[ "$kv" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]] || continue
+    case "$kv" in DISPLAY=*) disp="${kv#DISPLAY=}";; LD_*|BASH_ENV=*|ENV=*) continue;; esac
+    envv+=("$kv")
+  done < /proc/$pid/environ 2>/dev/null
+  [[ "$disp" =~ ^:[0-9]+(\.[0-9]+)?$ ]] || continue
+  timeout 180 runuser -u "$u" -- env -i "${envv[@]}" /usr/local/bin/witbox-desktop >/dev/null 2>&1 &
+  # the sidebar: restart it when its program changed, start it when it is not running
+  if [ "$(cat "/run/witbox-chat.$u" 2>/dev/null)" != "$CHATV" ] || ! pgrep -u "$u" -f '^python3 /usr/local/bin/witbox-chat' >/dev/null; then
+    pkill -u "$u" -f '^python3 /usr/local/bin/witbox-chat' 2>/dev/null; echo "$CHATV" > "/run/witbox-chat.$u"
+    sleep 1; timeout 20 runuser -u "$u" -- env -i "${envv[@]}" setsid -f /usr/local/bin/witbox-chat >/dev/null 2>&1   # setsid -f returns at once; the sidebar lives on by itself
+  fi
+done
+wait
+SESS
+  chmod 755 /usr/local/sbin/witbox-sessions
+  /usr/local/sbin/witbox-sessions 9>&-
 fi
 
 [ -z "$FAIL" ] || { echo "setup-partial: $FAIL"; exit 0; }   # no version marker: the server runs this again at its next start

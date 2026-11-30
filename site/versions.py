@@ -1,6 +1,13 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.10.0', date='2026-12-01', he_title='שולחן עבודה חד יותר, מצב כהה ומראה זכוכית', en_title='A sharper desktop, dark mode and a glass look',
+         he=['<b>רזולוציה גבוהה:</b> שולחן העבודה של הבוטים מוצג ב-1920×1200 בהגדלה של 150%, כך שהוא חד במסך שלכם. הבוט ממשיך לעבוד מתמונה מוקטנת באותו גודל כמו קודם, כך שזה לא עולה לו יותר.',
+             '<b>מצב כהה:</b> כפתור ירח בסרגל המשימות מחליף בין מצב בהיר לכהה. במצב כהה הלוגו של WitBox הוא הרקע, וגם סרגל השיחה מתכהה.',
+             '<b>מראה זכוכית:</b> סרגל המשימות ומסגרות החלונות שקופים למחצה והרקע נראה דרכם.'],
+         en=['<b>Higher resolution:</b> the bots\' desktop is drawn at 1920×1200 at 150% scale, so it is sharp on your screen. The bot keeps working from a scaled-down picture of the same size as before, so it costs it nothing more.',
+             '<b>Dark mode:</b> a moon button in the taskbar switches between light and dark. In dark mode the WitBox logo is the wallpaper, and the chat sidebar goes dark too.',
+             '<b>A glass look:</b> the taskbar and the window frames are translucent and the wallpaper shows through them.']),
     dict(v='1.9.1', date='2026-12-01', he_title='עברית במחשב של הבוטים', en_title='Hebrew on the bots\' computer',
          he=['<b>עברית במחשב המשותף:</b> מקלדת אנגלית ועברית (Alt+Shift מחליף), מחוון שפה בסרגל המשימות, אזור שפה עברי וחבילת השפה העברית. שפת התצוגה נשארת אנגלית.',
              '<b>הקלדה בעברית מהמכשיר שלכם:</b> בשליטה משותפת או בהשתלטות, טקסט בעברית שאתם מקלידים על שולחן העבודה מגיע כמו שהוא.',

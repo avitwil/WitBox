@@ -1,25 +1,70 @@
 #!/bin/bash
 # WitBox desktop look for one user: a bottom taskbar with a start button, pinned apps and running windows, a start menu
-# with every installed app, modern icons and a calm wallpaper. Runs inside the user's XFCE session (from autostart, or
-# started by the server for a session that is already open). Applied once per version; "--force" applies it again.
+# with every installed app, modern icons, English + Hebrew keyboard, and a light or a dark mode (in dark mode the
+# WitBox logo is the wallpaper). Runs inside the user's XFCE session: from autostart, or started by the server for a
+# session that is already open. The full setup is applied once per version and screen size; "--force" applies it again;
+# "--toggle-theme" / "--theme light|dark" only switch the mode.
 # It only changes how the desktop looks: no program is closed and no file of the user is touched.
-V="$(cat /usr/share/witbox/desktop/version 2>/dev/null || echo 0)"; MARK="$HOME/.config/witbox-desktop.version"
-[ "$1" = "--force" ] || [ "$(cat "$MARK" 2>/dev/null)" != "$V" ] || exit 0
 [ -n "$DISPLAY" ] || { echo "no display"; exit 1; }
 cd "$HOME" || exit 1   # programs started from the taskbar inherit this folder
-mkdir -p "$HOME/.config"; exec 8>"$HOME/.config/witbox-desktop.lock"; flock -n 8 || exit 0   # one run at a time per user
 command -v xfconf-query >/dev/null || { echo "no xfconf-query"; exit 1; }
+S=/usr/share/witbox/desktop; P="$HOME/.config/xfce4/panel"; MODEF="$HOME/.config/witbox-desktop.theme"
+q() { xfconf-query "$@" >/dev/null 2>&1; }
+FONT="Inter"; fc-list : family | grep -qi '^Inter' || FONT="Noto Sans"
+ICONS=Fluent; [ -d /usr/share/icons/Fluent ] || { ICONS=Papirus; [ -d /usr/share/icons/Papirus ] || ICONS=elementary-xfce; }
+# A big screen (the server opens bot desktops at 1920x1200) is drawn at 150%: sharp for the person watching, and the
+# same size as before in the 1280-wide pictures the bot works from.
+GW="$(xdotool getdisplaygeometry 2>/dev/null | cut -d' ' -f1)"; GW="${GW:-1280}"
+if [ "$GW" -ge 1800 ]; then DPI=144; PSIZE=68; PICON=42; TRAY=30; DICON=72; MENUW=900; MENUH=860; CUR=36; else DPI=96; PSIZE=46; PICON=28; TRAY=20; DICON=48; MENUW=620; MENUH=600; CUR=24; fi
+
+# ---- light / dark: theme, icons, fonts, wallpaper, taskbar colour (live settings; safe to run at any time)
+look() {
+  local mode; mode="$(cat "$MODEF" 2>/dev/null)"; [ "$mode" = dark ] || mode=light
+  local theme wall rgba dark
+  if [ "$mode" = dark ]; then
+    theme=Arc-Dark; [ -d /usr/share/themes/Arc-Dark/gtk-3.0 ] || theme=Greybird-dark; wall="$S/wallpaper-dark.jpg"; rgba=(0.10 0.10 0.12 0.58); dark=true
+  else
+    theme=Greybird; for t in Arc-Lighter Arc; do [ -d /usr/share/themes/$t/gtk-3.0 ] && { theme=$t; break; }; done; wall="$S/wallpaper.jpg"; rgba=(0.97 0.98 1.00 0.58); dark=false
+  fi
+  q -c xsettings -p /Net/ThemeName -n -t string -s "$theme"
+  q -c xsettings -p /Net/IconThemeName -n -t string -s "$ICONS"
+  q -c xsettings -p /Gtk/FontName -n -t string -s "$FONT 10"
+  q -c xsettings -p /Gtk/MonospaceFontName -n -t string -s "DejaVu Sans Mono 10"
+  q -c xsettings -p /Gtk/CursorThemeSize -n -t int -s "$CUR"
+  q -c xsettings -p /Xft/DPI -n -t int -s "$DPI"
+  q -c xsettings -p /Xft/Antialias -n -t int -s 1; q -c xsettings -p /Xft/HintStyle -n -t string -s hintslight; q -c xsettings -p /Xft/RGBA -n -t string -s rgb
+  q -c xfwm4 -p /general/theme -n -t string -s "$theme"
+  q -c xfwm4 -p /general/title_font -n -t string -s "$FONT Semi-Bold 10"
+  # glass: the taskbar and the window frames let the wallpaper show through (the window manager's own compositor;
+  # no background blur — a blurring compositor would load every bot's desktop all the time)
+  q -c xfwm4 -p /general/use_compositing -n -t bool -s true
+  q -c xfwm4 -p /general/frame_opacity -n -t int -s 78
+  q -c xfwm4 -p /general/inactive_opacity -n -t int -s 100
+  q -c xfwm4 -p /general/show_frame_shadow -n -t bool -s true
+  q -c xfwm4 -p /general/show_dock_shadow -n -t bool -s false
+  for p in $(xfconf-query -c xfce4-desktop -l 2>/dev/null | grep -E '/workspace[0-9]+/last-image$'); do q -c xfce4-desktop -p "$p" -s "$wall"; q -c xfce4-desktop -p "${p%last-image}image-style" -n -t int -s 5; done
+  for m in monitorrdp0 monitorscreen monitor0 monitorVirtual-1 monitorVNC-0; do for w in 0 1 2 3; do
+    q -c xfce4-desktop -p /backdrop/screen0/$m/workspace$w/last-image -n -t string -s "$wall"; q -c xfce4-desktop -p /backdrop/screen0/$m/workspace$w/image-style -n -t int -s 5; done; done
+  q -c xfce4-panel -p /panels/dark-mode -n -t bool -s $dark
+  q -c xfce4-panel -p /panels/panel-1/background-style -n -t uint -s 1
+  q -c xfce4-panel -p /panels/panel-1/background-rgba -n -a -t double -s ${rgba[0]} -t double -s ${rgba[1]} -t double -s ${rgba[2]} -t double -s ${rgba[3]}
+  xfdesktop --reload >/dev/null 2>&1
+}
+
+case "$1" in
+  --toggle-theme) [ "$(cat "$MODEF" 2>/dev/null)" = dark ] && echo light > "$MODEF" || echo dark > "$MODEF"; look; exit 0;;
+  --theme) [ "$2" = dark ] && echo dark > "$MODEF" || echo light > "$MODEF"; look; exit 0;;
+esac
+
+V="$(cat /usr/share/witbox/desktop/version 2>/dev/null || echo 0):$GW"; MARK="$HOME/.config/witbox-desktop.version"
+[ "$1" = "--force" ] || [ "$(cat "$MARK" 2>/dev/null)" != "$V" ] || exit 0
+mkdir -p "$HOME/.config"; exec 8>"$HOME/.config/witbox-desktop.lock"; flock -n 8 || exit 0   # one run at a time per user
 MENU=whiskermenu; ls /usr/lib/*/xfce4/panel/plugins/libwhiskermenu.so >/dev/null 2>&1 || MENU=applicationsmenu
 SOUND=1; ls /usr/lib/*/xfce4/panel/plugins/libpulseaudio-plugin.so >/dev/null 2>&1 || SOUND=""
 XKB=1; ls /usr/lib/*/xfce4/panel/plugins/libxkb.so >/dev/null 2>&1 || XKB=""
-S=/usr/share/witbox/desktop; P="$HOME/.config/xfce4/panel"; X="$HOME/.config/xfce4/xfconf/xfce-perchannel-xml"
-ICONS=Fluent; [ -d /usr/share/icons/Fluent ] || { ICONS=Papirus; [ -d /usr/share/icons/Papirus ] || ICONS=elementary-xfce; }
-THEME=Greybird; for t in Arc-Lighter Arc; do [ -d /usr/share/themes/$t/gtk-3.0 ] && { THEME=$t; break; }; done
-FONT="Inter"; fc-list : family | grep -qi '^Inter' || FONT="Noto Sans"
 
 # ---- the taskbar. Everything goes through the settings daemon (xfconf-query), never by writing its files: the
 # daemon keeps the settings in memory and writes them back, so files edited behind its back are lost.
-q() { xfconf-query "$@" >/dev/null 2>&1; }
 for i in 1 2 3 4 5 6 7 8 9 10; do xfconf-query -c xfce4-panel -l >/dev/null 2>&1 && break; sleep 1; done   # a session that is just starting
 sleep 2; timeout 8 xfce4-panel --quit >/dev/null 2>&1; sleep 1; pkill -u "$USER" -x xfce4-panel 2>/dev/null
 mkdir -p "$P"; rm -rf "$P"/launcher-* "$P"/whiskermenu-*.rc
@@ -35,26 +80,27 @@ for a in "${apps[@]}"; do
   PL $n launcher; q -c xfce4-panel -p /plugins/plugin-$n/items -n -a -t string -s "$a.desktop"; PL $n show-label bool false
   ids+=($n)
 done
-ids+=(3 4 5 6); [ -n "$XKB" ] && ids+=(9); ids+=(7 8); idargs=(); for i in "${ids[@]}"; do idargs+=(-t int -s "$i"); done
+# the light / dark switch, next to the clock
+mkdir -p "$P/launcher-10"
+printf '[Desktop Entry]\nType=Application\nName=Light / dark mode\nName[he]=מצב בהיר / כהה\nComment=Switch the desktop between light and dark\nComment[he]=החלפה בין מצב בהיר למצב כהה\nExec=/usr/local/bin/witbox-desktop --toggle-theme\nIcon=weather-clear-night\nTerminal=false\n' > "$P/launcher-10/witbox-theme.desktop"
+PL 10 launcher; q -c xfce4-panel -p /plugins/plugin-10/items -n -a -t string -s "witbox-theme.desktop"; PL 10 show-label bool false
+ids+=(3 4 5 6); [ -n "$XKB" ] && ids+=(9); ids+=(7 10 8); idargs=(); for i in "${ids[@]}"; do idargs+=(-t int -s "$i"); done
 favs="$(printf '%s.desktop,' "${apps[@]}")"
 PL 1 separator; PL 1 expand bool true; PL 1 style uint 0
 PL 2 $MENU
 PL 3 separator; PL 3 style uint 0
 PL 4 tasklist; PL 4 show-labels bool false; PL 4 flat-buttons bool true; PL 4 show-handle bool false; PL 4 grouping uint 1; PL 4 middle-click uint 1
 PL 5 separator; PL 5 expand bool true; PL 5 style uint 0
-PL 6 systray; PL 6 square-icons bool true; PL 6 icon-size int 20
+PL 6 systray; PL 6 square-icons bool true; PL 6 icon-size int $TRAY
 [ -n "$SOUND" ] && { PL 7 pulseaudio; PL 7 enable-keyboard-shortcuts bool true; } || { PL 7 separator; PL 7 style uint 0; }
 # the keyboard language (EN / HE), like the language indicator of Windows
 [ -n "$XKB" ] && { PL 9 xkb; PL 9 display-type uint 2; PL 9 display-name uint 0; PL 9 group-policy uint 0; PL 9 display-scale uint 70; PL 9 caps-lock-indicator bool false; }
 PL 8 clock; PL 8 mode uint 2; PL 8 digital-layout uint 1; PL 8 digital-time-format string "%H:%M"; PL 8 digital-date-format string "%d/%m/%Y"; PL 8 digital-time-font string "$FONT 10"; PL 8 digital-date-font string "$FONT 9"
 q -c xfce4-panel -p /configver -n -t int -s 2
 q -c xfce4-panel -p /panels -n -a -t int -s 1
-q -c xfce4-panel -p /panels/dark-mode -n -t bool -s false
 B=/panels/panel-1
 q -c xfce4-panel -p $B/position -n -t string -s "p=8;x=0;y=0"; q -c xfce4-panel -p $B/length -n -t uint -s 100; q -c xfce4-panel -p $B/position-locked -n -t bool -s true
-q -c xfce4-panel -p $B/size -n -t uint -s 46; q -c xfce4-panel -p $B/icon-size -n -t uint -s 28
-q -c xfce4-panel -p $B/background-style -n -t uint -s 1
-q -c xfce4-panel -p $B/background-rgba -n -a -t double -s 0.95 -t double -s 0.96 -t double -s 0.98 -t double -s 0.92
+q -c xfce4-panel -p $B/size -n -t uint -s $PSIZE; q -c xfce4-panel -p $B/icon-size -n -t uint -s $PICON
 q -c xfce4-panel -p $B/enter-opacity -n -t uint -s 100; q -c xfce4-panel -p $B/leave-opacity -n -t uint -s 100
 q -c xfce4-panel -p $B/plugin-ids -n -a "${idargs[@]}"
 cat > "$P/whiskermenu-2.rc" <<RC
@@ -83,8 +129,8 @@ position-categories-horizontal=false
 stay-on-focus-out=false
 profile-shape=0
 confirm-session-command=true
-menu-width=620
-menu-height=600
+menu-width=$MENUW
+menu-height=$MENUH
 menu-opacity=100
 command-settings=xfce4-settings-manager
 show-command-settings=true
@@ -101,14 +147,7 @@ show-command-profile=false
 search-actions=0
 RC
 
-# ---- look: theme, icons, fonts, wallpaper (live settings)
-q -c xsettings -p /Net/ThemeName -n -t string -s "$THEME"
-q -c xsettings -p /Net/IconThemeName -n -t string -s "$ICONS"
-q -c xsettings -p /Gtk/FontName -n -t string -s "$FONT 10"
-q -c xsettings -p /Gtk/MonospaceFontName -n -t string -s "DejaVu Sans Mono 10"
-q -c xsettings -p /Xft/Antialias -n -t int -s 1; q -c xsettings -p /Xft/HintStyle -n -t string -s hintslight; q -c xsettings -p /Xft/RGBA -n -t string -s rgb
-q -c xfwm4 -p /general/theme -n -t string -s "$THEME"
-q -c xfwm4 -p /general/title_font -n -t string -s "$FONT Semi-Bold 10"
+# ---- window manager, keyboard, desktop icons
 q -c xfwm4 -p /general/button_layout -n -t string -s "O|HMC"
 q -c xfwm4 -p /general/title_alignment -n -t string -s center
 q -c xfwm4 -p /general/workspace_count -n -t int -s 1
@@ -119,13 +158,10 @@ q -c keyboard-layout -p /Default/XkbVariant -n -t string -s ","
 q -c keyboard-layout -p /Default/XkbOptions/Group -n -t string -s "grp:alt_shift_toggle"
 setxkbmap -layout us,il -option grp:alt_shift_toggle >/dev/null 2>&1
 [ "$MENU" = whiskermenu ] && q -c xfce4-keyboard-shortcuts -p "/commands/custom/Super_L" -n -t string -s xfce4-popup-whiskermenu   # the Windows key opens the start menu
-for p in $(xfconf-query -c xfce4-desktop -l 2>/dev/null | grep -E '/workspace[0-9]+/last-image$'); do q -c xfce4-desktop -p "$p" -s "$S/wallpaper.jpg"; q -c xfce4-desktop -p "${p%last-image}image-style" -n -t int -s 5; done
-for m in monitorrdp0 monitorscreen monitor0 monitorVirtual-1 monitorVNC-0; do for w in 0 1 2 3; do
-  q -c xfce4-desktop -p /backdrop/screen0/$m/workspace$w/last-image -n -t string -s "$S/wallpaper.jpg"; q -c xfce4-desktop -p /backdrop/screen0/$m/workspace$w/image-style -n -t int -s 5; done; done
-q -c xfce4-desktop -p /desktop-icons/icon-size -n -t uint -s 48
+q -c xfce4-desktop -p /desktop-icons/icon-size -n -t uint -s $DICON
 q -c xfce4-desktop -p /desktop-icons/file-icons/show-filesystem -n -t bool -s false
 q -c xfce4-desktop -p /desktop-icons/file-icons/show-removable -n -t bool -s false
-xfdesktop --reload >/dev/null 2>&1
+look
 (setsid xfce4-panel >/dev/null 2>&1 8>&- &)
 # done only if the settings really arrived; otherwise the next session start tries again
 if xfconf-query -c xfce4-panel -p /panels/panel-1/plugin-ids 2>/dev/null | grep -qx 4; then echo "$V" > "$MARK"; echo desktop-applied; else echo desktop-failed; exit 1; fi

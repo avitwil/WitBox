@@ -16,7 +16,10 @@ export const VM_CPUS = Number(CONFIG.VM_CPUS) || 6, VM_RAM_GB = Number(CONFIG.VM
 const RDP_PORT = 13389, SSH_PORT = 10022;
 export const ADMIN_USER = 'cbadmin', OS_NAME = 'Ubuntu Server 24.04';
 const KEY = path.join(DATA, 'vm_key');
-const W = 1280, H = 800;
+// The desktop is drawn large (sharp for the person watching it) and at 150%; the bot works from pictures scaled down to
+// BW x BH, and its click positions are scaled back up — so what the bot sees is the size it always was.
+const W = Number(CONFIG.DESKTOP_WIDTH) || 1920, H = Number(CONFIG.DESKTOP_HEIGHT) || 1200;
+const BW = Math.min(W, 1280), BH = Math.round(H * BW / W), SX = W / BW;
 const adminPass = () => fs.readFileSync(path.join(DATA, 'vm_admin_pass'), 'utf8').trim();
 
 const portOpen = (port, timeout = 1500) => new Promise((res) => {
@@ -228,6 +231,8 @@ export async function ensureDesktop(bot) {
   desks.set(bot.id, d);
   rdp.on('exit', () => { if (desks.get(bot.id) === d) { stopDesktop(bot.id); } });
   await new Promise((r) => setTimeout(r, 6000));
+  // the session may have just changed size (or be brand new): let the desktop look and the sidebar settle for it
+  if (bot.id !== 'admin' && bot.pcUser) pcExec(`[ -x /usr/local/sbin/witbox-sessions ] && /usr/local/sbin/witbox-sessions ${bot.pcUser}`, { timeout: 200000 }).catch(() => {});
   emit('desktop', { botId: bot.id, desktop: desktopInfo(bot.id) });
   return d;
 }
@@ -262,7 +267,7 @@ export function waitTakeoverEnd(botId, timeoutMs = 15 * 60000) {
 
 export async function screenshot(botId, { quality = 72 } = {}) {
   const d = desks.get(botId); if (!d) throw new Error('desktop not running');
-  const r = await run('import', ['-display', d.disp, '-window', 'root', '-quality', String(quality), 'jpg:-'], { encoding: 'buffer', timeout: 15000 });
+  const r = await run('import', ['-display', d.disp, '-window', 'root', ...(SX !== 1 ? ['-resize', `${BW}x${BH}!`] : []), '-quality', String(quality), 'jpg:-'], { encoding: 'buffer', timeout: 15000 });
   if (r.code !== 0 || !r.stdout?.length) throw new Error('screenshot failed');
   return r.stdout;
 }
@@ -273,7 +278,7 @@ const normKeys = (k) => k.split('+').map((p) => { const t = p.trim(); return KEY
 
 export async function desktopAction(botId, a) {
   const d = desks.get(botId); if (!d) throw new Error('desktop not running');
-  const xy = (x, y) => [String(Math.round(Math.max(0, Math.min(W - 1, x)))), String(Math.round(Math.max(0, Math.min(H - 1, y))))];
+  const xy = (x, y) => [String(Math.round(Math.max(0, Math.min(W - 1, x * SX)))), String(Math.round(Math.max(0, Math.min(H - 1, y * SX))))]; // the bot's coordinates are in its scaled-down picture
   const btn = { left: '1', middle: '2', right: '3' };
   switch (a.action) {
     case 'click': case 'left_click': await xdo(d, ['mousemove', ...xy(a.x, a.y), 'click', btn[a.button] || '1']); break;
@@ -342,4 +347,4 @@ export function teachStop(botId) {
   return { dir: t.dir, frames: picked, total: files.length, seconds: Math.round((Date.now() - t.started) / 1000) };
 }
 
-export const DESKTOP_SIZE = { W, H };
+export const DESKTOP_SIZE = { W: BW, H: BH }; // what the bot sees

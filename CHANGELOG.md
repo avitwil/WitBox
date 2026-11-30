@@ -2,6 +2,14 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.10.0](https://github.com/avitwil/WitBox/releases/tag/v1.10.0) — 1 December 2026
+
+**A sharper desktop, dark mode and a glass look**
+
+- **Higher resolution:** the bots' desktop is drawn at 1920×1200 at 150% scale, so it is sharp on your screen. The bot keeps working from a scaled-down picture of the same size as before, so it costs it nothing more.
+- **Dark mode:** a moon button in the taskbar switches between light and dark. In dark mode the WitBox logo is the wallpaper, and the chat sidebar goes dark too.
+- **A glass look:** the taskbar and the window frames are translucent and the wallpaper shows through them.
+
 ## [1.9.1](https://github.com/avitwil/WitBox/releases/tag/v1.9.1) — 1 December 2026
 
 **Hebrew on the bots' computer**
