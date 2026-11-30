@@ -2,6 +2,17 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.8.0](https://github.com/avitwil/WitBox/releases/tag/v1.8.0) — 30 November 2026
+
+**A new desktop for the bots, and working alongside them**
+
+- **A modern desktop for every bot:** a bottom taskbar with a start button, pinned apps and open windows, Fluent-style icons and a calm wallpaper.
+- **A start menu** with every installed app and type-to-search. The Windows key opens it.
+- **Work mode:** the bot's desktop fills the window, and the chat with it opens and closes with one click from a drawer on the right.
+- **Shared control:** your mouse and keyboard work on the desktop while the bot keeps working on it. "Take over" still pauses the bot until you hand control back.
+- **Voice while you work:** the "Talk" button opens a voice conversation in a small card that does not cover the screen.
+- The look is applied automatically on the shared computer, without closing open programs.
+
 ## [1.7.0](https://github.com/avitwil/WitBox/releases/tag/v1.7.0) — 30 November 2026
 
 **Bots that get cheaper and faster over time**

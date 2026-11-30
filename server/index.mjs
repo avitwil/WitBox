@@ -257,7 +257,8 @@ async function api(req, res, url) {
       if (b.action === 'start') await vm.ensureDesktop(bot);
       else if (b.action === 'stop') vm.stopDesktop(bot.id);
       else if (b.action === 'takeover') { await vm.ensureDesktop(bot); vm.setTakeover(bot.id, true); }
-      else if (b.action === 'release') vm.setTakeover(bot.id, false);
+      else if (b.action === 'share') { await vm.ensureDesktop(bot); vm.setShared(bot.id, true); }
+      else if (b.action === 'release') { vm.setShared(bot.id, false); vm.setTakeover(bot.id, false); }
       else if (b.action === 'teach_start') { await vm.ensureDesktop(bot); vm.teachStart(bot); }
       else if (b.action === 'teach_stop') {
         const t = vm.teachStop(bot.id);
@@ -438,6 +439,7 @@ startTts();
 process.on('exit', () => { try { ttsProc?.kill(); } catch {} });
 
 const wss = new WebSocketServer({ noServer: true, perMessageDeflate: false });
+const vncViewers = new Map(); // botId -> open desktop viewers
 const uiClients = new Set();
 bus.on('event', (e) => { const s = JSON.stringify(e); for (const ws of uiClients) if (ws.readyState === 1 && ws.bufferedAmount < 8e6) ws.send(s); });
 
@@ -455,8 +457,12 @@ server.on('upgrade', (req, socket, head) => {
     } else if (p === '/ws/notify') devices.attachNotify(ws, url.searchParams);
     else if (p === '/ws/device') devices.attachDevice(ws, url.searchParams);
     else if (p.startsWith('/ws/vnc/')) {
-      const info = vm.desktopInfo(p.slice(8));
+      const bid = p.slice(8), info = vm.desktopInfo(bid);
       if (!info.running) return ws.close();
+      // when the last viewer of a desktop goes away (tab closed, reload, network), the user's control goes with it:
+      // a desktop is never left in shared control or taken over with nobody there
+      vncViewers.set(bid, (vncViewers.get(bid) || 0) + 1);
+      ws.on('close', () => { const n = (vncViewers.get(bid) || 1) - 1; vncViewers.set(bid, n); if (n <= 0) setTimeout(() => { if ((vncViewers.get(bid) || 0) <= 0 && !vm.desktopInfo(bid).teaching) { vm.setShared(bid, false); vm.setTakeover(bid, false); } }, 4000); });
       const tcp = net.connect(info.vncPort, '127.0.0.1');
       tcp.on('data', (d) => { if (ws.readyState === 1) ws.send(d); });
       tcp.on('close', () => ws.close()); tcp.on('error', () => ws.close());

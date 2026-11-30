@@ -4,6 +4,9 @@
 # Safe to run any number of times while bots are using their desktops: it never stops programs or touches profiles.
 # Usage (as root inside the VM): WITBOX_SETUP_VERSION=<id> [WITBOX_SETUP_FORCE=1] bash pc-setup.sh
 M=/var/lib/witbox/pc-setup.version
+install -d -m 700 /var/lib/witbox; exec 9>/var/lib/witbox/pc-setup.lock; flock -w 900 9 || { echo setup-busy; exit 0; }   # never two runs at once; children must not inherit fd 9 (see 9>&- below)
+FAIL=""
+IN="${WITBOX_DESKTOP_IN:-/usr/share/witbox/desktop.in}"
 if [ -z "${WITBOX_SETUP_FORCE:-}" ] && [ -n "${WITBOX_SETUP_VERSION:-}" ] && [ "$(cat "$M" 2>/dev/null)" = "$WITBOX_SETUP_VERSION" ]; then echo setup-current; exit 0; fi
 
 # ---- Google Chrome that just works for every bot user -------------------------------------------------------------
@@ -39,5 +42,66 @@ EOF
   done
 fi
 
+# ---- the desktop look: taskbar with a start button, start menu, modern icons, wallpaper ----------------------------
+# The files of vm/desktop/ arrive in $WITBOX_DESKTOP_IN, or /usr/share/witbox/desktop.in (the server and build-vm.sh unpack them there before
+# this script). Themes and fonts come from Ubuntu's own packages; the icon theme (Fluent, GPL-3, icons only — nothing
+# of it is executed) is fetched from its repository at a fixed commit and checked against a known checksum.
+if [ -d "$IN" ] && command -v xfce4-panel >/dev/null; then
+  # NEEDRESTART_SUSPEND: installing a package must never restart services here — a restart of xrdp disconnects every bot's desktop
+  export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 NEEDRESTART_MODE=l
+  APT="apt-get -o DPkg::Lock::Timeout=180 -y -q"
+  need=""; for p in arc-theme fonts-inter xfce4-whiskermenu-plugin xfce4-pulseaudio-plugin; do dpkg -s $p >/dev/null 2>&1 || need="$need $p"; done
+  [ -z "$need" ] || { timeout 300 apt-get -o DPkg::Lock::Timeout=180 update -q >/dev/null 2>&1 9>&-; timeout 900 $APT install $need >/dev/null 2>&1 9>&- || echo "desktop: could not install$need"; }
+  # the start menu is the heart of the new taskbar: without it the old desktop stays as it is, and the next run tries again
+  dpkg -s xfce4-whiskermenu-plugin >/dev/null 2>&1 || FAIL="the start menu plugin is not installed"
+fi
+if [ -d "$IN" ] && command -v xfce4-panel >/dev/null && [ -z "$FAIL" ]; then
+  FLUENT_COMMIT=c8a244f571ef8fb47812bdc9dbce76546cedce69; FLUENT_SHA=07b6b593ab557e07f0a7cdb232cda99214af13fb74ad6ce1e77d666057647767
+  if [ "$(cat /usr/share/icons/Fluent/.witbox 2>/dev/null)" != "$FLUENT_COMMIT" ]; then
+    t="$(mktemp -d)"
+    if curl -fsSL --max-time 120 -o "$t/f.tgz" "https://codeload.github.com/vinceliuice/Fluent-icon-theme/tar.gz/$FLUENT_COMMIT" && echo "$FLUENT_SHA  $t/f.tgz" | sha256sum -c --quiet 2>/dev/null; then
+      mkdir "$t/x" && tar -xzf "$t/f.tgz" -C "$t/x" --strip-components=1 --no-same-owner
+      rm -rf /usr/share/icons/Fluent.new; mkdir -p /usr/share/icons/Fluent.new
+      cp -r "$t/x/src/." /usr/share/icons/Fluent.new/ && cp -r "$t/x/links/." /usr/share/icons/Fluent.new/
+      sed -i 's/%NAME%/Fluent/' /usr/share/icons/Fluent.new/index.theme
+      find /usr/share/icons/Fluent.new -type f ! -name '*.svg' ! -name '*.png' ! -name 'index.theme' -delete   # icons only
+      chown -R root:root /usr/share/icons/Fluent.new; chmod -R a+rX,go-w /usr/share/icons/Fluent.new
+      echo "$FLUENT_COMMIT" > /usr/share/icons/Fluent.new/.witbox
+      rm -rf /usr/share/icons/Fluent; mv /usr/share/icons/Fluent.new /usr/share/icons/Fluent
+      gtk-update-icon-cache -q -f /usr/share/icons/Fluent 2>/dev/null || true
+    else
+      echo "desktop: the Fluent icons could not be fetched or did not match the checksum; using Papirus from Ubuntu instead"
+      dpkg -s papirus-icon-theme >/dev/null 2>&1 || { timeout 300 apt-get -o DPkg::Lock::Timeout=180 update -q >/dev/null 2>&1 9>&-; timeout 900 $APT install papirus-icon-theme >/dev/null 2>&1 9>&- || true; }
+    fi
+    rm -rf "$t"
+  fi
+  install -d -m 755 /usr/share/witbox/desktop
+  install -m 644 "$IN/wallpaper.jpg" "$IN/start.png" /usr/share/witbox/desktop/
+  install -m 755 "$IN/witbox-desktop" /usr/local/bin/witbox-desktop
+  cat "$IN/wallpaper.jpg" "$IN/start.png" "$IN/witbox-desktop" | sha1sum | cut -c1-12 > /usr/share/witbox/desktop/version
+  rm -rf "$IN"
+  # every session applies the look when it starts (once per version)…
+  printf '[Desktop Entry]\nType=Application\nName=WitBox desktop\nExec=/usr/local/bin/witbox-desktop\nOnlyShowIn=XFCE;\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\n' > /etc/xdg/autostart/witbox-desktop.desktop
+  # …and the sessions that are open right now get it at once
+  # Only a real session counts (the session program itself, owned by a normal user, on a local display). Its own
+  # environment is handed back to it entry by entry, quoted — never word-split or globbed by root — and the run is
+  # bounded, so a process that only pretends to be a session can neither see anything nor hold this script up.
+  for pid in $(pgrep -x xfce4-session); do
+    [ "$(readlink /proc/$pid/exe 2>/dev/null)" = /usr/bin/xfce4-session ] || continue
+    u="$(stat -c %U /proc/$pid 2>/dev/null)"; uid="$(stat -c %u /proc/$pid 2>/dev/null)"
+    [ -n "$u" ] && [ "${uid:-0}" -ge 1000 ] && [ "${uid:-0}" -lt 60000 ] || continue
+    envv=(); disp=""
+    while IFS= read -r -d '' kv; do
+      [[ "$kv" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]] || continue
+      case "$kv" in DISPLAY=*) disp="${kv#DISPLAY=}";; LD_*|BASH_ENV=*|ENV=*) continue;; esac
+      envv+=("$kv")
+    done < /proc/$pid/environ 2>/dev/null
+    [[ "$disp" =~ ^:[0-9]+(\.[0-9]+)?$ ]] || continue
+    timeout 180 runuser -u "$u" -- env -i "${envv[@]}" /usr/local/bin/witbox-desktop >/dev/null 2>&1 9>&- &
+  done
+  wait
+fi
+
+[ -z "$FAIL" ] || { echo "setup-partial: $FAIL"; exit 0; }   # no version marker: the server runs this again at its next start
 if [ -n "${WITBOX_SETUP_VERSION:-}" ]; then install -d -m 700 /var/lib/witbox; echo "$WITBOX_SETUP_VERSION" > "$M"; fi
 echo setup-ok

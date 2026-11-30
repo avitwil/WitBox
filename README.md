@@ -97,6 +97,7 @@ browser on your tailnet). Start a task at your desk, follow it from your phone, 
 - **Device control** — optionally let a bot operate the phone or PC you are holding; approved on that device only.
 - **Phone tools (Android, full edition)** — SMS, calls, contacts, calendar, location and incoming messages of any app as text instead of screenshots; one switch per tool on the phone, verification codes hidden, and every outgoing SMS, call or reply is approved in a chat card first.
 - **Bots that get cheaper and faster over time** — repeated work turns into code the bot writes for itself: a strong model builds and tests a small program, and from then on it runs alone and returns only the results. A routine with a coded pre-check wakes a model only when something is new, and each bot's memory is rewritten in order instead of piling up.
+- **A desktop you can work on together** — every bot's computer has a modern desktop (taskbar, start menu, pinned apps). Open it in work mode with the chat in a side drawer, share mouse and keyboard with the bot while it works, and talk to it by voice.
 - **Add-ons** — packages that add capabilities to the server, off until switched on in Settings → Add-ons. The first one: **OpenAI** — bots on GPT models, image generation, speech and transcription (with an API key), and consulting GPT (also with a ChatGPT subscription). Package format: [docs/ADDONS.md](docs/ADDONS.md).
 - Hebrew and English interface, light and dark themes.
 

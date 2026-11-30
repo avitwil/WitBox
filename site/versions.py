@@ -1,6 +1,20 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.8.0', date='2026-11-30',
+         he_title='שולחן עבודה חדש לבוטים, ועבודה לצד הבוט', en_title='A new desktop for the bots, and working alongside them',
+         he=['<b>שולחן עבודה מודרני לכל בוט:</b> סרגל משימות תחתון עם כפתור התחל, אפליקציות מוצמדות וחלונות פתוחים, אייקונים בסגנון Fluent ורקע רגוע.',
+             '<b>תפריט התחל</b> עם כל האפליקציות המותקנות וחיפוש בהקלדה. מקש Windows פותח אותו.',
+             '<b>מצב עבודה:</b> שולחן העבודה של הבוט ממלא את החלון, והשיחה איתו נפתחת ונסגרת בקליק ממגירה בצד ימין.',
+             '<b>שליטה משותפת:</b> העכבר והמקלדת שלכם פועלים על שולחן העבודה בזמן שהבוט ממשיך לעבוד עליו. "השתלט" עדיין עוצר את הבוט עד שמחזירים לו את השליטה.',
+             '<b>שיחה קולית תוך כדי עבודה:</b> כפתור "דבר" פותח שיחה קולית בחלונית קטנה שלא מסתירה את המסך.',
+             'העיצוב מוחל אוטומטית על המחשב המשותף, בלי לסגור תוכנות פתוחות.'],
+         en=['<b>A modern desktop for every bot:</b> a bottom taskbar with a start button, pinned apps and open windows, Fluent-style icons and a calm wallpaper.',
+             '<b>A start menu</b> with every installed app and type-to-search. The Windows key opens it.',
+             '<b>Work mode:</b> the bot\'s desktop fills the window, and the chat with it opens and closes with one click from a drawer on the right.',
+             '<b>Shared control:</b> your mouse and keyboard work on the desktop while the bot keeps working on it. "Take over" still pauses the bot until you hand control back.',
+             '<b>Voice while you work:</b> the "Talk" button opens a voice conversation in a small card that does not cover the screen.',
+             'The look is applied automatically on the shared computer, without closing open programs.']),
     dict(v='1.7.0', date='2026-11-30',
          he_title='בוטים שנעשים יעילים עם הזמן', en_title='Bots that get cheaper and faster over time',
          he=['<b>סקילים עם קוד.</b> עבודה שחוזרת על עצמה הופכת לתוכנית קטנה שהבוט כותב לעצמו ובודק על המחשב שלו. מהפעם הבאה הוא מריץ אותה ומקבל רק את התוצאות, במקום לקרוא דפים שלמים.',

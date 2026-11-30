@@ -50,8 +50,9 @@ while :; do
   sleep 20
 done
 "${SSH[@]}" 'command -v google-chrome >/dev/null && systemctl is-enabled xrdp >/dev/null' || say "warning: Chrome or xrdp did not install cleanly; check /var/log/cloud-init-output.log in the VM"
-say "Chrome defaults for every bot user (pc-setup.sh: sandbox profile, policies, no first-run screens)"
-"${SSH[@]}" "sudo WITBOX_SETUP_VERSION=$(sha1sum pc-setup.sh | cut -c1-12) bash -s" < pc-setup.sh | grep -q '^setup-ok$' || say "warning: pc-setup.sh did not finish; the server applies it again when it meets the computer"
+say "Chrome defaults and the desktop look for every bot user (pc-setup.sh + desktop/)"
+# no version marker here: the server applies its own (same script and files) the first time it meets the computer, which is then a quick no-op for the heavy steps
+{ echo "rm -rf /usr/share/witbox/desktop.in; mkdir -p /usr/share/witbox/desktop.in; base64 -d <<'WITBOX_ASSETS' | tar -x -C /usr/share/witbox/desktop.in"; tar -cf - -C desktop . | base64; echo WITBOX_ASSETS; cat pc-setup.sh; } | "${SSH[@]}" "sudo bash -s" | grep -q '^setup-ok$' || say "warning: pc-setup.sh did not finish; the server applies it again when it meets the computer"
 say "shutting down and saving the clean snapshot"
 "${SSH[@]}" 'sudo poweroff' 2>/dev/null || true
 for _ in $(seq 60); do kill -0 "$QPID" 2>/dev/null || break; sleep 2; done

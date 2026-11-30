@@ -72,13 +72,19 @@ export async function pcExec(script, { user = null, timeout = 120000 } = {}) {
 // Both run by themselves once whenever the server sees the VM ready (start-up, vmStart, after a reboot it noticed).
 const SETUP_SH = path.join(ROOT, 'vm', 'pc-setup.sh');
 let setupDone = false, pcChecked = false;
-export async function ensurePcSetup({ force = false } = {}) {
+let setupRun = null; // one run at a time: two start-up paths may ask for it at the same moment
+export function ensurePcSetup(o = {}) { if (setupRun && !o.force) return setupRun; const p = doPcSetup(o).finally(() => { if (setupRun === p) setupRun = null; }); return (setupRun = p); }
+async function doPcSetup({ force = false } = {}) {
   try {
     if (setupDone && !force) return { ok: true, changed: false };
     if (!(await vmStatus()).ready) return { ok: false, changed: false, error: 'The shared computer is not running' };
-    const src = fs.readFileSync(SETUP_SH), ver = crypto.createHash('sha1').update(src).digest('hex').slice(0, 12); // = sha1sum | cut -c1-12 in build-vm.sh
-    const r = await pcExec(`export WITBOX_SETUP_VERSION=${ver}${force ? ' WITBOX_SETUP_FORCE=1' : ''}\n` + src.toString('utf8'), { timeout: 180000 });
-    const ok = /^setup-(ok|current)$/m.test(r.stdout);
+    // the setup script plus the desktop files (vm/desktop: wallpaper, start icon, the per-user look script), sent as one script
+    const src = fs.readFileSync(SETUP_SH), tar = await run('tar', ['-cf', '-', '--owner=0', '--group=0', '--numeric-owner', '--sort=name', '--mtime=2026-01-01', '-C', path.join(ROOT, 'vm', 'desktop'), '.'], { encoding: 'buffer', timeout: 30000 });
+    const assets = tar.code === 0 ? Buffer.from(tar.stdout) : Buffer.alloc(0);
+    const ver = crypto.createHash('sha1').update(src).update(assets).digest('hex').slice(0, 12);
+    const head = `export WITBOX_SETUP_VERSION=${ver}${force ? ' WITBOX_SETUP_FORCE=1' : ''}\n` + (assets.length ? `if [ -n "$WITBOX_SETUP_FORCE" ] || [ "$(cat /var/lib/witbox/pc-setup.version 2>/dev/null)" != "${ver}" ]; then export WITBOX_DESKTOP_IN=/usr/share/witbox/desktop.in.$$; trap 'rm -rf "$WITBOX_DESKTOP_IN"' EXIT; mkdir -p "$WITBOX_DESKTOP_IN"; base64 -d <<'WITBOX_ASSETS' | tar -x -C "$WITBOX_DESKTOP_IN"\n${assets.toString('base64').replace(/(.{76})/g, '$1\n')}\nWITBOX_ASSETS\nfi\n` : '');
+    const r = await pcExec(head + src.toString('utf8'), { timeout: 600000 });
+    const ok = /^setup-(ok|current|busy)$/m.test(r.stdout); // setup-partial (a package could not be installed) is not ok: the next start tries again
     if (ok) setupDone = true; else console.error('shared computer setup failed:', (r.stdout + r.stderr).trim().slice(-300));
     return { ok, changed: /^setup-ok$/m.test(r.stdout) };
   } catch (e) { return { ok: false, changed: false, error: e.message }; }
@@ -197,7 +203,7 @@ function spawnLogged(name, cmd, args, env) {
 
 export function desktopInfo(botId) {
   const d = desks.get(botId);
-  return d ? { running: true, takeover: !!d.takeover, teaching: !!d.teach, width: W, height: H, vncPort: 5900 + d.n } : { running: false };
+  return d ? { running: true, takeover: !!d.takeover, shared: !!d.shared, teaching: !!d.teach, width: W, height: H, vncPort: 5900 + d.n } : { running: false };
 }
 
 export async function ensureDesktop(bot) {
@@ -237,8 +243,15 @@ export function stopAllDesktops() { for (const id of [...desks.keys()]) stopDesk
 
 export function setTakeover(botId, on) {
   const d = desks.get(botId); if (!d) return;
-  d.takeover = !!on;
+  d.takeover = !!on; if (on) d.shared = false;
   if (!on && d.takeoverWaiters) { for (const w of d.takeoverWaiters) w(); d.takeoverWaiters = []; }
+  emit('desktop', { botId, desktop: desktopInfo(botId) });
+}
+// Shared control: the user's mouse and keyboard work on the desktop while the bot keeps working on it too.
+export function setShared(botId, on) {
+  const d = desks.get(botId); if (!d) return;
+  d.shared = !!on;
+  if (on && d.takeover) { d.takeover = false; if (d.takeoverWaiters) { for (const w of d.takeoverWaiters) w(); d.takeoverWaiters = []; } }
   emit('desktop', { botId, desktop: desktopInfo(botId) });
 }
 export function waitTakeoverEnd(botId, timeoutMs = 15 * 60000) {

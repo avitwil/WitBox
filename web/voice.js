@@ -85,10 +85,11 @@ const stopSpeak = () => { speakGen++; if (playing) { const p = playing; playing 
 
 // Live conversation: listen → the bot answers in short spoken sentences that are read aloud while it is still
 // writing them → listens again by itself. Tapping the orb interrupts the bot and gives the turn back to you.
-export function voiceMode(bot) {
+export function voiceMode(bot, { compact = false } = {}) {
+  if (document.querySelector('.voice')) return toast(T('כבר יש שיחה קולית פתוחה', 'A voice conversation is already open')); // one conversation at a time
   let open = true, state = 'idle', heard = '', sentAt = 0, msgId = null, spoken = 0, queue = [], talking = false, replyDone = false;
   const orb = h('button', { class: 'orb', onclick: () => tap() }), said = h('div', { class: 'said', dir: 'auto' }), cap = h('div', { class: 'cap', dir: 'auto' }), hint = h('div', { class: 'tiny' });
-  const root = h('div', { class: 'voice' }, h('b', { style: { fontSize: '19px' } }, bot.name), orb, said, cap, hint,
+  const root = h('div', { class: 'voice' + (compact ? ' mini' : '') }, h('b', { style: { fontSize: '19px' } }, bot.name), orb, said, cap, hint,
     h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => tap() }, icon('mic'), T('דבר / קטע', 'Talk / interrupt')), h('button', { class: 'btn danger', onclick: close }, icon('x'), T('סיום', 'End'))));
   document.body.append(root); unlockAudio();
   post(`/bots/${bot.id}/voice`, { action: 'start' }).catch(() => {}); // warm the bot up while the user starts talking
