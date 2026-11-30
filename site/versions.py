@@ -1,6 +1,15 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.9.0', date='2026-11-30', he_title='סרגל שיחה בתוך שולחן העבודה של הבוט', en_title='A chat sidebar inside the bot\'s desktop',
+         he=['<b>סרגל צד בתוך שולחן העבודה:</b> לשונית כתומה בקצה הימני של שולחן העבודה של כל בוט פותחת וסוגרת בקליק סרגל עם השיחה עם הבוט. חלונות פתוחים מתכווצים לצדו ולא מוסתרים.',
+             '<b>כותבים לבוט מתוך שולחן העבודה:</b> כשאתם בשליטה משותפת או בהשתלטות, מקלידים בסרגל והבוט עונה שם.',
+             '<b>שיחה קולית מהסרגל:</b> כפתור המיקרופון בסרגל פותח את השיחה הקולית באפליקציה שמציגה את שולחן העבודה.',
+             'הסרגל מדבר עם השרת בערוץ נפרד ומצומצם: רק השיחה של אותו בוט, בלי אפשרות לאשר פעולות. אישורים נשארים באפליקציה.'],
+         en=['<b>A sidebar inside the desktop:</b> an orange tab on the right edge of every bot\'s desktop opens and closes, with one click, a panel with the conversation with the bot. Open windows shrink beside it instead of being covered.',
+             '<b>Write to the bot from its desktop:</b> while you share control or have taken over, type in the sidebar and the bot answers there.',
+             '<b>Voice from the sidebar:</b> its microphone button opens the voice conversation in the app that is showing the desktop.',
+             'The sidebar talks to the server over a separate, narrow channel: only that bot\'s conversation, with no way to approve actions. Approvals stay in the app.']),
     dict(v='1.8.1', date='2026-11-30', he_title='לשונית הצ\'אט תמיד על שולחן העבודה', en_title='The chat tab is always on the desktop',
          he=['הלשונית הכתומה של השיחה מופיעה תמיד בקצה הימני של שולחן העבודה של הבוט. לחיצה אחת פותחת את השיחה לצד המסך, בלי להיכנס קודם למצב עבודה.'],
          en=['The orange chat tab is always shown on the right edge of the bot\'s desktop. One click opens the chat beside the screen, without entering work mode first.']),

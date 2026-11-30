@@ -31,6 +31,10 @@ const softRefresh = () => { clearTimeout(refreshT); refreshT = setTimeout(async 
 
 function onEvent(e) {
   switch (e.type) {
+    case 'desk-voice': { // the 🎤 button of the chat sidebar inside the bot's desktop: the microphone is here, in the app that shows that desktop
+      const b = botById(e.botId); if (b && panelState.kind === 'computer' && panelState.botId === e.botId && !document.querySelector('.voice')) voiceMode(b, { compact: true });
+      break;
+    }
     case 'message': {
       const arr = msgs.get(e.botId) || msgs.set(e.botId, []).get(e.botId);
       const i = arr.findIndex((m) => m.id === e.message.id);

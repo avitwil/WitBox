@@ -15,6 +15,7 @@ import * as vault from './vault.mjs';
 import * as learn from './learn.mjs';
 import * as dash from './dashboard.mjs';
 import * as addons from './addons.mjs';
+import * as desk from './desk.mjs';
 
 await addons.loadAddons();
 
@@ -486,6 +487,7 @@ const prevMask = process.umask(0o177);
 bus.on('event', (e) => { if (e.type === 'share-missing') devices.notify({ botId: '', botName: 'WitBox', title: state.settings.language === 'en' ? 'Restart the shared computer' : 'צריך להפעיל מחדש את המחשב המשותף', body: state.settings.language === 'en' ? 'The folders shared between each bot and its computer start working after one restart: Settings → Computer → Restart.' : 'התיקיות המשותפות בין כל בוט למחשב שלו יתחילו לעבוד אחרי הפעלה מחדש אחת: הגדרות ← מחשב ← הפעלה מחדש.', priority: 'normal', url: '/#/settings/computer' }); });
 server.listen(SOCK, () => { process.umask(prevMask); fs.chmodSync(SOCK, 0o600); console.log('WitBox server on unix:' + SOCK); });
 if (process.env.PORT) http.createServer((q, s) => server.emit('request', q, s)).on('upgrade', (q, s, h) => server.emit('upgrade', q, s, h)).listen(Number(process.env.PORT), '127.0.0.1', () => console.log('dev TCP port ' + process.env.PORT));
+desk.start(); // the chat sidebar inside the bots' desktops talks to this (loopback only, per-bot token)
 if (!process.env.WITBOX_NO_SCHEDULER) { routines.startScheduler(); learn.startDaily(); } // WITBOX_NO_SCHEDULER=1: demo / development instance, never runs routines on its own
 // First run: nobody is allowed in yet — let in the tailnet user who owns this machine (and nobody else).
 if (!state.settings.allowedLogins?.length) vm.run('tailscale', ['status', '--json'], { timeout: 8000 }).then((r) => { try { const j = JSON.parse(r.stdout); const login = j.User?.[j.Self?.UserID]?.LoginName; if (login) { state.settings.allowedLogins = [login]; save(); console.log('access granted to the tailnet owner: ' + login); } else console.log('could not detect the tailnet owner; add it to settings.allowedLogins in data/state.json'); } catch { console.log('tailscale is not running: nobody can connect until it is, then restart witbox'); } });

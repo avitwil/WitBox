@@ -1,0 +1,219 @@
+#!/usr/bin/env python3
+"""WitBox chat sidebar: a panel on the right edge of a bot's desktop that opens and closes with one click and shows
+the conversation with that bot. Whoever is using the desktop (the user, through shared control or take-over in the
+WitBox app) can read the chat, write to the bot and ask for a voice conversation without leaving the desktop.
+
+It talks only to the WitBox server's desk channel (address and token in ~/.config/witbox-chat.json, written by the
+server): this bot's own conversation, nothing else. It cannot approve anything: approvals stay in the app."""
+import ctypes, fcntl, json, os, sys, threading, time, urllib.request
+import gi
+gi.require_version('Gtk', '3.0'); gi.require_version('Gdk', '3.0')
+from gi.repository import Gtk, Gdk, GLib, Pango
+
+CFG = os.path.expanduser('~/.config/witbox-chat.json')
+W, BAR, HANDLE_W, HANDLE_H = 360, 46, 20, 108
+
+lock = open(os.path.expanduser('~/.config/witbox-chat.lock'), 'w')
+try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except OSError: sys.exit(0)          # already running in this session
+
+CSS = b"""
+.wb-panel { background: #f4f6fb; border-left: 1px solid #c9d1e3; }
+.wb-head { background: #ffffff; border-bottom: 1px solid #dfe4ef; padding: 10px 12px; }
+.wb-name { font-weight: 700; font-size: 15px; color: #1b2233; }
+.wb-status { font-size: 11.5px; color: #6a7388; }
+.wb-me { background: #2f63d8; color: #ffffff; border-radius: 14px 14px 4px 14px; padding: 8px 11px; }
+.wb-me selection { background: #16307a; color: #ffffff; }
+.wb-bot { background: #ffffff; color: #1b2233; border-radius: 14px 14px 14px 4px; padding: 8px 11px; border: 1px solid #dfe4ef; }
+.wb-note { color: #7a8398; font-size: 11.5px; }
+.wb-foot { background: #ffffff; border-top: 1px solid #dfe4ef; padding: 8px; }
+.wb-info { color: #a2501f; font-size: 11.5px; padding: 2px 6px; }
+.wb-handle { background: #d97757; border-radius: 12px 0 0 12px; }
+.wb-handle.new { background: #2f63d8; }
+.wb-handle label { color: #ffffff; font-weight: 700; font-size: 15px; }
+button.wb-btn { padding: 4px 9px; min-height: 0; }
+"""
+
+TXT = {
+    'he': dict(title='שיחה עם ', ph='הודעה ל', send='שלח', talk='דבר', stop='עצור', close='סגור', wait='מתחבר לשרת WitBox…', nocfg='ממתין להגדרה מהשרת…',
+               thinking='חושב…', working='עובד…', writing='כותב…', computer='עובד על המחשב…', waiting='מחכה לך', device='עובד מול המכשיר…', idle='זמין',
+               approval='⏳ מחכה לאישור שלך באפליקציית WitBox', tools='🔧 {} פעולות', voice='נפתחת שיחה קולית באפליקציה…', err='אין חיבור לשרת', empty='עדיין אין הודעות. כתוב לבוט מכאן.'),
+    'en': dict(title='Chat with ', ph='Message ', send='Send', talk='Talk', stop='Stop', close='Close', wait='Connecting to the WitBox server…', nocfg='Waiting for the server to set this up…',
+               thinking='Thinking…', working='Working…', writing='Writing…', computer='Working on the computer…', waiting='Waiting for you', device='Working with the device…', idle='Available',
+               approval='⏳ Waiting for your approval in the WitBox app', tools='🔧 {} actions', voice='Opening a voice conversation in the app…', err='No connection to the server', empty='No messages yet. Write to the bot from here.'),
+}
+
+
+def cfg():
+    try:
+        with open(CFG) as f: c = json.load(f)
+        return c if c.get('url') and c.get('token') else None
+    except Exception: return None
+
+
+_opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+def call(c, path, body=None):
+    req = urllib.request.Request(c['url'].rstrip('/') + path, data=None if body is None else json.dumps(body).encode(), method='GET' if body is None else 'POST',
+                                 headers={'authorization': 'Bearer ' + c['token'], 'content-type': 'application/json'})
+    try:
+        with _opener.open(req, timeout=8) as r: return r.status, json.loads(r.read().decode() or '{}')
+    except urllib.error.HTTPError as e:
+        try: return e.code, json.loads(e.read().decode() or '{}')
+        except Exception: return e.code, {}
+    except Exception: return 0, {}
+
+
+def set_strut(win, right, height):
+    """Reserve (or free) the strip at the right edge so other windows are not hidden behind the open sidebar."""
+    try:
+        gi.require_version('GdkX11', '3.0')
+        from gi.repository import GdkX11
+        xid = win.get_window().get_xid()
+        x = ctypes.CDLL('libX11.so.6')
+        x.XOpenDisplay.restype = ctypes.c_void_p; x.XOpenDisplay.argtypes = [ctypes.c_char_p]
+        x.XInternAtom.restype = ctypes.c_ulong; x.XInternAtom.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
+        x.XChangeProperty.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_int, ctypes.c_int, ctypes.c_void_p, ctypes.c_int]
+        x.XFlush.argtypes = [ctypes.c_void_p]; x.XCloseDisplay.argtypes = [ctypes.c_void_p]
+        d = x.XOpenDisplay(None)
+        if not d: return
+        vals = (ctypes.c_long * 12)(0, right, 0, 0, 0, 0, 0, max(0, height - 1) if right else 0, 0, 0, 0, 0)
+        x.XChangeProperty(d, xid, x.XInternAtom(d, b'_NET_WM_STRUT_PARTIAL', 0), x.XInternAtom(d, b'CARDINAL', 0), 32, 0, ctypes.byref(vals), 12)
+        x.XFlush(d); x.XCloseDisplay(d)
+    except Exception: pass
+
+
+class Sidebar:
+    def __init__(self):
+        self.c = cfg(); self.T = TXT.get((self.c or {}).get('lang', 'he'), TXT['he'])
+        self.open = False; self.sig = None; self.last_bot_ts = 0; self.seen_ts = time.time() * 1000; self.busy = False; self.info_until = 0
+        mon = Gdk.Display.get_default().get_primary_monitor() or Gdk.Display.get_default().get_monitor(0)
+        g = mon.get_geometry(); self.sw, self.sh, self.ox, self.oy = g.width, g.height, g.x, g.y
+        prov = Gtk.CssProvider(); prov.load_from_data(CSS)
+        Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+        # the handle: always on the right edge, one click opens or closes the panel
+        self.handle = Gtk.Window(type=Gtk.WindowType.POPUP); self.handle.set_default_size(HANDLE_W, HANDLE_H); self.handle.set_keep_above(True)
+        eb = Gtk.EventBox(); eb.get_style_context().add_class('wb-handle'); self.hlabel = Gtk.Label(label='‹'); eb.add(self.hlabel)
+        eb.connect('button-press-event', lambda *_: self.toggle()); self.handle.add(eb); self.hbox = eb
+        self.handle.show_all()
+
+        # the panel
+        w = self.win = Gtk.Window(type=Gtk.WindowType.TOPLEVEL); w.set_title('WitBox chat'); w.set_decorated(False); w.set_type_hint(Gdk.WindowTypeHint.DOCK)
+        w.set_keep_above(True); w.set_skip_taskbar_hint(True); w.set_skip_pager_hint(True); w.stick(); w.set_accept_focus(True)
+        w.set_default_size(W, self.sh - BAR); w.set_size_request(W, self.sh - BAR); w.get_style_context().add_class('wb-panel')
+        w.connect('delete-event', lambda *_: (self.toggle(False), True)[1])
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); w.add(root)
+        head = Gtk.Box(spacing=8); head.get_style_context().add_class('wb-head')
+        tb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.name = Gtk.Label(xalign=0); self.name.get_style_context().add_class('wb-name')
+        self.status = Gtk.Label(xalign=0); self.status.get_style_context().add_class('wb-status')
+        tb.pack_start(self.name, False, False, 0); tb.pack_start(self.status, False, False, 0)
+        self.stopb = Gtk.Button(label=self.T['stop']); self.stopb.set_no_show_all(True); self.stopb.get_style_context().add_class('wb-btn'); self.stopb.connect('clicked', lambda *_: self.bg(lambda: call(self.c, '/desk/stop', {})))
+        closeb = Gtk.Button(label='✕'); closeb.get_style_context().add_class('wb-btn'); closeb.set_tooltip_text(self.T['close']); closeb.connect('clicked', lambda *_: self.toggle(False))
+        head.pack_start(tb, True, True, 0); head.pack_end(closeb, False, False, 0); head.pack_end(self.stopb, False, False, 0)
+        root.pack_start(head, False, False, 0)
+        self.scroll = Gtk.ScrolledWindow(); self.scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8); self.list.set_border_width(10)
+        self.scroll.add(self.list); root.pack_start(self.scroll, True, True, 0)
+        self.info = Gtk.Label(xalign=0); self.info.set_line_wrap(True); self.info.get_style_context().add_class('wb-info'); root.pack_start(self.info, False, False, 0)
+        foot = Gtk.Box(spacing=6); foot.get_style_context().add_class('wb-foot')
+        self.entry = Gtk.Entry(); self.entry.connect('activate', lambda *_: self.send())
+        sendb = Gtk.Button(label=self.T['send']); sendb.get_style_context().add_class('wb-btn'); sendb.get_style_context().add_class('suggested-action'); sendb.connect('clicked', lambda *_: self.send())
+        talkb = Gtk.Button(label='🎤'); talkb.get_style_context().add_class('wb-btn'); talkb.set_tooltip_text(self.T['talk']); talkb.connect('clicked', lambda *_: self.voice())
+        foot.pack_start(talkb, False, False, 0); foot.pack_start(self.entry, True, True, 0); foot.pack_start(sendb, False, False, 0)
+        root.pack_start(foot, False, False, 0)
+        self.place(); self.render({'messages': []}, None)
+        threading.Thread(target=self.loop, daemon=True).start()
+
+    def place(self):
+        self.handle.move(self.ox + self.sw - HANDLE_W - (W if self.open else 0), self.oy + (self.sh - BAR - HANDLE_H) // 2)
+        self.hlabel.set_text('›' if self.open else '‹')
+
+    def toggle(self, to=None):
+        self.open = (not self.open) if to is None else to
+        if self.open:
+            self.win.show_all(); self.win.move(self.ox + self.sw - W, self.oy); self.win.resize(W, self.sh - BAR)
+            set_strut(self.win, W, self.sh); self.seen_ts = time.time() * 1000; self.hbox.get_style_context().remove_class('new')
+            GLib.idle_add(self.bottom); self.entry.grab_focus(); self.win.present()
+        else:
+            if self.win.get_window(): set_strut(self.win, 0, self.sh)
+            self.win.hide()
+        self.place()
+
+    def bottom(self):
+        a = self.scroll.get_vadjustment(); a.set_value(a.get_upper() - a.get_page_size()); return False
+
+    def bg(self, fn): threading.Thread(target=fn, daemon=True).start()
+
+    def note(self, text, secs=6):
+        self.info.set_text(text); self.info_until = time.time() + secs
+
+    def send(self):
+        text = self.entry.get_text().strip()
+        if not text or not self.c: return
+        self.entry.set_text('')
+        def go():
+            code, r = call(self.c, '/desk/send', {'text': text})
+            if code != 200: GLib.idle_add(lambda: (self.note(r.get('error') or self.T['err'], 9), self.entry.set_text(text) if not self.entry.get_text() else None, False)[2])
+        self.bg(go)
+
+    def voice(self):
+        if not self.c: return
+        def go():
+            code, r = call(self.c, '/desk/voice', {})
+            GLib.idle_add(lambda: (self.note(self.T['voice'] if code == 200 else (r.get('error') or self.T['err'])), False)[1])
+        self.bg(go)
+
+    def loop(self):
+        while True:
+            if not self.c:
+                self.c = cfg()
+                if self.c: self.T = TXT.get(self.c.get('lang', 'he'), TXT['he'])
+                else: GLib.idle_add(lambda: (self.status.set_text(self.T['nocfg']), False)[1]); time.sleep(4); continue
+            code, r = call(self.c, '/desk/messages')
+            if code == 401: self.c = None; time.sleep(3); continue     # the token changed: read the file again
+            GLib.idle_add(self.render, r if code == 200 else None, code)
+            time.sleep(1.4 if self.open or self.busy else 4)
+
+    def render(self, r, code):
+        T = self.T
+        if time.time() > self.info_until: self.info.set_text('')
+        if r is None:
+            self.status.set_text(T['err'] if code is not None else T['wait']); return False
+        bot = r.get('bot') or {}; st = bot.get('status')
+        self.busy = bool(st); self.stopb.set_visible(bool(st))
+        self.name.set_text(T['title'] + (bot.get('name') or (self.c or {}).get('name') or '')); self.status.set_text(T.get(st, T['working']) if st else T['idle'])
+        self.entry.set_placeholder_text(T['ph'] + (bot.get('name') or '') + '…')
+        msgs = r.get('messages') or []
+        newest = max([m.get('ts', 0) for m in msgs if m.get('role') == 'assistant'] or [0])
+        if not self.open and newest > self.seen_ts and newest != self.last_bot_ts: self.hbox.get_style_context().add_class('new')
+        self.last_bot_ts = newest
+        sig = json.dumps(msgs, sort_keys=True)
+        if sig == self.sig: return False
+        self.sig = sig
+        a = self.scroll.get_vadjustment(); at_end = a.get_value() >= a.get_upper() - a.get_page_size() - 40
+        for ch in self.list.get_children(): self.list.remove(ch)
+        if not msgs:
+            l = Gtk.Label(label=T['empty']); l.get_style_context().add_class('wb-note'); self.list.pack_start(l, False, False, 20)
+        for m in msgs:
+            mine = m.get('role') == 'user'; text = (m.get('text') or '').strip()
+            extra = []
+            if m.get('tools'): extra.append(T['tools'].format(m['tools']))
+            if m.get('approval'): extra.append(T['approval'])
+            if m.get('from'): extra.insert(0, '↪ ' + m['from'])
+            if text:
+                l = Gtk.Label(label=text, xalign=0); l.set_line_wrap(True); l.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR); l.set_selectable(True); l.set_max_width_chars(34); l.set_width_chars(1)
+                l.get_style_context().add_class('wb-me' if mine else 'wb-bot'); l.set_halign(Gtk.Align.END if mine else Gtk.Align.START)
+                self.list.pack_start(l, False, False, 0)
+            if extra:
+                n = Gtk.Label(label='  ·  '.join(extra), xalign=0); n.set_line_wrap(True); n.get_style_context().add_class('wb-note'); n.set_halign(Gtk.Align.END if mine else Gtk.Align.START)
+                self.list.pack_start(n, False, False, 0)
+        self.list.show_all()
+        if at_end: GLib.idle_add(self.bottom)
+        return False
+
+
+if __name__ == '__main__':
+    if not Gdk.Display.get_default(): sys.exit(1)
+    Sidebar()
+    Gtk.main()

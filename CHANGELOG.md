@@ -2,6 +2,15 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.9.0](https://github.com/avitwil/WitBox/releases/tag/v1.9.0) — 30 November 2026
+
+**A chat sidebar inside the bot's desktop**
+
+- **A sidebar inside the desktop:** an orange tab on the right edge of every bot's desktop opens and closes, with one click, a panel with the conversation with the bot. Open windows shrink beside it instead of being covered.
+- **Write to the bot from its desktop:** while you share control or have taken over, type in the sidebar and the bot answers there.
+- **Voice from the sidebar:** its microphone button opens the voice conversation in the app that is showing the desktop.
+- The sidebar talks to the server over a separate, narrow channel: only that bot's conversation, with no way to approve actions. Approvals stay in the app.
+
 ## [1.8.1](https://github.com/avitwil/WitBox/releases/tag/v1.8.1) — 30 November 2026
 
 **The chat tab is always on the desktop**

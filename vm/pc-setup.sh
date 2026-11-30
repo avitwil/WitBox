@@ -50,7 +50,7 @@ if [ -d "$IN" ] && command -v xfce4-panel >/dev/null; then
   # NEEDRESTART_SUSPEND: installing a package must never restart services here — a restart of xrdp disconnects every bot's desktop
   export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 NEEDRESTART_MODE=l
   APT="apt-get -o DPkg::Lock::Timeout=180 -y -q"
-  need=""; for p in arc-theme fonts-inter xfce4-whiskermenu-plugin xfce4-pulseaudio-plugin; do dpkg -s $p >/dev/null 2>&1 || need="$need $p"; done
+  need=""; for p in arc-theme fonts-inter xfce4-whiskermenu-plugin xfce4-pulseaudio-plugin python3-gi gir1.2-gtk-3.0; do dpkg -s $p >/dev/null 2>&1 || need="$need $p"; done
   [ -z "$need" ] || { timeout 300 apt-get -o DPkg::Lock::Timeout=180 update -q >/dev/null 2>&1 9>&-; timeout 900 $APT install $need >/dev/null 2>&1 9>&- || echo "desktop: could not install$need"; }
   # the start menu is the heart of the new taskbar: without it the old desktop stays as it is, and the next run tries again
   dpkg -s xfce4-whiskermenu-plugin >/dev/null 2>&1 || FAIL="the start menu plugin is not installed"
@@ -78,10 +78,14 @@ if [ -d "$IN" ] && command -v xfce4-panel >/dev/null && [ -z "$FAIL" ]; then
   install -d -m 755 /usr/share/witbox/desktop
   install -m 644 "$IN/wallpaper.jpg" "$IN/start.png" /usr/share/witbox/desktop/
   install -m 755 "$IN/witbox-desktop" /usr/local/bin/witbox-desktop
+  install -m 755 "$IN/witbox-chat" /usr/local/bin/witbox-chat
   cat "$IN/wallpaper.jpg" "$IN/start.png" "$IN/witbox-desktop" | sha1sum | cut -c1-12 > /usr/share/witbox/desktop/version
   rm -rf "$IN"
   # every session applies the look when it starts (once per version)…
   printf '[Desktop Entry]\nType=Application\nName=WitBox desktop\nExec=/usr/local/bin/witbox-desktop\nOnlyShowIn=XFCE;\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\n' > /etc/xdg/autostart/witbox-desktop.desktop
+  # the chat sidebar (vm/desktop/witbox-chat) starts with every session; a newer copy replaces the one that is running
+  printf '[Desktop Entry]\nType=Application\nName=WitBox chat\nExec=/usr/local/bin/witbox-chat\nOnlyShowIn=XFCE;\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\n' > /etc/xdg/autostart/witbox-chat.desktop
+  CHATV="$(sha1sum < /usr/local/bin/witbox-chat | cut -c1-12)"
   # …and the sessions that are open right now get it at once
   # Only a real session counts (the session program itself, owned by a normal user, on a local display). Its own
   # environment is handed back to it entry by entry, quoted — never word-split or globbed by root — and the run is
@@ -98,6 +102,11 @@ if [ -d "$IN" ] && command -v xfce4-panel >/dev/null && [ -z "$FAIL" ]; then
     done < /proc/$pid/environ 2>/dev/null
     [[ "$disp" =~ ^:[0-9]+(\.[0-9]+)?$ ]] || continue
     timeout 180 runuser -u "$u" -- env -i "${envv[@]}" /usr/local/bin/witbox-desktop >/dev/null 2>&1 9>&- &
+    # the sidebar: restart it when its program changed, start it when it is not running
+    if [ "$(cat "/run/witbox-chat.$u" 2>/dev/null)" != "$CHATV" ] || ! pgrep -u "$u" -f '^python3 /usr/local/bin/witbox-chat' >/dev/null; then
+      pkill -u "$u" -f '^python3 /usr/local/bin/witbox-chat' 2>/dev/null; echo "$CHATV" > "/run/witbox-chat.$u"
+      sleep 1; timeout 20 runuser -u "$u" -- env -i "${envv[@]}" setsid -f /usr/local/bin/witbox-chat >/dev/null 2>&1 9>&-   # setsid -f returns at once; the sidebar lives on by itself
+    fi
   done
   wait
 fi

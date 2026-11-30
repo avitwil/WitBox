@@ -206,13 +206,14 @@ export function desktopInfo(botId) {
   return d ? { running: true, takeover: !!d.takeover, shared: !!d.shared, teaching: !!d.teach, width: W, height: H, vncPort: 5900 + d.n } : { running: false };
 }
 
+export const hooks = { beforeDesktop: null }; // set by desk.mjs: writes the chat sidebar's settings into the bot user's home
 export async function ensureDesktop(bot) {
   let d = desks.get(bot.id);
   if (d && d.procs.rdp.exitCode === null && d.procs.xvfb.exitCode === null) return d;
   if (d) stopDesktop(bot.id);
   const vm = await vmStatus();
   if (!vm.ready) throw new Error('The shared computer is not ready yet (VM ' + (vm.running ? 'is still starting' : 'is off') + ').');
-  if (bot.id !== 'admin') { await ensurePcUser(bot); await ensureShare(bot).catch(() => false); }
+  if (bot.id !== 'admin') { await ensurePcUser(bot); await ensureShare(bot).catch(() => false); await hooks.beforeDesktop?.(bot)?.catch?.(() => {}); }
   let n = 100; const used = usedDisplays();
   while (used.has(n) || fs.existsSync(`/tmp/.X11-unix/X${n}`)) n++;
   const disp = ':' + n;
