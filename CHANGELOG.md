@@ -2,6 +2,12 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.8.1](https://github.com/avitwil/WitBox/releases/tag/v1.8.1) — 30 November 2026
+
+**The chat tab is always on the desktop**
+
+- The orange chat tab is always shown on the right edge of the bot's desktop. One click opens the chat beside the screen, without entering work mode first.
+
 ## [1.8.0](https://github.com/avitwil/WitBox/releases/tag/v1.8.0) — 30 November 2026
 
 **A new desktop for the bots, and working alongside them**

@@ -1,6 +1,9 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.8.1', date='2026-11-30', he_title='לשונית הצ\'אט תמיד על שולחן העבודה', en_title='The chat tab is always on the desktop',
+         he=['הלשונית הכתומה של השיחה מופיעה תמיד בקצה הימני של שולחן העבודה של הבוט. לחיצה אחת פותחת את השיחה לצד המסך, בלי להיכנס קודם למצב עבודה.'],
+         en=['The orange chat tab is always shown on the right edge of the bot\'s desktop. One click opens the chat beside the screen, without entering work mode first.']),
     dict(v='1.8.0', date='2026-11-30',
          he_title='שולחן עבודה חדש לבוטים, ועבודה לצד הבוט', en_title='A new desktop for the bots, and working alongside them',
          he=['<b>שולחן עבודה מודרני לכל בוט:</b> סרגל משימות תחתון עם כפתור התחל, אפליקציות מוצמדות וחלונות פתוחים, אייקונים בסגנון Fluent ורקע רגוע.',

@@ -10,7 +10,7 @@ export function closePanel() {
   if (rfb) { try { rfb.disconnect(); } catch {} rfb = null; }
   const { kind, botId } = panelState;
   if (kind === 'computer' && botId && (deskInfo(botId).takeover || deskInfo(botId).shared) && !deskInfo(botId).teaching) post(`/bots/${botId}/desktop`, { action: 'release' }).catch(() => {});
-  $app.classList.remove('work', 'work-open'); document.querySelector('.workhandle')?.remove();
+  $app.classList.remove('work', 'work-open');
   panelState.kind = null; panelState.botId = null; redraw = null;
   $panel.hidden = true; $panel.replaceChildren(); $app.classList.remove('with-panel');
   document.querySelector('.head .iconbtn.on')?.classList.remove('on');
@@ -37,13 +37,13 @@ export async function openComputer(botId, { takeover = false } = {}) {
   const wrap = h('div', { class: 'screenwrap' }, screen, overlay);
   // Work mode: the desktop fills the window and the chat with the bot becomes a drawer on the right edge that opens
   // and closes with one click — watch, share control, type or talk to the bot without leaving its desktop.
-  const handle = h('button', { class: 'workhandle', title: T('השיחה עם הבוט', 'Chat with the bot'), onclick: () => { $app.classList.toggle('work-open'); handle.classList.remove('new'); } }, icon('chat'));
+  const handle = h('button', { class: 'workhandle', title: T('השיחה עם הבוט', 'Chat with the bot'), onclick: () => { if (!$app.classList.contains('work')) { setWork(true); $app.classList.add('work-open'); } else $app.classList.toggle('work-open'); handle.classList.remove('new'); } }, icon('chat'));
   const workBtn = ibtn('grid', T('מצב עבודה: שולחן עבודה מלא עם השיחה בצד', 'Work mode: full desktop with the chat at the side'), () => setWork(!$app.classList.contains('work')));
   function setWork(on) {
     if (on && botId !== 'admin' && location.hash !== '#/bot/' + botId) location.hash = '#/bot/' + botId; // the drawer is the bot's real chat
     $app.classList.toggle('work', on); $app.classList.toggle('work-open', on && matchMedia('(min-width: 1100px)').matches && botId !== 'admin'); workBtn.classList.toggle('on', on);
-    if (on && botId !== 'admin') document.body.append(handle); else handle.remove();
   }
+  if (botId !== 'admin') wrap.append(handle); // always there, on the right edge of the desktop: one click opens the chat beside it
   showPanel('computer', botId,
     h('header', { class: 'head' }, h('div', { class: 'ttl' }, h('b', {}, T('המחשב של ', 'Computer of ') + bot.name), h('small', {}, 'Ubuntu · ' + (botId === 'admin' ? T('מנהל המערכת', 'administrator') : T('שולחן עבודה פרטי', 'private desktop')))),
       workBtn, ibtn('expand', T('מסך מלא', 'Fullscreen'), () => (document.fullscreenElement ? document.exitFullscreen() : wrap.requestFullscreen?.())), ibtn('x', T('סגור', 'Close'), closePanel)),
