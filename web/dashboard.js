@@ -1,6 +1,6 @@
 // The dashboard: a full-screen home made of widgets (small apps the bots build) and suggestion cards.
 // The root node is created once and patched in place, so widget iframes are not reloaded on every state change.
-import { S, T, h, icon, ibtn, api, post, patch, del, toast, promptDlg, confirmDlg, popMenu, avatar, fmtTime, statusText } from './ui.js';
+import { S, T, h, icon, ibtn, api, post, patch, del, toast, promptDlg, confirmDlg, popMenu, avatar, fmtTime, statusText, canPinWidgets, pinWidget } from './ui.js';
 
 const open = (hash) => { location.hash = hash; };
 const bot = (id) => S.bots.find((b) => b.id === id);
@@ -42,6 +42,7 @@ function widgetMenu(w, x, y) {
   const owner = bot(w.botId) || mainBot();
   popMenu(x, y, [
     { icon: 'edit', label: T('בקש שינוי מהבוט…', 'Ask the bot to change it…'), onclick: async () => { const t = await promptDlg(T(`מה לשנות ב"${w.title}"?`, `What should change in "${w.title}"?`), '', T('שלח לבוט', 'Send')); if (t) sendTo(owner, T(`בווידג׳ט "${w.title}" שבדשבורד (id ${w.id}): ${t}`, `In the dashboard widget "${w.title}" (id ${w.id}): ${t}`), { dashboard: true }); } },
+    canPinWidgets() ? { icon: 'pin', label: T('הצג במסך הבית של הטלפון', 'Show on the phone\'s home screen'), onclick: () => pinWidget({ kind: 'board', widgetId: w.id }) } : false,
     { icon: 'refresh', label: T('רענן עכשיו', 'Refresh now'), onclick: async () => { const c = cards.get(w.id); if (w.refresh) { try { await post(`/dashboard/widgets/${w.id}/refresh`); toast(T('הבוט מביא נתונים עדכניים…', 'The bot is fetching fresh data…')); } catch (e) { toast(e.message); } } else if (c) c.frame.src = frameUrl(w) + '&t=' + Date.now(); } },
     null,
     ...SIZES.map(([k, he, en]) => ({ icon: w.size === k ? 'check' : 'expand', label: T('גודל: ' + he, 'Size: ' + en), onclick: () => save(w, { size: k }) })),
@@ -111,7 +112,7 @@ function drawTop() {
   $top.replaceChildren(
     h('button', { class: 'btn tochat', onclick: () => open('#/') }, icon('chat'), h('span', {}, T('מעבר לצ׳אט', 'Go to chat')), unread ? h('i', { class: 'badge' }, unread) : null),
     h('span', { class: 'dbrand' }, h('img', { src: '/assets/icon-96.png', alt: '' }), h('b', {}, T('דשבורד', 'Dashboard'))),
-    h('span', { class: 'dtools' }, ibtn('bell', T('התראות', 'Inbox'), () => open('#/inbox')), ibtn('gear', T('הגדרות', 'Settings'), () => open('#/settings'))));
+    h('span', { class: 'dtools' }, canPinWidgets() ? ibtn('pin', T('הוסף למסך הבית', 'Add to home screen'), (e) => { const r = e.currentTarget.getBoundingClientRect(); popMenu(r.left, r.bottom + 6, [{ icon: 'grid', label: T('ווידג׳ט דשבורד', 'Dashboard widget'), onclick: () => pinWidget({ kind: 'dash' }) }, { icon: 'chat', label: T('ווידג׳ט שיחה עם בוט', 'Talk-to-a-bot widget'), onclick: () => pinWidget({ kind: 'talk' }) }]); }) : null, ibtn('bell', T('התראות', 'Inbox'), () => open('#/inbox')), ibtn('gear', T('הגדרות', 'Settings'), () => open('#/settings'))));
 }
 
 function drawAsk() {

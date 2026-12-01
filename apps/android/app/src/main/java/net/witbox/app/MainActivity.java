@@ -172,6 +172,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
+        Widgets.refresh(this); // what was done in the app shows on the home screen
         if (webView != null) webView.onPause();
         super.onPause();
     }
@@ -1220,6 +1221,7 @@ public class MainActivity extends Activity {
                     o.put("platform", Prefs.PLATFORM);
                     o.put("appVersion", BuildConfig.VERSION_NAME);
                     o.put("controlAvailable", BuildConfig.CONTROL);
+                    o.put("widgets", true);
                     o.put("controlEnabled", controlEnabled());
                     if (BuildConfig.CONTROL) {
                         o.put("tools", DeviceTools.state(this));
@@ -1323,6 +1325,26 @@ public class MainActivity extends Activity {
                     replyOk(id);
                     openServerScreen();
                     break;
+                case "pinWidget": { // put one of the app's widgets on the home screen (the launcher asks the user)
+                    String kind = args.optString("kind");
+                    Class<?> cls = "talk".equals(kind) ? TalkWidget.class : "board".equals(kind) ? BoardWidget.class : DashWidget.class;
+                    android.appwidget.AppWidgetManager wm = android.appwidget.AppWidgetManager.getInstance(this);
+                    if (wm == null || !wm.isRequestPinAppWidgetSupported()) {
+                        replyError(id, "launcher");
+                        break;
+                    }
+                    if ("talk".equals(kind) && !args.optString("botId").isEmpty()) Widgets.sp(this).edit().putString("talk_bot", args.optString("botId")).apply();
+                    android.app.PendingIntent done = null;
+                    if ("board".equals(kind) && !args.optString("widgetId").isEmpty()) {
+                        Intent cb = new Intent(this, BoardWidget.class).setAction(Widgets.ACTION_PINNED)
+                                .setData(android.net.Uri.parse("witbox://pin/" + android.net.Uri.encode(args.optString("widgetId"))))
+                                .putExtra(Widgets.EXTRA_BOT, args.optString("widgetId"));
+                        done = android.app.PendingIntent.getBroadcast(this, 0, cb, android.app.PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? android.app.PendingIntent.FLAG_MUTABLE : 0));
+                    }
+                    if (wm.requestPinAppWidget(new android.content.ComponentName(this, cls), null, done)) replyOk(id);
+                    else replyError(id, "launcher");
+                    break;
+                }
                 default:
                     replyError(id, "unsupported");
                     break;

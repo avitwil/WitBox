@@ -1,0 +1,74 @@
+// Small, stable views of the team for the places that are not the web app: the home-screen widgets of the Android
+// app and the watch app (which talks through the phone). They draw natively, so everything they need comes ready:
+// the face of each bot as a path, the dashboard as plain fields, and a conversation as "ask, then wait for the answer".
+import { state, bus, messages, getBot } from './store.mjs';
+import * as agent from './agent.mjs';
+import * as dash from './dashboard.mjs';
+import * as devices from './devices.mjs';
+
+// ---- bot faces (the same shapes the web app draws; see web/ui.js)
+const wavy = (n, amp, r = 41, rot = 0) => { let d = ''; for (let i = 0; i < 72; i++) { const t = (i / 72) * Math.PI * 2; const rr = r + amp * Math.cos(n * t + rot); d += (i ? 'L' : 'M') + (50 + rr * Math.sin(t)).toFixed(1) + ' ' + (50 - rr * Math.cos(t)).toFixed(1); } return d + 'z'; };
+const SHAPES = [
+  ['circle', 'M50 6a44 44 0 1 0 0 88a44 44 0 1 0 0-88z'], ['squircle', 'M50 6C84 6 94 16 94 50S84 94 50 94 6 84 6 50 16 6 50 6z'],
+  ['flower', wavy(8, 4.5)], ['star', wavy(5, 7, 40)], ['clover', wavy(4, 6.5, 40, Math.PI)],
+  ['pick', 'M50 8C63 8 93 60 89 77S65 94 50 94 15 93 11 77 37 8 50 8z'], ['blob', 'M53 6C77 4 97 25 93 51S77 96 49 94 7 81 6 54 27 8 53 6z'], ['egg', 'M50 5C73 5 90 31 90 57S72 95 50 95 10 83 10 57 27 5 50 5z'],
+];
+const hashOf = (s) => { let x = 7; for (const c of String(s || '')) x = (x * 31 + c.charCodeAt(0)) >>> 0; return x; };
+const dark = (hex) => { const m = /^#?([0-9a-f]{6})$/i.exec(hex || ''); if (!m) return false; const n = parseInt(m[1], 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255 < 0.3; };
+function face(bot) {
+  const i = SHAPES.findIndex((q) => q[0] === bot.shape), h = hashOf(bot.id || bot.name);
+  const color = /^#[0-9a-f]{6}$/i.test(bot.color || '') ? bot.color : '#d97757';
+  return { color, path: SHAPES[i >= 0 ? i : h % SHAPES.length][1], eye: dark(color) ? '#ffffff' : '#17171a', gaze: [[5, -5], [0, -3], [-4, -4], [4, -1], [0, -6]][h % 5] };
+}
+
+const textOf = (m) => (m?.blocks || []).filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim();
+// what a small screen can show of a reply: no markdown marks, no code fences
+export const plain = (s) => String(s || '').replace(/```[\s\S]*?```/g, ' ').replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/^\s{0,3}#{1,6}\s+/gm, '').replace(/(\*\*|__|`)/g, '').replace(/^\s*[-*]\s+/gm, '• ').replace(/\n{3,}/g, '\n\n').trim();
+
+export function summary() {
+  const s = state.settings, mainId = s.mainBotId || state.bots[0]?.id || '';
+  const d = dash.publicState();
+  const name = (id) => getBot(id)?.name || '';
+  const bots = state.bots.filter((b) => !b.hidden).map((b) => {
+    const last = [...messages(b.id)].reverse().find((m) => m.role === 'assistant' && m.status !== 'streaming' && textOf(m));
+    return { id: b.id, name: b.name, title: b.title || '', main: b.id === mainId, status: agent.botStatus(b.id) || '', unread: b.unread || 0, lastActivity: b.lastActivity || 0, last: plain(textOf(last)).slice(0, 400), ...face(b) };
+  }).sort((a, b) => (b.main - a.main) || (b.lastActivity - a.lastActivity));
+  return {
+    lang: s.language === 'en' ? 'en' : 'he', user: s.userName || '', mainId, bots,
+    suggestions: d.suggestions.slice(0, 6).map((x) => ({ id: x.id, botId: x.botId, bot: name(x.botId), title: x.title, text: x.text, priority: x.priority, ts: x.ts })),
+    widgets: d.widgets.map((w) => ({ id: w.id, title: w.title, size: w.size, botId: w.botId, bot: name(w.botId), v: w.v || 0, updated: w.updatedAt })),
+    unread: state.bots.reduce((n, b) => n + (b.hidden ? 0 : b.unread || 0), 0),
+  };
+}
+
+// ---- ask a bot and wait for the answer, for clients that cannot keep a socket open (a widget, a watch)
+const asks = new Map(); // askId -> { botId, done, text, error, ts }
+const sweep = () => { const now = Date.now(); for (const [k, v] of asks) if (now - v.ts > 30 * 60000) asks.delete(k); };
+export function ask(bot, text, { voice = true, from = 'phone' } = {}) {
+  sweep();
+  const id = Math.random().toString(36).slice(2, 12) + Date.now().toString(36), a = { botId: bot.id, done: false, text: '', error: '', ts: Date.now() };
+  asks.set(id, a);
+  const where = from === 'watch' ? 'spoke this to you through their smartwatch; the answer is shown on the tiny watch screen and may be read aloud, so keep it to one to three short plain sentences without markdown, lists or links' : 'sent this from the WitBox widget on their phone\'s home screen; the answer is shown in a small widget, so keep it short and plain (no markdown tables or long lists)';
+  agent.sendMessage(bot, text, { source: 'chat', voice: !!voice, promptExtra: `\n\n[The user ${where}. If the full answer is long, give the gist and say the details are in the chat.]` })
+    .then((r) => { a.text = plain(r?.text || ''); a.done = true; a.ts = Date.now(); bus.emit('ask:' + id); })
+    .catch((e) => { a.error = String(e?.message || e).slice(0, 300); a.done = true; a.ts = Date.now(); bus.emit('ask:' + id); });
+  return id;
+}
+// Long poll: resolves when the answer is ready or after `wait` ms, with what there is so far.
+export async function reply(id, wait = 25000) {
+  const a = asks.get(id); if (!a) return null;
+  if (!a.done) await new Promise((res) => { const t = setTimeout(done, Math.max(0, Math.min(55000, wait))); function done() { clearTimeout(t); bus.off('ask:' + id, done); res(); } bus.once('ask:' + id, done); });
+  const msgs = messages(a.botId), m = msgs[msgs.length - 1];
+  const waiting = !a.done && (m?.blocks || []).some((b) => (b.type === 'approval' || b.type === 'secret' || b.type === 'takeover') && b.status === 'pending');
+  return { done: a.done, text: a.done ? a.text : plain(textOf(m?.role === 'assistant' ? m : null)).slice(0, 2000), error: a.error || undefined, status: agent.botStatus(a.botId) || '', approval: waiting || undefined };
+}
+
+// ---- tell the phones that something they show has changed (they then fetch the summary again)
+let timer = null, last = 0;
+function changed() {
+  if (timer) return;
+  timer = setTimeout(() => { timer = null; last = Date.now(); devices.pushAll({ type: 'changed', ts: last }); }, Math.max(300, 4000 - (Date.now() - last)));
+}
+export function start() {
+  bus.on('event', (e) => { if (e.type === 'dashboard' || e.type === 'bots' || e.type === 'status' || e.type === 'notification') changed(); });
+}

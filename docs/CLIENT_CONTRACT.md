@@ -111,9 +111,26 @@ Android implementation: AccessibilityService (`takeScreenshot` API 30+, `dispatc
 `performGlobalAction`). Desktop: native screen capture + input injection (Windows: GDI/SendInput;
 Linux: X11).
 
+## 4b. Home-screen widgets and the watch (Android)
+Server (`server/mobile.mjs`):
+- `GET /api/mobile/summary` → `{version, lang, user, mainId, unread, bots:[{id,name,title,main,status,unread,lastActivity,last,color,path,eye,gaze}], suggestions:[…], widgets:[{id,title,size,botId,bot,v,updated}]}`.
+  `path` is the bot's face as an SVG path in a 100×100 box, so native code draws it without knowing the shapes.
+- `POST /api/mobile/ask {botId,text,voice?,from:"phone"|"watch"}` → `{id}`; `GET /api/mobile/reply?id=&wait=25000`
+  long-polls → `{done,text,error?,status,approval?}`; `POST /api/mobile/stop {botId}`.
+- `/ws/notify` also carries `{"type":"changed"}` (throttled) when the dashboard, the bots or a status changed: the
+  app then fetches the summary again and redraws its widgets.
+Bridge: `pinWidget {kind:"dash"|"talk"|"board", botId?, widgetId?}` asks the launcher to place a widget;
+`getDeviceInfo` adds `widgets: true`.
+Watch (`apps/android/wear`, same applicationId and signing key as the phone app) talks only to the phone app over the
+Wearable Data Layer; the phone advertises capability `witbox_phone` and answers in `WearBridge`:
+`/witbox/summary` → `/witbox/summary {lang,bots:[…]}` or `{error:"no_server"|"unreachable"}`;
+`/witbox/ask {req,botId,text}` → `/witbox/reply {req,done,text,error?,approval?,status}` (progress frames, then
+`done:true`); `/witbox/stop {botId}`.
+
 ## 5. Deliverables (put final binaries in `downloads/`)
 - Android: `WitBox.apk` — debug-signed or self-signed release, minSdk 26, targetSdk 34/35, installable on
   Samsung S24 (phone) and Tab S9 Ultra (tablet; allow all orientations, resizable, the web UI is responsive).
+- Wear OS: `WitBox-wear.apk` — minSdk 30, not standalone (needs the phone app).
 - Windows: `WitBox-windows-x64.exe` — single portable exe, no installer, no runtime deps beyond the
   WebView2 runtime that ships with Windows 10/11.
 - Linux: `witbox-linux-x86_64` — single binary for Kali/Debian (may dynamically link libwebkit2gtk-4.1 / gtk3,

@@ -72,4 +72,15 @@
     <string name="listener_hint">הפעל את ”קריאת התראות – WitBox“ ברשימה.</string>
     <string name="perm_hint">ההרשאה לא ניתנה. אפשר לתת אותה כאן: הרשאות ← לבחור את ההרשאה ← אפשר.</string>
     <string name="location_hint">כדי שבוט יקבל מיקום כשהאפליקציה ברקע, בחר ”כל הזמן“.</string>
+
+    <!-- home-screen widgets -->
+    <string name="w_dash">הדשבורד של WitBox</string>
+    <string name="w_talk">שיחה עם בוט</string>
+    <string name="w_board">ווידג׳ט של בוט</string>
+    <string name="w_dash_desc">הצוות שלך במבט אחד: מי עובד, מה חדש ומה הבוטים מציעים.</string>
+    <string name="w_talk_desc">בחר בוט ודבר או כתוב לו, ישר ממסך הבית.</string>
+    <string name="w_board_desc">מציג ווידג׳ט מהדשבורד שאחד הבוטים שלך בנה. אפשר לבקש מבוט כל דבר שתרצה לראות.</string>
+    <string name="w_write">כתיבה</string>
+    <string name="w_speak">דיבור</string>
+    <string name="w_refresh">רענון</string>
 </resources>

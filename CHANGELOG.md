@@ -2,6 +2,17 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.11.0](https://github.com/avitwil/WitBox/releases/tag/v1.11.0) — 2 December 2026
+
+**Android home-screen widgets and a smartwatch app**
+
+- **Dashboard widget:** a greeting and the date, the bots with a status dot and unread marks, and the suggestions the bots are waiting for you to decide on. Tapping a bot opens its chat.
+- **Talk widget:** pick a bot from the chips at the top, tap the microphone and speak, or write. The answer appears in a small sheet over the home screen and is read aloud, and everything is kept in the bot's normal chat.
+- **A widget from a bot:** any widget a bot built on the dashboard can also sit on the phone's home screen, and is redrawn when the bot updates it. The bots know to build one when you ask to "put it on my home screen".
+- Adding a widget from inside the app: the pin button on the dashboard, and the menu of a bot or of a widget. A long-press on the home screen works too.
+- **An app for Wear OS watches** (<code>WitBox-wear.apk</code>): pick a bot, tap the microphone and speak. The answer is shown on the watch and read aloud, and a bot that has permission can act on the phone meanwhile. The watch talks only to the WitBox app on the paired phone, so that app has to be updated to this version too.
+- For the widgets and the watch to work, update both the server and the app on the phone.
+
 ## [1.10.3](https://github.com/avitwil/WitBox/releases/tag/v1.10.3) — 1 December 2026
 
 **A long-press on a bot opens its menu on phones**

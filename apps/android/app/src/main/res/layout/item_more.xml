@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/more" android:layout_width="38dp" android:layout_height="38dp" android:background="@drawable/round_btn" android:gravity="center" android:textColor="#FFA3A3AB" android:textSize="12sp" android:textStyle="bold" />

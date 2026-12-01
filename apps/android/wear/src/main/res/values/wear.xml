@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Lets the phone app see that a watch with the WitBox watch app is connected. -->
+    <string-array name="android_wear_capabilities">
+        <item>witbox_wear</item>
+    </string-array>
+</resources>

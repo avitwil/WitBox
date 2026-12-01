@@ -74,4 +74,15 @@
     <string name="listener_hint">Switch on “Notification reading – WitBox” in the list.</string>
     <string name="perm_hint">The permission was not granted. You can grant it here: Permissions → pick the permission → Allow.</string>
     <string name="location_hint">For a bot to get the location while the app is in the background, choose “Allow all the time”.</string>
+
+    <!-- home-screen widgets -->
+    <string name="w_dash">WitBox dashboard</string>
+    <string name="w_talk">Talk to a bot</string>
+    <string name="w_board">A widget from a bot</string>
+    <string name="w_dash_desc">Your team at a glance: who is working, what is new, and what the bots suggest.</string>
+    <string name="w_talk_desc">Pick a bot and speak or write to it, right from the home screen.</string>
+    <string name="w_board_desc">Shows a dashboard widget that one of your bots built. Ask a bot for anything you want to see.</string>
+    <string name="w_write">Write</string>
+    <string name="w_speak">Speak</string>
+    <string name="w_refresh">Refresh</string>
 </resources>

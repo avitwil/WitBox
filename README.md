@@ -84,6 +84,27 @@ The app opens on a full-screen dashboard. Ask in plain words — *"add a weather
 result"*, *"summarise today's important mail"* — and a bot builds the widget and keeps it up to date. Widgets are
 small live apps; suggestion cards turn what the bots noticed into one-tap actions.
 
+### Home-screen widgets and a smartwatch
+Your team is within reach without opening the app. On Android there are three home-screen widgets, and Wear OS
+watches get an app of their own.
+
+- **Dashboard widget** — a greeting and the date, the bots with a status dot and unread marks, and the suggestions
+  the bots are waiting for you to decide on. It updates by itself when something changes.
+- **Talk widget** — pick a bot from the chips at the top, tap the microphone and speak, or write. The answer appears
+  in a small sheet over the home screen and is read aloud, and the conversation is kept in the bot's normal chat.
+- **A widget from a bot** — any widget a bot built on the dashboard can also sit on the home screen. Ask in words —
+  *"put today's tasks on my phone's home screen"* — and the bot builds it and keeps it up to date.
+- **Smartwatch (Wear OS)** — open WitBox on the watch, pick a bot, tap the microphone and speak. The answer is shown
+  on the watch and read aloud, and a bot that has permission can act on the phone meanwhile. The watch talks only
+  to the app on the phone, which is what reaches your server over Tailscale.
+
+Add a widget from inside the app (on the dashboard: the pin button; in the menu of a bot or of a widget), or
+long-press the home screen → Widgets → WitBox.
+
+![WitBox widgets on an Android home screen](docs/screenshots/en/widgets.jpg)
+
+![The WitBox app for Wear OS watches](docs/screenshots/en/watch.jpg)
+
 ### The right model for every bot — or automatic
 Pin a model and thinking effort to each bot (a fast one for mail triage, the strongest for code), or leave it on
 **Auto**: WitBox picks the cheapest model that is good enough for each task, from the list you allow. Local models with
@@ -213,6 +234,7 @@ The installed server serves the apps itself — open **Settings → Updates** in
 |---|---|---|
 | Android | `WitBox.apk` | Allow installing from this source, open, enter the server address, allow notifications. |
 | Android (full) | `WitBox-full.apk` | Adds device control through an accessibility service, and direct device tools: SMS, call log, dialling, contacts, calendar, location and the notifications of other apps (as text, no screenshots). Each tool is a switch on the device, off by default. Play Protect blocks such apps from the browser and Android restricts their permissions when sideloaded — install with `adb` (`apps/android/install-full.sh`). |
+| Wear OS watch | `WitBox-wear.apk` | The watch app: pick a bot and talk to it. It works through the WitBox app on the paired phone (same version, from this page), so the phone has to be in reach and connected. Install with `adb` over the watch's wireless debugging. |
 | Windows | `WitBox-Setup.exe` or the portable `WitBox-windows-x64.exe` | Lives in the system tray, shows notifications. |
 | Linux | `witbox-linux-x86_64` | `chmod +x witbox-linux-x86_64 && ./witbox-linux-x86_64` (needs WebKitGTK 4.1). |
 | Any browser | your server address | Works on every device signed in to your tailnet. |

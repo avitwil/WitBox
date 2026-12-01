@@ -104,6 +104,44 @@
             </intent-filter>
         </receiver>
 
+        <!-- Home-screen widgets (see Widgets.java) -->
+        <receiver android:name=".DashWidget" android:exported="true" android:label="@string/w_dash">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_dash_info" />
+        </receiver>
+        <receiver android:name=".TalkWidget" android:exported="true" android:label="@string/w_talk">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_talk_info" />
+        </receiver>
+        <receiver android:name=".BoardWidget" android:exported="true" android:label="@string/w_board">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_board_info" />
+        </receiver>
+        <activity
+            android:name=".BoardConfigActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:taskAffinity="">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" /></intent-filter>
+        </activity>
+        <activity
+            android:name=".TalkActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:taskAffinity=""
+            android:theme="@style/Theme.WitBox.Transparent"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- The watch app talks to the server through this phone (see WearBridge.java) -->
+        <service android:name=".WearBridge" android:exported="true">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
+                <data android:host="*" android:pathPrefix="/witbox" android:scheme="wear" />
+            </intent-filter>
+        </service>
+
         <receiver
             android:name=".ControlActionReceiver"
             android:exported="false" />

@@ -1,0 +1,44 @@
+package net.witbox.wear;
+
+/**
+ * UI strings, picked in code: the watch UI follows the language of the WitBox server ("lang" in
+ * the summary), because that is the language the bots answer in, not the watch's own locale.
+ */
+final class S {
+    final boolean he;
+
+    S(boolean hebrew) {
+        he = hebrew;
+    }
+
+    private String t(String en, String iw) {
+        return he ? iw : en;
+    }
+
+    String chooseBot() { return t("Choose a bot", "בחרו בוט"); }
+    String connecting() { return t("Connecting to the phone…", "מתחבר לטלפון…"); }
+    String noPhone() { return t("Can't reach the phone. Keep it nearby, with WitBox installed on it.", "אין חיבור לטלפון. ודאו שהוא קרוב ושמותקן בו WitBox."); }
+    String noAnswer() { return t("WitBox on the phone isn't answering. Open it once on the phone.", "WitBox בטלפון לא עונה. פתחו אותו פעם אחת בטלפון."); }
+    String noServer() { return t("WitBox on the phone isn't connected to your server.", "WitBox בטלפון לא מחובר לשרת שלכם."); }
+    String serverDown() { return t("The phone can't reach your WitBox server right now.", "הטלפון לא מצליח להגיע כרגע לשרת ה-WitBox."); }
+    String noBots() { return t("There are no bots yet.", "אין עדיין בוטים."); }
+    String retry() { return t("Tap to try again", "הקישו כדי לנסות שוב"); }
+    String hint() { return t("Tap the microphone and speak", "הקישו על המיקרופון ודברו"); }
+    String thinking() { return t("Thinking", "בחשיבה"); }
+    String working() { return t("Working", "בעבודה"); }
+    String approval() { return t("Waiting for your approval on the phone", "ממתין לאישור שלך בטלפון"); }
+    String timeout() { return t("No answer yet. Check the phone.", "עדיין אין תשובה. בדקו בטלפון."); }
+    String stopped() { return t("Stopped.", "נעצר."); }
+    String noSpeech() { return t("Speech recognition isn't available on this watch.", "זיהוי דיבור לא זמין בשעון הזה."); }
+    String notHeard() { return t("Didn't catch that. Tap the microphone and try again.", "לא שמעתי. הקישו על המיקרופון ונסו שוב."); }
+    String sendFailed() { return t("Couldn't send to the phone. Keep it nearby and try again.", "השליחה לטלפון נכשלה. ודאו שהוא קרוב ונסו שוב."); }
+    String botError() { return t("The bot couldn't answer.", "הבוט לא הצליח לענות."); }
+    String doneNoText() { return t("Done.", "בוצע."); }
+    String voiceOn() { return t("Answers are read aloud", "התשובות יוקראו בקול"); }
+    String voiceOff() { return t("Reading aloud is off", "ההקראה כבויה"); }
+    String noVoice() { return t("This watch has no voice for this language", "אין בשעון קול לשפה הזאת"); }
+    String mic() { return t("Speak", "דיבור"); }
+    String stop() { return t("Stop", "עצירה"); }
+    String bots() { return t("Bots", "בוטים"); }
+    String speaker() { return t("Read aloud", "הקראה"); }
+}

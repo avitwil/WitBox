@@ -1,0 +1,79 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Same signing as :app (the Wearable Data Layer only connects a watch app and a phone app that
+// share the applicationId AND the signing key).
+def keystoreProps = null
+def keystorePropsFile = rootProject.file('keystore.properties')
+if (keystorePropsFile.exists()) {
+    keystoreProps = new Properties()
+    keystorePropsFile.withInputStream { keystoreProps.load(it) }
+}
+
+// versionName = <repo>/VERSION; versionCode derived from it (1.11.0 -> 11100)
+def wearVersion = '1.11.0'
+def versionFile = rootProject.file('../../VERSION')
+if (versionFile.exists()) {
+    def t = versionFile.text.trim()
+    if (t ==~ /\d+\.\d+\.\d+/) wearVersion = t
+}
+def vp = wearVersion.tokenize('.')*.toInteger()
+def wearVersionCode = vp[0] * 10000 + vp[1] * 100 + vp[2]
+
+android {
+    namespace 'net.witbox.wear'
+    compileSdk 35
+    buildToolsVersion '35.0.0'
+
+    defaultConfig {
+        applicationId 'net.witbox.app'   // must equal the phone app's
+        minSdk 30
+        targetSdk 34
+        versionCode wearVersionCode
+        versionName wearVersion
+    }
+
+    signingConfigs {
+        if (keystoreProps != null) {
+            release {
+                storeFile rootProject.file(keystoreProps['storeFile'])
+                storePassword keystoreProps['storePassword']
+                keyAlias keystoreProps['keyAlias']
+                keyPassword keystoreProps['keyPassword']
+                enableV1Signing true
+                enableV2Signing true
+                enableV3Signing true
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig keystoreProps != null ? signingConfigs.release : signingConfigs.debug
+        }
+        debug {
+            signingConfig keystoreProps != null ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
+
+dependencies {
+    implementation 'androidx.core:core:1.13.1'
+    implementation 'com.google.android.gms:play-services-wearable:18.2.0'
+}

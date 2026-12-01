@@ -136,6 +136,7 @@ public class NotifyService extends Service implements ReconnectingSocket.Listene
 
     @Override
     public void onState(boolean connected) {
+        if (connected) Widgets.refresh(this);
         if (!foreground) return;
         try {
             NotificationManager nm = getSystemService(NotificationManager.class);
@@ -146,6 +147,10 @@ public class NotifyService extends Service implements ReconnectingSocket.Listene
 
     @Override
     public void onMessage(JSONObject msg) {
+        if ("changed".equals(msg.optString("type"))) { // something the home-screen widgets show has changed
+            Widgets.refresh(this);
+            return;
+        }
         if (!"notification".equals(msg.optString("type"))) return;
         String id = msg.optString("id", "");
         if (id.isEmpty()) id = String.valueOf(System.currentTimeMillis());

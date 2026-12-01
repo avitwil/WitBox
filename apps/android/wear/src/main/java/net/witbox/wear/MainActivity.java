@@ -1,0 +1,828 @@
+package net.witbox.wear;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.speech.RecognizerIntent;
+import android.speech.tts.TextToSpeech;
+import android.text.TextUtils;
+import android.view.Gravity;
+import android.view.InputDevice;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewConfiguration;
+import android.view.ViewGroup;
+import android.view.WindowManager;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.Locale;
+import java.util.UUID;
+
+/**
+ * The whole watch app: a bot picker and a talk screen. Speech goes to the phone app, which runs
+ * the conversation with the WitBox server and sends the bot's answer back (see Transport).
+ */
+public class MainActivity extends Activity implements Transport.Listener {
+    private static final int BG = 0xFF0B0B0C, ACCENT = 0xFFD97757, TEXT = 0xFFECECEC, DIM = 0xFF9A9A9F,
+            SURFACE = 0xFF1A1A1C, SURFACE_HI = 0xFF26262A;
+    private static final int LIST = 0, TALK = 1;
+    private static final int LOADING = 0, OK = 1, ERROR = 2;
+    private static final int REQ_SPEECH = 7;
+    private static final long SUMMARY_TIMEOUT_MS = 10_000;
+
+    private final Handler h = new Handler(Looper.getMainLooper());
+    private SharedPreferences prefs;
+    private Transport transport;
+    private FrameLayout root;
+    private boolean round;
+    private S s;
+
+    private int screen = LIST;
+    private int summaryState = LOADING;
+    private String summaryMsg = "";
+    private JSONArray bots = new JSONArray();
+    private JSONObject bot;                 // the chosen bot (talk screen)
+
+    // talk state
+    private String heard, answer = "", note;
+    private boolean noteIsError, waiting, approval;
+    private String status = "", req;
+    private int dots;
+    private boolean voiceOn, ttsReady;
+    private TextToSpeech tts;
+
+    // talk views
+    private ScrollView talkScroll;
+    private ImageView faceView, micBtn, speakerBtn;
+    private TextView nameView, heardView, statusView, answerView;
+    private View bar, topScrim, bottomScrim;
+    private boolean barShown = true, autoScroll;
+
+    private final Runnable summaryTimeout = () -> {
+        if (summaryState == LOADING) summaryFailed(s.noAnswer());
+    };
+    private final Runnable replyTimeout = () -> {
+        if (!waiting) return;
+        finishWaiting();
+        note = s.timeout();
+        noteIsError = true;
+        renderTalk();
+    };
+    private final Runnable dotsTick = new Runnable() {
+        @Override
+        public void run() {
+            if (!waiting) return;
+            dots = (dots + 1) % 4;
+            renderStatus();
+            h.postDelayed(this, 450);
+        }
+    };
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        prefs = getSharedPreferences("wear", MODE_PRIVATE);
+        round = getResources().getConfiguration().isScreenRound();
+        voiceOn = prefs.getBoolean("voice", true);
+        String lang = prefs.getString("lang", null);
+        if (lang == null) {
+            String dl = Locale.getDefault().getLanguage();
+            lang = ("he".equals(dl) || "iw".equals(dl)) ? "he" : "en";
+        }
+        s = new S("he".equals(lang));
+
+        root = new FrameLayout(this);
+        root.setBackgroundColor(BG);
+        setContentView(root);
+        applyDirection();
+
+        try {
+            tts = new TextToSpeech(getApplicationContext(), st -> ttsReady = st == TextToSpeech.SUCCESS);
+        } catch (Throwable ignored) {
+        }
+
+        transport = Env.transport(this);
+        transport.start(this);
+
+        // open straight on the bot used last time; the summary refreshes it in the background
+        try {
+            String saved = prefs.getString("bot", null);
+            if (saved != null) bot = new JSONObject(saved);
+        } catch (Exception ignored) {
+        }
+        if (bot != null) showTalk();
+        else showList();
+        loadSummary();
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        String say = Env.cannedSpeech(intent);   // always null in release builds
+        if (say != null && screen == TALK && !waiting) heard(say);
+    }
+
+    private long lastSummaryAt;
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // refresh the status dots when the user comes back to the app
+        if (summaryState == OK && System.currentTimeMillis() - lastSummaryAt > 15_000) transport.requestSummary();
+    }
+
+    @Override
+    protected void onDestroy() {
+        h.removeCallbacksAndMessages(null);
+        if (transport != null) transport.stop();
+        if (tts != null) {
+            try {
+                tts.stop();
+                tts.shutdown();
+            } catch (Throwable ignored) {
+            }
+        }
+        super.onDestroy();
+    }
+
+    // ---------------------------------------------------------------- summary
+
+    private void loadSummary() {
+        if (summaryState != OK) {
+            summaryState = LOADING;
+            if (screen == LIST) showList();
+        }
+        h.removeCallbacks(summaryTimeout);
+        h.postDelayed(summaryTimeout, SUMMARY_TIMEOUT_MS);
+        transport.requestSummary();
+    }
+
+    private void summaryFailed(String msg) {
+        h.removeCallbacks(summaryTimeout);
+        if (summaryState == OK) return;       // keep showing the bots we already have
+        summaryState = ERROR;
+        summaryMsg = msg;
+        if (screen == LIST) showList();
+        else if (!waiting && heard == null) renderTalk();
+    }
+
+    @Override
+    public void onSummary(JSONObject sum) {
+        h.removeCallbacks(summaryTimeout);
+        lastSummaryAt = System.currentTimeMillis();
+        String lang = str(sum, "lang");
+        boolean langChanged = false;
+        if (("he".equals(lang) || "en".equals(lang)) && "he".equals(lang) != s.he) {
+            s = new S("he".equals(lang));
+            langChanged = true;
+            applyDirection();
+        }
+        if ("he".equals(lang) || "en".equals(lang)) prefs.edit().putString("lang", lang).apply();
+
+        JSONArray list = sum.optJSONArray("bots");
+        String err = str(sum, "error");
+        if (list == null || list.length() == 0) {
+            bots = new JSONArray();
+            summaryState = ERROR;
+            if (err.isEmpty() && bot != null && !waiting) {   // the remembered bot is gone with the rest
+                bot = null;
+                prefs.edit().remove("bot").apply();
+                screen = LIST;
+            }
+            if (err.isEmpty()) summaryMsg = s.noBots();
+            else summaryMsg = err.toLowerCase(Locale.ROOT).replace('_', ' ').contains("no server") ? s.noServer() : s.serverDown();
+            if (screen == LIST) showList();
+            else if (langChanged) showTalk();
+            else if (!waiting && heard == null) renderTalk();
+            return;
+        }
+        bots = list;
+        summaryState = OK;
+        if (bot != null) {
+            JSONObject fresh = null;
+            for (int i = 0; i < bots.length(); i++) {
+                JSONObject o = bots.optJSONObject(i);
+                if (o != null && str(o, "id").equals(str(bot, "id"))) fresh = o;
+            }
+            if (fresh == null) {              // the remembered bot no longer exists
+                if (!waiting) {
+                    bot = null;
+                    prefs.edit().remove("bot").apply();
+                    showList();
+                    return;
+                }
+            } else {
+                bot = fresh;
+                prefs.edit().putString("bot", bot.toString()).apply();
+            }
+        }
+        if (screen == LIST) showList();
+        else if (langChanged) showTalk();
+        else {
+            renderHeader();
+            if (!waiting && heard == null) renderTalk();
+        }
+    }
+
+    @Override
+    public void onSendFailed(String path, String r) {
+        if (Transport.PATH_SUMMARY.equals(path)) {
+            summaryFailed(s.noPhone());
+        } else if (Transport.PATH_ASK.equals(path) && waiting && r != null && r.equals(req)) {
+            finishWaiting();
+            note = s.sendFailed();
+            noteIsError = true;
+            renderTalk();
+        }
+    }
+
+    // ---------------------------------------------------------------- bot list
+
+    private void showList() {
+        screen = LIST;
+        stopSpeaking();
+        root.removeAllViews();
+        talkScroll = null;
+        bar = null;
+        if (summaryState != OK) {
+            root.addView(messageScreen(), matchParent());
+            return;
+        }
+        int w = getResources().getDisplayMetrics().widthPixels, hgt = getResources().getDisplayMetrics().heightPixels;
+        ScrollView sv = new ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);
+        sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(Gravity.CENTER_HORIZONTAL);
+        int side = round ? Math.round(w * 0.085f) : dp(8);
+        col.setPadding(side, round ? dp(20) : dp(8), side, round ? Math.round(hgt * 0.28f) : dp(12));
+
+        TextView title = text(s.chooseBot(), 13, DIM);
+        title.setGravity(Gravity.CENTER);
+        title.setPadding(0, 0, 0, dp(6));
+        col.addView(title, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        for (int i = 0; i < bots.length(); i++) {
+            JSONObject o = bots.optJSONObject(i);
+            if (o == null) continue;
+            col.addView(botRow(o), rowParams());
+        }
+        sv.addView(col, new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(sv, matchParent());
+        rotary(sv);
+    }
+
+    private LinearLayout.LayoutParams rowParams() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
+        lp.topMargin = dp(4);
+        return lp;
+    }
+
+    private View botRow(JSONObject o) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPaddingRelative(dp(8), 0, dp(14), 0);
+        row.setBackground(pill(SURFACE, dp(24)));
+
+        ImageView face = new ImageView(this);
+        int fs = dp(34);
+        face.setImageBitmap(Faces.draw(o, fs * 2, Faces.dotFor(o.isNull("status") ? null : o.optString("status", "")), SURFACE));
+        row.addView(face, new LinearLayout.LayoutParams(fs, fs));
+
+        TextView name = text(str(o, "name"), 16, TEXT);
+        name.setSingleLine(true);
+        name.setEllipsize(TextUtils.TruncateAt.END);
+        name.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
+        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+        nlp.setMarginStart(dp(9));
+        row.addView(name, nlp);
+
+        if (o.optBoolean("main")) {
+            TextView star = text("★", 14, ACCENT);
+            row.addView(star, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+        row.setContentDescription(str(o, "name"));
+        row.setOnClickListener(v -> choose(o));
+        return row;
+    }
+
+    private void choose(JSONObject o) {
+        boolean same = bot != null && str(bot, "id").equals(str(o, "id"));
+        if (!same) {
+            if (waiting) stopAsk(false);
+            heard = null;
+            answer = "";
+            note = null;
+        }
+        bot = o;
+        prefs.edit().putString("bot", o.toString()).apply();
+        showTalk();
+    }
+
+    /** Loading and error states of the picker: plain words, tap anywhere to retry. */
+    private View messageScreen() {
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(Gravity.CENTER);
+        int side = Math.round(getResources().getDisplayMetrics().widthPixels * (round ? 0.15f : 0.06f));
+        col.setPadding(side, side, side, side);
+        if (summaryState == LOADING) {
+            ProgressBar pb = new ProgressBar(this);
+            pb.setIndeterminateTintList(ColorStateList.valueOf(ACCENT));
+            col.addView(pb, new LinearLayout.LayoutParams(dp(34), dp(34)));
+            TextView t = text(s.connecting(), 14, DIM);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(0, dp(8), 0, 0);
+            col.addView(t);
+        } else {
+            TextView t = text(summaryMsg, 14, TEXT);
+            t.setGravity(Gravity.CENTER);
+            col.addView(t);
+            TextView r = text(s.retry(), 13, ACCENT);
+            r.setGravity(Gravity.CENTER);
+            r.setPadding(0, dp(8), 0, 0);
+            col.addView(r);
+            col.setOnClickListener(v -> loadSummary());
+        }
+        return col;
+    }
+
+    // ---------------------------------------------------------------- talk screen
+
+    private void showTalk() {
+        screen = TALK;
+        root.removeAllViews();
+        int w = getResources().getDisplayMetrics().widthPixels;
+
+        talkScroll = new ScrollView(this);
+        talkScroll.setVerticalScrollBarEnabled(false);
+        talkScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        talkScroll.setFillViewport(true);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        int side = round ? Math.round(w * 0.13f) : dp(10);
+        col.setPadding(side, round ? dp(10) : dp(2), side, dp(round ? 86 : 76));
+
+        // header: the bot; a tap goes back to the list
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER);
+        head.setMinimumHeight(dp(48));
+        faceView = new ImageView(this);
+        head.addView(faceView, new LinearLayout.LayoutParams(dp(28), dp(28)));
+        nameView = text("", 15, TEXT);
+        nameView.setTypeface(Typeface.DEFAULT_BOLD);
+        nameView.setSingleLine(true);
+        nameView.setEllipsize(TextUtils.TruncateAt.END);
+        nameView.setMaxWidth(Math.round(w * 0.42f));
+        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        nlp.setMarginStart(dp(7));
+        head.addView(nameView, nlp);
+        head.setOnClickListener(v -> backToList());
+        col.addView(head, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        heardView = text("", 13, DIM);
+        heardView.setTextDirection(s.he ? View.TEXT_DIRECTION_FIRST_STRONG_RTL : View.TEXT_DIRECTION_FIRST_STRONG_LTR);
+        heardView.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
+        heardView.setPadding(0, 0, 0, dp(6));
+        col.addView(heardView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        statusView = text("", 13, ACCENT);
+        statusView.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
+        statusView.setPadding(0, 0, 0, dp(6));
+        col.addView(statusView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        answerView = text("", 14, TEXT);
+        answerView.setLineSpacing(dp(2), 1f);
+        answerView.setTextAlignment(View.TEXT_ALIGNMENT_GRAVITY);
+        answerView.setTextDirection(s.he ? View.TEXT_DIRECTION_FIRST_STRONG_RTL : View.TEXT_DIRECTION_FIRST_STRONG_LTR);
+        col.addView(answerView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        talkScroll.addView(col, new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(talkScroll, matchParent());
+
+        // the text fades out behind the buttons
+        bottomScrim = new View(this);
+        bottomScrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x000B0B0C, 0xF20B0B0C, BG}));
+        root.addView(bottomScrim, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(round ? 92 : 80), Gravity.BOTTOM));
+        // on a round screen the top lines are cut by the bezel while scrolling: fade them instead
+        topScrim = new View(this);
+        topScrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{BG, 0xE60B0B0C, 0x000B0B0C}));
+        topScrim.setAlpha(0f);
+        if (round) {                             // the same at the bottom, for when the buttons are hidden
+            View lowFade = new View(this);
+            lowFade.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, new int[]{BG, 0xE60B0B0C, 0x000B0B0C}));
+            root.addView(lowFade, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(30), Gravity.BOTTOM));
+        }
+        root.addView(topScrim, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(round ? 30 : 14), Gravity.TOP));
+
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView listBtn = roundButton(48, 0, new Icon(Icon.LIST, DIM, s.he), 12);
+        listBtn.setContentDescription(s.bots());
+        listBtn.setOnClickListener(v -> backToList());
+        bar.addView(listBtn);
+        micBtn = roundButton(60, ACCENT, null, 15);
+        micBtn.setOnClickListener(v -> mainButton());
+        LinearLayout.LayoutParams mlp = (LinearLayout.LayoutParams) micBtn.getLayoutParams();
+        mlp.setMarginStart(dp(2));
+        mlp.setMarginEnd(dp(2));
+        bar.addView(micBtn);
+        speakerBtn = roundButton(48, 0, null, 12);
+        speakerBtn.setContentDescription(s.speaker());
+        speakerBtn.setOnClickListener(v -> toggleVoice());
+        bar.addView(speakerBtn);
+        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        blp.bottomMargin = dp(round ? 8 : 4);
+        root.addView(bar, blp);
+        this.bar = bar;
+        barShown = true;
+
+        // While reading a long answer the buttons slide away to leave the screen to the text; they
+        // come back on scrolling up, at the end of the text, or on a tap.
+        col.setOnClickListener(v -> showBar(true));
+        talkScroll.setOnScrollChangeListener((v, x, y, ox, oy) -> {
+            topScrim.setAlpha(Math.min(1f, y / (float) dp(24)));
+            if (autoScroll) return;
+            if (waiting || y < oy || !v.canScrollVertically(1)) showBar(true);
+            else if (y > oy) showBar(false);
+        });
+
+        rotary(talkScroll);
+        renderHeader();
+        renderTalk();
+    }
+
+    private void renderHeader() {
+        if (screen != TALK || bot == null || faceView == null) return;
+        faceView.setImageBitmap(Faces.draw(bot, dp(28) * 2, 0, BG));
+        nameView.setText(str(bot, "name"));
+    }
+
+    private void showBar(boolean show) {
+        if (bar == null || show == barShown) return;
+        barShown = show;
+        float ty = show ? 0 : dp(100);
+        bar.animate().translationY(ty).setDuration(160).start();
+        bottomScrim.animate().translationY(ty).setDuration(160).start();
+    }
+
+    private void renderTalk() {
+        if (screen != TALK || talkScroll == null) return;
+        showBar(true);
+        boolean fresh = heard == null && note == null;
+        heardView.setVisibility(heard == null ? View.GONE : View.VISIBLE);
+        if (heard != null) heardView.setText("“" + heard + "”");
+
+        if (note != null) {                     // a problem or a notice, in plain words
+            answerView.setText(note);
+            answerView.setTextColor(noteIsError ? ACCENT : DIM);
+            answerView.setGravity(Gravity.CENTER_HORIZONTAL);
+            answerView.setTextDirection(s.he ? View.TEXT_DIRECTION_RTL : View.TEXT_DIRECTION_LTR);
+        } else if (fresh) {                     // nothing said yet
+            boolean problem = summaryState == ERROR;
+            if (problem) {
+                android.text.SpannableString sp = new android.text.SpannableString(summaryMsg + "\n" + s.retry());
+                sp.setSpan(new android.text.style.ForegroundColorSpan(ACCENT), summaryMsg.length(), sp.length(), 0);
+                answerView.setText(sp);
+            } else {
+                answerView.setText(s.hint());
+            }
+            answerView.setTextColor(DIM);
+            answerView.setGravity(Gravity.CENTER_HORIZONTAL);
+            answerView.setTextDirection(s.he ? View.TEXT_DIRECTION_RTL : View.TEXT_DIRECTION_LTR);
+            answerView.setOnClickListener(problem ? v -> loadSummary() : null);
+            answerView.setClickable(problem);
+        } else {
+            answerView.setText(answer);
+            answerView.setTextColor(TEXT);
+            answerView.setGravity(Gravity.START);
+            answerView.setTextDirection(s.he ? View.TEXT_DIRECTION_FIRST_STRONG_RTL : View.TEXT_DIRECTION_FIRST_STRONG_LTR);
+        }
+        if (!fresh) {
+            answerView.setOnClickListener(null);
+            answerView.setClickable(false);
+        }
+        micBtn.setImageDrawable(new Icon(waiting ? Icon.STOP : Icon.MIC, waiting ? ACCENT : 0xFF1A0F0A, false));
+        micBtn.setBackground(circle(waiting ? SURFACE_HI : ACCENT));
+        micBtn.setContentDescription(waiting ? s.stop() : s.mic());
+        speakerBtn.setImageDrawable(new Icon(voiceOn ? Icon.SPEAKER : Icon.SPEAKER_OFF, voiceOn ? TEXT : DIM, s.he));
+        renderStatus();
+    }
+
+    private void renderStatus() {
+        if (screen != TALK || statusView == null) return;
+        if (!waiting) {
+            statusView.setVisibility(View.GONE);
+            return;
+        }
+        statusView.setVisibility(View.VISIBLE);
+        String base = approval ? s.approval() : ("working".equals(status) ? s.working() : s.thinking());
+        // fixed-width trail so the centred text does not jump while the dots animate
+        StringBuilder sb = new StringBuilder(base);
+        if (!approval) for (int i = 0; i < 3; i++) sb.append(i < dots ? '.' : ' ');
+        statusView.setText(sb);
+        // keep the status line clear of the stop button
+        talkScroll.post(() -> {
+            if (talkScroll == null || !waiting) return;
+            int limit = talkScroll.getHeight() - dp(round ? 84 : 72);
+            if (statusView.getBottom() - talkScroll.getScrollY() > limit && answer.isEmpty()) {
+                talkScroll.scrollTo(0, statusView.getBottom() - limit);
+            }
+        });
+    }
+
+    private void backToList() {
+        showList();
+        if (summaryState == OK) transport.requestSummary();   // fresh status dots
+        else loadSummary();
+    }
+
+    /** The big button: microphone, or stop while a bot is answering. */
+    private void mainButton() {
+        if (waiting) {
+            stopAsk(true);
+            return;
+        }
+        stopSpeaking();
+        String canned = Env.cannedSpeech(getIntent());        // always null in release builds
+        if (canned != null) {
+            heard(canned);
+            return;
+        }
+        Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, s.he ? "he-IL" : "en-US");
+        i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+        try {
+            startActivityForResult(i, REQ_SPEECH);
+        } catch (Throwable t) {                               // no speech recognizer on this watch
+            note = s.noSpeech();
+            noteIsError = true;
+            renderTalk();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQ_SPEECH || screen != TALK) return;
+        if (resultCode != RESULT_OK) return;                  // cancelled: leave the screen as it was
+        ArrayList<String> r = data == null ? null : data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+        String t = r == null || r.isEmpty() || r.get(0) == null ? "" : r.get(0).trim();
+        if (t.isEmpty()) {
+            note = s.notHeard();
+            noteIsError = false;
+            renderTalk();
+        } else {
+            heard(t);
+        }
+    }
+
+    private void heard(String text) {
+        text = text == null ? "" : text.trim();
+        if (text.isEmpty() || bot == null || waiting) return;
+        stopSpeaking();
+        heard = text;
+        answer = "";
+        note = null;
+        approval = false;
+        status = "thinking";
+        waiting = true;
+        req = UUID.randomUUID().toString();
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        armReplyTimeout();
+        dots = 0;
+        h.removeCallbacks(dotsTick);
+        h.postDelayed(dotsTick, 450);
+        renderTalk();
+        talkScroll.post(() -> {
+            if (talkScroll != null) talkScroll.scrollTo(0, 0);
+        });
+        transport.ask(req, str(bot, "id"), text);
+    }
+
+    private void armReplyTimeout() {
+        h.removeCallbacks(replyTimeout);
+        h.postDelayed(replyTimeout, Env.replyTimeoutMs(getIntent()));
+    }
+
+    private void finishWaiting() {
+        waiting = false;
+        approval = false;
+        req = null;
+        h.removeCallbacks(replyTimeout);
+        h.removeCallbacks(dotsTick);
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
+    private void stopAsk(boolean show) {
+        if (bot != null) transport.stopBot(str(bot, "id"));
+        finishWaiting();
+        if (show) {
+            if (answer.isEmpty()) {
+                note = s.stopped();
+                noteIsError = false;
+            }
+            renderTalk();
+        }
+    }
+
+    @Override
+    public void onReply(JSONObject f) {
+        if (!waiting || req == null || !req.equals(str(f, "req"))) return;
+        String t = clean(str(f, "text")), err = str(f, "error");
+        if (!f.optBoolean("done")) {
+            if (!t.isEmpty()) answer = t;
+            approval = f.optBoolean("approval");
+            String st = str(f, "status");
+            if (!st.isEmpty()) status = st;
+            armReplyTimeout();
+            renderTalk();
+            return;
+        }
+        finishWaiting();
+        if (!err.isEmpty()) {
+            note = s.botError() + (err.length() <= 160 ? "\n" + err : "");
+            noteIsError = true;
+            renderTalk();
+            return;
+        }
+        if (!t.isEmpty()) answer = t;
+        if (answer.isEmpty()) answer = s.doneNoText();
+        renderTalk();
+        // bring the question to the top so as much of the answer as possible is on screen
+        talkScroll.post(() -> {
+            if (talkScroll != null && answerView.getBottom() > talkScroll.getHeight() - dp(80)) {
+                autoScroll = true;
+                talkScroll.scrollTo(0, Math.max(0, heardView.getTop() - dp(round ? 30 : 6)));
+                autoScroll = false;
+                topScrim.setAlpha(1f);
+            }
+        });
+        speak(answer);
+    }
+
+    // ---------------------------------------------------------------- voice
+
+    private Locale voiceLocale() {
+        return s.he ? new Locale("he", "IL") : Locale.US;
+    }
+
+    private boolean hasVoice() {
+        if (tts == null || !ttsReady) return false;
+        try {
+            return tts.isLanguageAvailable(voiceLocale()) >= TextToSpeech.LANG_AVAILABLE;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private void speak(String text) {
+        if (!voiceOn || !hasVoice()) return;
+        try {
+            tts.setLanguage(voiceLocale());
+            tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "answer");
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void stopSpeaking() {
+        try {
+            if (tts != null) tts.stop();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void toggleVoice() {
+        voiceOn = !voiceOn;
+        prefs.edit().putBoolean("voice", voiceOn).apply();
+        if (!voiceOn) stopSpeaking();
+        Toast.makeText(this, !voiceOn ? s.voiceOff() : (hasVoice() ? s.voiceOn() : s.noVoice()), Toast.LENGTH_SHORT).show();
+        renderTalk();
+    }
+
+    // ---------------------------------------------------------------- keys
+
+    @Override
+    public boolean onKeyDown(int keyCode, KeyEvent e) {
+        if (keyCode == KeyEvent.KEYCODE_STEM_1 || keyCode == KeyEvent.KEYCODE_STEM_2 || keyCode == KeyEvent.KEYCODE_STEM_3) {
+            if (screen == TALK && e.getRepeatCount() == 0 && !waiting) mainButton();
+            return true;
+        }
+        return super.onKeyDown(keyCode, e);
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (screen == TALK) backToList();
+        else super.onBackPressed();
+    }
+
+    // ---------------------------------------------------------------- helpers
+
+    private void applyDirection() {
+        root.setLayoutDirection(s.he ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+    }
+
+    /** Scrolling with the rotating crown / bezel. */
+    private void rotary(ScrollView sv) {
+        sv.setFocusable(true);
+        sv.setFocusableInTouchMode(true);
+        sv.setDefaultFocusHighlightEnabled(false);
+        sv.setOnGenericMotionListener((v, ev) -> {
+            if (ev.getAction() == MotionEvent.ACTION_SCROLL && ev.isFromSource(InputDevice.SOURCE_ROTARY_ENCODER)) {
+                float d = -ev.getAxisValue(MotionEvent.AXIS_SCROLL) * ViewConfiguration.get(this).getScaledVerticalScrollFactor();
+                v.scrollBy(0, Math.round(d));
+                return true;
+            }
+            return false;
+        });
+        sv.requestFocus();
+    }
+
+    private ImageView roundButton(int sizeDp, int fill, Icon icon, int padDp) {
+        ImageView b = new ImageView(this);
+        b.setPadding(dp(padDp), dp(padDp), dp(padDp), dp(padDp));
+        if (icon != null) b.setImageDrawable(icon);
+        b.setBackground(circle(fill));
+        b.setLayoutParams(new LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp)));
+        return b;
+    }
+
+    private RippleDrawable circle(int fill) {
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.OVAL);
+        g.setColor(fill);
+        GradientDrawable mask = new GradientDrawable();
+        mask.setShape(GradientDrawable.OVAL);
+        mask.setColor(0xFFFFFFFF);
+        return new RippleDrawable(ColorStateList.valueOf(0x40FFFFFF), g, mask);
+    }
+
+    private RippleDrawable pill(int fill, int radius) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(fill);
+        g.setCornerRadius(radius);
+        GradientDrawable mask = new GradientDrawable();
+        mask.setColor(0xFFFFFFFF);
+        mask.setCornerRadius(radius);
+        return new RippleDrawable(ColorStateList.valueOf(0x30FFFFFF), g, mask);
+    }
+
+    private TextView text(String t, int sp, int color) {
+        TextView v = new TextView(this);
+        v.setText(t);
+        v.setTextSize(sp);
+        v.setTextColor(color);
+        v.setIncludeFontPadding(false);
+        // our own strings are in the UI language even when they start with a Latin word ("WitBox ...")
+        v.setTextDirection(s.he ? View.TEXT_DIRECTION_RTL : View.TEXT_DIRECTION_LTR);
+        return v;
+    }
+
+    private FrameLayout.LayoutParams matchParent() {
+        return new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+    }
+
+    private int dp(float v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+
+    /** optString that treats a missing key and JSON null as "". */
+    static String str(JSONObject o, String key) {
+        return o == null || o.isNull(key) ? "" : o.optString(key, "");
+    }
+
+    /** The bots write Markdown; a watch shows (and reads aloud) plain text. */
+    static String clean(String t) {
+        if (t == null || t.isEmpty()) return "";
+        t = t.replaceAll("```[a-zA-Z0-9]*\\n?", "");
+        t = t.replaceAll("!?\\[([^\\]]*)\\]\\([^)]*\\)", "$1");
+        t = t.replaceAll("(?m)^\\s{0,3}#{1,6}\\s+", "");
+        t = t.replaceAll("(?m)^(\\s*)[-*]\\s+", "$1• ");
+        t = t.replace("**", "").replace("__", "").replace("`", "");
+        return t.trim();
+    }
+}

@@ -1,0 +1,90 @@
+package net.witbox.wear;
+
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Matrix;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
+
+import androidx.core.graphics.PathParser;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/**
+ * Draws a bot's face the way the web app does (web/ui.js avatar()): a coloured shape with two
+ * slanted eyes, and optionally the small status dot. The shape arrives from the server as an SVG
+ * path in a 100x100 box (GET /api/mobile/summary), so a new shape needs no app update.
+ */
+final class Faces {
+    static final int DOT_IDLE = 0xFF4CC38A, DOT_BUSY = 0xFFD97757, DOT_WAIT = 0xFFE5B454;
+
+    private Faces() {}
+
+    static int color(String hex, int fallback) {
+        try {
+            return Color.parseColor(hex);
+        } catch (Throwable t) {
+            return fallback;
+        }
+    }
+
+    /** The dot colour for a bot status ("" = idle), or 0 (no dot) when the status is unknown. */
+    static int dotFor(String status) {
+        if (status == null) return 0;
+        if (status.isEmpty()) return DOT_IDLE;
+        return "waiting".equals(status) ? DOT_WAIT : DOT_BUSY;
+    }
+
+    /**
+     * @param bot  a bot object of the summary: color, path, eye, gaze[2]
+     * @param size bitmap width and height in pixels
+     * @param dot  0 for none, else the ARGB colour of the status dot
+     * @param ring colour drawn around the dot so it reads on the surface behind (the background)
+     */
+    static Bitmap draw(JSONObject bot, int size, int dot, int ring) {
+        Bitmap bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(bmp);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        float s = size / 100f;
+        c.save();
+        c.scale(s, s);
+
+        Path body = null;
+        try {
+            body = PathParser.createPathFromPathData(bot.optString("path"));
+        } catch (Throwable ignored) {
+        }
+        p.setColor(color(bot.optString("color"), 0xFFD97757));
+        if (body != null) c.drawPath(body, p);
+        else c.drawCircle(50, 50, 44, p);
+
+        JSONArray g = bot.optJSONArray("gaze");
+        float gx = g == null ? 0 : (float) g.optDouble(0, 0), gy = g == null ? 0 : (float) g.optDouble(1, 0);
+        p.setColor(color(bot.optString("eye"), 0xFF17171A));
+        c.translate(gx, gy);
+        eye(c, p, 35, 36.5f, 8, 19, 39, 46);
+        eye(c, p, 55, 34, 10, 24, 60, 46);
+        c.restore();
+
+        if (dot != 0) {
+            float r = size * 0.14f, cx = size - r - size * 0.02f, cy = size - r - size * 0.02f;
+            p.setColor(ring);
+            c.drawCircle(cx, cy, r + size * 0.05f, p);
+            p.setColor(dot);
+            c.drawCircle(cx, cy, r, p);
+        }
+        return bmp;
+    }
+
+    private static void eye(Canvas c, Paint p, float x, float y, float w, float h, float px, float py) {
+        c.save();
+        Matrix m = new Matrix();
+        m.setRotate(-20, px, py);
+        c.concat(m);
+        c.drawRoundRect(new RectF(x, y, x + w, y + h), w / 2, w / 2, p);
+        c.restore();
+    }
+}

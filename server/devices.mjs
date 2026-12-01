@@ -59,6 +59,9 @@ export function deviceRequest(deviceId, bot, action, timeoutMs = 100000) {
   });
 }
 
+// a frame for every connected app (the home-screen widgets listen for {type:'changed'})
+export function pushAll(obj) { const s = JSON.stringify(obj); for (const set of notifySockets.values()) for (const ws of set) { try { ws.send(s); } catch {} } }
+
 export function notify({ botId, botName, title, body, priority = 'normal', url }) {
   const n = { type: 'notification', id: uid(12), botId, botName, title, body, priority, url: url || `/#/bot/${botId}`, ts: Date.now() };
   state.inbox.unshift(n); state.inbox = state.inbox.slice(0, 200); save();

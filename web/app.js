@@ -1,5 +1,5 @@
 // WitBox web UI — shell, sidebar, chat.
-import { S, T, h, icon, ibtn, api, post, patch, del, toast, modal, confirmDlg, promptDlg, popMenu, onMenu, fmtTime, fmtSize, avatar, mdEl, native, esc, statusText, applyPrefs } from './ui.js';
+import { S, T, h, icon, ibtn, api, post, patch, del, toast, modal, confirmDlg, promptDlg, popMenu, onMenu, fmtTime, fmtSize, avatar, mdEl, native, esc, statusText, applyPrefs, canPinWidgets, pinWidget } from './ui.js';
 import { syncDetails, toggleDetails, detailsShown } from './details.js';
 import { openComputer, openArtifact, closePanel, panelState, onDesktopEvent } from './panel.js';
 import * as V from './views.js';
@@ -118,9 +118,10 @@ function botMenu(b, x, y) {
     { icon: 'unread', label: T('סימון כלא נקרא', 'Mark as unread'), onclick: () => saveBot(b, { unread: Math.max(1, b.unread || 0) }) },
     null,
     { icon: 'gear', label: T('הגדרות הבוט', 'Bot settings'), onclick: () => V.botSettings(b) },
+    canPinWidgets() ? { icon: 'pin', label: T('ווידג׳ט שיחה במסך הבית', 'Talk widget on the home screen'), onclick: () => pinWidget({ kind: 'talk', botId: b.id }) } : false,
     { icon: b.hidden ? 'eye' : 'eyeoff', label: b.hidden ? T('החזר לסרגל הצד', 'Show in sidebar') : T('הסתרה מסרגל הצד', 'Hide from sidebar'), onclick: () => saveBot(b, { hidden: !b.hidden }) },
     { icon: 'trash', label: T('מחיקה', 'Delete'), danger: true, onclick: async () => { if (await confirmDlg(T(`למחוק את ${b.name} לצמיתות?`, `Delete ${b.name} permanently?`), T('מחק', 'Delete'), true)) { await del('/bots/' + b.id); if (route.name === 'bot' && route.id === b.id) go('#/'); } } },
-  ]);
+  ].filter((x) => x !== false));
 }
 function groupMenu(name, x, y) {
   popMenu(x, y, [

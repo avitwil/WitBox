@@ -234,3 +234,11 @@ export const native = {
   },
   on(ev, f) { (listeners.get(ev) || listeners.set(ev, new Set()).get(ev)).add(f); return () => listeners.get(ev).delete(f); },
 };
+// Android app: ask the phone's launcher to put one of the app's widgets on the home screen (the launcher confirms with the user).
+export const canPinWidgets = () => native.platform === 'android';
+export async function pinWidget(args) {
+  const r = await native.call('pinWidget', args);
+  if (!r.error) return;
+  toast(r.error === 'unsupported' ? T('צריך לעדכן את אפליקציית WitBox בטלפון (גרסה 1.11 ומעלה).', 'Update the WitBox app on this phone first (version 1.11 or later).')
+    : T('מסך הבית הזה לא מאפשר הוספה מתוך האפליקציה. לחיצה ארוכה על מסך הבית ← ווידג׳טים ← WitBox.', 'This home screen cannot add widgets from inside the app. Long-press the home screen → Widgets → WitBox.'));
+}

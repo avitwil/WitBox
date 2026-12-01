@@ -80,6 +80,7 @@ def page(name, title_he, title_en, desc, body, active=''):
 
 def shot(n, alt, bar=True):
     return f'<div class="frame">{"<div class=bar><i></i><i></i><i></i></div>" if bar else ""}<img data-shot="{n}" src="img/en/{n}.webp" alt="{alt}" loading="lazy" width="1800" height="1125"></div>'
+def pic(n, alt, w, h): return f'<div class="frame"><img data-shot="{n}" src="img/en/{n}.webp" alt="{alt}" loading="lazy" width="{w}" height="{h}"></div>'
 def phone(n, alt): return f'<div class="phone"><img data-shot="{n}" src="img/en/{n}.webp" alt="{alt}" loading="lazy" width="780" height="1688"></div>'
 def feature(num, he_h, en_h, he_p, en_p, bullets, media):
     lis = ''.join(f'<li>{t(a, b)}</li>' for a, b in bullets)
@@ -150,6 +151,16 @@ home = f'''
     'The bots\' desktop looks and behaves like a modern PC: a taskbar, a start menu with every app, light and dark modes and a glass look. It is built for two: the bot and you.',
     [('סרגל שיחה בתוך שולחן העבודה, נפתח ונסגר בקליק', 'A chat sidebar inside the desktop, one click to open or close'), ('שליטה משותפת: העכבר והמקלדת שלכם לצד הבוט, בזמן שהוא עובד', 'Shared control: your mouse and keyboard next to the bot while it works'), ('מדברים עם הבוט בקול תוך כדי עבודה', 'Talk to the bot by voice while you work'), ('עברית מובנית: מקלדת, מחוון שפה והקלדה מהטלפון', 'Hebrew built in: keyboard, language indicator and typing from a phone')],
     shot('desktop', "The bot's desktop in dark mode with the chat sidebar"))}
+  {feature(t('חדש', 'New'), 'ווידג׳טים במסך הבית של הטלפון', 'Widgets on your phone\'s home screen',
+    'הצוות שלכם זמין בלי לפתוח את האפליקציה: שלושה ווידג׳טים לאנדרואיד שמתעדכנים לבד כשמשהו משתנה.',
+    'Your team is within reach without opening the app: three Android widgets that update by themselves when something changes.',
+    [('דשבורד: מי עובד, מה חדש ומה הבוטים מציעים', 'Dashboard: who is working, what is new, what the bots suggest'), ('שיחה: בוחרים בוט בסמלים למעלה, מדברים או כותבים, והתשובה מגיעה מעל מסך הבית', 'Talk: pick a bot from the chips, speak or write, and the answer arrives over the home screen'), ('ווידג׳ט של בוט: כל מה שתבקשו שיוצג במסך הבית, הבוט בונה ומעדכן', 'A widget from a bot: whatever you ask to see on the home screen, the bot builds and keeps current')],
+    pic('widgets', 'WitBox widgets on an Android home screen', 1350, 1400))}
+  {feature(t('חדש', 'New'), 'מדברים עם הבוט מהשעון', 'Talk to a bot from your watch',
+    'אפליקציה לשעוני Wear OS: בוחרים בוט, לוחצים על המיקרופון ומדברים. התשובה מוצגת על השעון ומוקראת בקול.',
+    'An app for Wear OS watches: pick a bot, tap the microphone and speak. The answer is shown on the watch and read aloud.',
+    [('בוט עם הרשאה מבצע פעולות בטלפון בזמן שאתם מדברים אל השעון', 'A bot with permission acts on the phone while you talk to the watch'), ('השעון מדבר רק עם האפליקציה בטלפון; שום דבר לא יוצא מרשת ה-Tailscale שלכם', 'The watch talks only to the app on the phone; nothing leaves your Tailscale network'), ('עברית ואנגלית, גלילה בכתר, ועצירה בלחיצה', 'Hebrew and English, crown scrolling, and one tap to stop')],
+    pic('watch', 'The WitBox app for Wear OS watches', 1960, 560))}
   {feature('03', 'למידה מתמשכת, כמו Hermes', 'Continuous learning, Hermes-style',
     'אחרי שיחות, לולאת למידה מתייקת במוח משותף את מה שהתגלה עליכם: העדפות, אנשים, פרויקטים ותיקונים. עבודה שחוזרת על עצמה הופכת לסקיל. המערכת משתפרת מאינטראקציה לאינטראקציה.',
     'After conversations, a learning loop files what it found out about you into a shared Brain: preferences, people, projects, corrections. Repeated work becomes a skill. The system improves with every interaction.',
@@ -255,7 +266,7 @@ download = f'''
   <h2 class="reveal" style="font-size:30px;margin-top:70px">{t('2 · האפליקציות', '2 · The apps')}</h2>
   {t('בהפעלה הראשונה כל אפליקציה מבקשת את כתובת השרת שהמתקין הדפיס (למשל <code>https://my-server.my-tailnet.ts.net</code>). אחרי ההתקנה השרת מגיש את האפליקציות בעצמו: הגדרות ← עדכונים.', 'On first start each app asks for the server address the installer printed (for example <code>https://my-server.my-tailnet.ts.net</code>). Once installed, the server also serves the apps itself: Settings → Updates.', 'p').replace('<p ', '<p class="lead reveal" ')}
   <div class="dl">
-    {dl('android', 'Android', 'Android', 'טלפון וטאבלט. התראות, שיחת קול ודשבורד. מתירים התקנה מהדפדפן, פותחים ומזינים את כתובת השרת.', 'Phone and tablet. Notifications, voice chat and the dashboard. Allow installing from your browser, open, and enter the server address.', [('WitBox.apk', REL + 'WitBox.apk', True), (t('מהדורה מלאה (adb)', 'Full edition (adb)'), REL + 'WitBox-full.apk', False)])}
+    {dl('android', 'Android', 'Android', 'טלפון וטאבלט. התראות, שיחת קול, דשבורד וווידג׳טים למסך הבית. מתירים התקנה מהדפדפן, פותחים ומזינים את כתובת השרת. יש גם אפליקציה לשעון Wear OS.', 'Phone and tablet. Notifications, voice chat, the dashboard and home-screen widgets. Allow installing from your browser, open, and enter the server address. There is a Wear OS watch app too.', [('WitBox.apk', REL + 'WitBox.apk', True), (t('מהדורה מלאה (adb)', 'Full edition (adb)'), REL + 'WitBox-full.apk', False), (t('שעון Wear OS (adb)', 'Wear OS watch (adb)'), REL + 'WitBox-wear.apk', False)])}
     {dl('win', 'Windows', 'Windows', 'מתקין עם קיצורי דרך והפעלה עם Windows, או קובץ נייד יחיד. האפליקציה יושבת במגש המערכת.', 'An installer with shortcuts and start-with-Windows, or a single portable file. The app lives in the system tray.', [('WitBox-Setup.exe', REL + 'WitBox-Setup.exe', True), (t('קובץ נייד', 'Portable'), REL + 'WitBox-windows-x64.exe', False)])}
     {dl('linux', 'Linux', 'Linux', 'קובץ הרצה יחיד למחשב שולחני (דורש WebKitGTK 4.1).', 'A single executable for the desktop (needs WebKitGTK 4.1).', [('witbox-linux-x86_64', REL + 'witbox-linux-x86_64', True)], extra=pre('chmod +x witbox-linux-x86_64 && ./witbox-linux-x86_64'))}
   </div>
@@ -305,7 +316,7 @@ def _ver(i, x):
     lis = lambda items: '<ul>' + ''.join(f'<li>{b}</li>' for b in items) + '</ul>'
     if i < SITE_DOWNLOADS:
         btns = [(t('שרת לינוקס', 'Linux server'), rel + 'witbox-linux-x86_64.tar.gz', True), ('install.sh', rel + 'install.sh', False), ('Windows', rel + 'WitBox-Setup.exe', False),
-                ('Android', rel + 'WitBox.apk', False), (t('Android מלאה', 'Android full'), rel + 'WitBox-full.apk', False), ('SHA256SUMS', rel + 'SHA256SUMS', False)]
+                ('Android', rel + 'WitBox.apk', False), (t('Android מלאה', 'Android full'), rel + 'WitBox-full.apk', False), *([('Wear OS', rel + 'WitBox-wear.apk', False)] if x.get('wear') else []), ('SHA256SUMS', rel + 'SHA256SUMS', False)]
         down = '<div class="row">' + ''.join(f'<a class="btn sm{" primary" if p else ""}" href="{u}">{ic("dl")}{lab}</a>' for lab, u, p in btns) + '</div>'
     else:
         down = f'<p class="old">{t("הגרסה הזו כבר לא מוצעת להורדה באתר.", "This version is no longer offered for download here.")} <a href="{REPO}/releases/tag/v{x["v"]}" rel="noopener">{t("לעמוד הגרסה ב-GitHub", "Its page on GitHub")}</a></p>'

@@ -1,6 +1,19 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.11.0', date='2026-12-02', wear=True, he_title='ווידג׳טים למסך הבית באנדרואיד ואפליקציה לשעון חכם', en_title='Android home-screen widgets and a smartwatch app',
+         he=['<b>ווידג׳ט דשבורד:</b> ברכה ותאריך, הבוטים עם נקודת מצב וסימון של הודעות שלא נקראו, וההצעות שהבוטים מחכים שתחליטו עליהן. לחיצה על בוט פותחת את השיחה איתו.',
+             '<b>ווידג׳ט שיחה:</b> בוחרים בוט בסמלים שבראש הווידג׳ט, לוחצים על המיקרופון ומדברים, או כותבים. התשובה מופיעה בחלון קטן מעל מסך הבית ומוקראת בקול, והכול נשמר בצ׳אט הרגיל של הבוט.',
+             '<b>ווידג׳ט של בוט:</b> כל ווידג׳ט שבוט בנה בדשבורד יכול לשבת גם במסך הבית של הטלפון, ומתעדכן כשהבוט מעדכן אותו. הבוטים יודעים לבנות ווידג׳ט כזה כשמבקשים "שים לי במסך הבית".',
+             'הוספת ווידג׳ט מתוך האפליקציה: כפתור הנעץ בדשבורד, והתפריט של בוט או של ווידג׳ט. אפשר גם בלחיצה ארוכה על מסך הבית.',
+             '<b>אפליקציה לשעוני Wear OS</b> (<code>WitBox-wear.apk</code>): בוחרים בוט, לוחצים על המיקרופון ומדברים. התשובה מוצגת על השעון ומוקראת, ובוט שיש לו הרשאה יכול לבצע בזמן הזה פעולות בטלפון. השעון מדבר רק עם אפליקציית WitBox בטלפון המצומד, ולכן צריך לעדכן גם אותה לגרסה הזו.',
+             'כדי שהווידג׳טים והשעון יעבדו צריך לעדכן גם את השרת וגם את האפליקציה בטלפון.'],
+         en=['<b>Dashboard widget:</b> a greeting and the date, the bots with a status dot and unread marks, and the suggestions the bots are waiting for you to decide on. Tapping a bot opens its chat.',
+             '<b>Talk widget:</b> pick a bot from the chips at the top, tap the microphone and speak, or write. The answer appears in a small sheet over the home screen and is read aloud, and everything is kept in the bot\'s normal chat.',
+             '<b>A widget from a bot:</b> any widget a bot built on the dashboard can also sit on the phone\'s home screen, and is redrawn when the bot updates it. The bots know to build one when you ask to "put it on my home screen".',
+             'Adding a widget from inside the app: the pin button on the dashboard, and the menu of a bot or of a widget. A long-press on the home screen works too.',
+             '<b>An app for Wear OS watches</b> (<code>WitBox-wear.apk</code>): pick a bot, tap the microphone and speak. The answer is shown on the watch and read aloud, and a bot that has permission can act on the phone meanwhile. The watch talks only to the WitBox app on the paired phone, so that app has to be updated to this version too.',
+             'For the widgets and the watch to work, update both the server and the app on the phone.']),
     dict(v='1.10.3', date='2026-12-01', he_title='לחיצה ארוכה על בוט בטלפון פותחת את התפריט', en_title='A long-press on a bot opens its menu on phones',
          he=['<b>תיקון:</b> בטלפון, לחיצה ארוכה על בוט פתחה את התפריט שלו והוא נסגר מיד, עוד לפני שהרמתם את האצבע. עכשיו התפריט נשאר פתוח עד שבוחרים בו משהו או נוגעים מחוצה לו, בדיוק כמו לחיצה ימנית במחשב.',
              'הרמת האצבע כבר לא בוחרת בטעות את הפריט שנמצא מתחתיה, והנגיעה הבאה בבוט אחרי לחיצה ארוכה כבר לא נבלעת.'],
