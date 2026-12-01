@@ -1,6 +1,11 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.10.3', date='2026-12-01', he_title='לחיצה ארוכה על בוט בטלפון פותחת את התפריט', en_title='A long-press on a bot opens its menu on phones',
+         he=['<b>תיקון:</b> בטלפון, לחיצה ארוכה על בוט פתחה את התפריט שלו והוא נסגר מיד, עוד לפני שהרמתם את האצבע. עכשיו התפריט נשאר פתוח עד שבוחרים בו משהו או נוגעים מחוצה לו, בדיוק כמו לחיצה ימנית במחשב.',
+             'הרמת האצבע כבר לא בוחרת בטעות את הפריט שנמצא מתחתיה, והנגיעה הבאה בבוט אחרי לחיצה ארוכה כבר לא נבלעת.'],
+         en=['<b>Fix:</b> on a phone, a long-press on a bot opened its menu and it closed at once, before you even lifted your finger. The menu now stays open until you pick something or touch outside it, just like a right-click on a computer.',
+             'Lifting your finger no longer picks the item that happens to be under it, and the next tap on a bot after a long-press is no longer swallowed.']),
     dict(v='1.10.2', date='2026-12-01', he_title='תיקון לפתיחת תוכנות על שולחן העבודה, וצילומי מסך חדשים', en_title='A fix for opening programs on the desktop, and new screenshots',
          he=['<b>תיקון:</b> אחרי ששולחן עבודה של בוט נסגר בצורה לא נקייה, פקודות של הבוט שפותחות תוכנה גרפית (למשל דפדפן) נכשלו כי פנו למסך שכבר לא קיים. עכשיו הבוט תמיד מוצא את המסך הפעיל שלו, ושאריות של מסכים ישנים מנוקות.',
              'צילומי המסך באתר וב-GitHub מציגים את שולחן העבודה החדש במצב כהה, עם סרגל השיחה ושליטה משותפת.'],

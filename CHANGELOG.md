@@ -2,6 +2,13 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.10.3](https://github.com/avitwil/WitBox/releases/tag/v1.10.3) — 1 December 2026
+
+**A long-press on a bot opens its menu on phones**
+
+- **Fix:** on a phone, a long-press on a bot opened its menu and it closed at once, before you even lifted your finger. The menu now stays open until you pick something or touch outside it, just like a right-click on a computer.
+- Lifting your finger no longer picks the item that happens to be under it, and the next tap on a bot after a long-press is no longer swallowed.
+
 ## [1.10.2](https://github.com/avitwil/WitBox/releases/tag/v1.10.2) — 1 December 2026
 
 **A fix for opening programs on the desktop, and new screenshots**

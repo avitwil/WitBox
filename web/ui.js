@@ -78,21 +78,40 @@ export function promptDlg(title, value = '', okLabel = T('שמור', 'Save')) {
   });
 }
 // Small popup menu at a screen position. items: [{icon, label, onclick, danger}] or null for a divider.
+// A menu opened by a long-press appears while the finger is still down: lifting it (and the right-click / mouse events
+// the browser makes up for a long-press) must not count as "pressed outside", so the backdrop starts closing the menu
+// only after that finger is up.
+let fingers = 0, lastTouch = 0;
+addEventListener('touchstart', (e) => { fingers = e.touches.length; lastTouch = Date.now(); }, { capture: true, passive: true });
+for (const ev of ['touchend', 'touchcancel']) addEventListener(ev, (e) => { fingers = e.touches.length; lastTouch = Date.now(); }, { capture: true, passive: true });
 export function popMenu(x, y, items) {
   document.querySelector('.popmenu-back')?.remove();
-  const back = h('div', { class: 'popmenu-back', onmousedown: (e) => { if (e.target === back) back.remove(); }, oncontextmenu: (e) => { e.preventDefault(); back.remove(); } });
-  const m = h('div', { class: 'popmenu' }, items.map((it) => (it ? h('button', { class: it.danger ? 'danger' : '', onclick: () => { back.remove(); it.onclick(); } }, icon(it.icon), h('span', {}, it.label)) : h('hr'))));
+  let armed = fingers === 0 && Date.now() - lastTouch > 700; // opened with a mouse: an outside press closes at once
+  const arm = () => setTimeout(() => { armed = true; }, 350);
+  const out = (e) => { if (e.target !== back) return; e.preventDefault(); if (armed) back.remove(); };
+  const back = h('div', { class: 'popmenu-back', onmousedown: (e) => { if (Date.now() - lastTouch > 700) out(e); }, onclick: out, oncontextmenu: out });
+  if (!armed) { if (fingers === 0) arm(); else { const up = () => { if (fingers === 0) { removeEventListener('touchend', up); removeEventListener('touchcancel', up); arm(); } }; addEventListener('touchend', up); addEventListener('touchcancel', up); } }
+  const m = h('div', { class: 'popmenu' }, items.map((it) => (it ? h('button', { class: it.danger ? 'danger' : '', onclick: () => { if (!armed) return; back.remove(); it.onclick(); } }, icon(it.icon), h('span', {}, it.label)) : h('hr'))));
   back.append(m); document.body.append(back);
   const r = m.getBoundingClientRect();
   m.style.left = Math.max(8, Math.min(x, innerWidth - r.width - 8)) + 'px'; m.style.top = Math.max(8, Math.min(y, innerHeight - r.height - 8)) + 'px';
 }
-// Right-click, long-press (touch) -> open(x, y)
+// Right-click, long-press (touch) -> open(x, y). On a phone both our own timer and the browser's "contextmenu" fire for
+// the same long-press: whichever comes first opens the menu, the other is ignored.
 export function onMenu(el, open) {
-  el.addEventListener('contextmenu', (e) => { e.preventDefault(); open(e.clientX, e.clientY); });
-  let t = null;
-  el.addEventListener('touchstart', (e) => { const p = e.touches[0]; t = setTimeout(() => { t = null; el._held = true; open(p.clientX, p.clientY); }, 520); }, { passive: true });
-  for (const ev of ['touchend', 'touchmove', 'touchcancel']) el.addEventListener(ev, () => { clearTimeout(t); }, { passive: true });
+  let t = null, at = 0, sx = 0, sy = 0;
+  const go = (x, y) => { if (Date.now() - at < 1200) return; at = Date.now(); open(x, y); };
+  el.addEventListener('contextmenu', (e) => { e.preventDefault(); clearTimeout(t); t = null; if (Date.now() - lastTouch < 1500 || fingers) el._held = true; go(e.clientX, e.clientY); });
+  el.addEventListener('touchstart', (e) => {
+    el._held = false; clearTimeout(t);
+    if (e.touches.length !== 1) return;
+    const p = e.touches[0]; sx = p.clientX; sy = p.clientY;
+    t = setTimeout(() => { t = null; el._held = true; go(sx, sy); }, 480);
+  }, { passive: true });
+  el.addEventListener('touchmove', (e) => { const p = e.touches[0]; if (!p || Math.hypot(p.clientX - sx, p.clientY - sy) > 10) { clearTimeout(t); t = null; } }, { passive: true }); // a finger always trembles a little
+  for (const ev of ['touchend', 'touchcancel']) el.addEventListener(ev, () => { clearTimeout(t); t = null; }, { passive: true });
   el.addEventListener('click', (e) => { if (el._held) { el._held = false; e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  el.style.webkitTouchCallout = 'none';
   return el;
 }
 
