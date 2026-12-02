@@ -19,13 +19,21 @@ import java.util.ArrayDeque;
  * Turns a dashboard widget (a small web page a bot wrote) into a picture for the home screen:
  * a web view that is never shown loads the page at the size of the home-screen widget and is
  * drawn into a bitmap. One page at a time; main thread only.
+ * A page written in the built-in UI language also says where its buttons are (window.__witHits), so the
+ * picture can be made tappable: those places are handed back with it.
  */
 final class BoardRenderer {
     private static final String TAG = "CBBoard";
 
     interface Done {
-        void on(Bitmap bmp);
+        /** @param hits a JSON array of {x,y,w,h,act,value}, x,y,w,h as fractions of the picture; "[]" when the page has none */
+        void on(Bitmap bmp, String hits);
     }
+
+    // the page gives its tappable places as fractions of the whole page; the picture shows only the top of a page
+    // that is taller than the widget, so they are turned into fractions of what is seen
+    private static final String HITS_JS = "(function(){try{if(typeof window.__witHits!=='function')return '[]';var a=JSON.parse(window.__witHits()),d=document.documentElement,"
+            + "k=Math.max(d.scrollHeight,d.clientHeight)/Math.max(1,d.clientHeight);for(var i=0;i<a.length;i++){a[i].y*=k;a[i].h*=k}return JSON.stringify(a)}catch(e){return '[]'}})()";
 
     private static final class Job {
         String url;
@@ -70,13 +78,14 @@ final class BoardRenderer {
         } catch (Throwable t) { // no web view on this device right now (it is being updated, for instance)
             Log.w(TAG, "no web view: " + t);
             busy = false;
-            j.done.on(null);
+            j.done.on(null, "[]");
             MAIN.post(() -> next(c));
             return;
         }
         final boolean[] finished = {false};
         final Runnable[] end = new Runnable[1];
-        final Runnable snap = () -> {
+        final String[] hits = {"[]"};
+        final Runnable draw = () -> {
             if (finished[0]) return;
             Bitmap bmp = null;
             try {
@@ -93,8 +102,23 @@ final class BoardRenderer {
             }
             final Bitmap out = bmp;
             finished[0] = true;
-            j.done.on(out);
+            j.done.on(out, out == null ? "[]" : hits[0]);
             end[0].run();
+        };
+        final Runnable snap = () -> { // first where the buttons are, in the layout that is about to be drawn
+            if (finished[0]) return;
+            try {
+                wv.evaluateJavascript(HITS_JS, r -> {
+                    try {
+                        Object v = new org.json.JSONTokener(r).nextValue(); // the answer arrives as a quoted string
+                        if (v instanceof String) hits[0] = (String) v;
+                    } catch (Throwable ignored) {
+                    }
+                    draw.run();
+                });
+            } catch (Throwable t) {
+                draw.run();
+            }
         };
         end[0] = () -> {
             MAIN.removeCallbacksAndMessages(j);
@@ -155,7 +179,7 @@ final class BoardRenderer {
             public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
                 if (r != null && r.isForMainFrame() && !finished[0]) {
                     finished[0] = true;
-                    j.done.on(null);
+                    j.done.on(null, "[]");
                     end[0].run();
                 }
             }
@@ -166,7 +190,7 @@ final class BoardRenderer {
         MAIN.postAtTime(() -> {
             if (finished[0]) return;
             finished[0] = true;
-            j.done.on(null);
+            j.done.on(null, "[]");
             end[0].run();
         }, j, android.os.SystemClock.uptimeMillis() + 15000);
     }

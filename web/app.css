@@ -422,3 +422,6 @@ a.dcard:hover,button.dcard:hover{border-color:var(--line2);background:var(--bg3)
 .memchip { align-self: flex-start; margin: 2px 6px 0; padding: 3px 9px; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--accent, #7c5cff) 14%, transparent); color: inherit; font: inherit; font-size: 12px; opacity: .85; cursor: pointer; }
 .memchip:hover { opacity: 1; }
 .memtext { margin: 4px 6px 0; padding: 8px 10px; border-radius: 10px; background: color-mix(in srgb, currentColor 6%, transparent); font-size: 12.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* an answer that contains interface gets the room it needs */
+.bubble.hasui{max-width:min(100%,600px); width:100%}

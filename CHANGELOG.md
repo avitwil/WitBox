@@ -2,6 +2,19 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.13.0](https://github.com/avitwil/WitBox/releases/tag/v1.13.0) — 3 December 2026
+
+**Visual answers: bots reply with interface, not only text**
+
+- **WitUI, a built-in interface language:** when the answer is numbers, a comparison, a plan, a schedule or a choice, the bot draws it inside the chat while it is still writing: cards, key figures with trends, charts, tables, timelines, checklists, forms and buttons.
+- **More than fifty building blocks**, including ready-made cards for weather, flights, products, recipes, events, stocks and places, plus tabs, a carousel, sliders and sortable tables.
+- **Interactive:** tapping a button or an option is sent to the bot as your next message, and a form is sent as one message. After a tap the block locks and shows what was chosen.
+- **Cheap:** the bot writes a few short lines instead of HTML, so a visual answer costs a fraction of the tokens. Look, colours, dark/light theme and direction are set by the app, and nothing a bot writes is executed.
+- **Dashboard widgets in the same language:** a refresh sends only new data, not the layout. On an Android home screen such a widget is tappable: its buttons open the bot's answer sheet.
+- **On the watch:** an answer can carry a few cards: a big number, rows, progress, a short list, a tiny chart and up to three buttons.
+- Every element can be seen on your own server at <code>/ui-gallery.html</code>; the language is documented in <code>docs/WITUI.md</code>.
+- Update the server; for tappable widgets and watch cards, update the phone app and the watch app too.
+
 ## [1.12.0](https://github.com/avitwil/WitBox/releases/tag/v1.12.0) — 3 December 2026
 
 **Live memory: a bot remembers what is relevant, old conversations included**

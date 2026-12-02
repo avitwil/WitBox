@@ -10,7 +10,9 @@ import org.json.JSONObject;
  * Debug-only stand-in for the phone: a canned summary and canned replies after a delay.
  * What the "user" says picks the reply: text containing "אישור"/"approval" goes through an approval
  * wait, "שגיאה"/"error" ends in an error, "שקט"/"silence" never answers (to see the timeout),
- * "קצר"/"short" gives a one-line answer; anything else gives a long answer.
+ * "קצר"/"short" gives a one-line answer, "כרטיס"/"cards" a short answer with one of every card the watch
+ * can draw and three buttons (the first asks for the cards again, the second for a short answer, the third
+ * for an error); anything else gives a long answer.
  */
 final class FakeTransport implements Transport {
     private static final String CIRCLE = "M50 6a44 44 0 1 0 0 88a44 44 0 1 0 0-88z";
@@ -105,6 +107,11 @@ final class FakeTransport implements Transport {
             frame(11000, req, true, he ? "קיבלתי את האישור ושלחתי את ההודעה." : "Got your approval and sent the message.", null, false, "");
             return;
         }
+        if (t.contains("כרטיס") || t.contains("cards")) {
+            frame(1500, req, false, "", null, false, "working");
+            frame(3000, req, true, he ? "הנה סיכום החודש." : "Here is this month's summary.", null, false, "", sampleCards());
+            return;
+        }
         if (t.contains("קצר") || t.contains("short")) {
             frame(2500, req, true, he ? "כן, הכול מוכן." : "Yes, everything is ready.", null, false, "");
             return;
@@ -114,8 +121,34 @@ final class FakeTransport implements Transport {
         frame(7000, req, true, full, null, false, "");
     }
 
+    /** One of every kind, as the server would send them (server/witui.mjs, watchCards). */
+    private JSONArray sampleCards() {
+        try {
+            return new JSONArray()
+                    .put(new JSONObject().put("t", "title").put("text", he ? "תקציב נובמבר" : "November budget").put("sub", he ? "מעודכן להיום" : "Updated today"))
+                    .put(new JSONObject().put("t", "stat").put("value", "₪4,280").put("label", he ? "הוצאות החודש" : "Spent this month").put("delta", "-12%"))
+                    .put(new JSONObject().put("t", "kv").put("k", he ? "הכנסות" : "Income").put("v", "₪11,500"))
+                    .put(new JSONObject().put("t", "kv").put("k", he ? "חיסכון" : "Savings").put("v", "+₪1,200"))
+                    .put(new JSONObject().put("t", "progress").put("value", 62).put("label", he ? "מהתקציב נוצל" : "Of the budget used").put("text", "4280/6900"))
+                    .put(new JSONObject().put("t", "item").put("text", he ? "חשבון חשמל" : "Electricity bill").put("sub", he ? "שולם ב-3 בחודש" : "Paid on the 3rd").put("value", "₪412").put("done", true))
+                    .put(new JSONObject().put("t", "item").put("text", he ? "ארנונה" : "City tax").put("sub", he ? "עד ה-15 בחודש" : "Due on the 15th").put("value", "₪690").put("done", false))
+                    .put(new JSONObject().put("t", "note").put("text", he ? "ההוצאה על מסעדות גבוהה ב-18% מהחודש שעבר." : "Eating out is 18% higher than last month.").put("tone", "warn"))
+                    .put(new JSONObject().put("t", "bars").put("values", new JSONArray().put(310).put(540).put(220).put(480).put(650).put(390).put(720)).put("label", he ? "הוצאות לפי יום" : "Spending by day"))
+                    .put(new JSONObject().put("t", "button").put("label", he ? "רענן" : "Refresh").put("say", he ? "תראה לי שוב את הכרטיסים" : "show me the cards again"))
+                    .put(new JSONObject().put("t", "button").put("label", he ? "שלם ארנונה" : "Pay city tax").put("say", he ? "תשלם את הארנונה, קצר" : "pay the city tax, short"))
+                    .put(new JSONObject().put("t", "button").put("label", he ? "פירוט מלא" : "Full details").put("say", he ? "פירוט מלא (שגיאה)" : "full details (error)"));
+        } catch (Exception e) {
+            return new JSONArray();
+        }
+    }
+
     private void frame(long delay, String req, boolean done, String text, String error, boolean approval,
                        String status) {
+        frame(delay, req, done, text, error, approval, status, null);
+    }
+
+    private void frame(long delay, String req, boolean done, String text, String error, boolean approval,
+                       String status, JSONArray cards) {
         h.postDelayed(() -> {
             if (listener == null) return;
             try {
@@ -123,6 +156,7 @@ final class FakeTransport implements Transport {
                         .put("status", status);
                 if (error != null) o.put("error", error);
                 if (approval) o.put("approval", true);
+                if (cards != null) o.put("cards", cards);
                 listener.onReply(o);
             } catch (Exception ignored) {
             }

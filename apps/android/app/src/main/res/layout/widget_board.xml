@@ -9,6 +9,7 @@
     </LinearLayout>
     <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
         <ImageView android:id="@+id/img" android:layout_width="match_parent" android:layout_height="match_parent" android:importantForAccessibility="no" android:scaleType="fitCenter" />
+        <FrameLayout android:id="@+id/hits" android:layout_width="match_parent" android:layout_height="match_parent" android:layoutDirection="ltr" />
         <TextView android:id="@+id/msg" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:padding="14dp" android:textColor="#FFA3A3AB" android:textSize="13sp" />
     </FrameLayout>
 </LinearLayout>

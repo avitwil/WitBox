@@ -7,6 +7,7 @@ import { query } from '@anthropic-ai/claude-agent-sdk';
 import { state, save, emit, messages, BRAIN, DATA, MODELS, journal, getBot, memFile, tz } from './store.mjs';
 import { isRunning, builderModel } from './agent.mjs';
 import { INBOX } from './memory.mjs';
+import { flatten } from './witui.mjs';
 
 const timers = new Map();
 const busy = new Set();
@@ -28,7 +29,7 @@ function compact(m) {
   const who = m.role === 'user' ? (m.from ? `BOT ${m.from}` : 'USER') : 'BOT';
   const parts = [];
   for (const b of m.blocks || []) {
-    if (b.type === 'text' && b.text?.trim()) parts.push(b.text.trim().slice(0, 2500));
+    if (b.type === 'text' && b.text?.trim()) parts.push(flatten(b.text).trim().slice(0, 2500));
     else if (b.type === 'tool') parts.push(`[tool ${b.name.replace('mcp__bot__', '')} ${JSON.stringify(b.input || {}).slice(0, 400)} → ${b.status}${b.result && !b.result.startsWith('[Image') ? ': ' + b.result.slice(0, 200) : ''}]`);
     else if (b.type === 'artifact') parts.push(`[showed artifact "${b.title}" (${b.kind})]`);
     else if (b.type === 'approval') parts.push(`[asked the user to approve "${b.title}"${(b.items || []).length ? ': ' + b.items.join(' | ').slice(0, 400) : ''} → the user answered: ${b.status}]`);

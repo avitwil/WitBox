@@ -41,6 +41,8 @@ import java.util.Locale;
 public class TalkActivity extends Activity {
     static final String EXTRA_BOT = "bot";
     static final String EXTRA_VOICE = "voice";
+    /** Words to send to the bot at once: a button of a dashboard widget on the home screen was tapped (BoardWidget). */
+    static final String EXTRA_SAY = "say";
 
     private String botId = "";
     private boolean he = true, voice, alive, busy, listening;
@@ -61,6 +63,7 @@ public class TalkActivity extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         alive = true;
+        if (b != null) getIntent().removeExtra(EXTRA_SAY); // the sheet is being rebuilt: those words were sent already
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         build();
         start(getIntent());
@@ -236,7 +239,13 @@ public class TalkActivity extends Activity {
         heard.setVisibility(View.GONE);
         scroll.setVisibility(View.GONE);
         stop.setVisibility(View.INVISIBLE);
-        if (voice) listen();
+        String say = i == null ? null : i.getStringExtra(EXTRA_SAY);
+        if (say != null && !say.trim().isEmpty()) { // from a button on the home screen: nothing to ask the user, the words go out as they are
+            i.removeExtra(EXTRA_SAY);
+            inputRow.setVisibility(View.GONE);
+            hideKeyboard();
+            send(say.trim(), false, true);
+        } else if (voice) listen();
         else typeMode();
     }
 
@@ -373,6 +382,11 @@ public class TalkActivity extends Activity {
     // ---- asking ---------------------------------------------------------------------------
 
     private void send(final String text, final boolean spoken) {
+        send(text, spoken, false);
+    }
+
+    /** @param button the words of a button on the home screen: its widget is redrawn when the bot is done, also if this sheet was closed meanwhile */
+    private void send(final String text, final boolean spoken, final boolean button) {
         if (busy || bot == null) return;
         busy = true;
         final int my = ++turn;
@@ -389,7 +403,8 @@ public class TalkActivity extends Activity {
             JSONObject r;
             try {
                 r = Api.ask(getApplicationContext(), botId, text, spoken, "phone", f -> {
-                    if (!alive || my != turn) return false;
+                    if (my != turn) return false;
+                    if (!alive) return button;
                     runOnUiThread(() -> {
                         if (my != turn) return;
                         if (f.optBoolean("approval")) status.setText(L(who + " מחכה לאישור שלך. פתח את הצ׳אט כדי לאשר.", who + " is waiting for your approval. Open the chat to answer."));
@@ -405,6 +420,7 @@ public class TalkActivity extends Activity {
                 }
             }
             final JSONObject res = r;
+            if (button && !alive) Widgets.refresh(getApplicationContext());
             runOnUiThread(() -> {
                 if (!alive || my != turn) return;
                 busy = false;

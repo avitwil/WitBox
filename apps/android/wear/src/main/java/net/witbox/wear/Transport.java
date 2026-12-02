@@ -15,7 +15,8 @@ interface Transport {
         /** The phone's answer to requestSummary(): {lang, bots:[...], error?}. */
         void onSummary(JSONObject summary);
 
-        /** A progress or final frame for an ask(): {req, done, text, error?, approval?, status}. */
+        /** A progress or final frame for an ask(): {req, done, text, error?, approval?, status, cards?}
+         *  (cards, in the last frame only: what the bot showed besides its words, see Cards). */
         void onReply(JSONObject frame);
 
         /** A message could not be handed to the phone (no phone app in reach, or the send failed). */

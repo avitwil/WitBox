@@ -9,6 +9,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { query, tool, createSdkMcpServer } from '@anthropic-ai/claude-agent-sdk';
 import { state, BRAIN, MODELS, messages, botDir, memFile, journal, emit, tz } from './store.mjs';
+import { flatten } from './witui.mjs';
 
 export const INBOX = 'Inbox.md'; // facts recovered from old conversations, waiting for the learner to file them
 const botSlug = (bot) => path.basename(path.dirname(memFile(bot)));
@@ -92,7 +93,7 @@ function brain() {
 
 // The history of one bot: what is still in its chat and what was cleared from it (kept in history.jsonl for memory only).
 const histCache = new Map(); // botId -> { key, docs }
-const textOf = (m) => (m.blocks || []).filter((b) => b.type === 'text' && b.text).map((b) => b.text).join('\n').trim();
+const textOf = (m) => flatten((m.blocks || []).filter((b) => b.type === 'text' && b.text).map((b) => b.text).join('\n')).trim();
 const day = (ts) => new Date(ts).toLocaleDateString('sv-SE');
 export const archiveFile = (botId) => path.join(botDir(botId), 'history.jsonl');
 function archived(botId) {

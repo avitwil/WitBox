@@ -151,6 +151,11 @@ home = f'''
     'The bots\' desktop looks and behaves like a modern PC: a taskbar, a start menu with every app, light and dark modes and a glass look. It is built for two: the bot and you.',
     [('סרגל שיחה בתוך שולחן העבודה, נפתח ונסגר בקליק', 'A chat sidebar inside the desktop, one click to open or close'), ('שליטה משותפת: העכבר והמקלדת שלכם לצד הבוט, בזמן שהוא עובד', 'Shared control: your mouse and keyboard next to the bot while it works'), ('מדברים עם הבוט בקול תוך כדי עבודה', 'Talk to the bot by voice while you work'), ('עברית מובנית: מקלדת, מחוון שפה והקלדה מהטלפון', 'Hebrew built in: keyboard, language indicator and typing from a phone')],
     shot('desktop', "The bot's desktop in dark mode with the chat sidebar"))}
+  {feature(t('חדש', 'New'), 'תשובות שרואים ונוגעים בהן', 'Answers you can see and tap',
+    'בוט לא חייב לענות בפסקאות. מספרים, השוואות, תוכניות ובחירות מצוירים בתוך הצ׳אט: כרטיסים, גרפים, טבלאות, טפסים וכפתורים.',
+    'A bot does not have to answer in paragraphs. Numbers, comparisons, plans and choices are drawn right in the chat: cards, charts, tables, forms and buttons.',
+    [('יותר מחמישים אבני בניין, כולל כרטיסי מזג אוויר, טיסה, מוצר ואירוע', 'More than fifty building blocks, including weather, flight, product and event cards'), ('לוחצים על כפתור או ממלאים טופס, והבוט ממשיך משם', 'Tap a button or fill a form and the bot carries on from there'), ('שפה מובנית וקומפקטית במקום HTML: חלק קטן מהטוקנים, ואף קוד לא רץ', 'A compact built-in language instead of HTML: a fraction of the tokens, and no code runs'), ('אותן אבני בניין בדשבורד, במסך הבית של אנדרואיד ובשעון', 'The same blocks on the dashboard, the Android home screen and the watch')],
+    pic('ui', 'Visual answers drawn by the bots', 1350, 1122))}
   {feature(t('חדש', 'New'), 'ווידג׳טים במסך הבית של הטלפון', 'Widgets on your phone\'s home screen',
     'הצוות שלכם זמין בלי לפתוח את האפליקציה: שלושה ווידג׳טים לאנדרואיד שמתעדכנים לבד כשמשהו משתנה.',
     'Your team is within reach without opening the app: three Android widgets that update by themselves when something changes.',

@@ -1,6 +1,23 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.13.0', date='2026-12-03', wear=True, he_title='תשובות ויזואליות: הבוטים עונים בממשק, לא רק בטקסט', en_title='Visual answers: bots reply with interface, not only text',
+         he=['<b>WitUI, שפת ממשק מובנית:</b> כשהתשובה היא מספרים, השוואה, תוכנית, לוח זמנים או בחירה, הבוט מצייר אותה בתוך הצ׳אט, עוד בזמן הכתיבה: כרטיסים, מדדים עם מגמה, גרפים, טבלאות, צירי זמן, רשימות סימון, טפסים וכפתורים.',
+             '<b>יותר מחמישים אבני בניין</b>, כולל כרטיסים מוכנים למזג אוויר, טיסה, מוצר, מתכון, אירוע, מניה ומקום, לשוניות, קרוסלה, סליידרים וטבלאות עם מיון.',
+             '<b>אינטראקטיבי:</b> לחיצה על כפתור או על אפשרות נשלחת לבוט כהודעה הבאה שלכם, וטופס נשלח כהודעה אחת. אחרי לחיצה הבלוק ננעל ומסמן מה נבחר.',
+             '<b>זול:</b> הבוט כותב כמה שורות קצרות במקום HTML, כך שתשובה ויזואלית עולה חלק קטן מהטוקנים. המראה, הצבעים, מצב כהה/בהיר והכיווניות נקבעים באפליקציה, ואף קוד שהבוט כתב לא רץ.',
+             '<b>ווידג׳טים לדשבורד באותה שפה:</b> רענון שולח רק נתונים חדשים ולא את העיצוב. ווידג׳ט כזה במסך הבית של אנדרואיד הוא לחיץ: הכפתורים שלו פותחים את חלון התשובה של הבוט.',
+             '<b>בשעון:</b> תשובה יכולה לכלול כמה כרטיסים: מספר גדול, שורות, התקדמות, רשימה קצרה, גרף קטן ועד שלושה כפתורים.',
+             'כל הרכיבים מוצגים בשרת שלכם בכתובת <code>/ui-gallery.html</code>, והשפה מתועדת ב־<code>docs/WITUI.md</code>.',
+             'צריך לעדכן את השרת; לווידג׳טים לחיצים ולכרטיסים בשעון צריך לעדכן גם את האפליקציה בטלפון ובשעון.'],
+         en=['<b>WitUI, a built-in interface language:</b> when the answer is numbers, a comparison, a plan, a schedule or a choice, the bot draws it inside the chat while it is still writing: cards, key figures with trends, charts, tables, timelines, checklists, forms and buttons.',
+             '<b>More than fifty building blocks</b>, including ready-made cards for weather, flights, products, recipes, events, stocks and places, plus tabs, a carousel, sliders and sortable tables.',
+             '<b>Interactive:</b> tapping a button or an option is sent to the bot as your next message, and a form is sent as one message. After a tap the block locks and shows what was chosen.',
+             '<b>Cheap:</b> the bot writes a few short lines instead of HTML, so a visual answer costs a fraction of the tokens. Look, colours, dark/light theme and direction are set by the app, and nothing a bot writes is executed.',
+             '<b>Dashboard widgets in the same language:</b> a refresh sends only new data, not the layout. On an Android home screen such a widget is tappable: its buttons open the bot\'s answer sheet.',
+             '<b>On the watch:</b> an answer can carry a few cards: a big number, rows, progress, a short list, a tiny chart and up to three buttons.',
+             'Every element can be seen on your own server at <code>/ui-gallery.html</code>; the language is documented in <code>docs/WITUI.md</code>.',
+             'Update the server; for tappable widgets and watch cards, update the phone app and the watch app too.']),
     dict(v='1.12.0', date='2026-12-03', he_title='זיכרון חי: הבוט נזכר במה שרלוונטי, גם משיחות ישנות', en_title='Live memory: a bot remembers what is relevant, old conversations included',
          he=['<b>זיכרון חי:</b> עם כל הודעה, בוט זיכרון קטן ומהיר מבין במה ההודעה עוסקת, מחפש במוח המשותף ומגיש לבוט את מה שרלוונטי עכשיו. אם החיפוש נמשך, מה שנמצא מגיע לבוט תוך כדי העבודה.',
              '<b>חיפוש בהיסטוריה:</b> מה שלא נמצא במוח מחופש בשיחות הקודמות של הבוט וביומן הפעילות. עובדה שנמצאה רק שם נטענת לבוט מיד ונשמרת במוח (<code>Inbox.md</code>), והלומד מתייק אותה בפתק המתאים.',

@@ -90,6 +90,23 @@ The app opens on a full-screen dashboard. Ask in plain words — *"add a weather
 result"*, *"summarise today's important mail"* — and a bot builds the widget and keeps it up to date. Widgets are
 small live apps; suggestion cards turn what the bots noticed into one-tap actions.
 
+### Answers you can see and tap
+A bot does not have to answer in paragraphs. When the answer is numbers, a comparison, a plan, a schedule or a choice,
+it draws it: cards, key figures with trends, charts, tables, timelines, checklists, forms and buttons — right inside
+the chat, while it is still writing.
+
+![Visual answers](docs/screenshots/en/ui.jpg)
+
+- **More than fifty building blocks** — from a single big number to weather, flight, product, recipe and event cards,
+  sortable tables, tabs, sliders and forms.
+- **Interactive** — tap a button or pick an option and the bot carries on from there; fill a form and it is sent as
+  one message.
+- **Built in, and cheap** — bots write a few short lines in WitBox's own compact language
+  ([WitUI](docs/WITUI.md)) instead of HTML, so a visual answer costs a fraction of the tokens, always matches the app
+  (dark and light, Hebrew and English), and runs no code.
+- **Everywhere** — the same blocks make dashboard widgets, stay tappable on the Android home screen, and shrink to a
+  few native cards on the watch.
+
 ### Home-screen widgets and a smartwatch
 Your team is within reach without opening the app. On Android there are three home-screen widgets, and Wear OS
 watches get an app of their own.

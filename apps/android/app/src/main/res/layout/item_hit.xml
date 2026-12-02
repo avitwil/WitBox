@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One tappable place over the picture of a dashboard widget. The outer box fills the picture and takes no touches;
+     its padding (set in code, in pixels) leaves the inner one exactly over the button that was drawn. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/pad" android:layout_width="match_parent" android:layout_height="match_parent" android:layoutDirection="ltr">
+    <FrameLayout android:id="@+id/hit" android:layout_width="match_parent" android:layout_height="match_parent" android:background="?android:attr/selectableItemBackground" />
+</FrameLayout>

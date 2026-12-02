@@ -25,7 +25,8 @@ import java.util.concurrent.TimeUnit;
  * tailnet), so the watch app talks only to this service through the Wearable Data Layer and the
  * phone does the talking to the server:
  *   /witbox/summary  ->  /witbox/summary  {lang, bots:[...]} or {error}
- *   /witbox/ask {req, botId, text}  ->  /witbox/reply {req, done, text, error?, approval?, status}  (several; the last has done:true)
+ *   /witbox/ask {req, botId, text}  ->  /witbox/reply {req, done, text, error?, approval?, status, cards?}  (several; the last has done:true;
+ *                                       cards: what the bot showed besides its words, as a few small things a watch can draw)
  *   /witbox/stop {botId}
  *   /witbox/say {req, text}  ->  the answer spoken by the server's own voice, as a file on the channel /witbox/voice/<req>
  *                                (a watch rarely has a voice for Hebrew); or the message /witbox/voice {req, error} when there is none
@@ -106,6 +107,12 @@ public class WearBridge extends WearableListenerService {
         }
         JSONObject out = new JSONObject().put("req", req).put("done", true).put("text", last.optString("text")).put("status", "");
         if (!last.optString("error").isEmpty()) out.put("error", last.optString("error"));
+        JSONArray cards = last.optJSONArray("cards");
+        if (cards != null && cards.length() > 0) {
+            out.put("cards", cards);
+            // a message to the watch has to stay small (the Data Layer takes about 100 KB): the words matter more
+            if (out.toString().getBytes(StandardCharsets.UTF_8).length > 60_000) out.remove("cards");
+        }
         send(node, "/witbox/reply", out);
         Widgets.refresh(getApplicationContext());
     }

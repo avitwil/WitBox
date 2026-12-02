@@ -9,6 +9,7 @@ import crypto from 'node:crypto';
 import { state, save, emit, messages, CONFIG } from './store.mjs';
 import * as vm from './vm.mjs';
 import * as agent from './agent.mjs';
+import { flatten } from './witui.mjs';
 
 export const DESK_PORT = Number(process.env.WITBOX_DESK_PORT || CONFIG.WITBOX_DESK_PORT) || 47810;
 const GATEWAY = '10.0.2.2'; // the host as the shared computer sees it (QEMU user networking)
@@ -30,7 +31,7 @@ export async function writeConfig(bot) {
 
 const view = (m) => {
   const blocks = m.blocks || [];
-  const text = blocks.filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim().slice(0, 6000);
+  const text = flatten(blocks.filter((b) => b.type === 'text').map((b) => b.text).join('\n')).trim().slice(0, 6000);
   return { id: m.id, ts: m.ts, role: m.role, from: m.from || undefined, status: m.status || undefined, text, tools: blocks.filter((b) => b.type === 'tool').length || undefined, approval: blocks.some((b) => (b.type === 'approval' || b.type === 'secret' || b.type === 'takeover') && b.status === 'pending') || undefined };
 };
 

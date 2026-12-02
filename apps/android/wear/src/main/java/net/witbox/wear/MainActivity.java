@@ -43,7 +43,7 @@ import java.util.UUID;
  * the conversation with the WitBox server and sends the bot's answer back (see Transport).
  */
 public class MainActivity extends Activity implements Transport.Listener {
-    private static final int BG = 0xFF0B0B0C, ACCENT = 0xFFD97757, TEXT = 0xFFECECEC, DIM = 0xFF9A9A9F,
+    static final int BG = 0xFF0B0B0C, ACCENT = 0xFFD97757, TEXT = 0xFFECECEC, DIM = 0xFF9A9A9F,
             SURFACE = 0xFF1A1A1C, SURFACE_HI = 0xFF26262A;
     private static final int LIST = 0, TALK = 1;
     private static final int LOADING = 0, OK = 1, ERROR = 2;
@@ -67,6 +67,7 @@ public class MainActivity extends Activity implements Transport.Listener {
     private String heard, answer = "", note;
     private boolean noteIsError, waiting, approval;
     private String status = "", req;
+    private JSONArray cards, shownCards;    // what the bot showed besides its words (see Cards); gone when a new question starts
     private int dots;
     private boolean voiceOn, ttsReady;
     private TextToSpeech tts;
@@ -77,6 +78,7 @@ public class MainActivity extends Activity implements Transport.Listener {
     private ScrollView talkScroll;
     private ImageView faceView, micBtn, speakerBtn;
     private TextView nameView, heardView, statusView, answerView;
+    private LinearLayout cardsBox;
     private View bar, topScrim, bottomScrim;
     private boolean barShown = true, autoScroll;
 
@@ -340,6 +342,7 @@ public class MainActivity extends Activity implements Transport.Listener {
             heard = null;
             answer = "";
             note = null;
+            cards = null;
         }
         bot = o;
         prefs.edit().putString("bot", o.toString()).apply();
@@ -424,6 +427,13 @@ public class MainActivity extends Activity implements Transport.Listener {
         answerView.setTextAlignment(View.TEXT_ALIGNMENT_GRAVITY);
         answerView.setTextDirection(s.he ? View.TEXT_DIRECTION_FIRST_STRONG_RTL : View.TEXT_DIRECTION_FIRST_STRONG_LTR);
         col.addView(answerView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        cardsBox = new LinearLayout(this);
+        cardsBox.setOrientation(LinearLayout.VERTICAL);
+        cardsBox.setPadding(0, dp(8), 0, 0);
+        cardsBox.setVisibility(View.GONE);
+        shownCards = null;
+        col.addView(cardsBox, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         talkScroll.addView(col, new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         root.addView(talkScroll, matchParent());
@@ -531,6 +541,14 @@ public class MainActivity extends Activity implements Transport.Listener {
             answerView.setOnClickListener(null);
             answerView.setClickable(false);
         }
+        // an answer that is only cards has no words to show
+        answerView.setVisibility(note == null && !fresh && !waiting && answer.isEmpty() && cards != null ? View.GONE : View.VISIBLE);
+        if (cards != shownCards) {
+            shownCards = cards;
+            cardsBox.removeAllViews();
+            cardsBox.setVisibility(cards == null ? View.GONE : View.VISIBLE);
+            if (cards != null) Cards.fill(cardsBox, cards, s.he, this::heard); // a button's words are sent as if they were spoken
+        }
         micBtn.setImageDrawable(new Icon(waiting ? Icon.STOP : Icon.MIC, waiting ? ACCENT : 0xFF1A0F0A, false));
         micBtn.setBackground(circle(waiting ? SURFACE_HI : ACCENT));
         micBtn.setContentDescription(waiting ? s.stop() : s.mic());
@@ -614,6 +632,7 @@ public class MainActivity extends Activity implements Transport.Listener {
         heard = text;
         answer = "";
         note = null;
+        cards = null;
         approval = false;
         status = "thinking";
         waiting = true;
@@ -677,11 +696,13 @@ public class MainActivity extends Activity implements Transport.Listener {
             return;
         }
         if (!t.isEmpty()) answer = t;
-        if (answer.isEmpty()) answer = s.doneNoText();
+        JSONArray c = f.optJSONArray("cards");
+        cards = c != null && c.length() > 0 ? c : null;
+        if (answer.isEmpty() && cards == null) answer = s.doneNoText();
         renderTalk();
         // bring the question to the top so as much of the answer as possible is on screen
         talkScroll.post(() -> {
-            if (talkScroll != null && answerView.getBottom() > talkScroll.getHeight() - dp(80)) {
+            if (talkScroll != null && (cards != null ? cardsBox : answerView).getBottom() > talkScroll.getHeight() - dp(80)) {
                 autoScroll = true;
                 talkScroll.scrollTo(0, Math.max(0, heardView.getTop() - dp(round ? 30 : 6)));
                 autoScroll = false;

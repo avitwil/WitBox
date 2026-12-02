@@ -60,7 +60,7 @@ function webNotify(n) {
   toast(`${n.botName}: ${n.title}`, 5000);
   if (document.hidden && window.Notification?.permission === 'granted') { const x = new Notification(`${n.botName} — ${n.title}`, { body: n.body, icon: '/assets/icon-192.png' }); x.onclick = () => { window.focus(); location.hash = n.url.replace(/^\/#/, '#'); }; }
 }
-const preview = (m) => { const t = (m.blocks || []).filter((b) => b.type === 'text').map((b) => b.text).join(' ').trim(); if (t) return (m.role === 'user' ? T('את/ה: ', 'You: ') : '') + t.slice(0, 80); const last = (m.blocks || []).at(-1); return last?.type === 'tool' ? T('עובד…', 'Working…') : last?.type === 'artifact' ? '▣ ' + last.title : last?.type === 'file' ? '📎 ' + last.name : ''; };
+const preview = (m) => { const t = (window.WitUI ? window.WitUI.flatten : String)((m.blocks || []).filter((b) => b.type === 'text').map((b) => b.text).join(' ')).replace(/\s+/g, ' ').trim(); if (t) return (m.role === 'user' ? T('את/ה: ', 'You: ') : '') + t.slice(0, 80); const last = (m.blocks || []).at(-1); return last?.type === 'tool' ? T('עובד…', 'Working…') : last?.type === 'artifact' ? '▣ ' + last.title : last?.type === 'file' ? '📎 ' + last.name : ''; };
 async function loadMsgs(id) {
   if (loaded.has(id)) return;
   const r = await api(`/bots/${id}/messages?limit=120`);
@@ -287,6 +287,12 @@ const toolLabel = (b) => {
   return ['spark', n];
 };
 
+// A button, choice or form inside an answer: what it "says" is sent to the bot as the user's next message.
+function uiAction(a) {
+  if (a.type !== 'say' || !a.value || route.name !== 'bot') return;
+  post(`/bots/${route.id}/messages`, { text: String(a.value).slice(0, 4000) }).catch((e) => toast(e.message));
+}
+
 function msgEl(m, openKeys = []) {
   const bot = botById(route.id);
   const el = h('div', { class: 'msg ' + (m.role === 'user' ? 'user' : 'bot'), 'data-id': m.id });
@@ -298,7 +304,7 @@ function msgEl(m, openKeys = []) {
   const blocks = m.blocks || [];
   blocks.forEach((b, idx) => {
     if (b.type !== 'tool') group = null;
-    if (b.type === 'text') { if (!b.text?.trim()) return; el.append(m.role === 'user' ? h('div', { class: 'bubble', dir: 'auto' }, b.text) : h('div', { class: 'bubble' }, mdEl(b.text))); }
+    if (b.type === 'text') { if (!b.text?.trim()) return; el.append(m.role === 'user' ? h('div', { class: 'bubble', dir: 'auto' }, b.text) : h('div', { class: 'bubble' + (/```ui/.test(b.text) ? ' hasui' : '') }, mdEl(b.text, { key: m.id + ':' + idx, streaming: m.status === 'streaming', onAction: uiAction }))); }
     else if (b.type === 'tool') {
       if (['mcp__bot__show_artifact', 'mcp__bot__send_file', 'mcp__bot__notify', 'mcp__bot__request_takeover', 'mcp__bot__secure_input', 'TodoWrite', 'ToolSearch'].includes(b.name) && b.status !== 'error') return;
       if (!group) { group = h('div', { class: 'toolgroup' }); el.append(group); }

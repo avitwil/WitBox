@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DATA, state, save, emit, uid, getBot } from './store.mjs';
+import * as witui from './witui.mjs';
 
 const DIR = path.join(DATA, 'dashboard');
 fs.mkdirSync(DIR, { recursive: true });
@@ -21,7 +22,7 @@ export const describe = () => ({
   widgets: D().widgets.map((w) => ({ id: w.id, title: w.title, size: w.size, owner: botName(w.botId), refresh_minutes: w.refresh?.minutes || null, refresh_prompt: w.refresh?.prompt || null, updated: new Date(w.updatedAt).toISOString(), data_bytes: readOr(file(w.id, 'json'), '').length })),
   suggestions: D().suggestions.map((s) => ({ id: s.id, title: s.title, text: s.text, owner: botName(s.botId), actions: s.actions.map((a) => a.label) })),
 });
-export const widgetSource = (id) => ({ html: readOr(file(id, 'html'), ''), data: readOr(file(id, 'json'), 'null') });
+export const widgetSource = (id) => ({ html: readOr(file(id, 'html'), ''), ui: readOr(file(id, 'ui'), ''), data: readOr(file(id, 'json'), 'null') });
 
 async function syncRefresh(w) {
   const R = await import('./routines.mjs');
@@ -38,14 +39,19 @@ export async function upsertWidget(bot, a) {
   let w = a.id ? getWidget(String(a.id)) : null;
   if (a.id && !w) throw new Error(`no widget with id ${a.id} — call the dashboard tool with op "list" to see the ids`);
   if (!w) {
-    if (!a.html) throw new Error('html is required for a new widget');
+    if (!a.html && !a.ui) throw new Error('a new widget needs "ui" (preferred) or "html"');
     if (d.widgets.length >= MAX_WIDGETS) throw new Error('the dashboard is full — remove a widget first');
     w = { id: uid(8), botId: bot.id, title: 'Widget', size: 'small', createdAt: Date.now(), updatedAt: 0, v: 0 };
     d.widgets.push(w);
   }
   if (a.title) w.title = String(a.title).slice(0, 80);
   if (a.size) { if (!SIZES.includes(a.size)) throw new Error('size must be one of ' + SIZES.join(', ')); w.size = a.size; }
-  if (a.html != null) { const s = String(a.html); if (s.length > MAX_HTML) throw new Error('html is too large (max 300 KB)'); fs.writeFileSync(file(w.id, 'html'), s); }
+  if (a.ui != null && String(a.ui).trim()) { // the built-in interface language: drawn natively, tappable on the phone's home screen too
+    const src = String(a.ui).replace(/^\s*```ui[^\n]*\n/, '').replace(/\n```\s*$/, ''); if (src.length > 60000) throw new Error('ui is too large');
+    const bad = witui.check(src); if (bad.length) throw new Error(bad.join('; '));
+    fs.writeFileSync(file(w.id, 'ui'), src); fs.rmSync(file(w.id, 'html'), { force: true });
+  } else if (a.html != null) fs.rmSync(file(w.id, 'ui'), { force: true });
+  if (a.html != null && !(a.ui != null && String(a.ui).trim())) { const s = String(a.html); if (s.length > MAX_HTML) throw new Error('html is too large (max 300 KB)'); fs.writeFileSync(file(w.id, 'html'), s); }
   if (a.data !== undefined) {
     let v = a.data; if (typeof v === 'string') { try { v = JSON.parse(v); } catch {} }
     const s = JSON.stringify(v ?? null); if (s.length > MAX_DATA) throw new Error('data is too large (max 200 KB)');
@@ -75,7 +81,7 @@ export async function patchWidget(id, b) {
 export async function removeWidget(id) {
   const d = D(); const w = getWidget(id); if (!w) return false;
   d.widgets = d.widgets.filter((x) => x.id !== id);
-  for (const e of ['html', 'json']) fs.rmSync(file(id, e), { force: true });
+  for (const e of ['html', 'json', 'ui']) fs.rmSync(file(id, e), { force: true });
   const r = state.routines.find((x) => x.widgetId === id); if (r) (await import('./routines.mjs')).deleteRoutine(r.id);
   changed();
   return true;
@@ -115,7 +121,7 @@ const THEMES = {
 };
 export function renderWidget(id, { theme, accent, lang } = {}) {
   const w = getWidget(id); if (!w) return null;
-  const { html, data } = widgetSource(id);
+  const { html, data, ui } = widgetSource(id);
   const t = THEMES[theme === 'light' ? 'light' : 'dark'];
   const acc = /^#[0-9a-f]{3,8}$/i.test(accent || '') ? accent : '#d97757';
   const l = lang === 'en' ? 'en' : 'he';
@@ -128,6 +134,17 @@ a{color:var(--acc)}button{font:inherit;color:inherit;cursor:pointer;background:v
 button:hover{border-color:var(--acc)}h1,h2,h3{margin:0 0 6px}table{border-collapse:collapse;width:100%}td,th{padding:4px 6px;text-align:start}</style>
 <script>window.DATA=${safeJson(data || 'null')};window.WIDGET=${safeJson(JSON.stringify({ id: w.id, title: w.title, size: w.size, lang: l, theme: t.scheme, updated: w.updatedAt }))};
 window.cb={ask:function(p){parent.postMessage({cb:'ask',id:WIDGET.id,prompt:String(p)},'*')}};</script>`;
+  if (ui) { // a widget written in the interface language carries the runtime inside the page (the sandbox cannot load it from the app)
+    const rt = witui.runtime();
+    return `<!doctype html><html lang="${l}" dir="${l === 'he' ? 'rtl' : 'ltr'}" data-theme="${t.scheme}"><head>${head}<style>${rt.css}\nbody{padding:2px 12px 12px;scrollbar-width:none}body::-webkit-scrollbar{display:none}</style></head><body>
+<script>${rt.js.replace(/<\/script/gi, '<\\/script')}</script>
+<script>(function(){var el=WitUI.render(${safeJson(JSON.stringify(ui))},{data:window.DATA,dir:"${l === 'he' ? 'rtl' : 'ltr'}",lang:"${l}",fresh:!/[?&]still=1/.test(location.search),compact:${w.size === 'small' || w.size === 'wide'},onAction:function(a){if(a.type==='say')cb.ask(a.value);}});
+el.classList.add('wu-page');document.body.appendChild(el);
+// a widget has the room its tile gives it: when the content is a little too tall it is scaled down to fit instead of scrolling
+function fit(){el.style.zoom='';var room=window.innerHeight-14,h=el.scrollHeight;if(h>room&&room>60)el.style.zoom=Math.max(.66,room/h).toFixed(3);}
+fit();window.addEventListener('resize',fit);setTimeout(fit,400);
+window.__witHits=function(){fit();return JSON.stringify(WitUI.hits(el));};})();</script></body></html>`;
+  }
   if (/<head[\s>]/i.test(html)) return html.replace(/<head([^>]*)>/i, (m) => m + head);
   if (/<html[\s>]/i.test(html)) return html.replace(/<html([^>]*)>/i, (m) => m + '<head>' + head + '</head>');
   return `<!doctype html><html lang="${l}" dir="${l === 'he' ? 'rtl' : 'ltr'}"><head>${head}</head><body>${html}</body></html>`;

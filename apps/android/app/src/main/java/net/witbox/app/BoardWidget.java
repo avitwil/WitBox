@@ -8,7 +8,10 @@ import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.net.Uri;
+import android.content.res.Configuration;
+import android.os.Build;
 import android.os.Bundle;
+import android.util.SizeF;
 import android.view.View;
 import android.widget.RemoteViews;
 
@@ -17,11 +20,16 @@ import org.json.JSONObject;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
 
 /**
  * Home-screen widget that shows one dashboard widget built by a bot. The bots build these as
  * small web pages, so here it is shown as a picture of that page (BoardRenderer), redrawn when
- * the bot updates it. Tapping opens the live dashboard in the app.
+ * the bot updates it. Tapping opens the live dashboard in the app; when the bot wrote the widget in the
+ * built-in UI language its buttons work here too: over each one lies an unseen tappable box (item_hit.xml)
+ * that sends the button's words to the bot (the Talk sheet shows the answer) or opens its link.
  */
 public class BoardWidget extends AppWidgetProvider {
     @Override
@@ -44,7 +52,7 @@ public class BoardWidget extends AppWidgetProvider {
     @Override
     public void onDeleted(Context c, int[] ids) {
         for (int id : ids) {
-            Widgets.sp(c).edit().remove("board_" + id).remove("board_key_" + id).apply();
+            Widgets.sp(c).edit().remove("board_" + id).remove("board_key_" + id).remove("board_hits_" + id).apply();
             file(c, id).delete();
         }
     }
@@ -107,10 +115,11 @@ public class BoardWidget extends AppWidgetProvider {
         final boolean he = Widgets.he(sum);
         final String wid = Widgets.sp(c).getString("board_" + id, "");
         final JSONObject w = find(sum, wid);
-        final RemoteViews rv = new RemoteViews(c.getPackageName(), R.layout.widget_board);
-        rv.setInt(R.id.root, "setLayoutDirection", he ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
-        rv.setOnClickPendingIntent(R.id.refresh, Widgets.broadcast(c, BoardWidget.class, Widgets.ACTION_REFRESH, id, ""));
         if (w == null) {
+            final RemoteViews rv = new RemoteViews(c.getPackageName(), R.layout.widget_board);
+            rv.setInt(R.id.root, "setLayoutDirection", he ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+            rv.setOnClickPendingIntent(R.id.refresh, Widgets.broadcast(c, BoardWidget.class, Widgets.ACTION_REFRESH, id, ""));
+            rv.removeAllViews(R.id.hits);
             rv.setTextViewText(R.id.title, "WitBox");
             rv.setTextViewText(R.id.bot, "");
             rv.setImageViewBitmap(R.id.img, null);
@@ -123,48 +132,118 @@ public class BoardWidget extends AppWidgetProvider {
             m.updateAppWidget(id, rv);
             return;
         }
-        rv.setTextViewText(R.id.title, w.optString("title"));
-        rv.setTextViewText(R.id.bot, w.optString("bot"));
-        rv.setOnClickPendingIntent(R.id.root, Widgets.open(c, "/#/dashboard"));
 
         int[] sz = Widgets.size(m, id);
-        final int pw = Widgets.dp(c, sz[0]), ph = Widgets.dp(c, Math.max(40, sz[1] - 44));
-        final String key = "2:" + wid + ":" + w.optInt("v") + ":" + w.optLong("updated") + ":" + pw + "x" + ph;
+        final int pw = Widgets.dp(c, sz[0]), ph = Widgets.dp(c, Math.max(40, sz[1] - HEAD));
+        final String key = "3:" + wid + ":" + w.optInt("v") + ":" + w.optLong("updated") + ":" + pw + "x" + ph;
         final boolean fresh = key.equals(Widgets.sp(c).getString("board_key_" + id, ""));
         Bitmap have = null;
         try {
             if (file(c, id).exists()) have = BitmapFactory.decodeFile(file(c, id).getPath());
         } catch (Throwable ignored) {
         }
-        if (have != null) {
-            rv.setImageViewBitmap(R.id.img, have);
-            rv.setViewVisibility(R.id.msg, View.GONE);
-        } else {
-            rv.setViewVisibility(R.id.msg, View.VISIBLE);
-            rv.setTextViewText(R.id.msg, Widgets.L(he, "טוען…", "Loading…"));
-        }
-        m.updateAppWidget(id, rv);
+        m.updateAppWidget(id, views(c, m, id, he, w, have, have == null ? "[]" : Widgets.sp(c).getString("board_hits_" + id, "[]"), have == null ? Widgets.L(he, "טוען…", "Loading…") : null));
         if (have != null && (fresh || !reload)) return; // nothing new to draw
 
-        String url = Prefs.serverUrl(c) + "/api/dashboard/widgets/" + Uri.encode(wid) + "/raw?theme=dark&lang=" + (he ? "he" : "en") + "&acc=%23d97757&v=" + w.optInt("v");
+        // still=1: as it looks once it has settled, without the entrance animation
+        String url = Prefs.serverUrl(c) + "/api/dashboard/widgets/" + Uri.encode(wid) + "/raw?theme=dark&lang=" + (he ? "he" : "en") + "&acc=%23d97757&v=" + w.optInt("v") + "&still=1";
         String size = w.optString("size");
         int minCss = "small".equals(size) || "tall".equals(size) ? 300 : "full".equals(size) ? 760 : 540; // what the bot designed it for
-        BoardRenderer.render(c, url, pw, ph, minCss, bmp -> {
+        BoardRenderer.render(c, url, pw, ph, minCss, (bmp, hits) -> {
             if (bmp == null) {
-                if (!file(c, id).exists()) {
-                    rv.setTextViewText(R.id.msg, Widgets.L(he, "לא הצלחתי לטעון. הקש על הרענון כדי לנסות שוב", "Could not load. Tap refresh to try again"));
-                    m.updateAppWidget(id, rv);
-                }
+                if (!file(c, id).exists()) m.updateAppWidget(id, views(c, m, id, he, w, null, "[]", Widgets.L(he, "לא הצלחתי לטעון. הקש על הרענון כדי לנסות שוב", "Could not load. Tap refresh to try again")));
                 return;
             }
             try (FileOutputStream o = new FileOutputStream(file(c, id))) {
                 bmp.compress(Bitmap.CompressFormat.PNG, 100, o);
             } catch (Throwable ignored) {
             }
-            Widgets.sp(c).edit().putString("board_key_" + id, key).apply();
-            rv.setImageViewBitmap(R.id.img, bmp);
-            rv.setViewVisibility(R.id.msg, View.GONE);
-            m.updateAppWidget(id, rv);
+            Widgets.sp(c).edit().putString("board_key_" + id, key).putString("board_hits_" + id, hits).apply();
+            m.updateAppWidget(id, views(c, m, id, he, w, bmp, hits, null));
         });
+    }
+
+    private static final int HEAD = 44;  // dp around the picture: the padding of the widget and its title row
+    private static final int MAX_HITS = 12, MIN_HIT = 40; // tappable places; none smaller than a fingertip (dp)
+
+    /**
+     * The widget as the launcher gets it. The tappable places are put in pixels, so they depend on the size the
+     * widget really has: where the launcher tells every size it may use (Android 12+, upright and on its side) each
+     * gets its own layout; elsewhere the size of the way the phone is held now.
+     */
+    private static RemoteViews views(Context c, AppWidgetManager m, int id, boolean he, JSONObject w, Bitmap bmp, String hits, String msg) {
+        Bundle o = m.getAppWidgetOptions(id);
+        if (Build.VERSION.SDK_INT >= 31 && o != null && bmp != null) {
+            try {
+                ArrayList<SizeF> all = o.getParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES);
+                if (all != null && !all.isEmpty()) {
+                    Map<SizeF, RemoteViews> by = new HashMap<>();
+                    for (SizeF s : all) by.put(s, one(c, id, he, w, bmp, hits, msg, s.getWidth(), s.getHeight()));
+                    return new RemoteViews(by);
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        boolean land = c.getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+        int wd = o == null ? 0 : o.getInt(land ? AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH : AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0);
+        int hd = o == null ? 0 : o.getInt(land ? AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT : AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0);
+        return one(c, id, he, w, bmp, hits, msg, wd <= 0 ? 300 : wd, hd <= 0 ? 180 : hd);
+    }
+
+    /** @param wDp,hDp the whole widget, in dp */
+    private static RemoteViews one(Context c, int id, boolean he, JSONObject w, Bitmap bmp, String hits, String msg, float wDp, float hDp) {
+        RemoteViews rv = new RemoteViews(c.getPackageName(), R.layout.widget_board);
+        rv.setInt(R.id.root, "setLayoutDirection", he ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+        rv.setOnClickPendingIntent(R.id.refresh, Widgets.broadcast(c, BoardWidget.class, Widgets.ACTION_REFRESH, id, ""));
+        rv.setTextViewText(R.id.title, w.optString("title"));
+        rv.setTextViewText(R.id.bot, w.optString("bot"));
+        rv.setOnClickPendingIntent(R.id.root, Widgets.open(c, "/#/dashboard"));
+        rv.removeAllViews(R.id.hits);
+        if (bmp != null) rv.setImageViewBitmap(R.id.img, bmp);
+        rv.setViewVisibility(R.id.msg, msg == null ? View.GONE : View.VISIBLE);
+        if (msg != null) rv.setTextViewText(R.id.msg, msg);
+        if (bmp == null || msg != null) return rv;
+        try {
+            // the picture is fitted into the box under the title and centred there (fitCenter)
+            float bw = Widgets.dp(c, wDp), bh = Widgets.dp(c, Math.max(40, hDp - HEAD)), k = Math.min(bw / bmp.getWidth(), bh / bmp.getHeight());
+            float iw = bmp.getWidth() * k, ih = bmp.getHeight() * k, ox = (bw - iw) / 2, oy = (bh - ih) / 2;
+            float min = Widgets.dp(c, MIN_HIT);
+            JSONArray a = new JSONArray(hits == null ? "[]" : hits);
+            for (int i = 0, n = 0; i < a.length() && n < MAX_HITS; i++) {
+                JSONObject h = a.optJSONObject(i);
+                if (h == null) continue;
+                float cx = (float) (h.optDouble("x", -1) + h.optDouble("w", 0) / 2), cy = (float) (h.optDouble("y", -1) + h.optDouble("h", 0) / 2);
+                if (!(cx >= 0 && cx <= 1 && cy >= 0 && cy <= 1)) continue; // on a part of the page that the picture does not show
+                PendingIntent tap = tap(c, id, n, h.optString("act"), h.optString("value"), w.optString("botId"));
+                if (tap == null) continue;
+                float hw = Math.max((float) h.optDouble("w", 0) * iw, min) / 2, hh = Math.max((float) h.optDouble("h", 0) * ih, min) / 2;
+                float px = ox + cx * iw, py = oy + cy * ih;
+                RemoteViews hv = new RemoteViews(c.getPackageName(), R.layout.item_hit);
+                hv.setViewPadding(R.id.pad, Math.round(Math.max(0, px - hw)), Math.round(Math.max(0, py - hh)), Math.round(Math.max(0, bw - px - hw)), Math.round(Math.max(0, bh - py - hh)));
+                hv.setOnClickPendingIntent(R.id.hit, tap);
+                rv.addView(R.id.hits, hv);
+                n++;
+            }
+        } catch (Throwable ignored) { // the picture alone is still worth showing
+        }
+        return rv;
+    }
+
+    /** What a tap on a button in the picture does: "say" hands its words to the widget's bot, "open" opens a web link. */
+    private static PendingIntent tap(Context c, int id, int n, String act, String value, String botId) {
+        value = value == null ? "" : value.trim();
+        if (value.isEmpty()) return null;
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
+        if ("say".equals(act) && !botId.isEmpty()) {
+            Intent i = new Intent(c, TalkActivity.class)
+                    .setData(Uri.parse("witbox://say/" + id + "/" + n)) // one pending intent per button
+                    .putExtra(TalkActivity.EXTRA_BOT, botId).putExtra(TalkActivity.EXTRA_VOICE, false)
+                    .putExtra(TalkActivity.EXTRA_SAY, value.length() > 2000 ? value.substring(0, 2000) : value)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            return PendingIntent.getActivity(c, 0, i, flags);
+        }
+        if ("open".equals(act) && value.matches("(?i)https?://\\S+"))
+            return PendingIntent.getActivity(c, 0, new Intent(Intent.ACTION_VIEW, Uri.parse(value)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), flags);
+        return null;
     }
 }

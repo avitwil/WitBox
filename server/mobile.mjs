@@ -1,6 +1,7 @@
 // Small, stable views of the team for the places that are not the web app: the home-screen widgets of the Android
 // app and the watch app (which talks through the phone). They draw natively, so everything they need comes ready:
 // the face of each bot as a path, the dashboard as plain fields, and a conversation as "ask, then wait for the answer".
+import { flatten, watchCards } from './witui.mjs';
 import { state, bus, messages, getBot } from './store.mjs';
 import * as agent from './agent.mjs';
 import * as dash from './dashboard.mjs';
@@ -23,7 +24,7 @@ function face(bot) {
 
 const textOf = (m) => (m?.blocks || []).filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim();
 // what a small screen can show of a reply: no markdown marks, no code fences
-export const plain = (s) => String(s || '').replace(/```[\s\S]*?```/g, ' ').replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/^\s{0,3}#{1,6}\s+/gm, '').replace(/(\*\*|__|`)/g, '').replace(/^\s*[-*]\s+/gm, '• ').replace(/\n{3,}/g, '\n\n').trim();
+export const plain = (s) => flatten(s).replace(/```[\s\S]*?```/g, ' ').replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/^\s{0,3}#{1,6}\s+/gm, '').replace(/(\*\*|__|`)/g, '').replace(/^\s*[-*]\s+/gm, '• ').replace(/\n{3,}/g, '\n\n').trim();
 
 export function summary() {
   const s = state.settings, mainId = s.mainBotId || state.bots[0]?.id || '';
@@ -48,9 +49,9 @@ export function ask(bot, text, { voice = true, from = 'phone' } = {}) {
   sweep();
   const id = Math.random().toString(36).slice(2, 12) + Date.now().toString(36), a = { botId: bot.id, done: false, text: '', error: '', ts: Date.now() };
   asks.set(id, a);
-  const where = from === 'watch' ? 'spoke this to you through their smartwatch; the answer is shown on the tiny watch screen and may be read aloud, so keep it to one to three short plain sentences without markdown, lists or links' : 'sent this from the WitBox widget on their phone\'s home screen; the answer is shown in a small widget, so keep it short and plain (no markdown tables or long lists)';
+  const where = from === 'watch' ? 'spoke this to you through their smartwatch; the answer is shown on the tiny watch screen and may be read aloud, so keep it to one to three short plain sentences without markdown, lists or links. When numbers, a short list or a choice would help, you may add ONE small ui block after the sentence, using only these elements, at most 6 lines: stat, kv, progress, item, note, chart bar, btn with say= (at most 3). The watch draws them natively; the sentence is what gets read aloud' : 'sent this from the WitBox widget on their phone\'s home screen; the answer is shown in a small widget, so keep it short and plain (no markdown tables or long lists)';
   agent.sendMessage(bot, text, { source: 'chat', voice: !!voice, promptExtra: `\n\n[The user ${where}. If the full answer is long, give the gist and say the details are in the chat.]` })
-    .then((r) => { a.text = plain(r?.text || ''); a.done = true; a.ts = Date.now(); bus.emit('ask:' + id); })
+    .then((r) => { a.text = plain(r?.text || ''); a.cards = from === 'watch' ? watchCards(r?.text || '') : []; a.done = true; a.ts = Date.now(); bus.emit('ask:' + id); })
     .catch((e) => { a.error = String(e?.message || e).slice(0, 300); a.done = true; a.ts = Date.now(); bus.emit('ask:' + id); });
   return id;
 }
@@ -60,7 +61,7 @@ export async function reply(id, wait = 25000) {
   if (!a.done) await new Promise((res) => { const t = setTimeout(done, Math.max(0, Math.min(55000, wait))); function done() { clearTimeout(t); bus.off('ask:' + id, done); res(); } bus.once('ask:' + id, done); });
   const msgs = messages(a.botId), m = msgs[msgs.length - 1];
   const waiting = !a.done && (m?.blocks || []).some((b) => (b.type === 'approval' || b.type === 'secret' || b.type === 'takeover') && b.status === 'pending');
-  return { done: a.done, text: a.done ? a.text : plain(textOf(m?.role === 'assistant' ? m : null)).slice(0, 2000), error: a.error || undefined, status: agent.botStatus(a.botId) || '', approval: waiting || undefined };
+  return { done: a.done, text: a.done ? a.text : plain(textOf(m?.role === 'assistant' ? m : null)).slice(0, 2000), error: a.error || undefined, status: agent.botStatus(a.botId) || '', approval: waiting || undefined, cards: a.done && a.cards?.length ? a.cards : undefined };
 }
 
 // ---- tell the phones that something they show has changed (they then fetch the summary again)

@@ -178,7 +178,8 @@ function inline(s) {
     .replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>');
   return s.replace(/\u0001(\d+)\u0001/g, (_, i) => `<code>${esc(codes[i])}</code>`);
 }
-export function md(src) {
+// `slots` (optional) collects the source of every ```ui block; the block itself becomes a placeholder that mdEl fills.
+export function md(src, slots) {
   const lines = String(src || '').replace(/\r/g, '').split('\n');
   let out = '', i = 0;
   const listStack = [];
@@ -186,7 +187,11 @@ export function md(src) {
   while (i < lines.length) {
     let l = lines[i];
     const fence = l.match(/^\s*```(\w*)/);
-    if (fence) { closeLists(); const buf = []; i++; while (i < lines.length && !/^\s*```/.test(lines[i])) buf.push(lines[i++]); i++; out += `<pre><code>${esc(buf.join('\n'))}</code></pre>`; continue; }
+    if (fence) {
+      closeLists(); const buf = []; i++; while (i < lines.length && !/^\s*```/.test(lines[i])) buf.push(lines[i++]); const closed = i < lines.length; i++;
+      if (fence[1] === 'ui' && slots && window.WitUI) { slots.push({ src: buf.join('\n'), closed }); out += `<div class="wu-slot" data-i="${slots.length - 1}"></div>`; continue; }
+      out += `<pre><code>${esc(buf.join('\n'))}</code></pre>`; continue;
+    }
     if (/^\s*\|.*\|\s*$/.test(l) && i + 1 < lines.length && /^\s*\|?[\s:|-]+\|[\s:|-]*$/.test(lines[i + 1])) {
       closeLists();
       const row = (x) => x.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
@@ -216,7 +221,18 @@ export function md(src) {
   closeLists();
   return out;
 }
-export const mdEl = (text) => h('div', { class: 'md', dir: 'auto', html: md(text) });
+// opts: { key, streaming, onAction } — with a key, the interface blocks in the text keep their state between redraws.
+export function mdEl(text, opts = {}) {
+  const slots = [], el = h('div', { class: 'md', dir: 'auto', html: md(text, slots) });
+  if (slots.length) el.querySelectorAll('.wu-slot').forEach((slot) => {
+    const s = slots[Number(slot.dataset.i)]; if (!s) return;
+    try {
+      const o = { streaming: !!opts.streaming && !s.closed, onAction: opts.onAction, readonly: !opts.onAction, dir: S.lang === 'he' ? 'rtl' : 'ltr' };
+      slot.replaceWith(opts.key ? window.WitUI.mount(opts.key + ':' + slot.dataset.i, s.src, o) : window.WitUI.render(s.src, o));
+    } catch (e) { console.error('ui block', e); slot.replaceWith(h('pre', {}, h('code', {}, s.src))); }
+  });
+  return el;
+}
 
 // ---- native bridge (Android app / desktop app). See docs/CLIENT_CONTRACT.md
 let nid = 1; const waits = new Map(); const listeners = new Map();

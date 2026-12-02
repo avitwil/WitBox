@@ -1,0 +1,217 @@
+/* WitUI — the look of the built-in answer interface (see witui.js). Themed by the app's variables, with fallbacks so
+   the same sheet works inside a dashboard widget page. Logical properties only: it mirrors itself in Hebrew. */
+.wu{
+  --wu-tx:var(--tx,#f2f2f3); --wu-tx2:var(--tx2,#a3a3ab); --wu-tx3:var(--tx3,#6d6d76);
+  --wu-surf:var(--bg3,var(--card2,#18181b)); --wu-surf2:var(--bg4,#222226); --wu-line:var(--line2,var(--line,#2f2f35));
+  --wu-acc:var(--acc,#d97757); --wu-ok:#4ade80; --wu-warn:#f5b84a; --wu-bad:#f87171; --wu-info:#6ea8f7; --wu-mute:var(--wu-tx3);
+  --wu-c1:#5aa9e6; --wu-c2:#ff9e4a; --wu-c3:#2dd4a7; --wu-c4:#f08cc0; --wu-c5:#b39dfa; --wu-c6:#f0d442; --wu-c7:#7fd0f5; --wu-c8:#94a3b8;
+  --wu-r:14px; --wu-ease:cubic-bezier(.2,.8,.2,1);
+  display:flex; flex-direction:column; gap:10px; color:var(--wu-tx); font-size:14px; line-height:1.45; max-width:560px; min-width:0; text-align:start; container-type:inline-size;
+  font-variant-numeric:tabular-nums; -webkit-font-smoothing:antialiased;
+}
+:root[data-theme=light] .wu, .wu.wu-light{
+  --wu-ok:#16a34a; --wu-warn:#b7791f; --wu-bad:#dc2626; --wu-info:#2563eb;
+  --wu-c1:#0072b2; --wu-c2:#d55e00; --wu-c3:#009e73; --wu-c4:#c2569a; --wu-c5:#7c4ddb; --wu-c6:#b8860b; --wu-c7:#2e9fdb; --wu-c8:#64748b;
+}
+.wu *{box-sizing:border-box; min-width:0}
+.wu b{font-weight:650} .wu small{font-size:12px; color:var(--wu-tx2)} .wu a{color:var(--wu-acc); text-decoration:none} .wu a:hover{text-decoration:underline}
+.wu code{font:12.5px ui-monospace,Menlo,Consolas,monospace; background:var(--wu-surf2); padding:1px 5px; border-radius:5px}
+.wu-grow{flex:1 1 0; min-width:0} .wu-mute{color:var(--wu-tx2)} .wu-ltr{direction:ltr; text-align:start; unicode-bidi:plaintext}
+.wu-t{unicode-bidi:plaintext} .wu-clamp{display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden}
+.wu-ic{width:1.15em; height:1.15em; flex:none; fill:none; stroke:currentColor; stroke-width:1.75; stroke-linecap:round; stroke-linejoin:round; vertical-align:-.18em}
+.wu-emoji{font-style:normal; line-height:1}
+
+/* ---- layout */
+.wu-card{background:var(--wu-surf); border:1px solid var(--wu-line); border-radius:var(--wu-r); padding:14px 16px; display:flex; flex-direction:column; gap:12px; position:relative; overflow:hidden}
+:root[data-theme=light] .wu-card{box-shadow:0 1px 2px rgba(0,0,0,.05)}
+.wu-card[data-tone]::before{content:""; position:absolute; inset-inline-start:0; inset-block:0; width:3px; background:var(--wu-acc)}
+.wu-card[data-tone=ok]::before{background:var(--wu-ok)} .wu-card[data-tone=warn]::before{background:var(--wu-warn)} .wu-card[data-tone=bad]::before{background:var(--wu-bad)} .wu-card[data-tone=info]::before{background:var(--wu-info)}
+.wu-card .wu-card{background:transparent; border:0; padding:0; border-radius:0; overflow:visible; box-shadow:none}
+.wu-card .wu-card::before{display:none}
+.wu-head{display:flex; align-items:center; gap:10px}
+.wu-h{font-size:15px; font-weight:650; letter-spacing:-.005em} .wu-sub{font-size:12.5px; color:var(--wu-tx2); margin-top:1px}
+.wu-hic{width:34px; height:34px; border-radius:10px; flex:none; display:grid; place-items:center; background:color-mix(in srgb,var(--wu-acc) 15%,transparent); color:var(--wu-acc); font-size:17px}
+.wu-foot{font-size:12px; color:var(--wu-tx3); border-top:1px solid var(--wu-line); padding-top:9px}
+.wu-section{display:flex; flex-direction:column; gap:8px} .wu-sech{font-size:11.5px; font-weight:650; letter-spacing:.05em; text-transform:uppercase; color:var(--wu-tx3)}
+.wu-row{display:flex; flex-wrap:wrap; gap:10px; align-items:stretch} .wu-row>*{flex:1 1 120px} .wu-row>.wu-btn,.wu-row>.wu-badge,.wu-row>.wu-status,.wu-row>.wu-bigic{flex:0 0 auto} .wu-nowrap{flex-wrap:nowrap}
+.wu-col{display:flex; flex-direction:column; gap:8px}
+/* as many columns as asked for while each keeps a readable width; fewer when the place is narrow */
+.wu-grid{display:grid; grid-template-columns:repeat(auto-fit,minmax(max(86px,calc((100% - (var(--cols,2) - 1)*10px)/var(--cols,2))),1fr)); gap:10px}
+.wu-hr{border:0; border-top:1px solid var(--wu-line); margin:2px 0; width:100%} .wu-spacer{height:6px}
+.wu-tabs{display:flex; gap:2px; padding:3px; background:var(--wu-surf2); border-radius:10px; overflow-x:auto; scrollbar-width:none}
+.wu-tab{flex:1 0 auto; border:0; background:transparent; color:var(--wu-tx2); font:inherit; font-size:13px; font-weight:550; padding:6px 12px; border-radius:8px; cursor:pointer; display:flex; gap:6px; align-items:center; justify-content:center; min-height:32px; transition:background .2s var(--wu-ease),color .2s}
+.wu-tab.wu-on{background:var(--wu-surf); color:var(--wu-tx); box-shadow:0 1px 2px rgba(0,0,0,.25)} .wu-tabsw{display:flex; flex-direction:column; gap:10px} .wu-tabbody{display:flex; flex-direction:column; gap:10px}
+.wu-acc{display:flex; flex-direction:column; border:1px solid var(--wu-line); border-radius:12px; overflow:hidden} .wu-acc>.wu-fold{border:0; border-radius:0} .wu-acc>.wu-fold+.wu-fold{border-top:1px solid var(--wu-line)}
+.wu-fold{border:1px solid var(--wu-line); border-radius:12px}
+.wu-fold>summary{list-style:none; cursor:pointer; padding:11px 13px; display:flex; gap:9px; align-items:center; font-weight:600; min-height:44px}
+.wu-fold>summary::-webkit-details-marker{display:none} .wu-fold>summary::after{content:"›"; color:var(--wu-tx3); font-size:18px; transition:transform .2s var(--wu-ease); transform:rotate(90deg)} .wu-fold[open]>summary::after{transform:rotate(-90deg)}
+.wu-foldbody{padding:0 13px 13px; display:flex; flex-direction:column; gap:9px}
+.wu-carousel{display:flex; gap:10px; overflow-x:auto; scroll-snap-type:x mandatory; padding-bottom:6px; scrollbar-width:thin; scrollbar-color:var(--wu-line) transparent; margin-inline:-2px; padding-inline:2px}
+.wu-carousel>*{flex:0 0 min(78%,250px); scroll-snap-align:start}
+
+/* ---- text */
+.wu-title{display:flex; gap:9px; align-items:center; font-size:16px; font-weight:680; letter-spacing:-.01em} .wu-title.wu-sm{font-size:14px} .wu-title .wu-sub{font-weight:400; letter-spacing:0}
+.wu-p{margin:0} .wu-small{font-size:12.5px}
+.wu-note{display:flex; gap:10px; padding:10px 12px; border-radius:10px; border-inline-start:3px solid var(--tc); background:color-mix(in srgb,var(--tc) 9%,transparent); --tc:var(--wu-info)}
+.wu-note[data-tone=ok]{--tc:var(--wu-ok)} .wu-note[data-tone=warn]{--tc:var(--wu-warn)} .wu-note[data-tone=bad]{--tc:var(--wu-bad)} .wu-note[data-tone=acc]{--tc:var(--wu-acc)}
+.wu-note b{display:block; margin-bottom:1px} .wu-nic{color:var(--tc); font-size:16px; margin-top:1px}
+.wu-quote{margin:0; padding:2px 0 2px 13px; padding-inline:13px 0; border-inline-start:3px solid var(--wu-line); color:var(--wu-tx2); font-style:italic} .wu-quote cite{display:block; font-size:12px; font-style:normal; margin-top:4px; color:var(--wu-tx3)}
+.wu-codew{position:relative} .wu-code{margin:0; padding:11px 13px; padding-inline-end:40px; background:var(--wu-surf2); border-radius:10px; overflow-x:auto; font:12.5px/1.5 ui-monospace,Menlo,Consolas,monospace; text-align:left} .wu-code code{background:none; padding:0}
+.wu-copy{position:absolute; top:6px; right:6px; border:0; background:var(--wu-surf); color:var(--wu-tx2); border-radius:7px; width:28px; height:28px; display:grid; place-items:center; cursor:pointer} .wu-copied{color:var(--wu-ok)!important}
+.wu-badge{unicode-bidi:plaintext; display:inline-flex; align-items:center; gap:4px; font-size:11px; font-weight:650; line-height:1; padding:4px 7px; border-radius:999px; white-space:nowrap; --tc:var(--wu-tx2); color:var(--tc); background:color-mix(in srgb,var(--tc) 15%,transparent)}
+[data-tone=ok]{--tc:var(--wu-ok)} [data-tone=warn]{--tc:var(--wu-warn)} [data-tone=bad]{--tc:var(--wu-bad)} [data-tone=info]{--tc:var(--wu-info)} [data-tone=acc]{--tc:var(--wu-acc)} [data-tone=mute]{--tc:var(--wu-tx3)} [data-tone=c7]{--tc:var(--wu-c5)} [data-tone=c4]{--tc:var(--wu-c4)} [data-tone=c2]{--tc:var(--wu-c2)}
+.wu-chips{display:flex; flex-wrap:wrap; gap:6px}
+.wu-kv{display:flex; justify-content:space-between; gap:14px; padding:7px 0; border-bottom:1px solid color-mix(in srgb,var(--wu-line) 70%,transparent); align-items:baseline}
+.wu-kv:last-child,.wu-kv:has(+ :not(.wu-kv)){border-bottom:0} .wu-kv+.wu-kv{margin-top:-10px} .wu-col>.wu-kv+.wu-kv,.wu-foldbody>.wu-kv+.wu-kv{margin-top:-8px} .wu-card>.wu-kv+.wu-kv{margin-top:-12px}
+.wu-k{color:var(--wu-tx2); display:flex; gap:7px; align-items:center; flex:none; max-width:55%} .wu-v{font-weight:600; text-align:end; display:flex; gap:7px; align-items:center; flex-wrap:wrap; justify-content:flex-end} .wu-v[data-tone]{color:var(--tc)}
+.wu-link{display:flex; gap:10px; align-items:center; padding:10px 12px; border:1px solid var(--wu-line); border-radius:11px; color:var(--wu-tx)!important; text-decoration:none!important; transition:border-color .2s} .wu-link:hover{border-color:var(--wu-acc)} .wu-link>.wu-ic{color:var(--wu-tx3)} .wu-link b{display:block; font-weight:600} .wu-link small{display:block; direction:ltr; text-align:start}
+.wu-sources{display:flex; flex-wrap:wrap; gap:6px} .wu-src{display:inline-flex; gap:6px; align-items:center; font-size:12px; padding:4px 9px 4px 4px; padding-inline:4px 9px; border-radius:999px; background:var(--wu-surf2); color:var(--wu-tx2)!important; max-width:100%} .wu-src i{font-style:normal; font-size:10px; font-weight:700; width:16px; height:16px; border-radius:50%; background:var(--wu-surf); display:grid; place-items:center}
+
+/* ---- metrics */
+.wu-stat{container-type:inline-size; display:flex; flex-direction:column; gap:3px; padding:12px 13px; border:1px solid var(--wu-line); border-radius:12px; background:color-mix(in srgb,var(--wu-surf2) 45%,transparent); position:relative}
+.wu-card .wu-stat{background:color-mix(in srgb,var(--wu-surf2) 55%,transparent)} .wu>.wu-stat{background:var(--wu-surf)}
+.wu-slab{font-size:12px; font-weight:500; color:var(--wu-tx2); display:flex; gap:6px; align-items:center}
+.wu-srow{display:flex; align-items:baseline; gap:8px; flex-wrap:wrap}
+.wu-sval{font-size:clamp(16px,17.5cqi,26px); font-weight:680; letter-spacing:-.02em; line-height:1.15; overflow-wrap:anywhere} .wu-stat[data-long] .wu-sval{font-size:clamp(14px,13cqi,22px)} .wu-sval bdi{white-space:nowrap} .wu-sval small{font-size:13px; font-weight:500; margin-inline-start:3px; letter-spacing:0}
+.wu-stat[data-tone] .wu-sval{color:var(--tc)}
+.wu-delta{font-size:11px; font-weight:650; padding:3px 6px; border-radius:999px; color:var(--tc); background:color-mix(in srgb,var(--tc) 14%,transparent); white-space:nowrap}
+.wu-spark{width:100%; height:28px; margin-top:5px; display:block; overflow:visible} .wu-sparkbig{height:56px}
+.wu-spark .wu-line,.wu-lsvg .wu-line{fill:none; stroke-width:1.75; stroke-linecap:round; stroke-linejoin:round; vector-effect:non-scaling-stroke}
+.wu-spark .wu-area{opacity:.16; stroke:none} .wu-lsvg .wu-area{opacity:.16; stroke:none}
+.wu-pbar{height:7px; border-radius:99px; background:color-mix(in srgb,var(--wu-tx) 11%,transparent); overflow:hidden; margin-top:5px} .wu-pbar>i{display:block; height:100%; border-radius:99px; background:var(--wu-acc)}
+.wu-prog{display:flex; flex-direction:column} .wu-plab{display:flex; gap:10px; font-size:13px; align-items:baseline} .wu-plab b{font-size:12.5px}
+.wu-ringc{display:flex; flex-direction:column; align-items:center; gap:5px; text-align:center; padding:4px}
+.wu-ringw{position:relative; width:92px; height:92px} .wu-ring{width:100%; height:100%} .wu-ring circle{fill:none; stroke-width:9; stroke-linecap:round} .wu-rtrack{stroke:color-mix(in srgb,var(--wu-tx) 11%,transparent)}
+.wu-rmid{position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; line-height:1.1} .wu-rmid b{font-size:19px; font-weight:680; letter-spacing:-.02em} .wu-gauge .wu-rmid{padding-top:4px} .wu-rlab{font-size:12.5px; color:var(--wu-tx2)}
+.wu-rating{display:flex; gap:6px; align-items:center; font-size:13px} .wu-stars{letter-spacing:1px; font-size:14px; line-height:1}
+.wu-star{background:linear-gradient(90deg,var(--wu-warn) var(--f,0%),color-mix(in srgb,var(--wu-tx) 18%,transparent) var(--f,0%)); -webkit-background-clip:text; background-clip:text; color:transparent}
+.wu-segw{display:flex; flex-direction:column; gap:7px} .wu-seg{display:flex; height:10px; border-radius:99px; overflow:hidden; gap:2px} .wu-seg>i{display:block; height:100%; min-width:3px}
+.wu-legend{display:flex; flex-wrap:wrap; gap:4px 12px; font-size:12px; color:var(--wu-tx2)} .wu-legend span{display:inline-flex; align-items:center; gap:5px} .wu-legend i,.wu-dleg i{width:8px; height:8px; border-radius:3px; flex:none}
+.wu-barlist{display:flex; flex-direction:column; gap:6px} .wu-bl{position:relative; display:flex; gap:10px; align-items:center; min-height:30px; padding:0 9px; font-size:13px; border-radius:6px; overflow:hidden}
+.wu-bl>i{position:absolute; inset-block:0; inset-inline-start:0; border-radius:6px; background:var(--wu-acc); opacity:.2} .wu-bl>*{position:relative} .wu-bl>span{white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.wu-trackw{display:flex; flex-direction:column; gap:6px} .wu-track{display:flex; gap:2px; height:26px} .wu-track>i{flex:1; border-radius:2px; background:var(--tc,var(--wu-tx3)); min-width:2px} .wu-track>i[data-tone=mute]{opacity:.35} .wu-track>i:first-child{border-start-start-radius:5px; border-end-start-radius:5px} .wu-track>i:last-child{border-start-end-radius:5px; border-end-end-radius:5px}
+.wu-heat{display:grid; grid-template-columns:repeat(var(--cols,7),1fr); gap:3px; max-width:320px} .wu-heat>i{aspect-ratio:1; border-radius:4px; background:var(--wu-acc); opacity:var(--o,.1)}
+
+/* ---- charts */
+.wu-chart{width:100%} .wu-chartw{display:flex; flex-direction:column; gap:8px}
+.wu-plot{display:flex; align-items:flex-end; gap:6px; width:100%; position:relative}
+.wu-bcol{flex:1 1 0; display:flex; flex-direction:column; align-items:center; gap:4px; height:100%; min-width:0}
+.wu-bstack{flex:1; width:100%; display:flex; align-items:flex-end; justify-content:center; gap:2px; border-bottom:1px solid var(--wu-line); min-height:0}
+.wu-bstack.wu-st{flex-direction:column-reverse; justify-content:flex-start; align-items:center; gap:1px}
+.wu-bar{flex:1; max-width:34px; min-width:3px; border-radius:4px 4px 0 0; transform-origin:bottom} .wu-st .wu-bar{flex:none; width:68%; border-radius:2px}
+.wu-bval{font-size:11px; font-weight:650; color:var(--wu-tx2)} .wu-blab{font-size:11px; color:var(--wu-tx3); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%; unicode-bidi:plaintext}
+.wu-dense .wu-plot{gap:2px} .wu-dense .wu-blab{font-size:9.5px}
+.wu-lplot{display:block; touch-action:pan-y; padding-left:34px} .wu-larea{position:relative; width:100%; height:100%} .wu-lsvg{width:100%; height:100%; display:block; overflow:visible} .wu-grid line,.wu-lsvg .wu-grid{stroke:var(--wu-line); stroke-width:1; vector-effect:non-scaling-stroke; opacity:.7}
+.wu-yax{position:absolute; inset-block:-6px; left:0; width:30px; display:flex; flex-direction:column; justify-content:space-between; align-items:flex-end; font-size:10px; color:var(--wu-tx3); pointer-events:none}
+.wu-xax{display:flex; justify-content:space-between; font-size:11px; color:var(--wu-tx3); margin-top:5px; padding-left:34px}
+.wu-cur{position:absolute; inset-block:0; width:1px; background:var(--wu-tx3); pointer-events:none}
+.wu-tip{position:absolute; top:-6px; transform:translate(-50%,-100%); background:var(--wu-tx); color:var(--wu-surf); font-size:11.5px; font-weight:600; padding:4px 8px; border-radius:7px; white-space:nowrap; pointer-events:none; z-index:2}
+.wu-donutc{display:flex; gap:16px; align-items:center; flex-wrap:wrap} .wu-dwrap{position:relative; width:112px; height:112px; flex:none} .wu-donut{width:100%; height:100%}
+.wu-dmid{position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; line-height:1.15; pointer-events:none} .wu-dmid b{font-size:17px; font-weight:680}
+.wu-dleg{flex:1 1 130px; display:flex; flex-direction:column; gap:5px; font-size:13px} .wu-dleg>div{display:flex; gap:8px; align-items:center}
+
+/* ---- lists */
+.wu-list{display:flex; flex-direction:column} .wu-list.wu-div>.wu-item+.wu-item{border-top:1px solid color-mix(in srgb,var(--wu-line) 70%,transparent)}
+.wu-item{display:flex; gap:11px; align-items:center; padding:9px 0; min-height:44px} .wu-list>.wu-item:first-child{padding-top:2px} .wu-list>.wu-item:last-child{padding-bottom:2px}
+.wu-it{font-weight:600; display:flex; gap:8px; align-items:baseline; flex-wrap:wrap} .wu-item .wu-it{font-weight:560}
+.wu-iic{width:32px; height:32px; border-radius:9px; background:var(--wu-surf2); display:grid; place-items:center; flex:none; font-size:16px; color:var(--tc,var(--wu-tx2))} .wu-iic[data-tone]{background:color-mix(in srgb,var(--tc) 15%,transparent)}
+.wu-inum{width:24px; height:24px; border-radius:50%; background:var(--wu-surf2); display:grid; place-items:center; flex:none; font-size:12px; font-weight:700; color:var(--wu-tx2)}
+.wu-thumb{width:44px; height:44px; border-radius:9px; object-fit:cover; flex:none; background:var(--wu-surf2)}
+.wu-iend{display:flex; flex-direction:column; align-items:flex-end; gap:3px; flex:none; text-align:end} .wu-chev{color:var(--wu-tx3); font-size:18px; flex:none} [dir=rtl] .wu-chev,.wu:dir(rtl) .wu-chev{transform:scaleX(-1)}
+.wu-act{cursor:pointer; -webkit-tap-highlight-color:transparent} .wu-item.wu-act,.wu-stat.wu-act,.wu-event.wu-act,.wu-place.wu-act,.wu-stock.wu-act,.wu-task.wu-act{transition:background .2s var(--wu-ease)}
+.wu-item.wu-act{margin-inline:-8px; padding-inline:8px; border-radius:10px} .wu-item.wu-act:hover,.wu-stat.wu-act:hover,.wu-place.wu-act:hover{background:color-mix(in srgb,var(--wu-tx) 5%,transparent)}
+.wu-steps{list-style:none; margin:0; padding:0; display:flex; flex-direction:column}
+.wu-step{display:flex; gap:12px; position:relative; padding-bottom:14px} .wu-step:last-child{padding-bottom:0}
+.wu-step::before{content:""; position:absolute; inset-inline-start:11px; top:24px; bottom:0; width:2px; background:var(--wu-line)} .wu-step:last-child::before{display:none} .wu-step[data-state=done]::before{background:var(--wu-acc)}
+.wu-dot{width:24px; height:24px; border-radius:50%; flex:none; display:grid; place-items:center; font-size:12px; font-weight:700; background:var(--wu-surf2); color:var(--wu-tx2); border:2px solid var(--wu-line); z-index:1}
+.wu-step[data-state=done] .wu-dot{background:var(--wu-acc); border-color:var(--wu-acc); color:#fff} .wu-step[data-state=now] .wu-dot{border-color:var(--wu-acc); color:var(--wu-acc); box-shadow:0 0 0 4px color-mix(in srgb,var(--wu-acc) 20%,transparent)} .wu-step[data-state=todo] .wu-it{color:var(--wu-tx2)}
+.wu-tl .wu-dot{width:12px; height:12px; margin:5px 6px 0; border-width:2px; background:var(--wu-acc); border-color:var(--wu-acc)} .wu-tl .wu-step::before{top:19px} .wu-tl .wu-step[data-state=todo] .wu-dot{background:var(--wu-surf)} .wu-tl .wu-dot .wu-ic{display:none}
+.wu-time{font-size:11.5px; font-weight:500; color:var(--wu-tx3); margin-inline-start:auto; white-space:nowrap}
+.wu-tablew{overflow-x:auto; margin-inline:-2px; scrollbar-width:thin}
+.wu-table{border-collapse:collapse; width:100%; font-size:13px} .wu-table th,.wu-table td{padding:8px 9px; text-align:start; border-bottom:1px solid color-mix(in srgb,var(--wu-line) 70%,transparent); vertical-align:middle}
+.wu-table thead th{font-size:11.5px; font-weight:650; color:var(--wu-tx2); white-space:nowrap; border-bottom-color:var(--wu-line)} .wu-table tbody tr:last-child>*{border-bottom:0} .wu-table tbody th{font-weight:600}
+.wu-table .wu-num{text-align:end; white-space:nowrap} .wu-table td,.wu-table th{overflow-wrap:break-word; hyphens:auto} .wu-cmp tbody th{color:var(--wu-tx2); font-weight:550; width:30%; font-size:.93em}
+@container (max-width:400px){.wu-table{font-size:12px} .wu-table th,.wu-table td{padding:7px 5px}} .wu-sort{cursor:pointer; user-select:none} .wu-sort[data-sort=asc]::after{content:" ↑"} .wu-sort[data-sort=desc]::after{content:" ↓"}
+.wu-best{background:color-mix(in srgb,var(--wu-acc) 9%,transparent)} thead .wu-best{color:var(--wu-acc)!important} .wu-yes{color:var(--wu-ok)} .wu-no{color:var(--wu-tx3)}
+.wu-proscons{display:grid; grid-template-columns:1fr 1fr; gap:14px} @container (max-width:430px){.wu-proscons{grid-template-columns:1fr; gap:12px}}
+.wu-pc{display:flex; flex-direction:column; gap:6px} .wu-pci{display:flex; gap:8px; font-size:13.5px} .wu-pci i{font-style:normal; font-weight:800; width:14px; flex:none; text-align:center} .wu-pro i{color:var(--wu-ok)} .wu-con i{color:var(--wu-bad)}
+.wu-checks{display:flex; flex-direction:column} .wu-check{display:flex; gap:11px; align-items:center; min-height:42px; padding:6px 0; cursor:pointer} .wu-check input{position:absolute; opacity:0; pointer-events:none}
+.wu-box{width:21px; height:21px; border-radius:6px; border:2px solid var(--wu-tx3); display:grid; place-items:center; flex:none; color:transparent; font-size:13px; transition:all .15s var(--wu-ease)} .wu-box .wu-ic{stroke-width:3}
+.wu-check.wu-done .wu-box{background:var(--wu-acc); border-color:var(--wu-acc); color:#fff} .wu-check.wu-done .wu-it{color:var(--wu-tx3); text-decoration:line-through} .wu-check .wu-it{font-weight:500; transition:color .15s}
+.wu-checks>.wu-btn{margin-top:8px; align-self:flex-start}
+
+/* ---- media */
+.wu-img{margin:0} .wu-img img{width:100%; border-radius:12px; display:block; object-fit:cover; background:var(--wu-surf2); max-height:340px} .wu-img figcaption{font-size:12px; color:var(--wu-tx2); margin-top:5px}
+.wu-gallery{display:grid; grid-template-columns:repeat(auto-fill,minmax(92px,1fr)); gap:6px} .wu-gallery img{width:100%; aspect-ratio:1; object-fit:cover; border-radius:9px; background:var(--wu-surf2)}
+.wu-avrow{display:flex; gap:10px; align-items:center} .wu-av{width:34px; height:34px; border-radius:50%; flex:none; display:grid; place-items:center; font-size:12.5px; font-weight:700; background:color-mix(in srgb,var(--wu-acc) 22%,transparent); color:var(--wu-acc); overflow:hidden} .wu-av img{width:100%; height:100%; object-fit:cover} .wu-avl{width:46px; height:46px; font-size:15px}
+.wu-bigic{font-size:30px; display:inline-grid; place-items:center; color:var(--tc,var(--wu-acc))}
+.wu-place,.wu-contact,.wu-event,.wu-stock,.wu-task,.wu-countdown{display:flex; gap:12px; align-items:center; padding:11px 12px; border:1px solid var(--wu-line); border-radius:12px}
+.wu-card>.wu-event,.wu-card>.wu-task,.wu-list>.wu-event,.wu-list>.wu-task{border:0; padding:4px 0; border-radius:0}
+.wu-metarow{display:flex; flex-wrap:wrap; gap:4px 12px; align-items:center; font-size:12.5px; color:var(--wu-tx2); margin-top:3px} .wu-meta{display:inline-flex; gap:5px; align-items:center}
+
+/* ---- domain cards */
+.wu-weather{background:linear-gradient(160deg,color-mix(in srgb,var(--wu-c1) 14%,var(--wu-surf)),var(--wu-surf) 62%)}
+.wu-wnow{display:flex; align-items:center; gap:12px} .wu-wtemp{font-size:44px; font-weight:300; letter-spacing:-.03em; line-height:1.05} .wu-wcond{font-size:13.5px} .wu-wic{font-size:54px; color:var(--wu-c6); line-height:1} .wu-wic .wu-ic{stroke-width:1.3}
+.wu-wstrip{display:flex; gap:4px; overflow-x:auto; scrollbar-width:none; border-top:1px solid color-mix(in srgb,var(--wu-line) 70%,transparent); padding-top:10px} .wu-wstrip>div{flex:1 0 44px; display:flex; flex-direction:column; align-items:center; gap:4px; font-size:13px} .wu-wstrip .wu-ic{font-size:17px; color:var(--wu-tx2)}
+.wu-date{width:46px; flex:none; border-radius:10px; background:var(--wu-surf2); display:flex; flex-direction:column; align-items:center; padding:5px 0 6px; line-height:1.1} .wu-date small{font-size:10px; font-weight:700; text-transform:uppercase; color:var(--wu-acc); letter-spacing:.04em} .wu-date b{font-size:19px; font-weight:700}
+.wu-cacts{display:flex; gap:6px; flex:none} .wu-ibtn{width:36px; height:36px; border-radius:50%; background:var(--wu-surf2); display:grid; place-items:center; color:var(--wu-tx)!important; font-size:15px; transition:background .2s} .wu-ibtn:hover{background:color-mix(in srgb,var(--wu-acc) 22%,transparent)}
+.wu-product{display:flex; gap:12px; padding:10px; border:1px solid var(--wu-line); border-radius:13px; align-items:flex-start} .wu-product>.wu-grow{display:flex; flex-direction:column; gap:5px; align-items:flex-start}
+.wu-pimg{width:92px; height:92px; border-radius:10px; object-fit:cover; flex:none; background:var(--wu-surf2)} .wu-carousel>.wu-product{flex-direction:column} .wu-carousel>.wu-product .wu-pimg{width:100%; height:auto; aspect-ratio:4/3}
+.wu-price{display:flex; gap:8px; align-items:baseline; flex-wrap:wrap} .wu-price b{font-size:16px} .wu-price s{color:var(--wu-tx3); font-size:12.5px}
+.wu-flight{border:1px solid var(--wu-line); border-radius:13px; padding:12px 14px; display:flex; flex-direction:column; gap:10px}
+.wu-fhead{display:flex; gap:8px; align-items:center; font-size:12.5px; color:var(--wu-tx2)} .wu-fbody{display:flex; align-items:center; gap:10px}
+.wu-fend{display:flex; flex-direction:column; line-height:1.2} .wu-fend b{font-size:22px; font-weight:700; letter-spacing:-.01em} .wu-fend span{font-size:13px; color:var(--wu-tx2)} .wu-fto{text-align:right; align-items:flex-end}
+.wu-fmid{flex:1; display:flex; flex-direction:column; align-items:center; gap:2px; font-size:11px} .wu-fline{display:flex; align-items:center; gap:6px; width:100%; color:var(--wu-acc)} .wu-fline i{flex:1; height:0; border-top:1.5px dashed var(--wu-line)} .wu-fprice{margin-inline-start:auto; font-size:15px; color:var(--wu-tx)}
+.wu-rimg{width:calc(100% + 32px); margin:-14px -16px 0; max-height:170px; object-fit:cover}
+.wu-stock .wu-spark{width:74px; flex:none; margin:0} .wu-send{display:flex; flex-direction:column; align-items:flex-end; gap:3px; flex:none}
+.wu-tdot{width:9px; height:9px; border-radius:50%; background:var(--tc,var(--wu-tx3)); flex:none} .wu-task[data-tone=ok] .wu-it{color:var(--wu-tx2); text-decoration:line-through}
+.wu-cdval{font-size:24px; font-weight:680; letter-spacing:-.01em; display:block; text-align:start} .wu-over .wu-cdval{color:var(--wu-bad)}
+
+/* ---- interactive */
+.wu-btns{display:flex; flex-wrap:wrap; gap:8px}
+.wu-btn{font:inherit; font-size:13.5px; font-weight:600; color:var(--wu-tx); background:var(--wu-surf2); border:1px solid var(--wu-line); border-radius:11px; padding:8px 14px; min-height:38px; cursor:pointer; display:inline-flex; gap:7px; align-items:center; justify-content:center; transition:transform .12s var(--wu-ease),background .2s,border-color .2s,opacity .2s; -webkit-tap-highlight-color:transparent}
+.wu-btn:hover{border-color:var(--wu-acc)} .wu-btn:active{transform:scale(.97)} .wu-btn.wu-primary{background:var(--wu-acc); border-color:var(--wu-acc); color:#fff} .wu-btn.wu-primary:hover{filter:brightness(1.08)} .wu-btn.wu-danger{color:var(--wu-bad); border-color:color-mix(in srgb,var(--wu-bad) 45%,transparent)}
+.wu-block{width:100%} .wu-ext{opacity:.6; font-size:12px} .wu-btns>.wu-btn{flex:0 1 auto} .wu-card>.wu-btn{align-self:flex-start}
+.wu-choices{display:flex; flex-wrap:wrap; gap:7px} .wu-chip{font:inherit; font-size:13.5px; font-weight:550; color:var(--wu-tx); background:transparent; border:1px solid var(--wu-line); border-radius:999px; padding:7px 14px; min-height:36px; cursor:pointer; transition:all .18s var(--wu-ease)}
+.wu-chip:hover{border-color:var(--wu-acc)} .wu-chip.wu-on,.wu-chip.wu-picked{background:color-mix(in srgb,var(--wu-acc) 16%,transparent); border-color:var(--wu-acc); color:var(--wu-acc)}
+.wu-options{display:flex; flex-direction:column; gap:8px} .wu-option{font:inherit; color:var(--wu-tx); text-align:start; display:flex; gap:11px; align-items:center; padding:11px 13px; min-height:50px; border:1.5px solid var(--wu-line); border-radius:12px; background:transparent; cursor:pointer; transition:all .18s var(--wu-ease); width:100%}
+.wu-option:hover{border-color:var(--wu-acc)} .wu-option.wu-picked{border-color:var(--wu-acc); background:color-mix(in srgb,var(--wu-acc) 10%,transparent)} .wu-btn.wu-picked{outline:2px solid var(--wu-acc); outline-offset:1px}
+.wu-locked .wu-act[data-act=say]:not(.wu-picked),.wu-locked .wu-chip:not(.wu-picked):not(.wu-on),.wu-locked .wu-form .wu-btn,.wu-locked .wu-checks>.wu-btn,.wu-locked .wu-choices>.wu-btn{opacity:.45; pointer-events:none}
+.wu-locked .wu-form input,.wu-locked .wu-form select,.wu-locked .wu-form textarea,.wu-locked .wu-segb,.wu-locked .wu-stepb{pointer-events:none; opacity:.75}
+.wu-confirm{display:flex; flex-direction:column; gap:10px}
+.wu-form{display:flex; flex-direction:column; gap:12px; margin:0} .wu-field{display:flex; flex-direction:column; gap:5px} .wu-flab{font-size:12.5px; font-weight:550; color:var(--wu-tx2); display:flex; gap:8px}
+.wu-in{font:inherit; font-size:16px; color:var(--wu-tx); background:var(--wu-surf2); border:1px solid var(--wu-line); border-radius:10px; padding:9px 11px; min-height:42px; width:100%; outline:none; transition:border-color .2s; color-scheme:inherit}
+.wu-in:focus{border-color:var(--wu-acc)} .wu-miss .wu-in{border-color:var(--wu-bad)} textarea.wu-in{resize:vertical; line-height:1.4}
+.wu-segc{display:flex; gap:2px; padding:3px; background:var(--wu-surf2); border-radius:10px} .wu-segb{flex:1; font:inherit; font-size:13px; font-weight:550; border:0; background:transparent; color:var(--wu-tx2); padding:7px 8px; min-height:34px; border-radius:8px; cursor:pointer} .wu-segb.wu-on{background:var(--wu-surf); color:var(--wu-tx); box-shadow:0 1px 2px rgba(0,0,0,.25)}
+.wu-toggle{flex-direction:row; align-items:center; gap:12px; min-height:42px; cursor:pointer} .wu-toggle input{position:absolute; opacity:0; pointer-events:none} .wu-toggle small{display:block}
+.wu-sw{width:42px; height:25px; border-radius:99px; background:color-mix(in srgb,var(--wu-tx) 18%,transparent); position:relative; flex:none; transition:background .2s} .wu-sw::after{content:""; position:absolute; top:3px; inset-inline-start:3px; width:19px; height:19px; border-radius:50%; background:#fff; transition:transform .2s var(--wu-ease); box-shadow:0 1px 2px rgba(0,0,0,.3)}
+.wu-toggle input:checked+.wu-sw{background:var(--wu-acc)} .wu-toggle input:checked+.wu-sw::after{transform:translateX(17px)} .wu:dir(rtl) .wu-toggle input:checked+.wu-sw::after{transform:translateX(-17px)}
+.wu input[type=range]{-webkit-appearance:none; appearance:none; width:100%; height:26px; background:transparent; margin:0; direction:ltr}
+.wu input[type=range]::-webkit-slider-runnable-track{height:6px; border-radius:99px; background:linear-gradient(90deg,var(--wu-acc) var(--f,0%),color-mix(in srgb,var(--wu-tx) 14%,transparent) var(--f,0%))}
+.wu input[type=range]::-webkit-slider-thumb{-webkit-appearance:none; width:20px; height:20px; border-radius:50%; background:#fff; margin-top:-7px; box-shadow:0 1px 4px rgba(0,0,0,.4); cursor:pointer}
+.wu input[type=range]::-moz-range-track{height:6px; border-radius:99px; background:color-mix(in srgb,var(--wu-tx) 14%,transparent)} .wu input[type=range]::-moz-range-progress{height:6px; border-radius:99px; background:var(--wu-acc)} .wu input[type=range]::-moz-range-thumb{width:20px; height:20px; border:0; border-radius:50%; background:#fff}
+.wu-stepper{display:flex; align-items:center; gap:14px; width:max-content; margin-inline-end:auto} .wu-stepb{width:36px; height:36px; border-radius:50%; border:1px solid var(--wu-line); background:var(--wu-surf2); color:var(--wu-tx); font-size:18px; cursor:pointer; line-height:1} .wu-stepper b{min-width:34px; text-align:center; font-size:16px}
+
+/* ---- feedback */
+.wu-empty{display:flex; flex-direction:column; align-items:center; gap:6px; text-align:center; padding:18px 10px; color:var(--wu-tx2)}
+.wu-status{display:inline-flex; gap:7px; align-items:center; font-size:13px} .wu-status i{width:8px; height:8px; border-radius:50%; background:var(--tc); box-shadow:0 0 0 3px color-mix(in srgb,var(--tc) 22%,transparent)}
+.wu-streaming>:last-child{opacity:.75}
+
+/* ---- motion: one calm entrance, only the first time a block appears */
+@media (prefers-reduced-motion:no-preference){
+  .wu-fresh>*{animation:wu-in .32s var(--wu-ease) both}
+  .wu-fresh .wu-bar{animation:wu-grow .5s var(--wu-ease) both}
+  .wu-fresh .wu-pbar>i,.wu-fresh .wu-bl>i,.wu-fresh .wu-seg>i{animation:wu-wide .6s var(--wu-ease) both}
+  .wu-fresh .wu-lsvg .wu-line,.wu-fresh .wu-spark .wu-line{stroke-dasharray:1; stroke-dashoffset:1; animation:wu-draw .8s var(--wu-ease) .05s forwards}
+  .wu-fresh .wu-lsvg .wu-area,.wu-fresh .wu-spark .wu-area{animation:wu-fade .6s ease .35s both}
+  .wu-fresh .wu-rfill{animation:wu-ring .8s var(--wu-ease) both}
+}
+@keyframes wu-in{from{opacity:0; transform:translateY(6px)}} @keyframes wu-grow{from{transform:scaleY(0)}} @keyframes wu-wide{from{transform:scaleX(0); transform-origin:var(--wu-o,left)}}
+@keyframes wu-draw{to{stroke-dashoffset:0}} @keyframes wu-fade{from{opacity:0}} @keyframes wu-ring{from{stroke-dasharray:0 999}}
+.wu:dir(rtl){--wu-o:right} .wu-fresh .wu-pbar>i,.wu-fresh .wu-bl>i{transform-origin:var(--wu-o,left)}
+
+/* in chat: the block sits in the answer like a paragraph; in a widget page it fills the card */
+.md .wu{margin:8px 0; container-type:inline-size} .bubble .wu:first-child{margin-top:2px} .bubble .wu:last-child{margin-bottom:2px}
+.wu-page{max-width:none; container-type:inline-size} .wu-page>.wu-card:only-child{background:transparent; border:0; padding:0; border-radius:0; box-shadow:none; overflow:visible}
+.wu-compact{gap:8px; font-size:13px} .wu-compact .wu-sval{font-size:clamp(15px,16cqi,23px)} .wu-compact .wu-wtemp{font-size:36px}
+.wu-compact .wu-ringw{width:74px; height:74px} .wu-compact .wu-rmid b{font-size:16px} .wu-compact .wu-ringc{flex-direction:row; gap:10px; text-align:start; justify-content:center} .wu-compact .wu-btn{min-height:34px; padding:6px 12px} .wu-compact .wu-card{padding:10px 12px; gap:9px}
