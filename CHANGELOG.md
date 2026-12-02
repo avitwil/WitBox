@@ -2,6 +2,17 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.12.0](https://github.com/avitwil/WitBox/releases/tag/v1.12.0) — 3 December 2026
+
+**Live memory: a bot remembers what is relevant, old conversations included**
+
+- **Live memory:** with every message a small, fast memory bot works out what the message is about, looks it up in the shared Brain and hands the bot what is relevant right now. When the search takes longer, what it finds reaches the bot while it works.
+- **Searching history:** what the Brain does not hold is looked for in the bot's past conversations and the activity journal. A fact found only there is loaded into the bot at once and saved to the Brain (<code>Inbox.md</code>), and the learner files it in the note it belongs to.
+- **Knowledge moves to the shared Brain:** the learner files facts about people, projects and how things work in the shared notes rather than in one bot's memory, so every bot benefits. A bot's own memory keeps only its standing rules.
+- A 🧠 chip under an answer shows what the bot remembered and from where. A bot can also ask its memory itself in the middle of its work.
+- A conversation you clear from the chat stays available to that bot's memory.
+- It all runs on your own subscription, with no outside service. Each message triggers one short call to the fast model; switching off "Self-learning" for a bot switches off its live memory too.
+
 ## [1.11.1](https://github.com/avitwil/WitBox/releases/tag/v1.11.1) — 2 December 2026
 
 **The watch reads answers aloud in Hebrew**

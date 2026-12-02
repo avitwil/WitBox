@@ -77,6 +77,12 @@ your preferences, people, projects, corrections — into a shared **Brain**, and
 **skills**. The Brain is a plain [Obsidian](https://obsidian.md)-compatible folder of Markdown notes on your disk: read
 it, edit it, sync it. Every bot gets better the more you use the team.
 
+Each bot also has a **live memory**. With every message a small, fast memory bot works out what the message is about,
+looks it up in the Brain and hands the bot what is relevant right now — before it answers, or while it works. What the
+Brain does not hold it looks for in the history of past conversations, loads it into the bot's memory on the spot, and
+files it in the Brain so it is never missing again. A 🧠 chip under an answer shows what was remembered. It all runs on
+your own subscription: no outside memory service, no database, no embeddings to host.
+
 ![The shared Brain](docs/screenshots/en/brain.jpg)
 
 ### A dashboard your bots build for you

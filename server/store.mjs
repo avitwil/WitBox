@@ -195,6 +195,8 @@ export function updateMessage(botId, msg, { persist = false } = {}) {
 }
 export function clearMessages(botId) {
   cache.set(botId, []);
+  // the chat is emptied, but what was said stays findable by the bot's memory (history.jsonl is read by memory.mjs only)
+  try { fs.appendFileSync(path.join(botDir(botId), 'history.jsonl'), fs.readFileSync(msgFile(botId), 'utf8').replace(/\n*$/, '\n')); } catch {}
   try { fs.unlinkSync(msgFile(botId)); } catch {}
   emit('cleared', { botId });
 }

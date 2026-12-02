@@ -6,6 +6,7 @@ import path from 'node:path';
 import { query } from '@anthropic-ai/claude-agent-sdk';
 import { state, save, emit, messages, BRAIN, DATA, MODELS, journal, getBot, memFile, tz } from './store.mjs';
 import { isRunning, builderModel } from './agent.mjs';
+import { INBOX } from './memory.mjs';
 
 const timers = new Map();
 const busy = new Set();
@@ -73,7 +74,10 @@ export async function reflect(bot, { force = false } = {}) {
   const prompt = `You are the learning subsystem of WitBox — a team of personal AI bots that must get better at serving their user over time. Your working directory is the shared Brain: an Obsidian vault (Markdown, [[wikilinks]], YAML frontmatter). Review the latest activity of the bot "${bot.name}"${bot.title ? ' (' + bot.title + ')' : ''} and file what should be learned. Think carefully: what you write is read by the bots before every task, so every line must earn its place. Use Read/Glob/Grep to look at existing notes first; use Write/Edit to update. Edit existing notes instead of duplicating, keep notes orderly and short, write in the language the user uses.
 
 1. LEARN THE USER FROM THEIR REACTIONS (most important). The transcript holds what the bot reported or did (including reports of its routines, marked "routine") and what the user did next. For each report or action, look at the reaction: the user answered and how, corrected the bot, approved or declined a card, asked for more, asked for less, or said nothing and moved on. Turn each clear reaction into a rule the bot can apply next time — who and what is worth reporting, what is noise, how much detail, what tone, what the user wants done without being asked, what must always be asked first. One reaction is a hint; a repeated one is a rule — say which it is. Also file anything durable the conversation reveals: preferences and working style, facts (accounts, devices, schedule habits, family, work), people, projects.
-   Where: about the user, useful to every bot → User/Preferences.md or User/Profile.md (rewrite/merge bullets, no duplicates). People → People/<Name>.md (link from People/People.md). Projects → Projects/<Name>.md. How a site/app/system works, pitfalls → Knowledge/<Topic>.md. Rules that only this bot needs → its Memory.md in the Bots/ folder, under the heading they belong to.
+   Where: about the user, useful to every bot → User/Preferences.md or User/Profile.md (rewrite/merge bullets, no duplicates). People → People/<Name>.md (link from People/People.md). Projects → Projects/<Name>.md. How a site/app/system works, pitfalls → Knowledge/<Topic>.md. Rules of behaviour that apply to this bot alone (what to report, what to ignore, what to ask first) → its Memory.md in the Bots/ folder, under the heading they belong to.
+   The shared notes come first. Every bot has a live memory that finds what is relevant in the shared notes at the moment it is needed, so a fact about a person, a project, an account or how something works is filed ONLY in its shared note — never in a bot's Memory.md, where no other bot would find it. Give each note a clear title and plain wording (the names and words the user actually uses), so it is found. If you meet such facts in this bot's Memory.md, move them to the shared note they belong to.
+   ${INBOX} at the top of the vault holds facts the memory recovered from old conversations because the Brain did not have them. File each one in the note it belongs to (merge, no duplicates) and delete it from the inbox.
+   Never write a file named Live.md: it is a bot's live memory, rewritten automatically.
 2. NEVER FILE: that a check ran, that nothing was found, when something was scanned, lists of items already reported, the text of messages with no lasting value, or a retelling of what happened. Conclusions only. If you find such lines in this bot's Memory.md while you are there, delete them.
 3. SKILLS. A skill = Skills/<Short name>.md with frontmatter (name, description, origin, updated, uses, tags: [skill]) and a body: when to use · prerequisites · exact numbered steps (commands, URLs, menu paths, which tool) · inputs that vary · pitfalls · how to verify · when to stop and ask.
    - If the bot completed a multi-step procedure (roughly 4+ tool calls) that plausibly recurs, or the activity journal shows the same kind of request for the 2nd time or more, and no skill covers it → create one (origin: self-learned by ${bot.name}), capturing the path that actually worked and the dead ends to avoid.
@@ -137,9 +141,8 @@ export async function consolidate(bot) {
 Read the file fully first. Then Write it again in this shape (headings in the language the notes are written in; drop a heading that has nothing under it):
 # ${bot.name} — memory
 ## How the user wants me to work — rules that follow from the user's reactions and corrections (what to report, what to ignore, how much detail, what needs asking first)
-## People, senders and sources — who matters, who is noise, and why
-## Facts I rely on — accounts, labels, projects, standing arrangements
-## How things work — sites, apps, tools; point to a skill ([[Skills/…]]) instead of repeating its steps
+## People, senders and sources — only as rules for me: who to report at once, who is noise, and why
+## Standing arrangements — the few facts I need on every single task (which account, which label, which folder)
 ## Open items — something the user or I still have to do, with the date it was raised
 ## To automate — repeated manual work that should become a coded skill
 
@@ -147,7 +150,9 @@ Rules:
 - Keep every durable fact, preference and rule. Merge lines that say the same thing into one. When two lines contradict, the later one wins. State each as a conclusion the bot can act on, one short line.
 - Delete: logs of checks ("checked, nothing new"), times of scans, lists of items already reported or handled, the text of individual messages that have no lasting value, retellings of what happened, open items that are clearly done or older than a month, and anything a skill already covers.
 - A fact about the user that every bot should know belongs in User/Preferences.md or User/Profile.md: merge it there (no duplicates) and leave it out of this file.
-- Do not invent anything and do not soften a rule the user gave. Keep the result under about 5000 characters.
+- This file is for standing rules, not for knowledge. What is known about a person → People/<Name>.md; about a project → Projects/<Name>.md; how a site, app or system works → Knowledge/<Topic>.md (or the skill that covers it). Merge each such fact into its shared note (create the note if needed, link it with [[wikilinks]]) and leave it out of this file: the bot's live memory brings it back from there whenever it is relevant, and the other bots can use it too. Move a fact only after it is written in its shared note.
+- Never touch a file named Live.md.
+- Do not invent anything and do not soften a rule the user gave. Keep the result under about 3500 characters.
 - Do not touch any other bot's folder.
 
 When done, reply with one line: "TIDIED: <characters before> → <characters after>; <what was removed, in a few words, in the user's language>".`, 30);

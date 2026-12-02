@@ -351,6 +351,11 @@ function msgEl(m, openKeys = []) {
     if (m.status === 'streaming' && !blocks.some((b) => b.type === 'text' && b.text) && !blocks.some((b) => b.type === 'tool' && b.status === 'running')) el.append(h('div', { class: 'typing' }, h('i'), h('i'), h('i')));
     if (m.status === 'error') el.append(h('div', { class: 'err', dir: 'auto' }, '⚠ ' + (m.error || T('שגיאה', 'Error'))));
     if (m.status === 'stopped') el.append(h('div', { class: 'tiny', style: { padding: '0 6px' } }, T('נעצר', 'Stopped')));
+    if (m.meta?.memory?.text) { // what the bot's live memory loaded for this message
+      const mm = m.meta.memory, n = mm.text.split('\n').filter((l) => l.trim()).length;
+      const body = h('div', { class: 'memtext', dir: 'auto', style: { display: 'none' } }, mm.text, mm.saved ? h('div', { class: 'tiny', style: { marginTop: '6px' } }, T(`${mm.saved} מהם נמצאו רק בשיחות ישנות ונשמרו במוח.`, `${mm.saved} of these were found only in old conversations and were saved to the Brain.`)) : null);
+      el.append(h('button', { class: 'memchip', onclick: () => { body.style.display = body.style.display === 'none' ? '' : 'none'; } }, '🧠 ' + (n === 1 ? T('נזכרתי בדבר אחד', 'Remembered 1 thing') : T(`נזכרתי ב־${n} דברים`, `Remembered ${n} things`)) + (mm.history ? T(' · גם מההיסטוריה', ' · also from history') : '') + (mm.late ? T(' · תוך כדי עבודה', ' · while working') : '')), body);
+    }
     if (m.status !== 'streaming' && m.meta?.model) el.append(h('div', { class: 'msgmeta' }, h('span', {}, fmtTime(m.ts)), h('span', {}, (S.models.find((x) => x.id === m.meta.model)?.name || m.meta.model.replace('local:', '⌂ ')) + (m.meta.effort ? ' · ' + m.meta.effort : '')), m.meta.why?.startsWith('auto') ? h('span', {}, T('אוטומטי', 'auto')) : null));
   }
   return el;

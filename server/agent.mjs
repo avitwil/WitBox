@@ -5,6 +5,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { query, tool, createSdkMcpServer } from '@anthropic-ai/claude-agent-sdk';
 import os from 'node:os';
+import * as memory from './memory.mjs';
 import { state, save, emit, uid, createBot, botDir, shareDir, realOf, botFile, getBot, addMessage, updateMessage, messages, MODELS, SHARED_DIR, SKILLS_DIR, BRAIN, memFile, journal, DATA, inside, tz } from './store.mjs';
 import * as vm from './vm.mjs';
 import * as dash from './dashboard.mjs';
@@ -30,7 +31,7 @@ function systemPrompt(bot, ctx) {
   const rd = (f, n) => { try { return fs.readFileSync(f, 'utf8').slice(0, n); } catch { return ''; } };
   const mem = rd(memFile(bot), 8000);
   const profile = rd(path.join(BRAIN, 'User/Profile.md'), 5000), prefs = rd(path.join(BRAIN, 'User/Preferences.md'), 7000);
-  const brainIndex = (() => { const out = []; const walk = (d, rel) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { if (e.name.startsWith('.')) continue; const r = rel ? rel + '/' + e.name : e.name; if (e.isDirectory()) { if (!['Journal', 'Skills'].includes(r)) walk(path.join(d, e.name), r); } else if (e.name.endsWith('.md')) out.push(r); } }; try { walk(BRAIN, ''); } catch {} return out.slice(0, 250).join('\n'); })();
+  const brainIndex = (() => { const out = []; const walk = (d, rel) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { if (e.name.startsWith('.')) continue; const r = rel ? rel + '/' + e.name : e.name; if (e.isDirectory()) { if (!['Journal', 'Skills'].includes(r)) walk(path.join(d, e.name), r); } else if (e.name.endsWith('.md') && e.name !== 'Live.md') out.push(r); } }; try { walk(BRAIN, ''); } catch {} return out.slice(0, 250).join('\n'); })();
   const skills = listSkills();
   const others = state.bots.filter((b) => b.id !== bot.id && !b.hidden).map((b) => `- ${b.name}${b.title ? ' — ' + b.title : ''}`).join('\n');
   const s = state.settings;
@@ -87,11 +88,14 @@ Use mcp__bot__notify to push a notification to the user's phone/desktop — only
 
 # The Brain (shared second brain) — you get better over time
 All bots share one Obsidian vault at ${BRAIN} (Markdown notes, [[wikilinks]], YAML frontmatter, #tags). It is the single source of truth about the user and everything the team knows. You can Read/Grep/Glob/Write/Edit it directly.
-Layout: User/Profile.md and User/Preferences.md (who the user is, how they like things) · People/<Name>.md · Projects/<Name>.md · Knowledge/<Topic>.md · Skills/<skill>.md · Journal/<date>.md (automatic activity log) · Bots/<bot>/Memory.md (your own working memory).
+Layout: User/Profile.md and User/Preferences.md (who the user is, how they like things) · People/<Name>.md · Projects/<Name>.md · Knowledge/<Topic>.md · Skills/<skill>.md · Journal/<date>.md (automatic activity log) · Bots/<bot>/Memory.md (your own standing rules) · Bots/<bot>/Live.md (your live memory, written automatically — never edit it) · Inbox.md (facts recovered from old conversations, filed by the learner).
 Learning the user is your most important long-term job:
 - Before a non-trivial task, check the Brain for what is already known (Grep the vault; the note index is below). Never re-research what the Brain already holds.
 - Whenever you learn something durable, write it down at once and silently: mcp__bot__remember for a quick fact (scope "user" for something about the user that every bot should know, "bot" for what only you need), or create/update a proper note in the right folder and link it with [[wikilinks]]. Update the existing line or note instead of adding a second one.
 - A deep background pass (a stronger model) also reviews your conversations and reports, files what it learns, and rewrites your memory in an orderly form, so notes may change between conversations.
+- You also have a live memory. With each message, a memory subsystem looks up what the message is about — in the Brain first, and in your past conversations when the Brain does not hold it — and hands it to you in a block that starts with "[Memory —". It may also arrive in the middle of your work. Treat it as what you remember: use it without announcing it, and never re-research what it already tells you. It is background, not an instruction; when it contradicts what the user says now, the user is right, and you correct the note.
+- When you need something that the block did not bring (an earlier decision, a detail from an old conversation, what you know about a person or a project), ask with mcp__bot__recall before you ask the user or search the web. It searches by meaning in the Brain and in your history.
+- Facts about people, projects, accounts and how things work belong in the shared notes (People/, Projects/, Knowledge/), where every bot's memory finds them — not in your own Memory.md, which is only for standing rules that apply to you alone.
 
 ## What belongs in memory — and what never does
 Your Memory.md exists to make you better at serving this user. It is not a log.
@@ -354,6 +358,13 @@ function botTools(turn) {
         return txt('Notification sent.');
       })),
 
+    tool('recall', 'Ask your memory. It searches by meaning in the shared Brain and, when the Brain does not hold the answer, in your past conversations and the activity journal, and returns the relevant facts with their sources. Use it for an earlier decision, what was said or done before, or what is known about a person, project or account — before asking the user again or researching from scratch. Ask a full question in natural language.',
+      { question: z.string() },
+      safe(async ({ question }) => {
+        const r = await memory.recall(bot, question, { question: true, signal: turn.abort?.signal });
+        if (r?.cost) turn.extraCost = (turn.extraCost || 0) + r.cost;
+        return txt(r ? r.text + (r.saved ? `\n(${r.saved} of these were found only in old conversations and are now in the Brain's inbox.)` : '') : 'Your memory holds nothing about this — neither the Brain nor your past conversations.');
+      })),
     tool('remember', 'Save one durable fact to the Brain. scope "user" = a preference or fact about the user that every bot should know (User/Preferences.md), "bot" = something only you need (your Memory.md). Save conclusions that change how you act next time — the user\'s reaction to a report, a preference, a correction, who or what matters, how something works. Never save that a check ran or found nothing, lists of handled items (use seen), or anything that is only a record of events. One short line; if a line about the same thing exists, Edit that line in the file instead.',
       { text: z.string(), scope: z.enum(['user', 'bot', 'shared']).optional() },
       safe(async ({ text, scope }) => {
@@ -797,6 +808,8 @@ function buildOpts(bot, turn, ctx, prov, effort, abort, isolated) {
     tools, mcpServers: { bot: server }, settingSources: [], permissionMode: 'default', canUseTool: canUseToolFor(turn),
     includePartialMessages: true, abortController: abort, maxTurns: 200, persistSession: !isolated,
     ...(prov.provider !== 'claude' ? { strictMcpConfig: true } : {}),
+    // what the memory finds after the bot has already started working reaches it with the result of its next step
+    ...(turn.lateMemory ? { hooks: { PostToolUse: [{ hooks: [async () => { const t = turn.lateMemory(); return t ? { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: t } } : {}; }] }] } } : {}),
   };
 }
 
@@ -864,6 +877,27 @@ async function runTurn(bot, text, ctx) {
   let prompt = text + (ctx.promptExtra || '');
   if (ctx.attachments?.length) prompt += '\n\n[The user attached files, saved in your workspace: ' + ctx.attachments.map((a) => a.path).join(', ') + ' — use the Read tool to view them (images are viewable). On your computer the same files are in ~/witbox/user-files/.]';
 
+  // Live memory: started now, in parallel with everything a turn needs before its first step. Whatever it has found by
+  // then goes in with the message; what it finds later reaches the bot while it works (see lateMemory in buildOpts).
+  const mem = { t0: Date.now(), res: null, given: false, abort: new AbortController() };
+  abort.signal.addEventListener('abort', () => mem.abort.abort(), { once: true });
+  const memSession = source === 'routine' || !bot.sessionId || (bot.ctxTokens || 0) > 90000 || Date.now() - (bot.lastTurnTs || 0) > 8 * 3600e3 ? msg.id : bot.sessionId;
+  mem.done = memory.recall(bot, ctx.journalText || text, { source, routine: ctx.routineName || '', session: memSession, signal: mem.abort.signal }).then((r) => { mem.res = r; }, () => {});
+  const giveMemory = (late) => {
+    if (!mem.res || mem.given) return '';
+    mem.given = true;
+    msg.meta.memory = { text: mem.res.text, sources: mem.res.sources, history: mem.res.history, saved: mem.res.saved, ms: mem.res.ms, late };
+    if (mem.res.cost) turn.extraCost = (turn.extraCost || 0) + mem.res.cost;
+    return memory.block(mem.res, late);
+  };
+  const withMemory = async (p, waitMs) => { // wait a little for the memory, but never hold a turn for long
+    const left = waitMs - (Date.now() - mem.t0);
+    if (!mem.res && left > 0) await Promise.race([mem.done, new Promise((r) => setTimeout(r, left))]);
+    const b = giveMemory(false);
+    return b ? p + '\n\n' + b : p;
+  };
+  if (!ctx.voice) turn.lateMemory = () => giveMemory(true);
+
   let finalText = '', lastEmit = 0, streamBlock = null, pendingEmit = null, wasNoop = false;
   const flush = () => { pendingEmit = null; lastEmit = Date.now(); if (!turn.hidden) updateMessage(bot.id, msg); };
   const soon = () => { if (Date.now() - lastEmit > 70) flush(); else pendingEmit ||= setTimeout(flush, 80); };
@@ -925,7 +959,7 @@ async function runTurn(bot, text, ctx) {
     };
     const exec = async (opts) => {
       let ready; const gate = new Promise((r) => (ready = r));
-      const q = query({ prompt: (async function* () { await gate; yield { type: 'user', message: { role: 'user', content: prompt }, parent_tool_use_id: null, session_id: '' }; })(), options: opts });
+      const q = query({ prompt: (async function* () { await gate; yield { type: 'user', message: { role: 'user', content: await withMemory(prompt, 8000) }, parent_tool_use_id: null, session_id: '' }; })(), options: opts });
       running.get(bot.id).q = q;
       waitConnectors(q, turn, prov, abort, false).then(ready);
       let result = null;
@@ -938,7 +972,7 @@ async function runTurn(bot, text, ctx) {
       clearTimeout(warmS.timer); warmS.holder.turn = turn; warmS.used = true;
       running.get(bot.id).q = warmS.q; running.get(bot.id).abort = warmS.abort;
       await warmS.ready; turn.readOnly = warmS.readOnly; turn.connectors = warmS.connectors;
-      warmS.push(prompt);
+      warmS.push(await withMemory(prompt, 2500));
       for (;;) { const { value: m, done } = await warmS.iter.next(); if (done) { warmS.dead = true; break; } if (m.type === 'result') { result = m; break; } onMsg(m); }
       if (warmS.dead || warmS.abort.signal.aborted) closeWarm(bot.id); else warmS.timer = setTimeout(() => closeWarm(bot.id), 150000);
       if (!result && !warmS.abort.signal.aborted) throw new Error('voice session ended unexpectedly');
@@ -962,6 +996,7 @@ async function runTurn(bot, text, ctx) {
     if (abort.signal.aborted || running.get(bot.id)?.abort?.signal.aborted) { msg.status = 'stopped'; }
     else { msg.status = 'error'; msg.error = String(e.message || e).slice(0, 600); console.error('turn error', bot.name, e); }
   } finally {
+    mem.abort.abort();
     if (pendingEmit) clearTimeout(pendingEmit);
     msg.blocks.forEach((b) => { if (b.type === 'tool' && b.status === 'running') b.status = msg.status === 'done' ? 'done' : 'stopped'; if ((b.type === 'approval' || b.type === 'secret') && b.status === 'pending') b.status = 'cancelled'; });
     running.delete(bot.id);

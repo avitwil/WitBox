@@ -1,6 +1,19 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.12.0', date='2026-12-03', he_title='זיכרון חי: הבוט נזכר במה שרלוונטי, גם משיחות ישנות', en_title='Live memory: a bot remembers what is relevant, old conversations included',
+         he=['<b>זיכרון חי:</b> עם כל הודעה, בוט זיכרון קטן ומהיר מבין במה ההודעה עוסקת, מחפש במוח המשותף ומגיש לבוט את מה שרלוונטי עכשיו. אם החיפוש נמשך, מה שנמצא מגיע לבוט תוך כדי העבודה.',
+             '<b>חיפוש בהיסטוריה:</b> מה שלא נמצא במוח מחופש בשיחות הקודמות של הבוט וביומן הפעילות. עובדה שנמצאה רק שם נטענת לבוט מיד ונשמרת במוח (<code>Inbox.md</code>), והלומד מתייק אותה בפתק המתאים.',
+             '<b>הידע עובר למוח המשותף:</b> הלומד מתייק עובדות על אנשים, פרויקטים ואיך דברים עובדים בפתקים המשותפים ולא בזיכרון של בוט אחד, כך שכל הבוטים נהנים מהן. בזיכרון של הבוט נשארים רק הכללים הקבועים שלו.',
+             'תגית 🧠 מתחת לתשובה מראה במה הבוט נזכר ומאיפה. הבוט יכול גם לשאול את הזיכרון בעצמו באמצע עבודה.',
+             'שיחה שמנקים מהצ׳אט נשארת זמינה לזיכרון של הבוט.',
+             'הכול רץ על המנוי שלכם, בלי שירות חיצוני. כל הודעה מפעילה קריאה קצרה למודל המהיר; כיבוי "למידה עצמית" לבוט מכבה גם את הזיכרון החי שלו.'],
+         en=['<b>Live memory:</b> with every message a small, fast memory bot works out what the message is about, looks it up in the shared Brain and hands the bot what is relevant right now. When the search takes longer, what it finds reaches the bot while it works.',
+             '<b>Searching history:</b> what the Brain does not hold is looked for in the bot\'s past conversations and the activity journal. A fact found only there is loaded into the bot at once and saved to the Brain (<code>Inbox.md</code>), and the learner files it in the note it belongs to.',
+             '<b>Knowledge moves to the shared Brain:</b> the learner files facts about people, projects and how things work in the shared notes rather than in one bot\'s memory, so every bot benefits. A bot\'s own memory keeps only its standing rules.',
+             'A 🧠 chip under an answer shows what the bot remembered and from where. A bot can also ask its memory itself in the middle of its work.',
+             'A conversation you clear from the chat stays available to that bot\'s memory.',
+             'It all runs on your own subscription, with no outside service. Each message triggers one short call to the fast model; switching off "Self-learning" for a bot switches off its live memory too.']),
     dict(v='1.11.1', date='2026-12-02', wear=True, he_title='השעון מקריא תשובות בעברית', en_title='The watch reads answers aloud in Hebrew',
          he=['<b>הקראה בעברית בשעון:</b> לרוב שעוני Wear OS אין קול מובנה בעברית, ולכן התשובות לא הוקראו. עכשיו הטלפון מביא מהשרת את הקול של WitBox ומעביר אותו לשעון בבלוטוס, והשעון מנגן אותו. אם זה לא מצליח, השעון חוזר לקול המובנה שלו.',
              'ההקראה לשעון נשלחת דחוסה (בערך אחד חלקי חמש־עשרה מהגודל), כדי שתגיע מהר גם בבלוטוס.',
