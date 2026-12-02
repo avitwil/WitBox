@@ -9,7 +9,7 @@ import org.json.JSONObject;
  */
 interface Transport {
     String PATH_SUMMARY = "/witbox/summary", PATH_ASK = "/witbox/ask", PATH_REPLY = "/witbox/reply",
-            PATH_STOP = "/witbox/stop";
+            PATH_STOP = "/witbox/stop", PATH_SAY = "/witbox/say", PATH_VOICE = "/witbox/voice";
 
     interface Listener {
         /** The phone's answer to requestSummary(): {lang, bots:[...], error?}. */
@@ -20,6 +20,12 @@ interface Transport {
 
         /** A message could not be handed to the phone (no phone app in reach, or the send failed). */
         void onSendFailed(String path, String req);
+
+        /** The answer to say(): the text spoken by the server's voice, as an audio file. */
+        void onVoice(String req, java.io.File audio);
+
+        /** The phone has no spoken audio for say() (the watch may fall back to its own voice). */
+        void onVoiceFailed(String req);
     }
 
     void start(Listener listener);
@@ -31,4 +37,7 @@ interface Transport {
     void ask(String req, String botId, String text);
 
     void stopBot(String botId);
+
+    /** Asks the phone for the text as speech (the server's voice); answered by onVoice or onVoiceFailed. */
+    void say(String req, String text);
 }

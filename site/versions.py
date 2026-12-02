@@ -1,6 +1,15 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.11.1', date='2026-12-02', wear=True, he_title='השעון מקריא תשובות בעברית', en_title='The watch reads answers aloud in Hebrew',
+         he=['<b>הקראה בעברית בשעון:</b> לרוב שעוני Wear OS אין קול מובנה בעברית, ולכן התשובות לא הוקראו. עכשיו הטלפון מביא מהשרת את הקול של WitBox ומעביר אותו לשעון בבלוטוס, והשעון מנגן אותו. אם זה לא מצליח, השעון חוזר לקול המובנה שלו.',
+             'ההקראה לשעון נשלחת דחוסה (בערך אחד חלקי חמש־עשרה מהגודל), כדי שתגיע מהר גם בבלוטוס.',
+             'השעון מוצא את הטלפון גם מיד אחרי התקנה או עדכון של האפליקציה בטלפון, בלי לחכות שהשעון יזהה אותה.',
+             'צריך לעדכן את השרת, את האפליקציה בטלפון ואת האפליקציה בשעון.'],
+         en=['<b>Hebrew speech on the watch:</b> most Wear OS watches have no built-in Hebrew voice, so answers were not read aloud. The phone now fetches WitBox\'s own voice from the server and passes it to the watch over Bluetooth, and the watch plays it. If that fails, the watch falls back to its built-in voice.',
+             'Speech for the watch is sent compressed (about a fifteenth of the size), so it arrives quickly over Bluetooth too.',
+             'The watch finds the phone right after the phone app is installed or updated, without waiting for the watch to notice it.',
+             'Update the server, the app on the phone and the app on the watch.']),
     dict(v='1.11.0', date='2026-12-02', wear=True, he_title='ווידג׳טים למסך הבית באנדרואיד ואפליקציה לשעון חכם', en_title='Android home-screen widgets and a smartwatch app',
          he=['<b>ווידג׳ט דשבורד:</b> ברכה ותאריך, הבוטים עם נקודת מצב וסימון של הודעות שלא נקראו, וההצעות שהבוטים מחכים שתחליטו עליהן. לחיצה על בוט פותחת את השיחה איתו.',
              '<b>ווידג׳ט שיחה:</b> בוחרים בוט בסמלים שבראש הווידג׳ט, לוחצים על המיקרופון ומדברים, או כותבים. התשובה מופיעה בחלון קטן מעל מסך הבית ומוקראת בקול, והכול נשמר בצ׳אט הרגיל של הבוט.',

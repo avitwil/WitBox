@@ -1,6 +1,10 @@
 package net.witbox.app;
 
+import android.net.Uri;
 import android.util.Log;
+
+import com.google.android.gms.tasks.Tasks;
+import com.google.android.gms.wearable.ChannelClient;
 
 import com.google.android.gms.wearable.MessageEvent;
 import com.google.android.gms.wearable.Wearable;
@@ -9,9 +13,12 @@ import com.google.android.gms.wearable.WearableListenerService;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.File;
+import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 /**
  * The phone's side of the watch app. A watch cannot reach the user's server (it is not on the
@@ -20,6 +27,8 @@ import java.util.concurrent.Executors;
  *   /witbox/summary  ->  /witbox/summary  {lang, bots:[...]} or {error}
  *   /witbox/ask {req, botId, text}  ->  /witbox/reply {req, done, text, error?, approval?, status}  (several; the last has done:true)
  *   /witbox/stop {botId}
+ *   /witbox/say {req, text}  ->  the answer spoken by the server's own voice, as a file on the channel /witbox/voice/<req>
+ *                                (a watch rarely has a voice for Hebrew); or the message /witbox/voice {req, error} when there is none
  */
 public class WearBridge extends WearableListenerService {
     private static final String TAG = "CBWear";
@@ -33,6 +42,7 @@ public class WearBridge extends WearableListenerService {
             try {
                 if ("/witbox/summary".equals(path)) summary(node);
                 else if ("/witbox/ask".equals(path)) ask(node, new JSONObject(new String(data, StandardCharsets.UTF_8)));
+                else if ("/witbox/say".equals(path)) say(node, new JSONObject(new String(data, StandardCharsets.UTF_8)));
                 else if ("/witbox/stop".equals(path)) Api.post(getApplicationContext(), "/api/mobile/stop", new JSONObject().put("botId", new JSONObject(new String(data, StandardCharsets.UTF_8)).optString("botId")));
             } catch (Throwable t) {
                 Log.w(TAG, path + ": " + t);
@@ -98,5 +108,29 @@ public class WearBridge extends WearableListenerService {
         if (!last.optString("error").isEmpty()) out.put("error", last.optString("error"));
         send(node, "/witbox/reply", out);
         Widgets.refresh(getApplicationContext());
+    }
+
+    private void say(String node, JSONObject q) throws Exception {
+        final String req = q.optString("req"), text = q.optString("text").trim();
+        if (req.isEmpty() || !req.matches("[A-Za-z0-9-]{1,64}")) return;
+        try {
+            if (text.isEmpty()) throw new IllegalArgumentException("empty");
+            byte[] audio = Api.postRaw(getApplicationContext(), "/api/tts", new JSONObject().put("text", text.length() > 1100 ? text.substring(0, 1100) : text).put("compact", true));
+            if (audio.length < 100) throw new IllegalStateException("no audio");
+            File dir = new File(getCacheDir(), "wear-voice");
+            dir.mkdirs();
+            File[] old = dir.listFiles();
+            if (old != null) for (File f : old) if (System.currentTimeMillis() - f.lastModified() > 10 * 60_000L) f.delete();
+            File f = new File(dir, req);
+            try (FileOutputStream o = new FileOutputStream(f)) {
+                o.write(audio);
+            }
+            ChannelClient cc = Wearable.getChannelClient(getApplicationContext());
+            ChannelClient.Channel ch = Tasks.await(cc.openChannel(node, "/witbox/voice/" + req), 15, TimeUnit.SECONDS);
+            Tasks.await(cc.sendFile(ch, Uri.fromFile(f)), 15, TimeUnit.SECONDS); // the watch closes the channel when it has the whole file
+        } catch (Throwable t) {
+            Log.w(TAG, "say: " + t);
+            send(node, "/witbox/voice", new JSONObject().put("req", req).put("error", true));
+        }
     }
 }

@@ -133,4 +133,11 @@ final class FakeTransport implements Transport {
     public void stopBot(String botId) {
         h.removeCallbacksAndMessages(null);
     }
+
+    @Override
+    public void say(String req, String text) {   // no phone here: the watch's own voice speaks
+        h.post(() -> {
+            if (listener != null) listener.onVoiceFailed(req);
+        });
+    }
 }

@@ -11,6 +11,8 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.speech.RecognizerIntent;
+import android.media.AudioAttributes;
+import android.media.MediaPlayer;
 import android.speech.tts.TextToSpeech;
 import android.text.TextUtils;
 import android.view.Gravity;
@@ -68,6 +70,8 @@ public class MainActivity extends Activity implements Transport.Listener {
     private int dots;
     private boolean voiceOn, ttsReady;
     private TextToSpeech tts;
+    private MediaPlayer player;
+    private String voiceReq, voiceText;
 
     // talk views
     private ScrollView talkScroll;
@@ -153,6 +157,7 @@ public class MainActivity extends Activity implements Transport.Listener {
     protected void onDestroy() {
         h.removeCallbacksAndMessages(null);
         if (transport != null) transport.stop();
+        stopPlayer();
         if (tts != null) {
             try {
                 tts.stop();
@@ -251,6 +256,8 @@ public class MainActivity extends Activity implements Transport.Listener {
             note = s.sendFailed();
             noteIsError = true;
             renderTalk();
+        } else if (Transport.PATH_SAY.equals(path)) {
+            onVoiceFailed(r);
         }
     }
 
@@ -699,8 +706,51 @@ public class MainActivity extends Activity implements Transport.Listener {
         }
     }
 
+    /** Reads the answer aloud: the server's voice, brought by the phone; the watch's own voice if that fails. */
     private void speak(String text) {
-        if (!voiceOn || !hasVoice()) return;
+        stopSpeaking();
+        if (!voiceOn || text == null || text.trim().isEmpty()) return;
+        final String id = UUID.randomUUID().toString();
+        voiceReq = id;
+        voiceText = text.length() > 1100 ? text.substring(0, 1100) : text;
+        h.postDelayed(voiceTimeout, 25_000);
+        transport.say(id, voiceText);
+    }
+
+    private final Runnable voiceTimeout = () -> {
+        if (voiceReq != null) onVoiceFailed(voiceReq);
+    };
+
+    @Override
+    public void onVoice(String id, java.io.File audio) {
+        if (id == null || !id.equals(voiceReq)) return;
+        h.removeCallbacks(voiceTimeout);
+        voiceReq = null;
+        if (!voiceOn) return;
+        try {
+            player = new MediaPlayer();
+            player.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
+            player.setDataSource(audio.getPath());
+            player.setOnCompletionListener(mp -> stopPlayer());
+            player.prepare();
+            player.start();
+        } catch (Throwable t) {
+            stopPlayer();
+            ownVoice(voiceText);
+        }
+    }
+
+    @Override
+    public void onVoiceFailed(String id) {
+        if (id == null || !id.equals(voiceReq)) return;
+        h.removeCallbacks(voiceTimeout);
+        voiceReq = null;
+        ownVoice(voiceText);
+    }
+
+    private void ownVoice(String text) {
+        if (!voiceOn || text == null || !hasVoice()) return;
         try {
             tts.setLanguage(voiceLocale());
             tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "answer");
@@ -708,7 +758,18 @@ public class MainActivity extends Activity implements Transport.Listener {
         }
     }
 
+    private void stopPlayer() {
+        try {
+            if (player != null) player.release();
+        } catch (Throwable ignored) {
+        }
+        player = null;
+    }
+
     private void stopSpeaking() {
+        voiceReq = null;
+        h.removeCallbacks(voiceTimeout);
+        stopPlayer();
         try {
             if (tts != null) tts.stop();
         } catch (Throwable ignored) {
@@ -719,7 +780,7 @@ public class MainActivity extends Activity implements Transport.Listener {
         voiceOn = !voiceOn;
         prefs.edit().putBoolean("voice", voiceOn).apply();
         if (!voiceOn) stopSpeaking();
-        Toast.makeText(this, !voiceOn ? s.voiceOff() : (hasVoice() ? s.voiceOn() : s.noVoice()), Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, voiceOn ? s.voiceOn() : s.voiceOff(), Toast.LENGTH_SHORT).show();
         renderTalk();
     }
 

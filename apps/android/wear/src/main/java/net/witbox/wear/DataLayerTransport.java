@@ -1,10 +1,13 @@
 package net.witbox.wear;
 
 import android.content.Context;
+import android.net.Uri;
 import android.os.Handler;
+import android.util.Log;
 import android.os.Looper;
 
 import com.google.android.gms.wearable.CapabilityClient;
+import com.google.android.gms.wearable.ChannelClient;
 import com.google.android.gms.wearable.MessageClient;
 import com.google.android.gms.wearable.MessageEvent;
 import com.google.android.gms.wearable.Node;
@@ -12,11 +15,13 @@ import com.google.android.gms.wearable.Wearable;
 
 import org.json.JSONObject;
 
+import java.io.File;
 import java.nio.charset.StandardCharsets;
 
 /** Talks to the phone app (capability "witbox_phone") with Data Layer messages. */
 final class DataLayerTransport implements Transport, MessageClient.OnMessageReceivedListener {
     private static final String CAPABILITY = "witbox_phone";
+    private static final String TAG = "WitBoxWear";
 
     private final Context ctx;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -31,6 +36,7 @@ final class DataLayerTransport implements Transport, MessageClient.OnMessageRece
         listener = l;
         try {
             Wearable.getMessageClient(ctx).addListener(this);
+            Wearable.getChannelClient(ctx).registerChannelCallback(voiceChannels);
         } catch (Throwable ignored) {
         }
     }
@@ -40,6 +46,7 @@ final class DataLayerTransport implements Transport, MessageClient.OnMessageRece
         listener = null;
         try {
             Wearable.getMessageClient(ctx).removeListener(this);
+            Wearable.getChannelClient(ctx).unregisterChannelCallback(voiceChannels);
         } catch (Throwable ignored) {
         }
     }
@@ -68,7 +75,72 @@ final class DataLayerTransport implements Transport, MessageClient.OnMessageRece
         }
     }
 
-    /** Finds the phone (a nearby node first) each time, so a reconnect needs no special handling. */
+    @Override
+    public void say(String req, String text) {
+        try {
+            JSONObject o = new JSONObject().put("req", req).put("text", text);
+            send(PATH_SAY, o.toString().getBytes(StandardCharsets.UTF_8), req);
+        } catch (Exception e) {
+            failed(PATH_SAY, req);
+        }
+    }
+
+    /** Spoken answers arrive as a file on a channel named /witbox/voice/<req> (too big for a message). */
+    private final ChannelClient.ChannelCallback voiceChannels = new ChannelClient.ChannelCallback() {
+        @Override
+        public void onChannelOpened(ChannelClient.Channel ch) {
+            String req = reqOf(ch);
+            if (req == null) return;
+            try {
+                File dir = new File(ctx.getCacheDir(), "voice");
+                dir.mkdirs();
+                File[] old = dir.listFiles();
+                if (old != null) for (File f : old) if (System.currentTimeMillis() - f.lastModified() > 5 * 60_000L) f.delete();
+                Wearable.getChannelClient(ctx).receiveFile(ch, Uri.fromFile(new File(dir, req)), false)
+                        .addOnFailureListener(e -> voiceFailed(req, "receive: " + e));
+            } catch (Throwable t) {
+                voiceFailed(req, "receive: " + t);
+            }
+        }
+
+        @Override
+        public void onInputClosed(ChannelClient.Channel ch, int closeReason, int appError) {
+            String req = reqOf(ch);
+            if (req == null) return;
+            try {
+                Wearable.getChannelClient(ctx).close(ch);
+            } catch (Throwable ignored) {
+            }
+            File f = new File(new File(ctx.getCacheDir(), "voice"), req);
+            if (closeReason != ChannelClient.ChannelCallback.CLOSE_REASON_NORMAL || f.length() < 100) {
+                voiceFailed(req, "closed with " + closeReason + ", " + f.length() + " bytes");
+                return;
+            }
+            main.post(() -> {
+                if (listener != null) listener.onVoice(req, f);
+            });
+        }
+    };
+
+    private static String reqOf(ChannelClient.Channel ch) {
+        String p = ch.getPath(), pre = PATH_VOICE + "/";
+        if (p == null || !p.startsWith(pre)) return null;
+        String req = p.substring(pre.length());
+        return req.matches("[A-Za-z0-9-]{1,64}") ? req : null;
+    }
+
+    private void voiceFailed(String req, String why) {
+        Log.w(TAG, "voice " + why);
+        main.post(() -> {
+            if (listener != null) listener.onVoiceFailed(req);
+        });
+    }
+
+    /**
+     * Finds the phone each time, so a reconnect needs no special handling: the node that announces the WitBox phone
+     * app, a nearby one first. The announcement can lag behind a fresh install or an update of the phone app, so with
+     * none in sight the message goes to the connected phone anyway (only the WitBox app there can receive it).
+     */
     private void send(String path, byte[] payload, String req) {
         try {
             Wearable.getCapabilityClient(ctx)
@@ -78,17 +150,46 @@ final class DataLayerTransport implements Transport, MessageClient.OnMessageRece
                         for (Node n : info.getNodes()) {
                             if (best == null || (n.isNearby() && !best.isNearby())) best = n;
                         }
-                        if (best == null) {
-                            failed(path, req);
-                            return;
+                        if (best != null) deliver(best.getId(), path, payload, req);
+                        else {
+                            Log.w(TAG, "no node announces " + CAPABILITY + "; trying the connected nodes");
+                            sendToConnected(path, payload, req);
                         }
-                        Wearable.getMessageClient(ctx).sendMessage(best.getId(), path, payload)
-                                .addOnFailureListener(e -> failed(path, req));
                     })
-                    .addOnFailureListener(e -> failed(path, req));
+                    .addOnFailureListener(e -> {
+                        Log.w(TAG, "capability lookup: " + e);
+                        sendToConnected(path, payload, req);
+                    });
         } catch (Throwable t) {
+            Log.w(TAG, "send " + path + ": " + t);
             failed(path, req);
         }
+    }
+
+    private void sendToConnected(String path, byte[] payload, String req) {
+        Wearable.getNodeClient(ctx).getConnectedNodes()
+                .addOnSuccessListener(nodes -> {
+                    Node best = null;
+                    for (Node n : nodes) {
+                        if (best == null || (n.isNearby() && !best.isNearby())) best = n;
+                    }
+                    if (best == null) {
+                        Log.w(TAG, "no connected node");
+                        failed(path, req);
+                    } else deliver(best.getId(), path, payload, req);
+                })
+                .addOnFailureListener(e -> {
+                    Log.w(TAG, "connected nodes: " + e);
+                    failed(path, req);
+                });
+    }
+
+    private void deliver(String node, String path, byte[] payload, String req) {
+        Wearable.getMessageClient(ctx).sendMessage(node, path, payload)
+                .addOnFailureListener(e -> {
+                    Log.w(TAG, "send " + path + " to " + node + ": " + e);
+                    failed(path, req);
+                });
     }
 
     private void failed(String path, String req) {
@@ -100,7 +201,7 @@ final class DataLayerTransport implements Transport, MessageClient.OnMessageRece
     @Override
     public void onMessageReceived(MessageEvent ev) {
         String path = ev.getPath();
-        if (!PATH_SUMMARY.equals(path) && !PATH_REPLY.equals(path)) return;
+        if (!PATH_SUMMARY.equals(path) && !PATH_REPLY.equals(path) && !PATH_VOICE.equals(path)) return;
         JSONObject o;
         try {
             byte[] d = ev.getData();
@@ -110,7 +211,8 @@ final class DataLayerTransport implements Transport, MessageClient.OnMessageRece
         }
         main.post(() -> {
             if (listener == null) return;
-            if (PATH_SUMMARY.equals(path)) listener.onSummary(o);
+            if (PATH_VOICE.equals(path)) listener.onVoiceFailed(o.optString("req"));
+            else if (PATH_SUMMARY.equals(path)) listener.onSummary(o);
             else listener.onReply(o);
         });
     }

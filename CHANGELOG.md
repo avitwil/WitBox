@@ -2,6 +2,15 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.11.1](https://github.com/avitwil/WitBox/releases/tag/v1.11.1) — 2 December 2026
+
+**The watch reads answers aloud in Hebrew**
+
+- **Hebrew speech on the watch:** most Wear OS watches have no built-in Hebrew voice, so answers were not read aloud. The phone now fetches WitBox's own voice from the server and passes it to the watch over Bluetooth, and the watch plays it. If that fails, the watch falls back to its built-in voice.
+- Speech for the watch is sent compressed (about a fifteenth of the size), so it arrives quickly over Bluetooth too.
+- The watch finds the phone right after the phone app is installed or updated, without waiting for the watch to notice it.
+- Update the server, the app on the phone and the app on the watch.
+
 ## [1.11.0](https://github.com/avitwil/WitBox/releases/tag/v1.11.0) — 2 December 2026
 
 **Android home-screen widgets and a smartwatch app**

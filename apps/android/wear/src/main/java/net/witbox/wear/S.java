@@ -36,7 +36,6 @@ final class S {
     String doneNoText() { return t("Done.", "בוצע."); }
     String voiceOn() { return t("Answers are read aloud", "התשובות יוקראו בקול"); }
     String voiceOff() { return t("Reading aloud is off", "ההקראה כבויה"); }
-    String noVoice() { return t("This watch has no voice for this language", "אין בשעון קול לשפה הזאת"); }
     String mic() { return t("Speak", "דיבור"); }
     String stop() { return t("Stop", "עצירה"); }
     String bots() { return t("Bots", "בוטים"); }

@@ -125,7 +125,7 @@ Watch (`apps/android/wear`, same applicationId and signing key as the phone app)
 Wearable Data Layer; the phone advertises capability `witbox_phone` and answers in `WearBridge`:
 `/witbox/summary` → `/witbox/summary {lang,bots:[…]}` or `{error:"no_server"|"unreachable"}`;
 `/witbox/ask {req,botId,text}` → `/witbox/reply {req,done,text,error?,approval?,status}` (progress frames, then
-`done:true`); `/witbox/stop {botId}`.
+`done:true`); `/witbox/stop {botId}`; `/witbox/say {req, text}` → the text spoken by the server's voice (`POST /api/tts {text, compact:true}`, which returns Ogg/Opus instead of WAV), sent as a file on the channel `/witbox/voice/<req>`, or the message `/witbox/voice {req, error}` when there is none (the watch then uses its own voice).
 
 ## 5. Deliverables (put final binaries in `downloads/`)
 - Android: `WitBox.apk` — debug-signed or self-signed release, minSdk 26, targetSdk 34/35, installable on

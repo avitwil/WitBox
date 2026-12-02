@@ -115,7 +115,11 @@ async function api(req, res, url) {
     if (!text.trim()) return json(res, 400, { error: 'empty' });
     const av = addons.voice(); // an add-on that took over speech for voice chat; on failure the local voice answers
     if (av?.tts) try { const a = await av.tts(text); res.writeHead(200, { 'content-type': a.type, 'content-length': a.buf.length, 'cache-control': 'no-store' }); return res.end(a.buf); } catch (e) { console.error('add-on tts', e.message); }
-    try { const wav = await ttsRequest({ text, rate: Number(b.rate) || 1 }); res.writeHead(200, { 'content-type': 'audio/wav', 'content-length': wav.length, 'cache-control': 'no-store' }); return res.end(wav); }
+    try {
+      let wav = await ttsRequest({ text, rate: Number(b.rate) || 1 }), type = 'audio/wav';
+      if (b.compact) try { wav = await compactAudio(wav); type = 'audio/ogg'; } catch (e) { console.error('tts compact', e.message); } // a watch gets it over Bluetooth: a twentieth of the size
+      res.writeHead(200, { 'content-type': type, 'content-length': wav.length, 'cache-control': 'no-store' }); return res.end(wav);
+    }
     catch (e) { return json(res, 503, { error: 'tts unavailable: ' + e.message }); }
   }
   if (p === '/stt' && M === 'POST') { // server-side speech-to-text (whisper.cpp) for clients without a speech API
@@ -416,6 +420,18 @@ async function api(req, res, url) {
 }
 
 // --- HTTP --------------------------------------------------------------------
+// WAV speech -> Ogg/Opus, for clients on a slow link (the watch app, through the phone)
+function compactAudio(wav) {
+  return new Promise((resolve, reject) => {
+    const ff = spawn('ffmpeg', ['-loglevel', 'error', '-f', 'wav', '-i', 'pipe:0', '-ac', '1', '-c:a', 'libopus', '-b:a', '24k', '-application', 'voip', '-f', 'ogg', 'pipe:1'], { stdio: ['pipe', 'pipe', 'ignore'] });
+    const out = []; const t = setTimeout(() => ff.kill('SIGKILL'), 20000);
+    ff.stdout.on('data', (c) => out.push(c));
+    ff.on('error', (e) => { clearTimeout(t); reject(e); });
+    ff.on('close', (code) => { clearTimeout(t); const b = Buffer.concat(out); code === 0 && b.length > 200 ? resolve(b) : reject(new Error('ffmpeg exit ' + code)); });
+    ff.stdin.on('error', () => {}); ff.stdin.end(wav);
+  });
+}
+
 const server = http.createServer(async (req, res) => {
   try {
     if (!authorized(req)) { res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' }); return res.end('WitBox: access is limited to the owner\'s tailnet identity.'); }
