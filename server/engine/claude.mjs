@@ -1,0 +1,89 @@
+// The Claude engine: the Claude Agent SDK (Claude Code on the local Claude subscription) behind the engine interface.
+// Nothing else in the server talks to the SDK. A run takes a neutral description (see run) and gives back a handle that
+// yields neutral events, so the turn code does not know which engine it is on.
+import { query, tool, createSdkMcpServer } from '@anthropic-ai/claude-agent-sdk';
+import { dumpSdk } from './debug.mjs';
+
+const userMsg = (text) => ({ type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null, session_id: '' });
+const usageOf = (u) => (u ? { in: u.input_tokens || 0, out: u.output_tokens || 0, cacheRead: u.cache_read_input_tokens || 0, cacheWrite: u.cache_creation_input_tokens || 0 } : null);
+// a registry entry becomes an SDK tool; something that already is one (an add-on written against the SDK) passes through
+const sdkTool = (t) => (t.shape || !t.inputSchema ? tool(t.name, t.description, t.shape || {}, t.handler) : t);
+
+// Only what the caller set is passed on: an option that is left out keeps the SDK's own default, as before.
+function sdkOptions(s) {
+  const o = { model: s.model, settingSources: [] };
+  if (s.effort) o.effort = s.effort;
+  if (s.cwd) o.cwd = s.cwd;
+  if (s.addDirs) o.additionalDirectories = s.addDirs;
+  if (s.env || s.toolSearch != null || s.toolTimeoutMs) o.env = { ...process.env, ...s.env, ...(s.toolTimeoutMs ? { MCP_TOOL_TIMEOUT: String(s.toolTimeoutMs) } : {}), ...(s.toolSearch != null ? { ENABLE_TOOL_SEARCH: s.toolSearch ? 'true' : 'false' } : {}) };
+  if (s.system != null) o.systemPrompt = s.freshSystem ? { type: 'custom', prompt: s.system, snapshot: false } : s.system;
+  if (s.builtins) o.tools = s.builtins;
+  if (s.tools) { const name = s.toolServer || 'bot'; o.mcpServers = s.tools.length ? { [name]: createSdkMcpServer({ name, version: '1.0.0', tools: s.tools.map(sdkTool), alwaysLoad: true }) } : {}; }
+  if (s.disallowed) o.disallowedTools = s.disallowed;
+  if (s.gate) { o.permissionMode = 'default'; o.canUseTool = s.gate; }
+  if (s.partial) o.includePartialMessages = true;
+  if (s.abort) o.abortController = s.abort;
+  if (s.maxTurns) o.maxTurns = s.maxTurns;
+  if (s.persist != null) o.persistSession = s.persist;
+  if (s.resume) o.resume = s.resume;
+  if (s.strictMcp) o.strictMcpConfig = true;
+  if (s.afterTool) o.hooks = { PostToolUse: [{ hooks: [async () => { const t = s.afterTool(); return t ? { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: t } } : {}; }] }] };
+  return o;
+}
+
+// One SDK message → the neutral events it stands for. What a sub-agent of the SDK says stays inside the engine.
+function* neutral(m) {
+  if (m.type === 'result') yield { type: 'result', ok: m.subtype === 'success' && !m.is_error, subtype: m.subtype, isError: !!m.is_error, text: typeof m.result === 'string' ? m.result : '', errors: m.errors || [], usage: usageOf(m.usage), costUsd: m.total_cost_usd || 0, ms: m.duration_ms, turns: m.num_turns };
+  else if (m.type === 'system' && m.subtype === 'init') yield { type: 'init', sessionId: m.session_id };
+  else if (m.parent_tool_use_id) return;
+  else if (m.type === 'stream_event') {
+    const e = m.event;
+    if (e.type === 'content_block_start' && e.content_block?.type === 'text') yield { type: 'text_start' };
+    else if (e.type === 'content_block_delta' && e.delta?.type === 'text_delta') yield { type: 'text_delta', text: e.delta.text };
+    else if (e.type === 'content_block_start' && e.content_block?.type === 'thinking') yield { type: 'thinking' };
+  } else if (m.type === 'assistant') {
+    if (m.message.usage) yield { type: 'usage', usage: usageOf(m.message.usage) }; // of this model step: its input side is the size of the context now
+    for (const c of m.message.content || []) {
+      if (c.type === 'text') yield { type: 'assistant', text: c.text };
+      else if (c.type === 'tool_use') yield { type: 'tool_use', id: c.id, name: c.name, input: c.input };
+    }
+  } else if (m.type === 'user' && Array.isArray(m.message?.content)) {
+    for (const c of m.message.content) {
+      if (c.type !== 'tool_result') continue;
+      const parts = Array.isArray(c.content) ? c.content : null;
+      yield { type: 'tool_result', id: c.tool_use_id, isError: !!c.is_error, text: parts ? parts.filter((x) => x.type === 'text').map((x) => x.text).join('\n') : String(c.content || ''), hasImage: !!parts?.some((x) => x.type === 'image') };
+    }
+  }
+}
+
+/**
+ * Start a run. spec: model, effort, cwd, addDirs, env (extra variables of the provider), toolSearch, toolTimeoutMs,
+ * system (+ freshSystem: it changes every turn, never record it), builtins (names of the engine's built-in tools),
+ * tools (registry entries, see tools.mjs) + toolServer, disallowed, gate(name, input) → { behavior: 'allow',
+ * updatedInput } | { behavior: 'deny', message }, afterTool() → text handed to the model with its next tool result,
+ * partial (stream text as it is written), abort (AbortController), maxTurns, persist, resume (session id), strictMcp.
+ * The message: `prompt` (a string), or `promptStream` — an async iterable of message texts, or true for a live session
+ * fed with handle.push(text) and closed with handle.end().
+ * The handle is an async iterator of events: init{sessionId} · text_start · text_delta{text} · thinking ·
+ * usage{usage} · assistant{text} · tool_use{id,name,input} · tool_result{id,isError,text,hasImage} ·
+ * result{ok,subtype,isError,text,errors,usage{in,out,cacheRead,cacheWrite},costUsd,ms,turns}.
+ */
+export function run(spec) {
+  let prompt = spec.prompt, push, end;
+  if (spec.promptStream === true) {
+    const queue = []; let wake = null, ended = false;
+    prompt = (async function* () { for (;;) { while (!queue.length && !ended) await new Promise((r) => (wake = r)); if (!queue.length) return; yield userMsg(queue.shift()); } })();
+    push = (p) => { queue.push(p); wake?.(); }; end = () => { ended = true; wake?.(); };
+  } else if (spec.promptStream) { const src = spec.promptStream; prompt = (async function* () { for await (const t of src) yield userMsg(t); })(); }
+  const options = sdkOptions(spec);
+  dumpSdk({ prompt, options });
+  const q = query({ prompt, options });
+  const events = (async function* () { for await (const m of q) yield* neutral(m); })();
+  return {
+    [Symbol.asyncIterator]: () => events, push, end,
+    interrupt: () => q.interrupt(),
+    // the connectors (MCP servers) attached to this run: [{ name, status, error, tools: [{ name, readOnly }] }]
+    connectors: async () => (await q.mcpServerStatus()).map((sv) => ({ name: sv.name, status: sv.status, error: sv.error, tools: (sv.tools || []).map((t) => ({ name: t.name, readOnly: !!t.annotations?.readOnly })) })),
+  };
+}
+export const _test = { sdkOptions, neutral };

@@ -3,26 +3,22 @@
 // and turns repeated or multi-step procedures into reusable skills, and repairs skills that drifted.
 import fs from 'node:fs';
 import path from 'node:path';
-import { query } from '@anthropic-ai/claude-agent-sdk';
+import { auxRun } from './engine/aux.mjs';
 import { state, save, emit, messages, BRAIN, DATA, MODELS, journal, getBot, memFile, tz } from './store.mjs';
-import { isRunning, builderModel } from './agent.mjs';
+import { isRunning } from './agent.mjs';
 import { INBOX } from './memory.mjs';
 import { flatten } from './witui.mjs';
 
 const timers = new Map();
 const busy = new Set();
 const tier = (id) => MODELS.find((m) => m.id === id)?.tier ?? 0;
-// Writing memory and skills is done by the builder model with deep thinking: it runs rarely, and everything the
-// bots do afterwards is read from what it wrote.
-function learnerModel() { const m = builderModel(); return MODELS.some((x) => x.id === m) ? m : 'claude-opus-5-5'; }
+// Writing memory and skills is done by the builder model with deep thinking (role "learn" in engine/aux.mjs): it runs
+// rarely, and everything the bots do afterwards is read from what it wrote.
 const inBrain = (p) => { const r = path.resolve(BRAIN, String(p || '.')); return r === BRAIN || r.startsWith(BRAIN + path.sep); };
 async function brainRun(prompt, maxTurns = 40) {
-  let out = '';
-  const q = query({ prompt, options: { model: learnerModel(), effort: 'high', cwd: BRAIN, tools: ['Read', 'Write', 'Edit', 'Glob', 'Grep'], maxTurns, settingSources: [], strictMcpConfig: true, mcpServers: {}, persistSession: false,
-    systemPrompt: 'You maintain a personal knowledge vault. You only read and write Markdown files inside the current directory.', permissionMode: 'default',
-    canUseTool: async (name, input) => (inBrain(input.file_path || input.path) ? { behavior: 'allow', updatedInput: input } : { behavior: 'deny', message: 'outside the vault' }) } });
-  for await (const m of q) if (m.type === 'result') out = m.result || '';
-  return out;
+  return (await auxRun('learn', { prompt, effort: 'high', cwd: BRAIN, builtins: ['Read', 'Write', 'Edit', 'Glob', 'Grep'], maxTurns, strictMcp: true, tools: [], persist: false,
+    system: 'You maintain a personal knowledge vault. You only read and write Markdown files inside the current directory.',
+    gate: async (name, input) => (inBrain(input.file_path || input.path) ? { behavior: 'allow', updatedInput: input } : { behavior: 'deny', message: 'outside the vault' }) })).text;
 }
 
 function compact(m) {

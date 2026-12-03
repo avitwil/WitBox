@@ -7,8 +7,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
-import { query, tool, createSdkMcpServer } from '@anthropic-ai/claude-agent-sdk';
-import { state, BRAIN, MODELS, messages, botDir, memFile, journal, emit, tz } from './store.mjs';
+import { def } from './engine/tools.mjs';
+import { auxRun } from './engine/aux.mjs';
+import { state, BRAIN, messages, botDir, memFile, journal, emit, tz } from './store.mjs';
 import { flatten } from './witui.mjs';
 
 export const INBOX = 'Inbox.md'; // facts recovered from old conversations, waiting for the learner to file them
@@ -149,11 +150,6 @@ export function search(bot, q, { scope = 'brain', limit = 8, skip = [] } = {}) {
 const show = (hits, n = 700) => hits.map((h) => `### ${h.kind === 'history' ? 'HISTORY ' : ''}${h.title}\n${h.text.length > n ? h.text.slice(0, n) + '…' : h.text}`).join('\n\n');
 
 // ---------------------------------------------------------------- the memory bot
-function memoryModel() {
-  const allowed = (state.settings.autoModels || []).filter((id) => MODELS.some((m) => m.id === id));
-  const byTier = MODELS.filter((m) => !allowed.length || allowed.includes(m.id)).sort((a, b) => a.tier - b.tier);
-  return (byTier[0] || MODELS[0]).id;
-}
 const ALWAYS = (bot) => ['User/Profile.md', 'User/Preferences.md', path.relative(BRAIN, memFile(bot))];
 
 function inbox(bot, lines) {
@@ -169,30 +165,28 @@ function inbox(bot, lines) {
 
 async function run(bot, prompt, { maxTurns = 6, signal } = {}) {
   const seenHistory = { n: 0 };
-  const server = createSdkMcpServer({ name: 'mem', version: '1.0.0', alwaysLoad: true, tools: [
-    tool('search', 'Search memory by words. scope "brain" = the notes of the shared Brain; "history" = this bot\'s past conversations and the activity journal (use it when the Brain does not hold the answer). Try other words for the same thing (a name in Hebrew and in English, a synonym) when a search returns nothing useful.',
+  const tools = [
+    def('search', 'Search memory by words. scope "brain" = the notes of the shared Brain; "history" = this bot\'s past conversations and the activity journal (use it when the Brain does not hold the answer). Try other words for the same thing (a name in Hebrew and in English, a synonym) when a search returns nothing useful.',
       { query: z.string(), scope: z.enum(['brain', 'history']).optional() },
       async ({ query: q, scope }) => {
         const hits = search(bot, q, { scope: scope || 'brain', limit: 6 });
         if (scope === 'history') seenHistory.n += hits.length;
         return { content: [{ type: 'text', text: hits.length ? show(hits, 900) : 'Nothing found for these words.' }] };
       }),
-    tool('read', 'Read a whole note of the Brain by its path (as shown in search results, e.g. "People/Dana.md").',
+    def('read', 'Read a whole note of the Brain by its path (as shown in search results, e.g. "People/Dana.md").',
       { note: z.string() },
       async ({ note }) => {
         const f = path.resolve(BRAIN, String(note).replace(/\s›.*$/, '').replace(/(\.md)?$/, '.md'));
         if (!(f === BRAIN || f.startsWith(BRAIN + path.sep)) || !fs.existsSync(f)) return { content: [{ type: 'text', text: 'No such note.' }], isError: true };
         return { content: [{ type: 'text', text: fs.readFileSync(f, 'utf8').slice(0, 6000) }] };
       }),
-  ] });
+  ];
   const abort = new AbortController();
   if (signal) { if (signal.aborted) abort.abort(); else signal.addEventListener('abort', () => abort.abort(), { once: true }); }
-  let out = '', cost = 0;
-  const q = query({ prompt, options: { model: memoryModel(), effort: 'low', cwd: BRAIN, tools: [], mcpServers: { mem: server }, maxTurns, settingSources: [], strictMcpConfig: true, persistSession: false, abortController: abort,
-    systemPrompt: 'You are the memory of a personal AI bot. You never talk to the user and never carry out the request: you only find what the bot should remember for it, and report it in the exact format asked.',
-    permissionMode: 'default', canUseTool: async (name, input) => (name.startsWith('mcp__mem__') ? { behavior: 'allow', updatedInput: input } : { behavior: 'deny', message: 'not available' }) } });
-  for await (const m of q) if (m.type === 'result') { out = m.result || ''; cost = m.total_cost_usd || 0; }
-  return { out, cost, usedHistory: seenHistory.n > 0 };
+  const r = await auxRun('memory', { prompt, effort: 'low', cwd: BRAIN, builtins: [], tools, toolServer: 'mem', maxTurns, strictMcp: true, persist: false, abort,
+    system: 'You are the memory of a personal AI bot. You never talk to the user and never carry out the request: you only find what the bot should remember for it, and report it in the exact format asked.',
+    gate: async (name, input) => (name.startsWith('mcp__mem__') ? { behavior: 'allow', updatedInput: input } : { behavior: 'deny', message: 'not available' }) });
+  return { out: r.text, cost: r.costUsd, usedHistory: seenHistory.n > 0 };
 }
 
 function parse(out) {

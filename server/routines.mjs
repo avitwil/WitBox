@@ -1,6 +1,7 @@
 // Routines & triggers: schedules, new-email hooks, webhooks. Only proactive bots run email/webhook hooks.
-import { state, save, emit, uid, getBot, MODELS, tz } from './store.mjs';
+import { state, save, emit, uid, getBot, tz } from './store.mjs';
 import { sendMessage, isRunning } from './agent.mjs';
+import { auxModel } from './engine/aux.mjs';
 
 const EMAIL_PROMPT = `New-mail hook. Check the user's Gmail inbox with the Gmail connector for unread messages that arrived since your last check.
 1. Search e.g. "in:inbox is:unread newer_than:2d", then call mcp__bot__seen with op "check", list "mail" and the ids you found. Handle only the ids it returns as new; if none are new, reply NOOP at once.
@@ -22,11 +23,6 @@ export function createRoutine({ botId, name, prompt, trigger, enabled = true, mo
   return r;
 }
 export function deleteRoutine(id) { state.routines = state.routines.filter((r) => r.id !== id); save(); emit('routines'); }
-
-const cheapest = () => {
-  const a = (state.settings.autoModels || []).filter((id) => MODELS.some((m) => m.id === id)).sort((x, y) => MODELS.find((m) => m.id === x).tier - MODELS.find((m) => m.id === y).tier);
-  return a[0] || 'claude-haiku-5-5';
-};
 
 // Every run leaves one short record, so the user (and the bot) can see what a routine costs and whether it is
 // getting cheaper: k = report | noop | skip (the coded pre-check found nothing: no model ran) | error.
@@ -73,7 +69,7 @@ export async function runRoutine(r, extra = '') {
       } catch (e) { pre = `\n\n(The coded pre-check could not run: ${String(e.message || e).slice(0, 300)}. Do the check by hand this time.)`; }
     }
     const prompt = (r.trigger.type === 'email' ? EMAIL_PROMPT + (r.prompt ? '\n\nExtra instructions from the user:\n' + r.prompt : '') : r.prompt) + pre + (extra ? '\n\nTrigger payload:\n' + extra : '');
-    const model = r.model || (r.trigger.type === 'email' ? cheapest() : null);
+    const model = auxModel('routine', { routine: r });
     const res = await sendMessage(bot, prompt, { source: 'routine', routineName: r.name, journalText: r.trigger.type === 'email' ? 'New-mail check' : r.prompt, ...(model ? { model, effort: 'low' } : {}) });
     const m = res.message || {};
     r.lastStatus = m.status === 'done' ? 'ok' : (m.status || 'error');

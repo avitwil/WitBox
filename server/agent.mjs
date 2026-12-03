@@ -1,9 +1,12 @@
-// Bot runtime: every bot is a Claude agent (Claude Agent SDK on the local Claude subscription)
-// with its own profile, memory, skills, workspace, desktop and permissions.
+// Bot runtime: every bot is an agent with its own profile, memory, skills, workspace, desktop and permissions.
+// The agent loop itself runs in an engine (server/engine — today Claude Code on the local Claude subscription);
+// this file builds what a turn needs and consumes the engine's neutral events.
 import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
-import { query, tool, createSdkMcpServer } from '@anthropic-ai/claude-agent-sdk';
+import { engineFor, providerOf, resolveLocal } from './engine/index.mjs';
+import { def, txt, errOut } from './engine/tools.mjs';
+import { auxRun, auxModel, autoPool, tierOf, builderModel } from './engine/aux.mjs';
 import os from 'node:os';
 import * as memory from './memory.mjs';
 import { state, save, emit, uid, createBot, botDir, shareDir, realOf, botFile, getBot, addMessage, updateMessage, messages, MODELS, SHARED_DIR, SKILLS_DIR, BRAIN, memFile, journal, DATA, inside, tz } from './store.mjs';
@@ -286,16 +289,13 @@ function canUseToolFor(turn) {
 }
 
 // ---------------------------------------------------------------- bot tools
-const txt = (t) => ({ content: [{ type: 'text', text: String(t) }] });
-const errOut = (t) => ({ content: [{ type: 'text', text: 'Error: ' + String(t) }], isError: true });
-
 function botTools(turn) {
   const bot = turn.bot;
   const safe = (fn) => async (args) => { try { return await fn(args); } catch (e) { return errOut(e.message || e); } };
   const shot = async () => ({ type: 'image', data: (await vm.screenshot(bot.id)).toString('base64'), mimeType: 'image/jpeg' });
 
   return [
-    tool('computer', 'Control your own desktop (Ubuntu, XFCE). Actions: screenshot | click | double_click | right_click | move | drag (x,y → x2,y2) | type (text) | key (keys e.g. "ctrl+c", "Return", "ctrl+l", "alt+F4", "super") | scroll (direction up/down/left/right, amount) | wait (seconds). Every action returns a fresh screenshot.',
+    def('computer', 'Control your own desktop (Ubuntu, XFCE). Actions: screenshot | click | double_click | right_click | move | drag (x,y → x2,y2) | type (text) | key (keys e.g. "ctrl+c", "Return", "ctrl+l", "alt+F4", "super") | scroll (direction up/down/left/right, amount) | wait (seconds). Every action returns a fresh screenshot.',
       { action: z.enum(['screenshot', 'click', 'double_click', 'right_click', 'move', 'drag', 'type', 'key', 'scroll', 'wait']), x: z.number().optional(), y: z.number().optional(), x2: z.number().optional(), y2: z.number().optional(), text: z.string().optional(), keys: z.string().optional(), direction: z.enum(['up', 'down', 'left', 'right']).optional(), amount: z.number().optional(), seconds: z.number().optional() },
       safe(async (a) => {
         setStatus(turn, 'computer');
@@ -306,7 +306,7 @@ function botTools(turn) {
         return { content: vm.desktopInfo(bot.id).shared ? [await shot(), { type: 'text', text: 'The user is sharing control of this desktop with you right now: they see every move live and may click or type too. If something changed that you did not do, the user did it — work with it, do not undo it.' }] : [await shot()] };
       })),
 
-    tool('pc_shell', 'Run a bash script on the shared Ubuntu PC as your own Linux user. Returns stdout/stderr. DISPLAY points at your desktop, so detached GUI apps (setsid app >/dev/null 2>&1 &) open there. Use for files, downloads, scripting, installs.',
+    def('pc_shell', 'Run a bash script on the shared Ubuntu PC as your own Linux user. Returns stdout/stderr. DISPLAY points at your desktop, so detached GUI apps (setsid app >/dev/null 2>&1 &) open there. Use for files, downloads, scripting, installs.',
       { script: z.string(), timeout_seconds: z.number().optional() },
       safe(async ({ script, timeout_seconds }) => {
         if (!(await vm.vmStatus()).ready) return errOut('The shared computer is not ready.');
@@ -317,7 +317,7 @@ function botTools(turn) {
         return txt(`exit=${r.code}\n${(r.stdout || '').slice(-12000)}${r.stderr ? '\nSTDERR:\n' + r.stderr.slice(-4000) : ''}`);
       })),
 
-    tool('pc_copy', 'Copy a file between the shared PC and your workspace. direction "from_pc": pc_path → workspace_path. "to_pc": workspace_path → pc_path. PC paths are absolute Linux paths, e.g. /home/<you>/Documents/file.xlsx or /srv/shared/file.pdf.',
+    def('pc_copy', 'Copy a file between the shared PC and your workspace. direction "from_pc": pc_path → workspace_path. "to_pc": workspace_path → pc_path. PC paths are absolute Linux paths, e.g. /home/<you>/Documents/file.xlsx or /srv/shared/file.pdf.',
       { direction: z.enum(['from_pc', 'to_pc']), pc_path: z.string(), workspace_path: z.string() },
       safe(async ({ direction, pc_path, workspace_path }) => {
         await vm.ensurePcUser(bot);
@@ -328,7 +328,7 @@ function botTools(turn) {
         return r.code === 0 ? txt('copied') : errOut(r.stderr || 'copy failed');
       })),
 
-    tool('show_artifact', 'Show rich content to the user in a panel next to the chat. type: html (self-contained page/app/dashboard/chart) | sheet (CSV text → spreadsheet grid) | markdown (document) | svg | mermaid. Pass id to update an existing artifact.',
+    def('show_artifact', 'Show rich content to the user in a panel next to the chat. type: html (self-contained page/app/dashboard/chart) | sheet (CSV text → spreadsheet grid) | markdown (document) | svg | mermaid. Pass id to update an existing artifact.',
       { title: z.string(), type: z.enum(['html', 'sheet', 'markdown', 'svg', 'mermaid']), content: z.string(), id: z.string().optional() },
       safe(async ({ title, type, content, id }) => {
         const aid = (id && /^[\w-]+$/.test(id)) ? id : uid(10);
@@ -339,7 +339,7 @@ function botTools(turn) {
         return txt(`Artifact shown to the user (id ${aid}).`);
       })),
 
-    tool('dashboard_widget', 'Create or update a widget on the user\'s dashboard (the full-screen home screen of the app). Without id: creates a widget (ui or html required). With id: changes only the fields you pass — pass just "data" to refresh the numbers without resending the layout. ui (preferred): the widget written in the interface language described under "Answering with interface" (the same elements, without the ``` fence and without an outer card title — the dashboard card already shows the title); values come from data with $path, "{path}" inside a string, and `each $list` with children that use $.field / "{.field}". It is far cheaper than html, always looks native, and its buttons work on the phone\'s home screen. html (only when ui cannot draw it — a custom visual, a game, a widget that fetches a public API by itself): a self-contained fragment or page (HTML/CSS/JS, CDN scripts allowed) that runs in a sandboxed iframe inside a card; the card already shows the title. size: small (1x1 tile, about 300x190 px) | wide (2x1) | tall (1x2) | large (2x2) | full (whole row, 2 rows high). data: any JSON, available to the widget script as window.DATA. refresh_minutes (min 5, 0 = off) with refresh_prompt makes you re-fetch the data on a schedule.',
+    def('dashboard_widget', 'Create or update a widget on the user\'s dashboard (the full-screen home screen of the app). Without id: creates a widget (ui or html required). With id: changes only the fields you pass — pass just "data" to refresh the numbers without resending the layout. ui (preferred): the widget written in the interface language described under "Answering with interface" (the same elements, without the ``` fence and without an outer card title — the dashboard card already shows the title); values come from data with $path, "{path}" inside a string, and `each $list` with children that use $.field / "{.field}". It is far cheaper than html, always looks native, and its buttons work on the phone\'s home screen. html (only when ui cannot draw it — a custom visual, a game, a widget that fetches a public API by itself): a self-contained fragment or page (HTML/CSS/JS, CDN scripts allowed) that runs in a sandboxed iframe inside a card; the card already shows the title. size: small (1x1 tile, about 300x190 px) | wide (2x1) | tall (1x2) | large (2x2) | full (whole row, 2 rows high). data: any JSON, available to the widget script as window.DATA. refresh_minutes (min 5, 0 = off) with refresh_prompt makes you re-fetch the data on a schedule.',
       { id: z.string().optional(), title: z.string().optional(), ui: z.string().optional(), html: z.string().optional(), size: z.enum(dash.SIZES).optional(), data: z.any().optional(), refresh_minutes: z.number().optional(), refresh_prompt: z.string().optional() },
       safe(async (a) => {
         const w = await dash.upsertWidget(bot, a);
@@ -347,11 +347,11 @@ function botTools(turn) {
         return txt(`Widget "${w.title}" is on the dashboard (id ${w.id}, size ${w.size}${w.refresh ? `, refreshed every ${w.refresh.minutes} min` : ''}).`);
       })),
 
-    tool('dashboard_suggest', 'Put a suggestion card on the user\'s dashboard: something you noticed and what you could do about it. title: what happened, in one short line. text: the detail in one or two sentences. actions: up to 3 next steps, each {label: short button text, prompt: the full instruction you will receive as a chat message if the user taps it}. Pass id to replace an existing suggestion.',
+    def('dashboard_suggest', 'Put a suggestion card on the user\'s dashboard: something you noticed and what you could do about it. title: what happened, in one short line. text: the detail in one or two sentences. actions: up to 3 next steps, each {label: short button text, prompt: the full instruction you will receive as a chat message if the user taps it}. Pass id to replace an existing suggestion.',
       { title: z.string(), text: z.string().optional(), actions: z.array(z.object({ label: z.string(), prompt: z.string() })).optional(), priority: z.enum(['normal', 'high']).optional(), id: z.string().optional() },
       safe(async (a) => { const s = dash.suggest(bot, a); return txt(`Suggestion is on the dashboard (id ${s.id}).`); })),
 
-    tool('dashboard', 'Inspect or clean up the dashboard. op: list (all widgets and suggestions with their ids) | get_widget (the html and data of one widget, to edit it) | remove_widget | remove_suggestion.',
+    def('dashboard', 'Inspect or clean up the dashboard. op: list (all widgets and suggestions with their ids) | get_widget (the html and data of one widget, to edit it) | remove_widget | remove_suggestion.',
       { op: z.enum(['list', 'get_widget', 'remove_widget', 'remove_suggestion']), id: z.string().optional() },
       safe(async ({ op, id }) => {
         if (op === 'list') return txt(JSON.stringify(dash.describe(), null, 1));
@@ -361,7 +361,7 @@ function botTools(turn) {
         return ok ? txt('removed') : errOut('not found');
       })),
 
-    tool('send_file', 'Send a file from your workspace to the user as a downloadable attachment in the chat.',
+    def('send_file', 'Send a file from your workspace to the user as a downloadable attachment in the chat.',
       { path: z.string(), caption: z.string().optional() },
       safe(async ({ path: p, caption }) => {
         botFile(bot.id, p); // refuses paths that lead outside the workspace
@@ -371,7 +371,7 @@ function botTools(turn) {
         return txt('File sent.');
       })),
 
-    tool('notify', 'Push a notification to the user\'s phone and desktop apps. Use only for things worth interrupting the user.',
+    def('notify', 'Push a notification to the user\'s phone and desktop apps. Use only for things worth interrupting the user.',
       { title: z.string(), body: z.string(), priority: z.enum(['normal', 'high']).optional() },
       safe(async ({ title, body, priority }) => {
         notify({ botId: bot.id, botName: bot.name, title, body, priority: priority || 'normal' });
@@ -380,14 +380,14 @@ function botTools(turn) {
         return txt('Notification sent.');
       })),
 
-    tool('recall', 'Ask your memory. It searches by meaning in the shared Brain and, when the Brain does not hold the answer, in your past conversations and the activity journal, and returns the relevant facts with their sources. Use it for an earlier decision, what was said or done before, or what is known about a person, project or account — before asking the user again or researching from scratch. Ask a full question in natural language.',
+    def('recall', 'Ask your memory. It searches by meaning in the shared Brain and, when the Brain does not hold the answer, in your past conversations and the activity journal, and returns the relevant facts with their sources. Use it for an earlier decision, what was said or done before, or what is known about a person, project or account — before asking the user again or researching from scratch. Ask a full question in natural language.',
       { question: z.string() },
       safe(async ({ question }) => {
         const r = await memory.recall(bot, question, { question: true, signal: turn.abort?.signal });
         if (r?.cost) turn.extraCost = (turn.extraCost || 0) + r.cost;
         return txt(r ? r.text + (r.saved ? `\n(${r.saved} of these were found only in old conversations and are now in the Brain's inbox.)` : '') : 'Your memory holds nothing about this — neither the Brain nor your past conversations.');
       })),
-    tool('remember', 'Save one durable fact to the Brain. scope "user" = a preference or fact about the user that every bot should know (User/Preferences.md), "bot" = something only you need (your Memory.md). Save conclusions that change how you act next time — the user\'s reaction to a report, a preference, a correction, who or what matters, how something works. Never save that a check ran or found nothing, lists of handled items (use seen), or anything that is only a record of events. One short line; if a line about the same thing exists, Edit that line in the file instead.',
+    def('remember', 'Save one durable fact to the Brain. scope "user" = a preference or fact about the user that every bot should know (User/Preferences.md), "bot" = something only you need (your Memory.md). Save conclusions that change how you act next time — the user\'s reaction to a report, a preference, a correction, who or what matters, how something works. Never save that a check ran or found nothing, lists of handled items (use seen), or anything that is only a record of events. One short line; if a line about the same thing exists, Edit that line in the file instead.',
       { text: z.string(), scope: z.enum(['user', 'bot', 'shared']).optional() },
       safe(async ({ text, scope }) => {
         const line = text.replace(/\s+/g, ' ').trim();
@@ -402,7 +402,7 @@ function botTools(turn) {
         return txt('Saved.');
       })),
 
-    tool('save_skill', 'Save or update a skill in the shared Brain; every bot can use it. content = the Markdown body: when to use it, inputs that vary, exact steps (or, for a coded skill, the arguments it takes and what it prints), pitfalls, how to verify, when to stop and ask. To attach code (a CODED skill): code_dir = the project folder that holds it (e.g. "projects/price-search"; source files only, at most 60 files / 1.5 MB), run = the command that runs it from inside that folder (e.g. "python3 search.py" — arguments are appended), setup = optional one-time install command (e.g. "python3 -m venv ~/.venvs/price-search && ~/.venvs/price-search/bin/pip install -q requests"). The code is copied to the server; later runs use that copy, so save again after you change the project. Never put passwords, tokens or cookies in a skill or its code.',
+    def('save_skill', 'Save or update a skill in the shared Brain; every bot can use it. content = the Markdown body: when to use it, inputs that vary, exact steps (or, for a coded skill, the arguments it takes and what it prints), pitfalls, how to verify, when to stop and ask. To attach code (a CODED skill): code_dir = the project folder that holds it (e.g. "projects/price-search"; source files only, at most 60 files / 1.5 MB), run = the command that runs it from inside that folder (e.g. "python3 search.py" — arguments are appended), setup = optional one-time install command (e.g. "python3 -m venv ~/.venvs/price-search && ~/.venvs/price-search/bin/pip install -q requests"). The code is copied to the server; later runs use that copy, so save again after you change the project. Never put passwords, tokens or cookies in a skill or its code.',
       { name: z.string(), description: z.string(), content: z.string(), code_dir: z.string().optional(), run: z.string().optional(), setup: z.string().optional() },
       safe(async (a) => {
         const r = skillLib.saveSkill(bot, a);
@@ -411,7 +411,7 @@ function botTools(turn) {
         return txt(`Skill "${r.slug}" saved at ${r.file}.${r.coded ? ` It is a coded skill${r.files ? ' (' + r.files.length + ' files)' : ''}: run it with mcp__bot__skill_run name "${r.slug}" and verify the output now.` : ''}`);
       })),
 
-    tool('skill_run', 'Run a coded skill on your own computer and get only its output. args are passed to the program as command-line arguments (see the skill file for what it takes); input is sent on stdin. The program keeps its own state between runs in $WITBOX_STATE_DIR. A non-zero exit means it failed: do the job by hand this once and repair the code.',
+    def('skill_run', 'Run a coded skill on your own computer and get only its output. args are passed to the program as command-line arguments (see the skill file for what it takes); input is sent on stdin. The program keeps its own state between runs in $WITBOX_STATE_DIR. A non-zero exit means it failed: do the job by hand this once and repair the code.',
       { name: z.string(), args: z.array(z.string()).optional(), input: z.string().optional(), timeout_seconds: z.number().optional() },
       safe(async ({ name, args, input, timeout_seconds }) => {
         setStatus(turn, 'working');
@@ -421,7 +421,7 @@ function botTools(turn) {
         return txt(out.trim() ? out : '(the skill printed nothing — for a "what is new" skill that means nothing new)');
       })),
 
-    ...(turn.building ? [] : [tool('build', 'Turn a job you do repeatedly into a coded skill, so that next time it is one cheap call. A stronger model, thinking deeply, takes over as you: it finds the most direct source of the data (an API or the JSON a page loads, before scraping HTML), writes a small program on your computer, tests it on real input, saves it as a coded skill and verifies it. Give goal (what the program must return, for which inputs) and details (the sites or sources, what you did by hand so far, what a good result looks like, anything that went wrong). Also use it to repair a coded skill that broke (say which one and how it fails). Returns how to call the new skill. Takes a few minutes; worth it for anything you will do more than twice.',
+    ...(turn.building ? [] : [def('build', 'Turn a job you do repeatedly into a coded skill, so that next time it is one cheap call. A stronger model, thinking deeply, takes over as you: it finds the most direct source of the data (an API or the JSON a page loads, before scraping HTML), writes a small program on your computer, tests it on real input, saves it as a coded skill and verifies it. Give goal (what the program must return, for which inputs) and details (the sites or sources, what you did by hand so far, what a good result looks like, anything that went wrong). Also use it to repair a coded skill that broke (say which one and how it fails). Returns how to call the new skill. Takes a few minutes; worth it for anything you will do more than twice.',
       { goal: z.string(), details: z.string().optional() },
       safe(async ({ goal, details }) => {
         if ((turn.builds || 0) >= 2) return errOut('two builds in one turn is the limit; finish the task with what you have');
@@ -433,7 +433,7 @@ function botTools(turn) {
         return txt(String(out || '(the builder returned nothing)').slice(0, 6000));
       }))]),
 
-    tool('seen', 'Your list of items already handled or reported, so nothing is reported twice and no such list ever sits in memory or in a file. A key is anything that identifies the item for good: a message or thread id, a link, or "<source>|<title>|<date>". op: check (which of these keys are new) | mark (record them as handled) | check_mark (return the new ones and record them, in one call — the usual choice). list = a name that separates kinds of items (e.g. "mail", "whatsapp", "jobs"). Entries are forgotten after 60 days.',
+    def('seen', 'Your list of items already handled or reported, so nothing is reported twice and no such list ever sits in memory or in a file. A key is anything that identifies the item for good: a message or thread id, a link, or "<source>|<title>|<date>". op: check (which of these keys are new) | mark (record them as handled) | check_mark (return the new ones and record them, in one call — the usual choice). list = a name that separates kinds of items (e.g. "mail", "whatsapp", "jobs"). Entries are forgotten after 60 days.',
       { op: z.enum(['check', 'mark', 'check_mark']), keys: z.array(z.string()).max(400), list: z.string().optional() },
       safe(async ({ op, keys, list }) => {
         const f = path.join(botDir(bot.id), 'seen.json'), name = 'l:' + String(list || 'default').replace(/[^\p{L}\p{N}_-]/gu, '_').slice(0, 40), now = Date.now();
@@ -453,7 +453,7 @@ function botTools(turn) {
         return txt(op === 'mark' ? `marked ${ks.length}` : JSON.stringify({ new: fresh, already_handled: ks.length - fresh.length }));
       })),
 
-    tool('routine', 'Manage your routines (recurring/automatic work). op: list | create | update | delete | enable | disable. For create give name, prompt (what to do each run) and trigger: "interval" (every N minutes), "daily" (time "HH:MM" in the user\'s time zone, optional days 0=Sun..6=Sat), or "email" (check for new mail every N minutes). update changes name / prompt / minutes / time / days of an existing routine (give id). check_skill (create or update) attaches a coded pre-check: on schedule that skill runs alone on your computer with check_args, and you are woken ONLY when it prints something (its output is handed to you); when it prints nothing the run costs nothing. Use it for every routine that mostly asks "anything new?". check_skill "" removes the pre-check. list also shows what each routine cost lately.',
+    def('routine', 'Manage your routines (recurring/automatic work). op: list | create | update | delete | enable | disable. For create give name, prompt (what to do each run) and trigger: "interval" (every N minutes), "daily" (time "HH:MM" in the user\'s time zone, optional days 0=Sun..6=Sat), or "email" (check for new mail every N minutes). update changes name / prompt / minutes / time / days of an existing routine (give id). check_skill (create or update) attaches a coded pre-check: on schedule that skill runs alone on your computer with check_args, and you are woken ONLY when it prints something (its output is handed to you); when it prints nothing the run costs nothing. Use it for every routine that mostly asks "anything new?". check_skill "" removes the pre-check. list also shows what each routine cost lately.',
       { op: z.enum(['list', 'create', 'update', 'delete', 'enable', 'disable']), id: z.string().optional(), name: z.string().optional(), prompt: z.string().optional(), trigger: z.enum(['interval', 'daily', 'email', 'webhook']).optional(), minutes: z.number().optional(), time: z.string().optional(), days: z.array(z.number()).optional(), check_skill: z.string().optional(), check_args: z.array(z.string()).optional() },
       safe(async (a) => {
         const R = await import('./routines.mjs');
@@ -487,7 +487,7 @@ function botTools(turn) {
         return txt('ok');
       })),
 
-    tool('message_bot', 'Send a message to another bot on the team and get its reply (consult or delegate).',
+    def('message_bot', 'Send a message to another bot on the team and get its reply (consult or delegate).',
       { bot_name: z.string(), message: z.string() },
       safe(async ({ bot_name, message }) => {
         if ((turn.ctx.depth || 0) >= 2) return errOut('delegation depth limit reached');
@@ -497,7 +497,7 @@ function botTools(turn) {
         return txt(res.text || '(no reply)');
       })),
 
-    tool('request_takeover', 'Hand your desktop to the user for a step only they can do (login, 2FA, CAPTCHA, payment). Blocks until the user hands control back.',
+    def('request_takeover', 'Hand your desktop to the user for a step only they can do (login, 2FA, CAPTCHA, payment). Blocks until the user hands control back.',
       { reason: z.string() },
       safe(async ({ reason }) => {
         await vm.ensureDesktop(bot);
@@ -513,7 +513,7 @@ function botTools(turn) {
         return { content: [{ type: 'text', text: 'The user handed the desktop back.' }, await shot()] };
       })),
 
-    tool('ask_approval', 'Ask the user to approve before you act. Use it (1) when the approval rules require it or an action is risky or irreversible, and (2) ONCE before a batch of write/delete actions through a connector: pass `connector` (e.g. "Gmail") and `items` — one short plain-language line per planned action, the way a person would say it (for mail: what you will do, the subject and the sender; never ids or technical terms). When approved, those actions run without further prompts in this turn.',
+    def('ask_approval', 'Ask the user to approve before you act. Use it (1) when the approval rules require it or an action is risky or irreversible, and (2) ONCE before a batch of write/delete actions through a connector: pass `connector` (e.g. "Gmail") and `items` — one short plain-language line per planned action, the way a person would say it (for mail: what you will do, the subject and the sender; never ids or technical terms). When approved, those actions run without further prompts in this turn.',
       { title: z.string(), detail: z.string().optional(), connector: z.string().optional(), items: z.array(z.string()).optional() },
       safe(async ({ title, detail, connector, items }) => {
         const norm = (x) => String(x).toLowerCase().replace(/[^a-z0-9]+/g, '');
@@ -531,10 +531,10 @@ function botTools(turn) {
         return (await askUser(turn, { title, detail: detail || '', items })) !== 'deny' ? txt('approved') : errOut('The user did not approve this.');
       })),
 
-    tool('vault_list', "List the user's vault: saved logins (site, username — never the password) and contact details.", {},
+    def('vault_list', "List the user's vault: saved logins (site, username — never the password) and contact details.", {},
       safe(async () => txt(JSON.stringify(vault.forBot(bot.id), null, 1)))),
 
-    tool('vault_fill', 'Type a saved login field into the currently focused field on your desktop. field: "username" or "password". The password is typed directly; you never see it. Click the target field first.',
+    def('vault_fill', 'Type a saved login field into the currently focused field on your desktop. field: "username" or "password". The password is typed directly; you never see it. Click the target field first.',
       { id: z.string(), field: z.enum(['username', 'password']) },
       safe(async ({ id, field }) => {
         const it = vault.get(id); if (!it || it.kind !== 'login' || !vault.allowed(it, bot.id)) return errOut('no such login in the vault');
@@ -546,7 +546,7 @@ function botTools(turn) {
         return txt(field + ' typed into the focused field');
       })),
 
-    tool('secure_input', 'Ask the user for a secret (password, API key, 2FA code). It is typed directly into the currently focused field on your desktop; you never see the value. Click the target field first.',
+    def('secure_input', 'Ask the user for a secret (password, API key, 2FA code). It is typed directly into the currently focused field on your desktop; you never see the value. Click the target field first.',
       { label: z.string() },
       safe(async ({ label }) => {
         await vm.ensureDesktop(bot);
@@ -563,10 +563,10 @@ function botTools(turn) {
         return txt('The secret was typed into the focused field. No screenshot is attached, so that a visible code or key is not shown to you; carry on with the next step (for example press Enter or click the button).');
       })),
 
-    tool('list_devices', 'List the user\'s devices that run the WitBox app (id, name, platform, online).', {},
+    def('list_devices', 'List the user\'s devices that run the WitBox app (id, name, platform, online).', {},
       safe(async () => txt(JSON.stringify(listDevices().map((d) => ({ id: d.id, name: d.name, platform: d.platform, online: d.online })), null, 1)))),
 
-    tool('device_control', 'Use one of the user\'s own devices through the WitBox app (the device itself approves or denies). Screen control, action.type: screenshot | click {x,y,button,double} | move | drag {x1,y1,x2,y2} | scroll {x,y,dx,dy} | type {text} | key {keys}; Android also: read_screen (what is on screen as text with tap coordinates — prefer it over screenshot), click_text {text,index}, tap, swipe {x1,y1,x2,y2,ms}, global {name: back|home|recents|notifications}, open_app {package}. Coordinates are pixels of the last screenshot / read_screen. Android direct tools (no screen needed, each one must be switched on by the user on the device): capabilities (which tools are on) | sms_list {limit,box: inbox|sent|all,from,query,since_hours,unread} | sms_send {to,text} | call_log {limit,kind: all|missed|incoming|outgoing,since_hours} | call {number} | contacts {query,limit} | notifications {limit,app,query,since_hours} (incoming messages of any app, e.g. WhatsApp) | notification_reply {key,text} (key = reply_key from notifications) | calendar {days,back_days,limit} | location.',
+    def('device_control', 'Use one of the user\'s own devices through the WitBox app (the device itself approves or denies). Screen control, action.type: screenshot | click {x,y,button,double} | move | drag {x1,y1,x2,y2} | scroll {x,y,dx,dy} | type {text} | key {keys}; Android also: read_screen (what is on screen as text with tap coordinates — prefer it over screenshot), click_text {text,index}, tap, swipe {x1,y1,x2,y2,ms}, global {name: back|home|recents|notifications}, open_app {package}. Coordinates are pixels of the last screenshot / read_screen. Android direct tools (no screen needed, each one must be switched on by the user on the device): capabilities (which tools are on) | sms_list {limit,box: inbox|sent|all,from,query,since_hours,unread} | sms_send {to,text} | call_log {limit,kind: all|missed|incoming|outgoing,since_hours} | call {number} | contacts {query,limit} | notifications {limit,app,query,since_hours} (incoming messages of any app, e.g. WhatsApp) | notification_reply {key,text} (key = reply_key from notifications) | calendar {days,back_days,limit} | location.',
       { device: z.string().describe('device id or name'), action: z.object({ type: z.string() }).passthrough() },
       safe(async ({ device, action }) => {
         const d = listDevices().find((x) => x.id === device) || listDevices().find((x) => (x.name || '').toLowerCase().includes(device.toLowerCase()));
@@ -610,7 +610,7 @@ function botTools(turn) {
         return txt(JSON.stringify(r));
       })),
     // the main bot manages the team: it creates bots and edits their profiles on the user's request
-    ...(state.settings.mainBotId === bot.id ? [tool('team', 'Manage the bot team (only the main bot has this). op: list (every bot with its id and profile) | create (a new bot; give name and as much of the profile as you can) | update (change the profile of an existing bot: give bot_name and ONLY the fields the user asked to change; leave every other field out). Profile fields: name (short, 1-2 words), title (job title, 2-5 words), description (one sentence), instructions (the bot\'s role, how it should work, limits, tone; 4-12 lines), tasks (standing responsibilities, lines starting with "- "), interests (3-8 short topics), emoji (one emoji), proactive (true = it may start work on its own). Write the profile in the user\'s language. Every new bot gets its own computer (Linux user and desktop on the shared PC), its own workspace and memory, and the default permissions (it asks before using devices, the vault and before writing through connectors); permissions and connectors are changed by the user in the app. Recurring work is not part of the profile: after creating the bot, ask it with message_bot to create its own routine. Creating runs at once; updating another bot asks the user first.',
+    ...(state.settings.mainBotId === bot.id ? [def('team', 'Manage the bot team (only the main bot has this). op: list (every bot with its id and profile) | create (a new bot; give name and as much of the profile as you can) | update (change the profile of an existing bot: give bot_name and ONLY the fields the user asked to change; leave every other field out). Profile fields: name (short, 1-2 words), title (job title, 2-5 words), description (one sentence), instructions (the bot\'s role, how it should work, limits, tone; 4-12 lines), tasks (standing responsibilities, lines starting with "- "), interests (3-8 short topics), emoji (one emoji), proactive (true = it may start work on its own). Write the profile in the user\'s language. Every new bot gets its own computer (Linux user and desktop on the shared PC), its own workspace and memory, and the default permissions (it asks before using devices, the vault and before writing through connectors); permissions and connectors are changed by the user in the app. Recurring work is not part of the profile: after creating the bot, ask it with message_bot to create its own routine. Creating runs at once; updating another bot asks the user first.',
       { op: z.enum(['list', 'create', 'update']), bot_name: z.string().optional().describe('update: the current name of the bot to change'), name: z.string().optional(), title: z.string().optional(), description: z.string().optional(), instructions: z.string().optional(), tasks: z.string().optional(), interests: z.array(z.string()).optional(), emoji: z.string().optional(), proactive: z.boolean().optional() },
       safe(async ({ op, bot_name, ...f }) => {
         const en = state.settings.language === 'en';
@@ -646,7 +646,7 @@ function botTools(turn) {
         return txt(`Updated "${target.name}": ${Object.keys(clean).join(', ')}.`);
       }))] : []),
     // tools of the add-on packages that are switched on (Settings → Add-ons)
-    ...addons.tools(turn, { tool, z, txt, errOut, safe, uid, botDir: botDir(bot.id), botFile: (rel) => botFile(bot.id, rel), pushBlock: (b) => pushBlock(turn, b), setStatus: (st) => setStatus(turn, st), askUser: (ask) => askUser(turn, ask) }),
+    ...addons.tools(turn, { tool: def, z, txt, errOut, safe, uid, botDir: botDir(bot.id), botFile: (rel) => botFile(bot.id, rel), pushBlock: (b) => pushBlock(turn, b), setStatus: (st) => setStatus(turn, st), askUser: (ask) => askUser(turn, ask) }),
   ];
 }
 
@@ -671,27 +671,13 @@ function deviceActionText(a = {}) {
 }
 
 // ---------------------------------------------------------------- model routing
-const tierOf = (id) => MODELS.find((m) => m.id === id)?.tier ?? 0;
-export function resolveLocal(modelId) {
-  if (!modelId?.startsWith('local:')) return null;
-  return state.settings.localModels.find((l) => 'local:' + l.id === modelId) || null;
-}
-function providerEnv(modelId) {
-  const ad = addons.provider(modelId); // a model that an add-on provides: { model, env, provider, engineName, dropTools }
-  if (ad) return ad;
-  const lm = resolveLocal(modelId);
-  if (!lm) return { model: modelId, env: {}, provider: 'claude' };
-  return { model: lm.model, provider: 'local:' + lm.id, env: { ANTHROPIC_BASE_URL: lm.baseUrl.replace(/\/+$/, ''), ANTHROPIC_AUTH_TOKEN: lm.apiKey || 'local', ANTHROPIC_API_KEY: '', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_TELEMETRY: '1' } };
-}
+export { resolveLocal, builderModel };
 
-async function quickClassify(text, model) {
-  const { model: m, env } = providerEnv(model);
-  let out = '';
-  const q = query({
+async function quickClassify(text) {
+  const { text: out } = await auxRun('classify', {
     prompt: `Classify this request for an AI agent.\n<request>\n${text.slice(0, 3000)}\n</request>\nReturn ONLY JSON: {"complexity":1-4,"effort":"low"|"medium"|"high"}\ncomplexity: 1 = chit-chat, simple question, lookup, triage/classification; 2 = routine multi-step task, using tools/apps, summaries, drafting; 3 = hard reasoning, long multi-app workflows, coding, analysis, planning; 4 = exceptionally hard, long-horizon, research-grade.\neffort = how much thinking is needed.`,
-    options: { model: m, env: { ...process.env, ...env }, systemPrompt: 'You are a strict JSON classifier.', maxTurns: 1, tools: [], settingSources: [], strictMcpConfig: true, mcpServers: {}, persistSession: false, cwd: DATA, effort: 'low' },
+    env: {}, system: 'You are a strict JSON classifier.', maxTurns: 1, builtins: [], tools: [], strictMcp: true, persist: false, cwd: DATA, effort: 'low',
   });
-  for await (const msg of q) if (msg.type === 'result') out = msg.result || '';
   const j = JSON.parse((out.match(/\{[\s\S]*\}/) || ['{}'])[0]);
   return { complexity: Math.max(1, Math.min(4, Number(j.complexity) || 2)), effort: ['low', 'medium', 'high'].includes(j.effort) ? j.effort : 'medium' };
 }
@@ -701,15 +687,13 @@ export async function chooseModel(bot, text, ctx = {}) {
   const needAutoModel = bot.modelMode === 'auto', needAutoEffort = bot.effortMode === 'auto';
   if (ctx.voice && !needAutoModel) return { model, effort: 'low', why: 'voice' };
   if (!needAutoModel && !needAutoEffort) return { model, effort, why };
-  const allowed = (state.settings.autoModels || []).filter((id) => MODELS.some((m) => m.id === id) || resolveLocal(id));
-  const claudeAllowed = allowed.filter((id) => !id.startsWith('local:')).sort((a, b) => tierOf(a) - tierOf(b));
-  const pool = claudeAllowed.length ? claudeAllowed : allowed;
+  const pool = autoPool();
   if (!pool.length) return { model: bot.model, effort: needAutoEffort ? 'medium' : effort, why: 'no auto models configured' };
   if (ctx.voice) return { model: needAutoModel ? pool[0] : model, effort: 'low', why: 'voice · fastest' }; // speed matters most in a spoken conversation
   let cls = { complexity: 2, effort: 'medium' };
   const t = text.trim();
   if (t.length < 25 && !/[?？]/.test(t) && ctx.source !== 'routine') cls = { complexity: 1, effort: 'low' };
-  else { try { cls = await quickClassify(t, pool[0]); } catch (e) { console.error('classify failed', e.message); } }
+  else { try { cls = await quickClassify(t); } catch (e) { console.error('classify failed', e.message); } }
   if (needAutoModel) {
     model = pool.find((id) => tierOf(id) >= cls.complexity) || pool[pool.length - 1];
     why = `auto · complexity ${cls.complexity}`;
@@ -719,15 +703,7 @@ export async function chooseModel(bot, text, ctx = {}) {
 }
 
 // ---------------------------------------------------------------- builder: the strong model that writes tools, skills and memory
-// Building is a one-time investment that makes every later run cheaper, so it gets the best model and deep thinking.
-export function builderModel() {
-  const want = state.settings.builderModel || 'claude-opus-5-5';
-  if (MODELS.some((m) => m.id === want)) return want;
-  if (want.startsWith('addon:')) { try { if (addons.provider(want)) return want; } catch {} }
-  if (want.startsWith('local:') && (state.settings.localModels || []).some((l) => 'local:' + l.id === want)) return want;
-  return [...MODELS].sort((a, b) => b.tier - a.tier).find((m) => m.tier <= 3)?.id || MODELS[MODELS.length - 1].id;
-}
-
+// (which model that is: builderModel in engine/aux.mjs)
 const buildPrompt = (bot, goal, details) => `BUILDER MODE. You are ${bot.name}, now working at full depth to make a recurring job cheap from now on. Nobody is waiting on this message; take the time to get it right.
 
 Goal: ${goal}
@@ -747,46 +723,38 @@ Reply with a short hand-over: the skill name, the exact arguments to call it wit
 
 // A nested run inside the current turn, as the same bot with the same tools and permissions, on another model.
 async function subRun(turn, prompt, { model, effort = 'high' }) {
-  const bot = turn.bot, prov = providerEnv(model);
+  const bot = turn.bot, prov = providerOf(model);
   // its own stop switch: a live voice turn is stopped without aborting the turn's controller
   const sub = new AbortController(); const onAbort = () => sub.abort(); turn.abort.signal.addEventListener('abort', onAbort);
   const run = running.get(bot.id); if (run) run.sub = sub;
   let opts; turn.building = true;
   try { opts = buildOpts(bot, turn, { ...turn.ctx, source: 'build', voice: false, dashboard: false }, prov, effort, sub, true); } finally { turn.building = false; }
   let ready; const gate = new Promise((r) => (ready = r));
-  const q = query({ prompt: (async function* () { await gate; yield { type: 'user', message: { role: 'user', content: prompt }, parent_tool_use_id: null, session_id: '' }; })(), options: { ...opts, maxTurns: 150 } });
+  const q = engineFor(prov).run({ ...opts, maxTurns: 150, promptStream: (async function* () { await gate; yield prompt; })() });
   waitConnectors(q, turn, prov, sub, false).then(ready);
   const show = () => { if (!turn.hidden) updateMessage(bot.id, turn.msg); };
   let out = '', res = null;
   try {
-  for await (const m of q) {
-    if (m.type === 'result') res = m;
-    else if (m.type === 'assistant' && !m.parent_tool_use_id) {
-      for (const c of m.message.content || []) {
-        if (c.type === 'text' && c.text.trim()) out = c.text;
-        else if (c.type === 'tool_use') { const inp = { ...c.input }; for (const k of ['content', 'script']) if (typeof inp[k] === 'string' && inp[k].length > 400) inp[k] = inp[k].slice(0, 400) + '…'; turn.msg.blocks.push({ type: 'tool', id: c.id, name: c.name, input: inp, status: 'running', build: true }); }
-      }
-      show();
-    } else if (m.type === 'user' && !m.parent_tool_use_id && Array.isArray(m.message?.content)) {
-      for (const c of m.message.content) {
-        if (c.type !== 'tool_result') continue;
-        const b = turn.msg.blocks.find((x) => x.type === 'tool' && x.id === c.tool_use_id); if (!b) continue;
-        b.status = c.is_error ? 'error' : 'done';
-        b.result = (Array.isArray(c.content) ? c.content.filter((x) => x.type === 'text').map((x) => x.text).join('\n') : String(c.content || '')).slice(0, 500);
-      }
+  for await (const e of q) {
+    if (e.type === 'result') res = e;
+    else if (e.type === 'assistant') { if (e.text.trim()) out = e.text; show(); }
+    else if (e.type === 'tool_use') { const inp = { ...e.input }; for (const k of ['content', 'script']) if (typeof inp[k] === 'string' && inp[k].length > 400) inp[k] = inp[k].slice(0, 400) + '…'; turn.msg.blocks.push({ type: 'tool', id: e.id, name: e.name, input: inp, status: 'running', build: true }); show(); }
+    else if (e.type === 'tool_result') {
+      const b = turn.msg.blocks.find((x) => x.type === 'tool' && x.id === e.id);
+      if (b) { b.status = e.isError ? 'error' : 'done'; b.result = e.text.slice(0, 500); }
       show();
     }
   }
   } finally {
     turn.abort.signal.removeEventListener('abort', onAbort); if (run?.sub === sub) run.sub = null;
     turn.msg.blocks.forEach((b) => { if (b.build && b.status === 'running') b.status = 'stopped'; });
-    if (res) { turn.extraCost = (turn.extraCost || 0) + (res.total_cost_usd || 0); addTok(turn, res.usage); }
+    if (res) { turn.extraCost = (turn.extraCost || 0) + res.costUsd; addTok(turn, res.usage); }
   }
   if (sub.signal.aborted) throw new Error('stopped');
   if (!res || res.subtype !== 'success') throw new Error('the builder did not finish' + (res?.subtype ? ' (' + res.subtype + ')' : ''));
-  return (typeof res.result === 'string' && res.result) || out;
+  return res.text || out;
 }
-const addTok = (turn, u) => { if (!u) return; const t = (turn.tok ||= { in: 0, out: 0 }); t.in += (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0); t.out += u.output_tokens || 0; };
+const addTok = (turn, u) => { if (!u) return; const t = (turn.tok ||= { in: 0, out: 0 }); t.in += u.in + u.cacheRead + u.cacheWrite; t.out += u.out; };
 
 // ---------------------------------------------------------------- turn engine
 function setStatus(turn, status) {
@@ -809,40 +777,40 @@ export function stopBot(botId) {
   // a warm voice session is only interrupted (the process stays up for the next sentence); everything else is aborted
   try { r.sub?.abort(); } catch {}
   if (warm.get(botId)?.q === r.q) { try { r.q.interrupt(); } catch {} return; }
-  r.abort.abort(); try { r.q?.interrupt?.(); } catch {}
+  r.abort.abort(); Promise.resolve().then(() => r.q?.interrupt?.()).catch(() => {});
 }
 
 const sessionFresh = (bot, provider) => !bot.sessionId || bot.sessionProvider !== provider || (bot.ctxTokens || 0) > 90000 || Date.now() - (bot.lastTurnTs || 0) > 8 * 3600e3;
 
+// What a run of this bot is made of, in the engine's terms (see run in engine/claude.mjs).
 function buildOpts(bot, turn, ctx, prov, effort, abort, isolated) {
-  const server = createSdkMcpServer({ name: 'bot', version: '1.0.0', tools: botTools(turn), alwaysLoad: true });
+  const tools = botTools(turn), claude = engineFor(prov).caps.connectors;
   // Connectors can carry hundreds of tool definitions (one connector alone can be several hundred thousand tokens on
   // EVERY request). So: the bot's own tools are always loaded, connector tools are found on demand through tool search,
   // and a connector that is switched off for this bot is removed from its context altogether.
   const off = new Set(Object.entries(bot.connPerms || {}).filter(([, v]) => v.level === 'none').map(([k]) => k));
   if (bot.connDefault?.level === 'none') for (const c of connCache.v || []) if (!bot.connPerms?.[c.key]) off.add(c.key);
-  const tools = ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'TodoWrite', 'ToolSearch'].filter((t) => !prov.dropTools?.includes(t));
+  const builtins = ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'TodoWrite', 'ToolSearch'].filter((t) => !prov.dropTools?.includes(t));
   return {
-    model: prov.model, effort, cwd: botDir(bot.id), additionalDirectories: [SHARED_DIR, shareDir(bot.id)],
-    env: { ...process.env, ...prov.env, MCP_TOOL_TIMEOUT: '1800000', ENABLE_TOOL_SEARCH: prov.provider === 'claude' ? 'true' : 'false' },
-    disallowedTools: [...off].map((k) => 'mcp__' + k),
-    systemPrompt: { type: 'custom', prompt: systemPrompt(bot, { ...ctx, engineName: prov.engineName }), snapshot: false },
-    tools, mcpServers: { bot: server }, settingSources: [], permissionMode: 'default', canUseTool: canUseToolFor(turn),
-    includePartialMessages: true, abortController: abort, maxTurns: 200, persistSession: !isolated,
-    ...(prov.provider !== 'claude' ? { strictMcpConfig: true } : {}),
+    model: prov.model, effort, cwd: botDir(bot.id), addDirs: [SHARED_DIR, shareDir(bot.id)],
+    env: prov.env, toolTimeoutMs: 1800000, toolSearch: claude,
+    disallowed: [...off].map((k) => 'mcp__' + k),
+    system: systemPrompt(bot, { ...ctx, engineName: prov.engineName }), freshSystem: true,
+    builtins, tools, toolServer: 'bot', gate: canUseToolFor(turn),
+    partial: true, abort, maxTurns: 200, persist: !isolated, strictMcp: !claude,
     // what the memory finds after the bot has already started working reaches it with the result of its next step
-    ...(turn.lateMemory ? { hooks: { PostToolUse: [{ hooks: [async () => { const t = turn.lateMemory(); return t ? { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: t } } : {}; }] }] } } : {}),
+    afterTool: turn.lateMemory ? () => turn.lateMemory() : undefined,
   };
 }
 
 // Claude connectors (Gmail, Drive…) attach asynchronously — wait for them so their tools exist on the first step.
 async function waitConnectors(q, target, prov, abort, voice) {
-  if (prov.provider !== 'claude') return;
+  if (!engineFor(prov).caps.connectors) return;
   const t0 = Date.now();
   while (Date.now() - t0 < 15000 && !abort.signal.aborted) {
     try {
-      const st = await q.mcpServerStatus();
-      target.readOnly = new Set(st.flatMap((sv) => (sv.tools || []).filter((t) => t.annotations?.readOnly).map((t) => `mcp__${sv.name.replace(/[^a-zA-Z0-9_-]/g, '_')}__${t.name}`)));
+      const st = await q.connectors();
+      target.readOnly = new Set(st.flatMap((sv) => sv.tools.filter((t) => t.readOnly).map((t) => `mcp__${sv.name.replace(/[^a-zA-Z0-9_-]/g, '_')}__${t.name}`)));
       target.connectors = st.filter((sv) => sv.name !== 'bot').map((sv) => ({ name: sv.name, status: sv.status }));
       const cloud = st.filter((sv) => sv.name !== 'bot');
       if (!st.some((sv) => sv.status === 'pending') && (cloud.length || Date.now() - t0 > 5000)) break;
@@ -852,7 +820,7 @@ async function waitConnectors(q, target, prov, abort, voice) {
   }
 }
 
-// ---- warm voice sessions: one live Claude process per bot while a spoken conversation is open ----
+// ---- warm voice sessions: one live engine session per bot while a spoken conversation is open ----
 const warm = new Map();
 export function closeWarm(botId) {
   const w = warm.get(botId); if (!w) return;
@@ -860,7 +828,7 @@ export function closeWarm(botId) {
   setTimeout(() => { try { w.abort.abort(); } catch {} }, 5000);
 }
 export async function openWarm(bot) {
-  const choice = await chooseModel(bot, '', { voice: true }); const prov = providerEnv(choice.model);
+  const choice = await chooseModel(bot, '', { voice: true }); const prov = providerOf(choice.model);
   let w = warm.get(bot.id);
   if (w && !w.dead && !w.abort.signal.aborted && w.prov.model === prov.model) { clearTimeout(w.timer); w.timer = setTimeout(() => closeWarm(bot.id), 150000); return w; }
   closeWarm(bot.id);
@@ -868,11 +836,9 @@ export async function openWarm(bot) {
   const holder = { turn: { bot, ctx, msg: { blocks: [] } } };
   const T = new Proxy({}, { get: (_, k) => holder.turn[k], set: (_, k, v) => { holder.turn[k] = v; return true; } });
   const abort = new AbortController();
-  const queue = []; let wake = null, ended = false;
-  const gen = (async function* () { for (;;) { while (!queue.length && !ended) await new Promise((r) => (wake = r)); if (!queue.length) return; yield { type: 'user', message: { role: 'user', content: queue.shift() }, parent_tool_use_id: null, session_id: '' }; } })();
   const fresh = sessionFresh(bot, prov.provider);
-  const q = query({ prompt: gen, options: { ...buildOpts(bot, T, ctx, prov, 'low', abort, false), ...(fresh ? {} : { resume: bot.sessionId }) } });
-  w = { q, iter: q[Symbol.asyncIterator](), holder, abort, choice, prov, fresh, used: false, dead: false, push: (p) => { queue.push(p); wake?.(); }, end: () => { ended = true; wake?.(); } };
+  const q = engineFor(prov).run({ ...buildOpts(bot, T, ctx, prov, 'low', abort, false), ...(fresh ? {} : { resume: bot.sessionId }), promptStream: true });
+  w = { q, iter: q[Symbol.asyncIterator](), holder, abort, choice, prov, fresh, used: false, dead: false, push: q.push, end: q.end };
   w.ready = waitConnectors(q, w, prov, abort, true).catch(() => {});
   w.timer = setTimeout(() => closeWarm(bot.id), 150000);
   warm.set(bot.id, w);
@@ -929,7 +895,7 @@ async function runTurn(bot, text, ctx) {
     if (ctx.voice) { try { warmS = await openWarm(bot); } catch (e) { console.error('voice session failed, using a normal turn', e.message); } }
     else { if (warm.has(bot.id)) { closeWarm(bot.id); await new Promise((r) => setTimeout(r, 400)); } }
     const choice = warmS ? warmS.choice : ctx.model ? { model: ctx.model, effort: ctx.effort || 'low', why: 'routine' } : await chooseModel(bot, text, ctx);
-    const prov = providerEnv(choice.model);
+    const prov = providerOf(choice.model);
     msg.meta.model = choice.model; msg.meta.effort = choice.effort; msg.meta.why = choice.why;
     const isolated = source === 'routine';
     // Keep sessions lean (quota): continue the same Claude session only while it is recent and small; otherwise
@@ -943,59 +909,51 @@ async function runTurn(bot, text, ctx) {
     }
     if (!isolated) bot.lastTurnTs = Date.now();
     const baseOpts = buildOpts(bot, turn, ctx, prov, choice.effort, abort, isolated);
-    const onMsg = (m) => {
-        if (m.type === 'system' && m.subtype === 'init') { if (!isolated) { bot.sessionId = m.session_id; bot.sessionProvider = prov.provider; save(); setTimeout(() => linkSession(bot), 4000); } }
-        else if (m.type === 'stream_event' && !m.parent_tool_use_id) {
-          const e = m.event;
-          if (e.type === 'content_block_start' && e.content_block?.type === 'text') { streamBlock = { type: 'text', text: '' }; msg.blocks.push(streamBlock); }
-          else if (e.type === 'content_block_delta' && e.delta?.type === 'text_delta' && streamBlock) { streamBlock.text += e.delta.text; setStatus(turn, 'writing'); soon(); }
-          else if (e.type === 'content_block_start' && e.content_block?.type === 'thinking') setStatus(turn, 'thinking');
-        } else if (m.type === 'assistant' && !m.parent_tool_use_id) {
-          { const u = m.message.usage; if (u && !isolated) bot.ctxTokens = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0); }
-          for (const c of m.message.content || []) {
-            if (c.type === 'text') {
-              if (streamBlock) { streamBlock.text = c.text; streamBlock = null; } else if (c.text.trim()) msg.blocks.push({ type: 'text', text: c.text });
-              finalText = c.text;
-            } else if (c.type === 'tool_use') {
-              const inp = { ...c.input }; if (typeof inp.content === 'string' && inp.content.length > 600) inp.content = inp.content.slice(0, 600) + '…';
-              const blk = { type: 'tool', id: c.id, name: c.name, input: inp, status: 'running' };
-              if (c.name.startsWith('mcp__') && !c.name.startsWith('mcp__bot__')) { const d = describe(bot.id, c.name, c.input || {}); blk.label = d.label; if (d.item) blk.item = d.item; }
-              msg.blocks.push(blk);
-              setStatus(turn, c.name.includes('computer') ? 'computer' : 'working');
-            }
-          }
-          soon();
-        } else if (m.type === 'user' && !m.parent_tool_use_id && Array.isArray(m.message?.content)) {
-          for (const c of m.message.content) {
-            if (c.type !== 'tool_result') continue;
-            const b = msg.blocks.find((x) => x.type === 'tool' && x.id === c.tool_use_id);
-            if (!b) continue;
-            b.status = c.is_error ? 'error' : 'done';
-            const t = Array.isArray(c.content) ? c.content.filter((x) => x.type === 'text').map((x) => x.text).join('\n') : String(c.content || '');
-            if (!c.is_error && b.name.startsWith('mcp__') && !b.name.startsWith('mcp__bot__')) learn(bot.id, b.name, t);
-            b.result = t.slice(0, 700);
-            if (Array.isArray(c.content) && c.content.some((x) => x.type === 'image')) b.hasImage = true;
-          }
-          soon();
+    const onEvent = (e) => {
+      if (e.type === 'init') { if (!isolated) { bot.sessionId = e.sessionId; bot.sessionProvider = prov.provider; save(); setTimeout(() => linkSession(bot), 4000); } }
+      else if (e.type === 'text_start') { streamBlock = { type: 'text', text: '' }; msg.blocks.push(streamBlock); }
+      else if (e.type === 'text_delta') { if (streamBlock) { streamBlock.text += e.text; setStatus(turn, 'writing'); soon(); } }
+      else if (e.type === 'thinking') setStatus(turn, 'thinking');
+      else if (e.type === 'usage') { if (!isolated) bot.ctxTokens = e.usage.in + e.usage.cacheRead + e.usage.cacheWrite; }
+      else if (e.type === 'assistant') {
+        if (streamBlock) { streamBlock.text = e.text; streamBlock = null; } else if (e.text.trim()) msg.blocks.push({ type: 'text', text: e.text });
+        finalText = e.text;
+        soon();
+      } else if (e.type === 'tool_use') {
+        const inp = { ...e.input }; if (typeof inp.content === 'string' && inp.content.length > 600) inp.content = inp.content.slice(0, 600) + '…';
+        const blk = { type: 'tool', id: e.id, name: e.name, input: inp, status: 'running' };
+        if (e.name.startsWith('mcp__') && !e.name.startsWith('mcp__bot__')) { const d = describe(bot.id, e.name, e.input || {}); blk.label = d.label; if (d.item) blk.item = d.item; }
+        msg.blocks.push(blk);
+        setStatus(turn, e.name.includes('computer') ? 'computer' : 'working');
+        soon();
+      } else if (e.type === 'tool_result') {
+        const b = msg.blocks.find((x) => x.type === 'tool' && x.id === e.id);
+        if (b) {
+          b.status = e.isError ? 'error' : 'done';
+          if (!e.isError && b.name.startsWith('mcp__') && !b.name.startsWith('mcp__bot__')) learn(bot.id, b.name, e.text);
+          b.result = e.text.slice(0, 700);
+          if (e.hasImage) b.hasImage = true;
         }
+        soon();
+      }
     };
     const exec = async (opts) => {
       let ready; const gate = new Promise((r) => (ready = r));
-      const q = query({ prompt: (async function* () { await gate; yield { type: 'user', message: { role: 'user', content: await withMemory(prompt, 8000) }, parent_tool_use_id: null, session_id: '' }; })(), options: opts });
+      const q = engineFor(prov).run({ ...opts, promptStream: (async function* () { await gate; yield await withMemory(prompt, 8000); })() });
       running.get(bot.id).q = q;
       waitConnectors(q, turn, prov, abort, false).then(ready);
       let result = null;
-      for await (const m of q) { if (m.type === 'result') result = m; else onMsg(m); }
+      for await (const e of q) { if (e.type === 'result') result = e; else onEvent(e); }
       return result;
     };
     let result;
     if (warmS) {
-      // live voice conversation: one warm Claude process stays up between turns, so replies start in about a second
+      // live voice conversation: one warm session stays up between turns, so replies start in about a second
       clearTimeout(warmS.timer); warmS.holder.turn = turn; warmS.used = true;
       running.get(bot.id).q = warmS.q; running.get(bot.id).abort = warmS.abort;
       await warmS.ready; turn.readOnly = warmS.readOnly; turn.connectors = warmS.connectors;
       warmS.push(await withMemory(prompt, 2500));
-      for (;;) { const { value: m, done } = await warmS.iter.next(); if (done) { warmS.dead = true; break; } if (m.type === 'result') { result = m; break; } onMsg(m); }
+      for (;;) { const { value: e, done } = await warmS.iter.next(); if (done) { warmS.dead = true; break; } if (e.type === 'result') { result = e; break; } onEvent(e); }
       if (warmS.dead || warmS.abort.signal.aborted) closeWarm(bot.id); else warmS.timer = setTimeout(() => closeWarm(bot.id), 150000);
       if (!result && !warmS.abort.signal.aborted) throw new Error('voice session ended unexpectedly');
     } else {
@@ -1007,10 +965,10 @@ async function runTurn(bot, text, ctx) {
     if (result && running.get(bot.id)?.interrupted) { msg.status = 'stopped'; result = null; }
     if (result) {
       addTok(turn, result.usage);
-      msg.meta.cost = (result.total_cost_usd || 0) + (turn.extraCost || 0); msg.meta.ms = result.duration_ms; msg.meta.turns = result.num_turns; if (turn.tok) msg.meta.tok = turn.tok;
-      if (result.subtype !== 'success') { msg.status = 'error'; msg.error = result.subtype === 'error_max_turns' ? 'הגעתי למגבלת הצעדים' : (result.errors || []).join('; ') || result.subtype; }
-      else if (result.is_error) { msg.status = 'error'; msg.error = String(result.result || 'error').slice(0, 500); }
-      if (!finalText && typeof result.result === 'string') finalText = result.result;
+      msg.meta.cost = result.costUsd + (turn.extraCost || 0); msg.meta.ms = result.ms; msg.meta.turns = result.turns; if (turn.tok) msg.meta.tok = turn.tok;
+      if (result.subtype !== 'success') { msg.status = 'error'; msg.error = result.subtype === 'error_max_turns' ? 'הגעתי למגבלת הצעדים' : result.errors.join('; ') || result.subtype; }
+      else if (result.isError) { msg.status = 'error'; msg.error = String(result.text || 'error').slice(0, 500); }
+      if (!finalText) finalText = result.text;
     }
     if (msg.status !== 'error' && msg.status !== 'stopped') msg.status = 'done';
   } catch (e) {
@@ -1039,13 +997,8 @@ async function runTurn(bot, text, ctx) {
 }
 
 // One-off helper used by "create bot from description" and teach-a-task drafting.
-export async function oneShot(prompt, { model = 'claude-sonnet-5-5', cwd = DATA, tools = [], effort = 'low' } = {}) {
-  const allowed = state.settings.autoModels.filter((id) => !id.startsWith('local:'));
-  if (allowed.length && !allowed.includes(model)) model = allowed.sort((a, b) => tierOf(a) - tierOf(b)).find((id) => tierOf(id) >= 2) || allowed[allowed.length - 1];
-  let out = '';
-  const q = query({ prompt, options: { model, cwd, tools, maxTurns: tools.length ? 40 : 1, settingSources: [], strictMcpConfig: true, mcpServers: {}, persistSession: false, effort, systemPrompt: 'You are a precise assistant inside the WitBox server. Follow the output format exactly.', permissionMode: 'default', canUseTool: async (name, input) => (['Read', 'Glob'].includes(name) ? { behavior: 'allow', updatedInput: input } : { behavior: 'deny', message: 'not allowed' }) } });
-  for await (const m of q) if (m.type === 'result') out = m.result || '';
-  return out;
+export async function oneShot(prompt, { model, cwd = DATA, tools = [], effort = 'low' } = {}) {
+  return (await auxRun('draft', { model: auxModel('draft', { model }), prompt, cwd, builtins: tools, maxTurns: tools.length ? 40 : 1, strictMcp: true, tools: [], persist: false, effort, system: 'You are a precise assistant inside the WitBox server. Follow the output format exactly.', gate: async (name, input) => (['Read', 'Glob'].includes(name) ? { behavior: 'allow', updatedInput: input } : { behavior: 'deny', message: 'not allowed' }) })).text;
 }
 
 // Status of the user's Claude connectors as seen by the bots (cached).
@@ -1053,16 +1006,17 @@ let connCache = { t: 0, v: null };
 export async function connectorStatus(force = false) {
   if (!force && connCache.v && Date.now() - connCache.t < 5 * 60000) return connCache.v;
   const ac = new AbortController(); let release; const hold = new Promise((r) => (release = r));
-  const q = query({ prompt: (async function* () { await hold; })(), options: { model: 'claude-haiku-5-5', cwd: DATA, settingSources: [], persistSession: false, tools: [], systemPrompt: 'x', abortController: ac, env: { ...process.env, ENABLE_TOOL_SEARCH: 'false' } } });
+  // a session that is never given a message: it is only asked which connectors it sees
+  const q = engineFor('claude').run({ model: auxModel('probe'), promptStream: (async function* () { await hold; })(), cwd: DATA, persist: false, builtins: [], system: 'x', abort: ac, toolSearch: false });
   let st = [];
   try {
     const t0 = Date.now();
-    while (Date.now() - t0 < 20000) { st = await q.mcpServerStatus(); if (st.length && !st.some((s) => s.status === 'pending')) break; await new Promise((r) => setTimeout(r, 500)); }
+    while (Date.now() - t0 < 20000) { st = await q.connectors(); if (st.length && !st.some((s) => s.status === 'pending')) break; await new Promise((r) => setTimeout(r, 500)); }
   } catch (e) { console.error('connectorStatus', e.message); }
   release(); try { ac.abort(); } catch {}
   (async () => { try { for await (const _ of q) {} } catch {} })();
-  const v = st.filter((s) => s.name !== 'bot').map((s) => ({ key: s.name.replace(/[^a-zA-Z0-9_-]/g, '_'), name: s.name.replace(/^claude\.ai /, ''), status: s.status, tools: (s.tools || []).length, error: s.error }));
+  const v = st.filter((s) => s.name !== 'bot').map((s) => ({ key: s.name.replace(/[^a-zA-Z0-9_-]/g, '_'), name: s.name.replace(/^claude\.ai /, ''), status: s.status, tools: s.tools.length, error: s.error }));
   connCache = { t: Date.now(), v };
   return v;
 }
-export const _test = { connectorGate, askUser, canUseToolFor };
+export const _test = { connectorGate, askUser, canUseToolFor, buildOpts };

@@ -1,6 +1,13 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.14.2', date='2026-12-04', he_title='הכנה לספקי מודלים נוספים', en_title='Groundwork for more model providers',
+         he=['שינוי פנימי בלבד: מנוע הבוט הופרד מאחורי ממשק אחיד, כהכנה לחיבור ספקי מודלים נוספים בגרסאות הבאות. ההתנהגות של הבוטים לא השתנתה.',
+             'תוקנה הודעת שגיאה מיותרת ביומן השרת בכל עצירה של בוט.',
+             'מספיק לעדכן את השרת.'],
+         en=['Internal change only: the bot engine now sits behind one interface, in preparation for more model providers in the coming versions. The bots behave exactly as before.',
+             'Fixed a needless error line in the server log each time a bot was stopped.',
+             'Updating the server is enough.']),
     dict(v='1.14.1', date='2026-12-04', he_title='כספת לכל בוט והתראה לפני שההתחברות ל-Claude פגה', en_title='A vault per bot, and a warning before the Claude sign-in ends',
          he=['<b>כספת לכל בוט:</b> לכל פריט התחברות בכספת אפשר לבחור אילו בוטים מורשים להשתמש בו. בוט שלא מורשה לא רואה את הפריט ולא יכול להקליד אותו. פריטים קיימים נשארים פתוחים לכל הבוטים עד שתשנו.',
              '<b>סודות לא עוברים בלוח ההעתקה:</b> סיסמאות וקודים מוקלדים ישר לשדה במחשב של הבוט.',
