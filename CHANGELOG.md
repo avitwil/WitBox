@@ -2,6 +2,14 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.14.2](https://github.com/avitwil/WitBox/releases/tag/v1.14.2) — 4 December 2026
+
+**Groundwork for more model providers**
+
+- Internal change only: the bot engine now sits behind one interface, in preparation for more model providers in the coming versions. The bots behave exactly as before.
+- Fixed a needless error line in the server log each time a bot was stopped.
+- Updating the server is enough.
+
 ## [1.14.1](https://github.com/avitwil/WitBox/releases/tag/v1.14.1) — 4 December 2026
 
 **A vault per bot, and a warning before the Claude sign-in ends**
