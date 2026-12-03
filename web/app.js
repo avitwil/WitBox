@@ -47,6 +47,7 @@ function onEvent(e) {
       if (e.message.role === 'assistant' && e.message.status === 'done') window.dispatchEvent(new CustomEvent('cb-reply', { detail: { botId: e.botId, message: e.message } }));
       break;
     }
+    case 'claude': S.claude = e.claude; if (route.name === 'settings') renderMain(); break;
     case 'update': S.update = e.update; window.dispatchEvent(new CustomEvent('cb-update')); break;
     case 'status': { const b = botById(e.botId); if (b) { const was = b.status; b.status = e.status; if (was && !e.status) { b._doneAt = Date.now(); setTimeout(() => { renderSidebar(); if (route.name === 'bot' && route.id === b.id) renderChatHead(); }, 2700); } renderSidebarSoon(); if (route.name === 'dashboard') Dash.update(); if (route.name === 'bot' && route.id === e.botId) { renderStatus(); if (was !== e.status) renderChatHead(); } } break; }
     case 'cleared': msgs.set(e.botId, []); if (route.name === 'bot' && route.id === e.botId) renderChat(); break;

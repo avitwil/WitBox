@@ -1,6 +1,19 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.14.1', date='2026-12-04', he_title='כספת לכל בוט והתראה לפני שההתחברות ל-Claude פגה', en_title='A vault per bot, and a warning before the Claude sign-in ends',
+         he=['<b>כספת לכל בוט:</b> לכל פריט התחברות בכספת אפשר לבחור אילו בוטים מורשים להשתמש בו. בוט שלא מורשה לא רואה את הפריט ולא יכול להקליד אותו. פריטים קיימים נשארים פתוחים לכל הבוטים עד שתשנו.',
+             '<b>סודות לא עוברים בלוח ההעתקה:</b> סיסמאות וקודים מוקלדים ישר לשדה במחשב של הבוט.',
+             '<b>קוד אימות לא מגיע למודל:</b> אחרי הקלדת סוד הבוט כבר לא מקבל צילום מסך של השדה.',
+             '<b>ההתחברות ל-Claude:</b> ב"הגדרות ← מודלים" רואים עד מתי ההתחברות בתוקף, ומקבלים התראה עשרה ימים ויומיים לפני שהיא פגה.',
+             '<b>התחברות לשנה:</b> <code>witbox login --year</code> מחבר את השרת באסימון שתקף שנה במקום התחברות שפגה אחרי כמה שבועות. במצב הזה הקונקטורים של חשבון Claude לא זמינים.',
+             'מספיק לעדכן את השרת.'],
+         en=['<b>A vault per bot:</b> for every login in the vault you can choose which bots may use it. A bot that is not allowed cannot see the item or have it typed. Existing items stay open to all bots until you change them.',
+             '<b>Secrets no longer pass through the clipboard:</b> passwords and codes are typed straight into the field on the bot\'s computer.',
+             '<b>A verification code does not reach the model:</b> after a secret is typed, the bot no longer receives a screenshot of the field.',
+             '<b>The Claude sign-in:</b> "Settings → Models" shows until when the sign-in is valid, and you are notified ten days and two days before it ends.',
+             '<b>A one-year sign-in:</b> <code>witbox login --year</code> signs the server in with a token valid for a year instead of a sign-in that ends after a few weeks. In this mode the connectors of the Claude account are not available.',
+             'Updating the server is enough.']),
     dict(v='1.14.0', date='2026-12-03', wear=True, he_title='עדכון בלחיצה אחת, מכל מכשיר', en_title='Updates in one tap, from any device',
          he=['<b>כפתור כחול "עדכון":</b> WitBox בודק לבד אם יצאה גרסה חדשה ב-GitHub. כשיש, מופיע כפתור כחול בראש רשימת הבוטים, בכל הממשקים. לחיצה אחת מורידה את הגרסה, בודקת אותה, מעדכנת את השרת ומפעילה אותו מחדש.',
              '<b>האפליקציות מחליפות את עצמן:</b> אחרי השרת, האפליקציה במכשיר שבידכם (אנדרואיד, Windows, לינוקס) מתעדכנת מהשרת שלכם בלי הורדה והתקנה מחדש. ב-Windows ובלינוקס היא חוזרת לבד; באנדרואיד היא נסגרת ונפתחת שוב מההתראה.',

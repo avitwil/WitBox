@@ -18,6 +18,7 @@ import * as mobile from './mobile.mjs';
 import * as addons from './addons.mjs';
 import * as desk from './desk.mjs';
 import * as update from './update.mjs';
+import * as claudeauth from './claudeauth.mjs';
 
 await addons.loadAddons();
 
@@ -72,6 +73,7 @@ async function fullState() {
     adminDesktop: vm.desktopInfo('admin'),
     server: { host: os.hostname(), version: VERSION },
     update: update.status(),
+    claude: claudeauth.current(),
   };
 }
 
@@ -392,6 +394,7 @@ async function api(req, res, url) {
     learn.importMemory(b.text).then((line) => devices.notify({ botId: '', botName: 'WitBox', title: 'ייבוא הזיכרון הסתיים', body: line, priority: 'normal' })).catch((e) => devices.notify({ botId: '', botName: 'WitBox', title: 'ייבוא הזיכרון נכשל', body: String(e.message), priority: 'normal' }));
     return json(res, 200, { started: true });
   }
+  if (p === '/claude' && M === 'GET') return json(res, 200, await claudeauth.status({ fresh: true }));
   if (p === '/update' && M === 'GET') return json(res, 200, update.status());
   if (p === '/update' && M === 'POST') { const b = await readJson(req); return json(res, 200, b.action === 'install' ? await update.install() : await update.check()); }
   if (p === '/downloads' && M === 'GET') {
@@ -525,7 +528,7 @@ const prevMask = process.umask(0o177);
 bus.on('event', (e) => { if (e.type === 'share-missing') devices.notify({ botId: '', botName: 'WitBox', title: state.settings.language === 'en' ? 'Restart the shared computer' : 'צריך להפעיל מחדש את המחשב המשותף', body: state.settings.language === 'en' ? 'The folders shared between each bot and its computer start working after one restart: Settings → Computer → Restart.' : 'התיקיות המשותפות בין כל בוט למחשב שלו יתחילו לעבוד אחרי הפעלה מחדש אחת: הגדרות ← מחשב ← הפעלה מחדש.', priority: 'normal', url: '/#/settings/computer' }); });
 server.listen(SOCK, () => { process.umask(prevMask); fs.chmodSync(SOCK, 0o600); console.log('WitBox server on unix:' + SOCK); });
 if (process.env.PORT) http.createServer((q, s) => server.emit('request', q, s)).on('upgrade', (q, s, h) => server.emit('upgrade', q, s, h)).listen(Number(process.env.PORT), '127.0.0.1', () => console.log('dev TCP port ' + process.env.PORT));
-mobile.start(); desk.start(); update.start(); // the chat sidebar inside the bots' desktops talks to this (loopback only, per-bot token)
+mobile.start(); desk.start(); update.start(); claudeauth.start(); // the chat sidebar inside the bots' desktops talks to this (loopback only, per-bot token)
 if (!process.env.WITBOX_NO_SCHEDULER) { routines.startScheduler(); learn.startDaily(); } // WITBOX_NO_SCHEDULER=1: demo / development instance, never runs routines on its own
 // First run: nobody is allowed in yet — let in the tailnet user who owns this machine (and nobody else).
 if (!state.settings.allowedLogins?.length) vm.run('tailscale', ['status', '--json'], { timeout: 8000 }).then((r) => { try { const j = JSON.parse(r.stdout); const login = j.User?.[j.Self?.UserID]?.LoginName; if (login) { state.settings.allowedLogins = [login]; save(); console.log('access granted to the tailnet owner: ' + login); } else console.log('could not detect the tailnet owner; add it to settings.allowedLogins in data/state.json'); } catch { console.log('tailscale is not running: nobody can connect until it is, then restart witbox'); } });

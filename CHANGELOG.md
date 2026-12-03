@@ -2,6 +2,17 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.14.1](https://github.com/avitwil/WitBox/releases/tag/v1.14.1) — 4 December 2026
+
+**A vault per bot, and a warning before the Claude sign-in ends**
+
+- **A vault per bot:** for every login in the vault you can choose which bots may use it. A bot that is not allowed cannot see the item or have it typed. Existing items stay open to all bots until you change them.
+- **Secrets no longer pass through the clipboard:** passwords and codes are typed straight into the field on the bot's computer.
+- **A verification code does not reach the model:** after a secret is typed, the bot no longer receives a screenshot of the field.
+- **The Claude sign-in:** "Settings → Models" shows until when the sign-in is valid, and you are notified ten days and two days before it ends.
+- **A one-year sign-in:** <code>witbox login --year</code> signs the server in with a token valid for a year instead of a sign-in that ends after a few weeks. In this mode the connectors of the Claude account are not available.
+- Updating the server is enough.
+
 ## [1.14.0](https://github.com/avitwil/WitBox/releases/tag/v1.14.0) — 3 December 2026
 
 **Updates in one tap, from any device**

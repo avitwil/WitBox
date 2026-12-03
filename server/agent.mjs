@@ -532,12 +532,12 @@ function botTools(turn) {
       })),
 
     tool('vault_list', "List the user's vault: saved logins (site, username — never the password) and contact details.", {},
-      safe(async () => txt(JSON.stringify(vault.forBot(), null, 1)))),
+      safe(async () => txt(JSON.stringify(vault.forBot(bot.id), null, 1)))),
 
     tool('vault_fill', 'Type a saved login field into the currently focused field on your desktop. field: "username" or "password". The password is typed directly; you never see it. Click the target field first.',
       { id: z.string(), field: z.enum(['username', 'password']) },
       safe(async ({ id, field }) => {
-        const it = vault.get(id); if (!it || it.kind !== 'login') return errOut('no such login in the vault');
+        const it = vault.get(id); if (!it || it.kind !== 'login' || !vault.allowed(it, bot.id)) return errOut('no such login in the vault');
         if (!(await gate(turn, bot.perms.vault || 'ask', { title: `שימוש בכספת: ${it.site}`, detail: `${field === 'password' ? 'הקלדת הסיסמה' : 'הקלדת שם המשתמש'} של ${it.username || ''} (${it.site})`, toolKey: 'vault:' + id }))) return errOut('The user did not allow using this login.');
         const value = field === 'password' ? vault.reveal(id) : it.username;
         if (!value) return errOut('that field is empty in the vault');
@@ -560,7 +560,7 @@ function botTools(turn) {
         if (value == null) { block.status = 'cancelled'; updateMessage(bot.id, turn.msg); return errOut('The user did not provide the value.'); }
         await vm.typeSecret(bot.id, value);
         block.status = 'done'; updateMessage(bot.id, turn.msg);
-        return { content: [{ type: 'text', text: 'The secret was typed into the focused field.' }, await shot()] };
+        return txt('The secret was typed into the focused field. No screenshot is attached, so that a visible code or key is not shown to you; carry on with the next step (for example press Enter or click the button).');
       })),
 
     tool('list_devices', 'List the user\'s devices that run the WitBox app (id, name, platform, online).', {},

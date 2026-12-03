@@ -374,6 +374,14 @@ export function settingsPage(arg) {
     },
     vault: () => vaultView(content),
     models: () => content.replaceChildren(h('h2', {}, T('מודלים', 'Models')),
+      ...(() => { const c = S.claude || {}; if (c.loggedIn == null) return [];
+        const day = c.expiresAt ? new Date(c.expiresAt).toLocaleDateString(S.lang === 'he' ? 'he-IL' : 'en-GB') : '';
+        const sub = !c.loggedIn ? T('לא מחובר. במחשב השרת מריצים: witbox login', 'Not signed in. On the server machine run: witbox login')
+          : c.mode === 'token' ? T('מחובר באסימון לשנה. הקונקטורים של חשבון Claude לא זמינים במצב הזה.', 'Signed in with a one-year token. The connectors of the Claude account are not available in this mode.')
+          : c.mode === 'apikey' ? T('מחובר במפתח API.', 'Signed in with an API key.')
+          : T(`מחובר כ-${c.email}${c.plan ? ' (' + c.plan + ')' : ''}. ההתחברות בתוקף עד ${day}; מחדשים במחשב השרת עם witbox login. להתחברות לשנה בלי חידוש (ובלי הקונקטורים של Claude): witbox login --year`, `Signed in as ${c.email}${c.plan ? ' (' + c.plan + ')' : ''}. The sign-in is valid until ${day}; renew on the server machine with witbox login. For a one-year sign-in with no renewal (and without the Claude connectors): witbox login --year`);
+        const pill = !c.loggedIn ? h('span', { class: 'pill bad' }, T('מנותק', 'Signed out')) : c.daysLeft != null && c.daysLeft <= 10 ? h('span', { class: 'pill warn' }, T(`עוד ${c.daysLeft} ימים`, `${c.daysLeft} days left`)) : h('span', { class: 'pill ok' }, T('מחובר', 'Signed in'));
+        return group(T('החיבור ל-Claude', 'The Claude sign-in'), row(h('b', {}, 'Claude'), sub, pill)); })(),
       ...group(T('מודלים מותרים במצב אוטומטי', 'Models allowed in auto mode'), h('div', { class: 'srow plain' }, h('div', { class: 'grow' }, h('div', { class: 'tiny', style: { marginBottom: '4px' } }, T('בוט במצב אוטומטי יבחר רק מתוך המודלים שמסומנים כאן — הזול ביותר שמספיק למשימה.', 'Auto-mode bots only pick from the models enabled here — the cheapest that fits the task.')), autoBox))),
       ...group(T('מודל לבנייה וללמידה', 'Model for building and learning'), h('div', { class: 'srow plain' }, h('div', { class: 'grow' }, h('div', { class: 'tiny', style: { marginBottom: '6px' } }, T('המודל הזה, בחשיבה עמוקה, כותב לבוטים את הכלים (קוד), הסקילים והזיכרון. הוא רץ לעיתים רחוקות, וכל ריצה אחריו נעשית זולה ומהירה יותר, ולכן כדאי לבחור מודל חזק.', 'This model, thinking deeply, writes the bots\' tools (code), skills and memory. It runs rarely and makes every later run cheaper and faster, so pick a strong one.')), select(modelOptions(false), S.settings.builderModel || 'claude-opus-5-5', (v) => saveS({ builderModel: v }))))),
       ...group(T('מודלים מקומיים', 'Local models'), h('div', { class: 'srow plain' }, h('div', { class: 'grow' }, h('div', { class: 'tiny', style: { marginBottom: '4px' } }, T('חיבור מודל שרץ מקומית (Ollama, LM Studio, llama.cpp…) עם API תואם Anthropic.', 'Connect a locally running model with an Anthropic-compatible API.')), localBox)))),
@@ -479,7 +487,12 @@ function vaultEdit(x, done) {
     : [...field(T('אתר', 'Site'), inp('site', 'example.com')), ...field(T('שם משתמש / אימייל', 'Username / email'), inp('username')),
        ...field(T('סיסמה', 'Password'), h('div', { class: 'row' }, pw, h('button', { class: 'btn sm', type: 'button', onclick: async () => { if (pw.type === 'password') { if (!pw.value && x.id && x.hasPassword) { pw.value = (await api(`/vault/${x.id}/secret`)).password; d.password = pw.value; } pw.type = 'text'; } else pw.type = 'password'; } }, icon('eye')))), ...field(T('הערה', 'Note'), inp('note'))];
   const close = modal(h('div', { class: 'sheet', style: { width: 'min(480px,100%)' } }, h('header', { class: 'head' }, h('div', { class: 'ttl' }, h('b', {}, d.kind === 'contact' ? T('פרטי קשר', 'Contact details') : T('פרטי התחברות', 'Login'))), ibtn('x', '', () => close())),
-    h('div', { class: 'body' }, ...fields),
+    h('div', { class: 'body' }, ...fields, ...(d.kind === 'contact' ? [] : field(T('בוטים שמורשים להשתמש', 'Bots allowed to use it'), (() => {
+      const all = h('input', { type: 'checkbox', checked: !Array.isArray(d.bots) }); const box = h('div', { class: 'row wrap', style: { gap: '6px', marginTop: '8px' } });
+      const draw = () => box.replaceChildren(...(Array.isArray(d.bots) ? S.bots.map((b) => h('button', { type: 'button', class: 'btn sm' + (d.bots.includes(b.id) ? ' primary' : ''), onclick: () => { d.bots = d.bots.includes(b.id) ? d.bots.filter((y) => y !== b.id) : [...d.bots, b.id]; draw(); } }, b.name)) : []));
+      all.onchange = () => { d.bots = all.checked ? null : []; draw(); }; draw();
+      return h('div', {}, h('label', { class: 'row', style: { gap: '8px' } }, all, h('span', {}, T('כל הבוטים', 'All bots'))), box, h('div', { class: 'tiny', style: { marginTop: '6px' } }, T('בוט שלא מורשה לא רואה את הפריט ולא יכול להקליד אותו.', 'A bot that is not allowed cannot see the item or have it typed.')));
+    })()))),
     h('div', { class: 'foot' }, !isNew ? h('button', { class: 'btn danger', style: { marginInlineEnd: 'auto' }, onclick: async () => { if (await confirmDlg(T('למחוק את הפריט מהכספת?', 'Delete this item from the vault?'), T('מחק', 'Delete'), true)) { await del('/vault/' + x.id); close(); done(); } } }, icon('trash'), T('מחק', 'Delete')) : null,
       h('button', { class: 'btn primary', onclick: async () => { try { if (isNew) await post('/vault', d); else await patch('/vault/' + x.id, d); close(); done(); } catch (e) { toast(e.message); } } }, T('שמור', 'Save')))));
 }

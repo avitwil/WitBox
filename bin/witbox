@@ -17,9 +17,16 @@ case "${1:-status}" in
   restart) sudo systemctl restart witbox ;;
   logs)    shift; journalctl -u witbox "${@:--f}" ;;
   url)     url ;;
-  login)   "$CLAUDE_BIN" auth login && sudo systemctl restart witbox ;;
+  login)
+    if [ "${2:-}" = "--year" ]; then # a one-year token instead of a sign-in that ends after a few weeks (no Claude connectors with it)
+      "$CLAUDE_BIN" setup-token || exit 1
+      printf 'Paste the token shown above (it stays on this machine): '; read -r TOK
+      [ -n "$TOK" ] || { echo "no token given"; exit 1; }
+      ( umask 177; printf 'CLAUDE_CODE_OAUTH_TOKEN=%s\n' "$TOK" > "$DIR/data/claude.env" ); echo "saved to $DIR/data/claude.env"
+    else rm -f "$DIR/data/claude.env"; "$CLAUDE_BIN" auth login || exit 1; fi
+    sudo systemctl restart witbox ;;
   build-vm) shift; if [ -w /dev/kvm ]; then "$DIR/vm/build-vm.sh" "$@"; else sg kvm -c "$DIR/vm/build-vm.sh $*"; fi && sudo systemctl start witbox-vm ;;
   update)  curl -fsSL "https://github.com/${WITBOX_REPO:-avitwil/WitBox}/releases/latest/download/install.sh" -o /tmp/witbox-install.sh && bash /tmp/witbox-install.sh --dir "$DIR" --yes ;;
   uninstall) bash "$DIR/install.sh" --dir "$DIR" --uninstall ;;
-  *) echo "usage: witbox status|start|stop|restart|logs|url|login|build-vm|update|uninstall"; exit 2 ;;
+  *) echo "usage: witbox status|start|stop|restart|logs|url|login [--year]|build-vm|update|uninstall"; exit 2 ;;
 esac

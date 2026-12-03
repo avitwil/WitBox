@@ -325,11 +325,12 @@ export async function desktopAction(botId, a) {
 // Type a secret straight into the desktop (never shown to the model).
 export async function typeSecret(botId, text) {
   const d = desks.get(botId); if (!d) throw new Error('desktop not running');
+  text = String(text);
+  // Plain keystrokes whenever possible: the value never sits in a clipboard that other programs on the desktop can read.
+  if (/^[\x20-\x7e]*$/.test(text) && text.length < 400) return void await xdo(d, ['type', '--delay', '14', '--', text]);
   await run('xclip', ['-selection', 'clipboard', '-display', d.disp], { input: text, timeout: 5000 });
-  await new Promise((r) => setTimeout(r, 400));
-  await xdo(d, ['key', 'ctrl+v']);
-  await new Promise((r) => setTimeout(r, 300));
-  await run('xclip', ['-selection', 'clipboard', '-display', d.disp], { input: '', timeout: 5000 });
+  try { await new Promise((r) => setTimeout(r, 400)); await xdo(d, ['key', 'ctrl+v']); await new Promise((r) => setTimeout(r, 300)); }
+  finally { await run('xclip', ['-selection', 'clipboard', '-display', d.disp], { input: '', timeout: 5000 }); }
 }
 
 // ---- teach a task: record frames while the user demonstrates -----------------
