@@ -4,8 +4,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
-import { engineFor, providerOf, resolveLocal } from './engine/index.mjs';
-import { def, txt, errOut } from './engine/tools.mjs';
+import { engineFor, providerOf, resolveLocal, freshLimit, tryChain } from './engine/index.mjs';
+import { def, txt, errOut, slim, CORE_BUILTINS } from './engine/tools.mjs';
+import { ProviderError, explain } from './engine/errors.mjs';
+import * as providers from './providers/store.mjs';
 import { auxRun, auxModel, autoPool, tierOf, builderModel } from './engine/aux.mjs';
 import os from 'node:os';
 import * as memory from './memory.mjs';
@@ -264,7 +266,7 @@ function canUseToolFor(turn) {
   const under = (r, b) => r === b || r.startsWith(b + path.sep);
   const home = realOf(botDir(bot.id)), share = realOf(shareDir(bot.id)), brain = realOf(BRAIN);
   const readOk = (p) => { if (!p) return true; const r = realOf(path.resolve(botDir(bot.id), String(p))); return under(r, home) || under(r, share) || under(r, brain); };
-  const writeOk = (p) => { if (!p) return false; const r = realOf(path.resolve(botDir(bot.id), String(p))); return under(r, path.join(share, 'projects')) || under(r, path.join(share, 'user-files')) || under(r, brain) || under(r, path.join(home, 'files')) || (path.dirname(r) === home && !['messages.jsonl', 'known.json', 'seen.json'].includes(path.basename(r))); };
+  const writeOk = (p) => { if (!p) return false; const r = realOf(path.resolve(botDir(bot.id), String(p))); return under(r, path.join(share, 'projects')) || under(r, path.join(share, 'user-files')) || under(r, brain) || under(r, path.join(home, 'files')) || (path.dirname(r) === home && !['messages.jsonl', 'known.json', 'seen.json', 'engine-session.jsonl'].includes(path.basename(r))); };
   return async (toolName, input) => {
     const allow = { behavior: 'allow', updatedInput: input };
     const deny = (message) => ({ behavior: 'deny', message });
@@ -386,7 +388,7 @@ function botTools(turn) {
         const r = await memory.recall(bot, question, { question: true, signal: turn.abort?.signal });
         if (r?.cost) turn.extraCost = (turn.extraCost || 0) + r.cost;
         return txt(r ? r.text + (r.saved ? `\n(${r.saved} of these were found only in old conversations and are now in the Brain's inbox.)` : '') : 'Your memory holds nothing about this — neither the Brain nor your past conversations.');
-      })),
+      }), { safe: true }),
     def('remember', 'Save one durable fact to the Brain. scope "user" = a preference or fact about the user that every bot should know (User/Preferences.md), "bot" = something only you need (your Memory.md). Save conclusions that change how you act next time — the user\'s reaction to a report, a preference, a correction, who or what matters, how something works. Never save that a check ran or found nothing, lists of handled items (use seen), or anything that is only a record of events. One short line; if a line about the same thing exists, Edit that line in the file instead.',
       { text: z.string(), scope: z.enum(['user', 'bot', 'shared']).optional() },
       safe(async ({ text, scope }) => {
@@ -780,22 +782,55 @@ export function stopBot(botId) {
   r.abort.abort(); Promise.resolve().then(() => r.q?.interrupt?.()).catch(() => {});
 }
 
-const sessionFresh = (bot, provider) => !bot.sessionId || bot.sessionProvider !== provider || (bot.ctxTokens || 0) > 90000 || Date.now() - (bot.lastTurnTs || 0) > 8 * 3600e3;
+const sessionFresh = (bot, prov) => !bot.sessionId || bot.sessionProvider !== prov.provider || (bot.ctxTokens || 0) > freshLimit(engineFor(prov).caps) || Date.now() - (bot.lastTurnTs || 0) > 8 * 3600e3;
+
+// ---- the prompt on a turn without Claude connectors, and on the generic engine
+// The composition above is written for the Claude engine and stays byte-identical there. The variants below are made
+// from its finished text, section by section ("# " headings), so nothing in it has to change for them.
+const BRAIN_MARK = '\n# What the Brain knows about the user\n';
+function editSections(p, fn) {
+  const k = p.indexOf(BRAIN_MARK), head = k < 0 ? p : p.slice(0, k), tail = k < 0 ? '' : p.slice(k);
+  return head.split(/\n(?=# )/).map((sec) => fn(sec, (sec.match(/^# (.*)/) || [])[1] || '')).filter((x) => x != null).join('\n') + tail;
+}
+// No Claude connectors on this turn: their section goes, the general rules that lived in it stay.
+const noConnectors = (sec, title) => (title !== 'Connectors' ? sec : '# Approvals\n- Some actions need the user\'s approval. The app shows the user a card; you do not ask in text: call mcp__bot__ask_approval when the approval rules require it or an action is risky or irreversible.\n' + sec.split('\n').filter((l) => /^- (Only the card counts|Never show technical internals)/.test(l)).join('\n') + '\n');
+function genericPrompt(p, tier) {
+  p = editSections(p, noConnectors).replace(/\n  · ~\/witbox\/sessions — your Claude Code session logs \(read-only\)\./, '').replace('- Shared folders: three folders exist', '- Shared folders: two folders exist').replace(' — it opens a live panel next to the chat, like Claude artifacts:', ' — it opens a live panel next to the chat:');
+  // The exact time changes the prompt every minute, which would defeat the provider's (or a local server's) prompt
+  // cache on every turn: here the prompt carries the date, and each message carries the time (see runTurn).
+  p = p.replace(/^- Current date\/time: .*$/m, `- Current date: ${new Date().toLocaleDateString('en-GB', { timeZone: tz(), dateStyle: 'full' })} (${tz()}). The exact time comes with each message.`);
+  if (tier === 'full') return p;
+  if (tier === 'chat') return editSections(p, (sec, title) => (title === '' || ['Your profile', 'How you work'].includes(title) ? sec : null)).replace(BRAIN_MARK, '\n# Limits\nThis model runs without tools: you can only talk. If the user asks for something that needs your computer, files or the web, say that your current model cannot do it and that they can choose another model in your settings.\n' + BRAIN_MARK);
+  // limited: the compact profile — what the core tools need, without the long manuals of the specialised ones
+  return editSections(p, (sec, title) => {
+    if (['Vault', 'Local devices', 'OpenAI add-on'].includes(title)) return null;
+    if (title === 'Answering with interface') { const k = sec.indexOf('The chat also renders Markdown'); return k < 0 ? null : sec.slice(k); }
+    if (title === 'The dashboard') return sec.split('\n').filter((l) => l.startsWith('Use mcp__bot__notify')).join('\n') + '\n';
+    if (title === 'Your computer') return sec.split('\n').filter((l) => !l.startsWith('- mcp__bot__pc_copy')).join('\n');
+    if (title.startsWith('The Brain')) { const a = sec.indexOf('\n## Skills and your own tools'), b = sec.indexOf('\nAvailable skills:'); return a < 0 ? sec : sec.slice(0, a) + '\n## Skills\nA skill is a saved way of doing a job. A coded skill → run it with mcp__bot__skill_run and work from its output; a plain skill → Read its file and follow it.' + (b < 0 ? '\n' : sec.slice(b)); }
+    return sec;
+  });
+}
 
 // What a run of this bot is made of, in the engine's terms (see run in engine/claude.mjs).
 function buildOpts(bot, turn, ctx, prov, effort, abort, isolated) {
-  const tools = botTools(turn), claude = engineFor(prov).caps.connectors;
+  const caps = engineFor(prov).caps, claude = caps.connectors, gen = prov.engine === 'generic', tier = gen ? caps.toolTier : 'full';
+  const all = botTools(turn), tools = tier === 'chat' ? [] : tier === 'limited' ? slim(all, { images: caps.images, main: state.settings.mainBotId === bot.id }) : all;
   // Connectors can carry hundreds of tool definitions (one connector alone can be several hundred thousand tokens on
   // EVERY request). So: the bot's own tools are always loaded, connector tools are found on demand through tool search,
   // and a connector that is switched off for this bot is removed from its context altogether.
   const off = new Set(Object.entries(bot.connPerms || {}).filter(([, v]) => v.level === 'none').map(([k]) => k));
   if (bot.connDefault?.level === 'none') for (const c of connCache.v || []) if (!bot.connPerms?.[c.key]) off.add(c.key);
-  const builtins = ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'TodoWrite', 'ToolSearch'].filter((t) => !prov.dropTools?.includes(t));
+  // the generic engine has the same file tools under the same names; web search only where the provider has its own
+  const builtins = gen ? (tier === 'chat' ? [] : tier === 'limited' ? CORE_BUILTINS : ['Read', 'Write', 'Edit', 'Glob', 'Grep', ...(prov.target.quirks.search ? ['WebSearch'] : []), 'WebFetch', 'TodoWrite'])
+    : ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'TodoWrite', 'ToolSearch'].filter((t) => !prov.dropTools?.includes(t));
+  const sys = systemPrompt(bot, { ...ctx, engineName: prov.engineName });
   return {
     model: prov.model, effort, cwd: botDir(bot.id), addDirs: [SHARED_DIR, shareDir(bot.id)],
     env: prov.env, toolTimeoutMs: 1800000, toolSearch: claude,
     disallowed: [...off].map((k) => 'mcp__' + k),
-    system: systemPrompt(bot, { ...ctx, engineName: prov.engineName }), freshSystem: true,
+    system: gen ? genericPrompt(sys, tier) : claude ? sys : editSections(sys, noConnectors), freshSystem: true,
+    ...(gen ? { sessionFile: path.join(botDir(bot.id), 'engine-session.jsonl'), summarize: async (text) => (await auxRun('draft', { prompt: text, system: 'You compress the earlier part of a conversation between a user and an AI agent so the agent can continue it. Write a faithful summary: what the user asked for, decisions and facts established, what was done and its results that still matter, what is still open. Plain text, at most 400 words. No preamble.', maxTurns: 1, builtins: [], tools: [], strictMcp: true, persist: false, cwd: DATA, effort: 'low' })).text } : {}),
     builtins, tools, toolServer: 'bot', gate: canUseToolFor(turn),
     partial: true, abort, maxTurns: 200, persist: !isolated, strictMcp: !claude,
     // what the memory finds after the bot has already started working reaches it with the result of its next step
@@ -836,7 +871,7 @@ export async function openWarm(bot) {
   const holder = { turn: { bot, ctx, msg: { blocks: [] } } };
   const T = new Proxy({}, { get: (_, k) => holder.turn[k], set: (_, k, v) => { holder.turn[k] = v; return true; } });
   const abort = new AbortController();
-  const fresh = sessionFresh(bot, prov.provider);
+  const fresh = sessionFresh(bot, prov);
   const q = engineFor(prov).run({ ...buildOpts(bot, T, ctx, prov, 'low', abort, false), ...(fresh ? {} : { resume: bot.sessionId }), promptStream: true });
   w = { q, iter: q[Symbol.asyncIterator](), holder, abort, choice, prov, fresh, used: false, dead: false, push: q.push, end: q.end };
   w.ready = waitConnectors(q, w, prov, abort, true).catch(() => {});
@@ -862,8 +897,8 @@ async function runTurn(bot, text, ctx) {
   if (!turn.hidden) { messages(bot.id).push(msg); updateMessage(bot.id, msg); }
   emit('status', { botId: bot.id, status: 'thinking' });
 
-  let prompt = text + (ctx.promptExtra || '');
-  if (ctx.attachments?.length) prompt += '\n\n[The user attached files, saved in your workspace: ' + ctx.attachments.map((a) => a.path).join(', ') + ' — use the Read tool to view them (images are viewable). On your computer the same files are in ~/witbox/user-files/.]';
+  let prompt0 = text + (ctx.promptExtra || '');
+  if (ctx.attachments?.length) prompt0 += '\n\n[The user attached files, saved in your workspace: ' + ctx.attachments.map((a) => a.path).join(', ') + ' — use the Read tool to view them (images are viewable). On your computer the same files are in ~/witbox/user-files/.]';
 
   // Live memory: started now, in parallel with everything a turn needs before its first step. Whatever it has found by
   // then goes in with the message; what it finds later reaches the bot while it works (see lateMemory in buildOpts).
@@ -895,77 +930,101 @@ async function runTurn(bot, text, ctx) {
     if (ctx.voice) { try { warmS = await openWarm(bot); } catch (e) { console.error('voice session failed, using a normal turn', e.message); } }
     else { if (warm.has(bot.id)) { closeWarm(bot.id); await new Promise((r) => setTimeout(r, 400)); } }
     const choice = warmS ? warmS.choice : ctx.model ? { model: ctx.model, effort: ctx.effort || 'low', why: 'routine' } : await chooseModel(bot, text, ctx);
-    const prov = providerOf(choice.model);
     msg.meta.model = choice.model; msg.meta.effort = choice.effort; msg.meta.why = choice.why;
     const isolated = source === 'routine';
-    // Keep sessions lean (quota): continue the same Claude session only while it is recent and small; otherwise
-    // start a fresh one with a short recap — long-term continuity comes from the Brain, not from a huge context.
-    const fresh = warmS ? warmS.fresh && !warmS.used : sessionFresh(bot, prov.provider);
-    const resume = !isolated && !fresh ? bot.sessionId : undefined;
-    if (!isolated && fresh) {
-      const prior = messages(bot.id).filter((m) => m.id !== msg.id && m.id !== userMsg?.id).slice(-10).map((m) => { const t = (m.blocks || []).filter((b) => b.type === 'text').map((b) => b.text).join(' ').trim(); return t ? `${m.role === 'user' ? (m.from || 'User') : bot.name}: ${t.slice(0, 500)}` : ''; }).filter(Boolean).join('\n');
-      if (prior) prompt = `[Recap of the latest messages in this chat, for continuity — older context lives in the Brain:\n${prior.slice(-3500)}\n]\n\n` + prompt;
-      bot.ctxTokens = 0;
-    }
-    if (!isolated) bot.lastTurnTs = Date.now();
-    const baseOpts = buildOpts(bot, turn, ctx, prov, choice.effort, abort, isolated);
-    const onEvent = (e) => {
-      if (e.type === 'init') { if (!isolated) { bot.sessionId = e.sessionId; bot.sessionProvider = prov.provider; save(); setTimeout(() => linkSession(bot), 4000); } }
-      else if (e.type === 'text_start') { streamBlock = { type: 'text', text: '' }; msg.blocks.push(streamBlock); }
-      else if (e.type === 'text_delta') { if (streamBlock) { streamBlock.text += e.text; setStatus(turn, 'writing'); soon(); } }
-      else if (e.type === 'thinking') setStatus(turn, 'thinking');
-      else if (e.type === 'usage') { if (!isolated) bot.ctxTokens = e.usage.in + e.usage.cacheRead + e.usage.cacheWrite; }
-      else if (e.type === 'assistant') {
-        if (streamBlock) { streamBlock.text = e.text; streamBlock = null; } else if (e.text.trim()) msg.blocks.push({ type: 'text', text: e.text });
-        finalText = e.text;
-        soon();
-      } else if (e.type === 'tool_use') {
-        const inp = { ...e.input }; if (typeof inp.content === 'string' && inp.content.length > 600) inp.content = inp.content.slice(0, 600) + '…';
-        const blk = { type: 'tool', id: e.id, name: e.name, input: inp, status: 'running' };
-        if (e.name.startsWith('mcp__') && !e.name.startsWith('mcp__bot__')) { const d = describe(bot.id, e.name, e.input || {}); blk.label = d.label; if (d.item) blk.item = d.item; }
-        msg.blocks.push(blk);
-        setStatus(turn, e.name.includes('computer') ? 'computer' : 'working');
-        soon();
-      } else if (e.type === 'tool_result') {
-        const b = msg.blocks.find((x) => x.type === 'tool' && x.id === e.id);
-        if (b) {
-          b.status = e.isError ? 'error' : 'done';
-          if (!e.isError && b.name.startsWith('mcp__') && !b.name.startsWith('mcp__bot__')) learn(bot.id, b.name, e.text);
-          b.result = e.text.slice(0, 700);
-          if (e.hasImage) b.hasImage = true;
-        }
-        soon();
+    let acted = false; // a tool ran: from here on the turn is never started over on another model
+    // One attempt of the turn on one model. Everything that depends on the model is decided here, so a fallback model
+    // (which may be on another engine) starts clean.
+    const attempt = async (modelId, n) => {
+      const prov = warmS ? warmS.prov : providerOf(modelId), caps = engineFor(prov).caps;
+      if (n > 0) { msg.blocks.length = 0; streamBlock = null; finalText = ''; mem.given = false; msg.meta.fallbackFrom = choice.model; msg.meta.model = modelId; setStatus(turn, 'thinking'); }
+      // The connectors of the Claude account exist only on the Claude engine. A routine that was written around one must
+      // say so plainly instead of running without it and reporting nothing.
+      if (source === 'routine' && !caps.connectors) {
+        const need = ctx.needsConnector || connectorNeed(text + ' ' + (ctx.routineName || ''));
+        if (need) { const en = state.settings.language === 'en', why = prov.provider === 'claude' ? (en ? 'this server is signed in to Claude with a token, not with a claude.ai sign-in' : 'השרת מחובר ל-Claude עם אסימון ולא בהתחברות claude.ai') : (en ? `the bot runs on ${prov.engineName || modelId}` : `הבוט רץ על ${prov.engineName || modelId}`); throw new Error(en ? `The routine "${ctx.routineName}" needs the Claude connector ${need}, and Claude connectors work only on a Claude model with a claude.ai sign-in — ${why}. Choose a Claude model for this bot or for this routine.` : `השגרה "${ctx.routineName}" צריכה את הקונקטור ${need} של Claude, וקונקטורים של Claude עובדים רק על מודל של Claude עם התחברות claude.ai — ${why}. בוחרים מודל של Claude לבוט הזה או לשגרה הזו.`); }
       }
-    };
-    const exec = async (opts) => {
-      let ready; const gate = new Promise((r) => (ready = r));
-      const q = engineFor(prov).run({ ...opts, promptStream: (async function* () { await gate; yield await withMemory(prompt, 8000); })() });
-      running.get(bot.id).q = q;
-      waitConnectors(q, turn, prov, abort, false).then(ready);
-      let result = null;
-      for await (const e of q) { if (e.type === 'result') result = e; else onEvent(e); }
+      // Keep sessions lean (quota): continue the same session only while it is recent and small; otherwise
+      // start a fresh one with a short recap — long-term continuity comes from the Brain, not from a huge context.
+      const fresh = warmS ? warmS.fresh && !warmS.used : sessionFresh(bot, prov);
+      const resume = !isolated && !fresh ? bot.sessionId : undefined;
+      let prompt = prompt0;
+      if (!isolated && fresh) {
+        const prior = messages(bot.id).filter((m) => m.id !== msg.id && m.id !== userMsg?.id).slice(-10).map((m) => { const t = (m.blocks || []).filter((b) => b.type === 'text').map((b) => b.text).join(' ').trim(); return t ? `${m.role === 'user' ? (m.from || 'User') : bot.name}: ${t.slice(0, 500)}` : ''; }).filter(Boolean).join('\n');
+        if (prior) prompt = `[Recap of the latest messages in this chat, for continuity — older context lives in the Brain:\n${prior.slice(-3500)}\n]\n\n` + prompt;
+        bot.ctxTokens = 0;
+      }
+      if (prov.engine === 'generic') prompt = `[Time now: ${new Date().toLocaleTimeString('en-GB', { timeZone: tz(), timeStyle: 'short' })}]\n` + prompt;
+      if (!isolated) bot.lastTurnTs = Date.now();
+      const baseOpts = warmS ? null : buildOpts(bot, turn, ctx, prov, choice.effort, abort, isolated);
+      const onEvent = (e) => {
+        if (e.type === 'init') { if (!isolated) { bot.sessionId = e.sessionId; bot.sessionProvider = prov.provider; save(); if (prov.provider === 'claude') setTimeout(() => linkSession(bot), 4000); } }
+        else if (e.type === 'text_start') { streamBlock = { type: 'text', text: '' }; msg.blocks.push(streamBlock); }
+        else if (e.type === 'text_delta') { if (streamBlock) { streamBlock.text += e.text; setStatus(turn, 'writing'); soon(); } }
+        else if (e.type === 'thinking') setStatus(turn, 'thinking');
+        else if (e.type === 'usage') { if (!isolated) bot.ctxTokens = e.usage.in + e.usage.cacheRead + e.usage.cacheWrite; }
+        else if (e.type === 'assistant') {
+          if (streamBlock) { streamBlock.text = e.text; streamBlock = null; } else if (e.text.trim()) msg.blocks.push({ type: 'text', text: e.text });
+          finalText = e.text;
+          soon();
+        } else if (e.type === 'tool_use') {
+          acted = true;
+          const inp = { ...e.input }; if (typeof inp.content === 'string' && inp.content.length > 600) inp.content = inp.content.slice(0, 600) + '…';
+          const blk = { type: 'tool', id: e.id, name: e.name, input: inp, status: 'running' };
+          if (e.name.startsWith('mcp__') && !e.name.startsWith('mcp__bot__')) { const d = describe(bot.id, e.name, e.input || {}); blk.label = d.label; if (d.item) blk.item = d.item; }
+          msg.blocks.push(blk);
+          setStatus(turn, e.name.includes('computer') ? 'computer' : 'working');
+          soon();
+        } else if (e.type === 'tool_result') {
+          const b = msg.blocks.find((x) => x.type === 'tool' && x.id === e.id);
+          if (b) {
+            b.status = e.isError ? 'error' : 'done';
+            if (!e.isError && b.name.startsWith('mcp__') && !b.name.startsWith('mcp__bot__')) learn(bot.id, b.name, e.text);
+            b.result = e.text.slice(0, 700);
+            if (e.hasImage) b.hasImage = true;
+          }
+          soon();
+        }
+      };
+      const exec = async (opts) => {
+        let ready; const gate = new Promise((r) => (ready = r));
+        const q = engineFor(prov).run({ ...opts, promptStream: (async function* () { await gate; yield await withMemory(prompt, 8000); })() });
+        running.get(bot.id).q = q;
+        waitConnectors(q, turn, prov, abort, false).then(ready);
+        let result = null;
+        for await (const e of q) { if (e.type === 'result') result = e; else onEvent(e); }
+        return result;
+      };
+      let result;
+      if (warmS) {
+        // live voice conversation: one warm session stays up between turns, so replies start in about a second
+        clearTimeout(warmS.timer); warmS.holder.turn = turn; warmS.used = true;
+        running.get(bot.id).q = warmS.q; running.get(bot.id).abort = warmS.abort;
+        await warmS.ready; turn.readOnly = warmS.readOnly; turn.connectors = warmS.connectors;
+        warmS.push(await withMemory(prompt, 2500));
+        for (;;) { const { value: e, done } = await warmS.iter.next(); if (done) { warmS.dead = true; break; } if (e.type === 'result') { result = e; break; } onEvent(e); }
+        if (warmS.dead || warmS.abort.signal.aborted) closeWarm(bot.id); else warmS.timer = setTimeout(() => closeWarm(bot.id), 150000);
+        if (!result && !warmS.abort.signal.aborted) throw new Error('voice session ended unexpectedly');
+      } else {
+        try { result = await exec({ ...baseOpts, ...(resume ? { resume } : {}) }); }
+        catch (e) {
+          if (resume && !abort.signal.aborted && msg.blocks.length === 0 && !(e instanceof ProviderError)) { bot.sessionId = null; save(); result = await exec(baseOpts); } else throw e;
+        }
+      }
       return result;
     };
-    let result;
-    if (warmS) {
-      // live voice conversation: one warm session stays up between turns, so replies start in about a second
-      clearTimeout(warmS.timer); warmS.holder.turn = turn; warmS.used = true;
-      running.get(bot.id).q = warmS.q; running.get(bot.id).abort = warmS.abort;
-      await warmS.ready; turn.readOnly = warmS.readOnly; turn.connectors = warmS.connectors;
-      warmS.push(await withMemory(prompt, 2500));
-      for (;;) { const { value: e, done } = await warmS.iter.next(); if (done) { warmS.dead = true; break; } if (e.type === 'result') { result = e; break; } onEvent(e); }
-      if (warmS.dead || warmS.abort.signal.aborted) closeWarm(bot.id); else warmS.timer = setTimeout(() => closeWarm(bot.id), 150000);
-      if (!result && !warmS.abort.signal.aborted) throw new Error('voice session ended unexpectedly');
-    } else {
-        try { result = await exec({ ...baseOpts, ...(resume ? { resume } : {}) }); }
-      catch (e) {
-        if (resume && !abort.signal.aborted && msg.blocks.length === 0) { bot.sessionId = null; save(); result = await exec(baseOpts); } else throw e;
-      }
-    }
+    // The bot's own fallback model, then the owner's global chain: tried when the model fails with a rate limit, a
+    // used-up quota or an outage, as long as nothing was done yet. A warm voice session stays on its model.
+    const chain = warmS ? [choice.model] : [...new Set([choice.model, ...(bot.fallbackModel ? [bot.fallbackModel] : []), ...providers.fallbackChain()])];
+    const ran = await tryChain(chain, attempt, { produced: () => acted || abort.signal.aborted || !!running.get(bot.id)?.interrupted });
+    let result = ran.result;
+    if (ran.tried.length) msg.meta.failed = ran.tried.map((t) => ({ model: t.model, kind: t.kind }));
     if (result && running.get(bot.id)?.interrupted) { msg.status = 'stopped'; result = null; }
     if (result) {
       addTok(turn, result.usage);
-      msg.meta.cost = result.costUsd + (turn.extraCost || 0); msg.meta.ms = result.ms; msg.meta.turns = result.turns; if (turn.tok) msg.meta.tok = turn.tok;
+      // cost null: a model without a known price (the app then shows tokens only)
+      msg.meta.cost = result.costUsd == null && !turn.extraCost ? null : (result.costUsd || 0) + (turn.extraCost || 0);
+      msg.meta.ms = result.ms; msg.meta.turns = result.turns; if (turn.tok) msg.meta.tok = turn.tok;
       if (result.subtype !== 'success') { msg.status = 'error'; msg.error = result.subtype === 'error_max_turns' ? 'הגעתי למגבלת הצעדים' : result.errors.join('; ') || result.subtype; }
       else if (result.isError) { msg.status = 'error'; msg.error = String(result.text || 'error').slice(0, 500); }
       if (!finalText) finalText = result.text;
@@ -974,7 +1033,7 @@ async function runTurn(bot, text, ctx) {
   } catch (e) {
     if (ctx.voice) closeWarm(bot.id);
     if (abort.signal.aborted || running.get(bot.id)?.abort?.signal.aborted) { msg.status = 'stopped'; }
-    else { msg.status = 'error'; msg.error = String(e.message || e).slice(0, 600); console.error('turn error', bot.name, e); }
+    else { msg.status = 'error'; msg.error = (e instanceof ProviderError ? explain(e, state.settings.language === 'en', e.provider) : String(e.message || e)).slice(0, 600); console.error('turn error', bot.name, e.message || e); }
   } finally {
     mem.abort.abort();
     if (pendingEmit) clearTimeout(pendingEmit);
@@ -1019,4 +1078,15 @@ export async function connectorStatus(force = false) {
   connCache = { t: Date.now(), v };
   return v;
 }
-export const _test = { connectorGate, askUser, canUseToolFor, buildOpts };
+// Which Claude connector a routine's text leans on, if any (by tool name, or by the name of a connector of the account).
+function connectorNeed(text) {
+  const t = String(text || ''), m = /mcp__(claude_ai_\w+?)__/.exec(t); if (m) return prettyConnector(m[1]);
+  const names = [...new Set([...(connCache.v || []).map((c) => c.name), 'Gmail', 'Google Calendar', 'Google Drive'])];
+  return names.find((n) => n.length > 3 && new RegExp('(^|[^\\p{L}])' + n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '([^\\p{L}]|$)', 'iu').test(t)) || null;
+}
+/** The Claude connectors this bot may use right now (names) — what it would lose on a model of another engine. */
+export function claudeConnectorsFor(bot) {
+  if (!engineFor('claude').caps.connectors) return [];
+  return (connCache.v || []).filter((c) => c.status === 'connected' && connPerm(bot, c.key).level !== 'none').map((c) => c.name);
+}
+export const _test = { connectorGate, askUser, canUseToolFor, buildOpts, genericPrompt, connectorNeed };

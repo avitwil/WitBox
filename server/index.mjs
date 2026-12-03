@@ -19,8 +19,10 @@ import * as addons from './addons.mjs';
 import * as desk from './desk.mjs';
 import * as update from './update.mjs';
 import * as claudeauth from './claudeauth.mjs';
+import * as providers from './providers/store.mjs';
 
 await addons.loadAddons();
+try { providers.migrate(); } catch (e) { console.error('provider migration failed:', e.message); } // local models and the OpenAI add-on's key become connections
 
 const VERSION = (() => { try { return fs.readFileSync(path.join(ROOT, 'VERSION'), 'utf8').trim(); } catch { return 'dev'; } })();
 const WEB = path.join(ROOT, 'web');
@@ -62,10 +64,10 @@ const sameOrigin = (req) => { const o = req.headers.origin; if (!o) return true;
 
 async function fullState() {
   return {
-    bots: state.bots.map((b) => ({ ...publicBot(b), status: agent.botStatus(b.id), desktop: vm.desktopInfo(b.id) })),
+    bots: state.bots.map((b) => ({ ...publicBot(b), status: agent.botStatus(b.id), desktop: vm.desktopInfo(b.id), claudeConnectors: agent.claudeConnectorsFor(b) })),
     routines: state.routines.map(({ history, ...r }) => ({ ...r, stats: routines.routineStats({ history }) })),
     settings: state.settings,
-    models: [...MODELS, ...addons.models()], efforts: EFFORTS,
+    models: allModels(), efforts: EFFORTS,
     devices: devices.listDevices(),
     inbox: state.inbox.slice(0, 50),
     dashboard: dash.publicState(),
@@ -77,6 +79,16 @@ async function fullState() {
   };
 }
 
+// The flat model list of the app: Claude through the subscription, then every enabled model of every connection.
+// A model of an add-on that became a connection is listed once, as the connection's (unless the old path is switched on).
+function allModels() {
+  const conn = claudeauth.current().connectors !== false, legacy = !!state.settings.legacyTranslate;
+  return [
+    ...MODELS.map((m) => ({ ...m, provider: 'Claude', engine: 'claude', toolTier: 'full', ctx: 200000, connectors: conn })),
+    ...addons.models().filter((m) => legacy || !providers.isAlias(m.id)).map((m) => ({ ...m, provider: m.addon, engine: 'claude', toolTier: 'full', ctx: null, connectors: false })),
+    ...providers.publicModels(),
+  ];
+}
 let usageCache = { t: 0, v: null };
 async function usage() {
   if (Date.now() - usageCache.t < 60000 && usageCache.v) return usageCache.v;
@@ -146,16 +158,33 @@ async function api(req, res, url) {
   if (p === '/addons' && M === 'GET') return json(res, 200, { addons: await addons.publicList() });
   if (seg[0] === 'addons' && seg[1]) {
     try {
-      if (!seg[2] && M === 'PATCH') { await addons.update(seg[1], await readJson(req)); return json(res, 200, { addons: await addons.publicList() }); }
+      if (!seg[2] && M === 'PATCH') { await addons.update(seg[1], await readJson(req)); try { providers.migrate(); } catch {} return json(res, 200, { addons: await addons.publicList() }); }
       if (seg[2] === 'action' && seg[3] && M === 'POST') return json(res, 200, (await addons.action(seg[1], seg[3], await readJson(req))) || {});
     } catch (e) { return json(res, 400, { error: String(e.message || e) }); }
   }
   if (p === '/connectors' && M === 'GET') return json(res, 200, { connectors: await agent.connectorStatus(url.searchParams.get('refresh') === '1') });
   if (p === '/settings' && M === 'PATCH') {
     const b = await readJson(req);
-    for (const k of ['autoModels', 'localModels', 'language', 'userName', 'voiceLang', 'voiceRate', 'voiceName', 'mainBotId', 'builderModel', 'groups', 'timezone', 'approvalMode', 'askRules', 'allowRules', 'devView', 'updateCheck']) if (k in b) state.settings[k] = b[k];
+    for (const k of ['autoModels', 'localModels', 'language', 'userName', 'voiceLang', 'voiceRate', 'voiceName', 'mainBotId', 'builderModel', 'groups', 'timezone', 'approvalMode', 'askRules', 'allowRules', 'devView', 'updateCheck', 'legacyTranslate']) if (k in b) state.settings[k] = b[k];
+    if ('localModels' in b) { try { providers.migrate(); } catch {} }
     save(); emit('settings');
     return json(res, 200, state.settings);
+  }
+  // ---- model providers (docs/PROVIDERS_API.md). No answer here ever carries a key.
+  if (seg[0] === 'providers') {
+    try {
+      const view = async () => providers.publicState(await claudeauth.status());
+      if (!seg[1] && M === 'GET') return json(res, 200, await view());
+      if (!seg[1] && M === 'POST') return json(res, 200, await providers.create(await readJson(req)));
+      if (seg[1] === 'detect-local' && M === 'POST') return json(res, 200, await providers.detectLocal());
+      if (seg[1] === 'aux' && M === 'PATCH') return json(res, 200, providers.setAux(await readJson(req)));
+      if (seg[1] === 'fallback' && M === 'PATCH') return json(res, 200, providers.setFallback(await readJson(req)));
+      if (seg[1] && !seg[2] && M === 'PATCH') return json(res, 200, await providers.patch(seg[1], await readJson(req)));
+      if (seg[1] && !seg[2] && M === 'DELETE') return json(res, 200, providers.remove(seg[1]));
+      if (seg[2] === 'refresh' && M === 'POST') return json(res, 200, await providers.refresh(seg[1]));
+      if (seg[2] === 'probe' && M === 'POST') return json(res, 200, await providers.probe(seg[1], String((await readJson(req)).model || '')));
+    } catch (e) { if (e.status) return json(res, e.status, { error: String(e.message) }); throw e; }
+    return json(res, 404, { error: 'not found' });
   }
   if (p === '/local/test' && M === 'POST') {
     const b = await readJson(req); const base = String(b.baseUrl || '').replace(/\/+$/, '');
@@ -190,6 +219,7 @@ async function api(req, res, url) {
     if (!sub && M === 'PATCH') {
       const b = await readJson(req);
       for (const k of ['name', 'title', 'description', 'instructions', 'interests', 'tasks', 'emoji', 'shape', 'color', 'modelMode', 'model', 'effortMode', 'effort', 'proactive', 'connectors', 'rules', 'hidden', 'allowTools', 'learning', 'pcSudo', 'pinned', 'group']) if (k in b) bot[k] = b[k];
+      if ('fallbackModel' in b) { if (b.fallbackModel && typeof b.fallbackModel === 'string' && b.fallbackModel !== 'auto') bot.fallbackModel = b.fallbackModel.slice(0, 200); else delete bot.fallbackModel; }
       const LV = ['always', 'ask', 'never'];
       if (b.perms) for (const k of ['devices', 'vault']) if (LV.includes(b.perms[k])) bot.perms[k] = b.perms[k];
       if (b.connPerms && typeof b.connPerms === 'object') { bot.connPerms = {}; for (const [k, v] of Object.entries(b.connPerms)) if (/^[\w-]{1,80}$/.test(k) && v && ['none', 'read', 'write'].includes(v.level)) bot.connPerms[k] = { level: v.level, ask: v.ask !== false }; }

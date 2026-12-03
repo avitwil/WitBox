@@ -437,3 +437,26 @@ a.dcard:hover,button.dcard:hover{border-color:var(--line2);background:var(--bg3)
 .updico{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:50%;background:#6c8eef22;color:var(--blue)} .updico svg{width:16px;height:16px}
 .updsheet .bad{color:var(--bad)} .updnotes{padding:10px 16px;font-size:14px;max-height:320px;overflow:auto}
 @media (min-width:821px){.app.with-panel .updpill span{display:none} .app.with-panel .updpill{padding:7px}}
+
+/* providers */
+.pvtile{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;flex:none;font-weight:700;color:#fff;background:var(--bg4)}
+.pvname{display:flex;align-items:center;gap:8px;flex-wrap:wrap} .pvname b{overflow-wrap:anywhere}
+.scontent .bad,.sheet .tiny.bad{color:var(--bad)} .pvnum{width:22px;text-align:center;color:var(--tx3);font-weight:700;flex:none}
+.pvctl{display:flex;align-items:center;gap:8px;flex:none;margin-inline-start:auto} .pvctl .iconbtn{width:34px;height:34px} .pvctl .iconbtn:disabled{opacity:.3;cursor:default}
+.pvmodel{flex-wrap:wrap;row-gap:8px} .pvmodel .grow{flex:1 1 200px} .pvmodel b{overflow-wrap:anywhere;display:block;text-align:start}
+.pvfield{flex-wrap:wrap;row-gap:6px} .pvfield .grow{flex:1 1 130px} .pvfield>.in{flex:1 1 220px;width:auto;padding:8px 11px} .pvfield>.row{flex:1 1 220px} .pvfield>.row .in{padding:8px 11px;min-width:0}
+.pvgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:8px;margin-top:12px}
+.pvgrid button{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:14px;background:var(--bg3);border:1px solid var(--line);text-align:start;min-width:0;transition:.15s}
+.pvgrid button:hover{border-color:var(--acc)} .pvgrid button:disabled{opacity:.5;cursor:default;border-color:var(--line)} .pvgrid .grow{flex:1;min-width:0} .pvgrid b{display:block;font-size:14.5px;line-height:1.25;overflow-wrap:anywhere}
+.pverr{background:#ef6b6b18;border:1px solid #ef6b6b55;color:var(--bad);border-radius:12px;padding:9px 12px;font-size:13.5px;margin:10px 0;overflow-wrap:anywhere}
+.pvsp{width:13px;height:13px;border:2px solid currentColor;border-top-color:transparent;border-radius:50%;animation:spin .8s linear infinite;display:inline-block;flex:none}
+.pvhow{margin:12px 4px 0;line-height:1.7} .pvhow code{white-space:nowrap;unicode-bidi:isolate} .pvhow code,.pvnote code{background:var(--bg3);border-radius:6px;padding:1px 6px;font-size:.9em;font-family:ui-monospace,Consolas,monospace}
+.pvnote{background:#e5b45414;border:1px solid #e5b45455;border-radius:12px;padding:9px 12px;font-size:13.5px;margin:8px 0 2px}
+.seg button:disabled{opacity:.45;cursor:default} .pvseg{flex-wrap:wrap;max-width:100%} .pvseg button{white-space:nowrap}
+.mpick{display:flex;align-items:center;gap:8px;width:100%;background:var(--bg3);border:1px solid var(--line2);border-radius:12px;padding:10px 12px;text-align:start;min-width:0}
+.mpick>span:first-child{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .mpick>svg{width:15px;height:15px;color:var(--tx3);flex:none;transform:rotate(90deg)} .mpick:hover{border-color:var(--acc)}
+.mpick.sm{width:auto;max-width:min(260px,100%);border-radius:9px;padding:5px 9px;font-size:13px;flex:none;margin-inline-start:auto}
+.pvaux{flex-wrap:wrap;row-gap:6px} .pvaux .grow{flex:1 1 190px}
+.mplist .sgt{margin:14px 11px 4px} .mplist .menurow .grow{flex:1;min-width:0} .mplist .menurow .pill{flex:none} .mplist .menurow.on svg{color:var(--acc2)}
+.mpgroup{font-size:12.5px;color:var(--tx2);font-weight:600;margin:12px 0 2px} .mprow{display:flex;align-items:center;gap:10px;padding:7px 0} .mprow .grow{flex:1;min-width:0}
+:root[data-theme=light] .pill.ok{color:#1c8a57} :root[data-theme=light] .pill.warn{color:#a06a00} :root[data-theme=light] .pill.bad,:root[data-theme=light] .pverr,:root[data-theme=light] .scontent .bad,:root[data-theme=light] .sheet .tiny.bad{color:#cf3a3a}

@@ -70,10 +70,10 @@ export async function runRoutine(r, extra = '') {
     }
     const prompt = (r.trigger.type === 'email' ? EMAIL_PROMPT + (r.prompt ? '\n\nExtra instructions from the user:\n' + r.prompt : '') : r.prompt) + pre + (extra ? '\n\nTrigger payload:\n' + extra : '');
     const model = auxModel('routine', { routine: r });
-    const res = await sendMessage(bot, prompt, { source: 'routine', routineName: r.name, journalText: r.trigger.type === 'email' ? 'New-mail check' : r.prompt, ...(model ? { model, effort: 'low' } : {}) });
+    const res = await sendMessage(bot, prompt, { source: 'routine', routineName: r.name, journalText: r.trigger.type === 'email' ? 'New-mail check' : r.prompt, ...(r.trigger.type === 'email' ? { needsConnector: 'Gmail' } : {}), ...(model ? { model, effort: 'low' } : {}) });
     const m = res.message || {};
     r.lastStatus = m.status === 'done' ? 'ok' : (m.status || 'error');
-    r.lastResult = (res.text || '').slice(0, 300);
+    r.lastResult = (m.status === 'error' && m.error ? m.error : res.text || '').slice(0, 300);
     record(r, { k: m.status !== 'done' ? 'error' : res.noop ? 'noop' : 'report', ms: Date.now() - t0, c: Math.round((m.meta?.cost || 0) * 10000) / 10000, i: m.meta?.tok?.in || 0, o: m.meta?.tok?.out || 0, m: m.meta?.model });
   } catch (e) { r.lastStatus = 'error'; r.lastResult = String(e.message || e).slice(0, 300); record(r, { k: 'error', ms: Date.now() - t0 }); }
   active.delete(r.id); save(); emit('routines');

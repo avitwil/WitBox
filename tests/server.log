@@ -2,3 +2,5 @@ add-on loaded: openai 1.0.0
 WitBox server on unix:/home/kali/.cache/wbu/data/server.sock
 dev TCP port 47905
 desk channel: listen EADDRINUSE: address already in use 127.0.0.1:47810
+turn error שקל השגרה "mail check" צריכה את הקונקטור Gmail של Claude, וקונקטורים של Claude עובדים רק על מודל של Claude עם התחברות claude.ai — הבוט רץ על mock-1 (Mock (responses)). בוחרים מודל של Claude לבוט הזה או לשגרה הזו.
+[ui-ws] closed code=1005 after 20s (other)

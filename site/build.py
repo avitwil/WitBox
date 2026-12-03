@@ -186,6 +186,11 @@ home = f'''
     'Pin a model and thinking effort to each bot yourself, or let WitBox automatically pick the cheapest model that is good enough for each task.',
     [('מהיר וזול למיון מייל, החזק ביותר לקוד', 'Fast and cheap for mail triage, the strongest for code'), ('אתם קובעים אילו מודלים מותרים במצב אוטומטי', 'You decide which models auto mode may use'), ('אפשר לחבר גם מודל מקומי', 'A local model can be connected too')],
     shot('botmodel', 'Model per bot'))}
+  {feature(t('חדש', 'New'), 'לא נעולים על ספק אחד', 'Not locked to one provider',
+    'מחברים כל ספק מודלים במפתח API, מודל מקומי שרץ אצלכם, או את מנוי ה-Claude, ובוחרים ספק ומודל לכל בוט.',
+    'Connect any model provider with an API key, a local model running on your own machine, or the Claude subscription, and choose a provider and model for each bot.',
+    [('OpenAI, Anthropic, xAI, Gemini, OpenRouter, DeepSeek ועוד', 'OpenAI, Anthropic, xAI, Gemini, OpenRouter, DeepSeek and more'), ('Ollama, LM Studio וכל שרת תואם OpenAI', 'Ollama, LM Studio and any OpenAI-compatible server'), ('מודל גיבוי כשספק עמוס או שהמכסה נגמרה', 'A fallback model when a provider is overloaded or out of quota'), ('אותם אישורים, זיכרון ותשובות ויזואליות בכל ספק', 'The same approvals, memory and visual answers on every provider')],
+    pic('providers', 'The Providers settings screen', 1280, 860))}
   <div class="cards">
     {card('phone', 'שרת אחד, כל המכשירים', 'One server, every device', 'אפליקציות ל-Android, ל-Windows ול-Linux, וגם כל דפדפן. הכול מסונכרן בזמן אמת.', 'Apps for Android, Windows and Linux, plus any browser. Everything in sync, live.')}
     {card('wave', 'שיחת קול', 'Voice chat', 'מדברים עם הבוט כמו בטלפון. קול עברי טבעי שרץ מקומית, כאפשרות.', 'Talk to a bot like on a phone call. A natural local Hebrew voice is optional.')}

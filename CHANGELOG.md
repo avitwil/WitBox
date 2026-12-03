@@ -2,6 +2,21 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.15.0](https://github.com/avitwil/WitBox/releases/tag/v1.15.0) — 4 December 2026
+
+**Any model provider, not only Claude**
+
+- **Settings → Providers:** connect any model provider with an API key (OpenAI, Anthropic, xAI, Google Gemini, OpenRouter, DeepSeek, Mistral, Groq and more), a local model (Ollama, LM Studio, or any OpenAI-compatible server), or a custom address. The Claude subscription keeps working as always.
+- **A provider and model per bot:** the model picker is grouped by provider, and "Automatic" chooses among everything that is connected.
+- **Fallback model:** per bot, plus a global list. When a provider is overloaded, out of quota or down, the bot answers from the next model, and the answer says which model replied.
+- **The same behaviour on every provider:** approvals, live memory, visual answers, routines, voice chat and the "only on the bot's own computer" rule.
+- **Model test:** the "Test" button runs a short trial and decides whether a model is fit for work with tools, only some of them, or chat only. A model with a context window under 64 thousand tokens is not offered to bots.
+- **Helper models:** choose which model runs memory, learning and routines, or leave it on automatic.
+- **The Claude connectors:** available only to bots on a Claude model. Before a switch to another model a warning lists the connectors that will stop working, and a routine that depends on them says so instead of failing silently.
+- Keys are stored encrypted on the server and never shown again.
+- Tested against a real local model (Ollama) and a test server in all three protocols. Cloud providers have not yet been tested against real accounts; if something does not work with one of them, switch the bot back to Claude and report it.
+- Updating the server is enough.
+
 ## [1.14.2](https://github.com/avitwil/WitBox/releases/tag/v1.14.2) — 4 December 2026
 
 **Groundwork for more model providers**

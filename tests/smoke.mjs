@@ -2,6 +2,9 @@
 // shape — models are not deterministic, so nothing here compares exact words. Every scenario spends real model
 // calls; the bots are switched to the cheapest model first and each scenario runs once.
 //   node tests/smoke.mjs [--port 47905] [--spawn --data <dir> [--dump <dir>]] [--out report.json] [--only plain,tool,…]
+//                        [--model mock [--api chat|responses|anthropic] | --model <model id>]
+// --model runs the same scenarios with the bots (and the small jobs around them) on another model: "mock" connects
+// the scripted provider of tests/mock-llm.mjs (nothing is billed), any other value is a model id the server knows.
 // --spawn starts server/index.mjs itself (WITBOX_NO_SCHEDULER=1) and stops it at the end.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -10,7 +13,8 @@ import { fileURLToPath } from 'node:url';
 
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i < 0 ? d : process.argv[i + 1]?.startsWith('--') || process.argv[i + 1] == null ? true : process.argv[i + 1]; };
 const PORT = Number(arg('port', 47905)), BASE = `http://127.0.0.1:${PORT}/api`, ONLY = arg('only', '') ? String(arg('only')).split(',') : null;
-const CHEAP = 'claude-haiku-5-5', TURN_MS = 240000;
+let CHEAP = 'claude-haiku-5-5'; const MODEL = arg('model', ''), GENERIC = !!MODEL && !/^claude-/.test(String(MODEL)), TURN_MS = Number(arg('turn-ms', 240000));
+const paid = (meta) => (GENERIC ? (meta.cost === null || meta.cost >= 0) && meta.tok?.out > 0 : meta.cost > 0); // a model without a known price reports tokens and a null cost
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function api(method, p, body) {
@@ -75,7 +79,7 @@ function shape(r, { status = 'done', usage = true } = {}) {
   check('blocks have known types', m.blocks.every((b) => ['text', 'tool', 'approval', 'artifact', 'dash', 'file', 'notice', 'secret', 'takeover'].includes(b.type)), m.blocks.map((b) => b.type));
   check('tool blocks are complete', tools(m).every((b) => typeof b.id === 'string' && typeof b.name === 'string' && b.input && typeof b.input === 'object' && ['done', 'error', 'stopped'].includes(b.status)), tools(m).map((b) => [b.name, b.status]));
   check('model and effort recorded', typeof m.meta.model === 'string' && typeof m.meta.effort === 'string' && typeof m.meta.why === 'string', m.meta);
-  if (usage) check('usage recorded', typeof m.meta.cost === 'number' && m.meta.cost > 0 && m.meta.tok?.in > 0 && m.meta.tok?.out > 0 && m.meta.ms > 0 && m.meta.turns >= 1, { cost: m.meta.cost, tok: m.meta.tok, ms: m.meta.ms, turns: m.meta.turns });
+  if (usage) check('usage recorded', (GENERIC ? m.meta.cost === null || typeof m.meta.cost === 'number' : typeof m.meta.cost === 'number' && m.meta.cost > 0) && m.meta.tok?.in > 0 && m.meta.tok?.out > 0 && m.meta.ms > 0 && m.meta.turns >= 1, { cost: m.meta.cost, tok: m.meta.tok, ms: m.meta.ms, turns: m.meta.turns });
   check('bot is idle afterwards', r.lastStatus === null, r.lastStatus);
   info('meta', { model: m.meta.model, effort: m.meta.effort, why: m.meta.why, cost: m.meta.cost, tok: m.meta.tok, turns: m.meta.turns, memory: !!m.meta.memory });
   info('blocks', m.blocks.map((b) => (b.type === 'tool' ? `tool:${b.name}:${b.status}` : b.type)));
@@ -83,7 +87,7 @@ function shape(r, { status = 'done', usage = true } = {}) {
 }
 
 // ---- server
-let child = null;
+let child = null, mock = null, conn = null;
 async function up() { for (let i = 0; i < 80; i++) { try { await api('GET', '/state'); return true; } catch { await sleep(250); } } return false; }
 if (arg('spawn')) {
   const here = path.dirname(fileURLToPath(import.meta.url)), data = path.resolve(String(arg('data', path.join(process.env.HOME, '.cache/wbu/data'))));
@@ -103,6 +107,14 @@ try {
   const pick = (id, i) => st.bots.find((b) => b.id === id) || st.bots[i];
   const A = pick('demoMax1', 0), B = pick('demoFin1', 1), C = pick('demoRsch', 2), D = pick('demoDev1', 3), E = pick('demoMail', 4);
   report.version = st.version; report.bots = { A: A.id, B: B.id, C: C.id, D: D.id, E: E.id };
+  if (MODEL === 'mock') {
+    const { startMock, smokeBrain } = await import('./mock-llm.mjs'), api_ = String(arg('api', 'chat'));
+    mock = await startMock({ script: smokeBrain });
+    conn = await api('POST', '/providers', { provider: 'custom', kind: 'custom', baseUrl: api_ === 'anthropic' ? mock.url : mock.url + '/v1', apiMode: api_, label: 'Mock (' + api_ + ')' });
+    CHEAP = `p:${conn.id}:${conn.models[0].id}`; report.mock = api_;
+  } else if (MODEL) CHEAP = String(MODEL);
+  if (GENERIC) { const m = st.models.find((x) => x.id === CHEAP) || (await api('GET', '/state')).models.find((x) => x.id === CHEAP); if (!m || m.engine !== 'generic') throw new Error('not a model of a connection: ' + CHEAP); await api('PATCH', '/providers/aux', { classify: CHEAP, memory: CHEAP, draft: CHEAP, learn: CHEAP, routine: CHEAP }); }
+  report.model = CHEAP;
   // cheapest model everywhere (the background learner included); every chat starts empty, so runs are comparable
   await api('PATCH', '/settings', { builderModel: CHEAP });
   for (const b of [A, B, C, D, E]) { await api('DELETE', `/bots/${b.id}/messages`); await api('PATCH', `/bots/${b.id}`, { modelMode: 'manual', model: CHEAP, effortMode: b.id === A.id ? 'auto' : 'manual', effort: 'low' }); }
@@ -118,7 +130,7 @@ try {
     const all = await msgs(A.id), u = all[all.length - 2];
     check('user message stored', u?.role === 'user' && u.blocks?.[0]?.type === 'text' && u.blocks[0].text.includes('7391'));
     const b = await botState(A.id); session1 = b.sessionId;
-    check('session started', typeof b.sessionId === 'string' && b.sessionId.length > 8 && b.sessionProvider === 'claude' && b.ctxTokens > 0, { sessionProvider: b.sessionProvider, ctxTokens: b.ctxTokens });
+    check('session started', typeof b.sessionId === 'string' && b.sessionId.length > 8 && (GENERIC ? /^p:/.test(b.sessionProvider) : b.sessionProvider === 'claude') && b.ctxTokens > 0, { sessionProvider: b.sessionProvider, ctxTokens: b.ctxTokens });
   });
 
   await scenario('resume', 'the next message continues the same session', async () => {
@@ -186,7 +198,7 @@ try {
     const fresh = (await msgs(E.id)).filter((m) => !before.has(m.id));
     check('the other bot got the message from this bot', fresh.some((m) => m.role === 'user' && m.from === D.name));
     const rep = fresh.find((m) => m.role === 'assistant');
-    check('the other bot answered (source bot, done, usage)', rep?.status === 'done' && rep.meta?.source === 'bot' && rep.meta.cost > 0, rep && { status: rep.status, meta: rep.meta });
+    check('the other bot answered (source bot, done, usage)', rep?.status === 'done' && rep.meta?.source === 'bot' && paid(rep.meta), rep && { status: rep.status, meta: rep.meta });
     check('the other bot is marked unread', ((await botState(E.id)).unread || 0) > 0);
   });
 
@@ -218,7 +230,7 @@ try {
     check('second spoken answer on the same live session', r2.done && !r2.error && r2.text.length > 0, r2);
     check('it remembers the first one', /כחול|תכלת/.test(r2.text), r2.text);
     const last = (await msgs(E.id)).slice(-4).filter((m) => m.role === 'assistant');
-    check('both stored as voice turns, done, with usage', last.length === 2 && last.every((m) => m.status === 'done' && m.meta.voice === true && m.meta.why === 'voice' && m.meta.effort === 'low' && m.meta.cost > 0 && m.meta.tok?.out > 0), last.map((m) => ({ status: m.status, meta: m.meta, error: m.error })));
+    check('both stored as voice turns, done, with usage', last.length === 2 && last.every((m) => m.status === 'done' && m.meta.voice === true && m.meta.why === 'voice' && m.meta.effort === 'low' && paid(m.meta)), last.map((m) => ({ status: m.status, meta: m.meta, error: m.error })));
     info('ms', [ms1, ms2]); info('meta', last.map((m) => ({ cost: m.meta.cost, tok: m.meta.tok, turns: m.meta.turns })));
     const sum = await api('GET', '/mobile/summary');
     check('phone summary lists the bots', Array.isArray(sum.bots) && sum.bots.length >= 5 && sum.bots.every((b) => typeof b.path === 'string' && typeof b.last === 'string'));
@@ -252,10 +264,42 @@ try {
     check('learning on/off events', ev[0] === true && ev[ev.length - 1] === false, ev);
   });
 
+  if (conn) await scenario('fallback', 'a rate-limited model hands the turn to the bot\'s fallback model', async () => {
+    const mini = `p:${conn.id}:mock-mini`;
+    await api('PATCH', `/providers/${conn.id}`, { models: { 'mock-mini': { enabled: true } } });
+    const pb = await api('PATCH', `/bots/${C.id}`, { model: mini, fallbackModel: CHEAP });
+    check('the bot route stores fallbackModel', pb.fallbackModel === CHEAP, pb.fallbackModel);
+    const r = await turn(C.id, 'FALLBACK-TEST ענה בקצרה.');
+    shape(r);
+    check('the fallback model answered', /answered by mock-1/.test(textOf(r.msg)), textOf(r.msg));
+    check('the message records both models', r.msg.meta.model === CHEAP && r.msg.meta.fallbackFrom === mini && r.msg.meta.failed?.[0]?.kind === 'rate_limit', r.msg.meta);
+    await api('PATCH', `/bots/${C.id}`, { model: CHEAP, fallbackModel: null });
+    check('fallbackModel can be cleared', !('fallbackModel' in (await botState(C.id))));
+  });
+
+  if (GENERIC) await scenario('connrule', 'Claude connectors: absent off the Claude engine, and a routine that needs one says so', async () => {
+    const s2 = await api('GET', '/state');
+    check('every bot lists its Claude connectors', s2.bots.every((b) => Array.isArray(b.claudeConnectors)), s2.bots.map((b) => b.claudeConnectors));
+    const row = s2.models.find((m) => m.id === CHEAP), cl = s2.models.find((m) => m.id === 'claude-haiku-5-5');
+    check('model rows carry engine, toolTier, ctx, connectors', row?.engine === 'generic' && row.connectors === false && typeof row.toolTier === 'string' && [1, 2, 3].includes(row.tier) && typeof row.provider === 'string' && cl?.engine === 'claude' && typeof cl.connectors === 'boolean', { row, cl });
+    const pv = await api('GET', '/providers');
+    check('GET /providers shape, no secrets', Array.isArray(pv.catalog) && Array.isArray(pv.connections) && pv.claude && pv.aux && Array.isArray(pv.fallback) && !/apiKey|"key"|sealed/.test(JSON.stringify(pv.connections)), Object.keys(pv));
+    const r = await api('POST', '/routines', { botId: B.id, name: 'mail check', prompt: 'Look in Gmail for new mail from the bank and tell me.', trigger: { type: 'interval', minutes: 100000 } });
+    await api('POST', `/routines/${r.id}/run`);
+    let cur2; const t0 = Date.now();
+    while (Date.now() - t0 < 60000) { await sleep(500); cur2 = (await api('GET', '/state')).routines.find((x) => x.id === r.id); if (cur2?.lastStatus && cur2.lastStatus !== 'running') break; }
+    check('the routine failed with a clear message', cur2?.lastStatus === 'error' && /Claude/.test(cur2.lastResult || '') && /Gmail/.test(cur2.lastResult || ''), cur2 && { lastStatus: cur2.lastStatus, lastResult: cur2.lastResult });
+    const last = (await msgs(B.id)).pop();
+    check('the user sees it in the chat', last?.status === 'error' && /Gmail/.test(last.error || ''), last && { status: last.status, error: last.error });
+    await api('DELETE', `/routines/${r.id}`);
+  });
+
   report.eventTypes = events.reduce((a, e) => { a[e.type] = (a[e.type] || 0) + 1; return a; }, {});
   try { ws?.close(); } catch {}
+  if (GENERIC) await api('PATCH', '/providers/aux', { classify: null, memory: null, draft: null, learn: null, routine: null }).catch(() => {});
+  if (conn) { for (const b of [A, B, C, D, E]) await api('PATCH', `/bots/${b.id}`, { model: 'claude-haiku-5-5' }).catch(() => {}); await api('PATCH', '/settings', { builderModel: 'claude-haiku-5-5' }).catch(() => {}); await api('DELETE', `/providers/${conn.id}`).catch(() => {}); }
 } catch (e) { console.error('runner failed:', e.message); report.fatal = String(e.message || e); }
-finally { stop(); }
+finally { stop(); try { await mock?.close(); } catch {} }
 
 report.pass = !report.fatal && report.scenarios.length > 0 && report.scenarios.every((s) => s.pass);
 report.cost = report.scenarios.reduce((a, s) => a + (s.info.meta?.cost || 0), 0);

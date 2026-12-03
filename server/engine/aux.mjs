@@ -5,20 +5,25 @@
 import { state, MODELS } from '../store.mjs';
 import * as addons from '../addons.mjs';
 import { engineFor, providerOf, resolveLocal } from './index.mjs';
+import * as providers from '../providers/store.mjs';
+import * as claudeauth from '../claudeauth.mjs';
 
-export const tierOf = (id) => MODELS.find((m) => m.id === id)?.tier ?? 0;
+const generic = (id) => { const r = /^p:/.test(id || '') ? providers.resolve(id) : null; return r?.model.enabled ? providers.publicModels().find((m) => m.id === r.id) : null; };
+export const tierOf = (id) => MODELS.find((m) => m.id === id)?.tier ?? generic(id)?.tier ?? 0;
 
 // The models automatic choice may use, cheapest first: the allowed Claude models, or whatever is allowed when none is.
 export function autoPool() {
   const allowed = (state.settings.autoModels || []).filter((id) => MODELS.some((m) => m.id === id) || resolveLocal(id));
-  const claudeAllowed = allowed.filter((id) => !id.startsWith('local:')).sort((a, b) => tierOf(a) - tierOf(b));
-  return claudeAllowed.length ? claudeAllowed : allowed;
+  // models of other connections join the pool when the owner allowed them and they can carry the whole tool set
+  const others = (state.settings.autoModels || []).filter((id) => ['full', 'unknown'].includes(generic(id)?.toolTier));
+  const main = [...allowed.filter((id) => !id.startsWith('local:')), ...others].sort((a, b) => tierOf(a) - tierOf(b));
+  return main.length ? main : allowed;
 }
 
 // Building is a one-time investment that makes every later run cheaper, so it gets the best model and deep thinking.
 export function builderModel() {
   const want = state.settings.builderModel || 'claude-opus-5-5';
-  if (MODELS.some((m) => m.id === want)) return want;
+  if (MODELS.some((m) => m.id === want) || generic(want)) return want;
   if (want.startsWith('addon:')) { try { if (addons.provider(want)) return want; } catch {} }
   if (want.startsWith('local:') && (state.settings.localModels || []).some((l) => 'local:' + l.id === want)) return want;
   return [...MODELS].sort((a, b) => b.tier - a.tier).find((m) => m.tier <= 3)?.id || MODELS[MODELS.length - 1].id;
@@ -45,7 +50,16 @@ const ROLES = {
   },
   probe: () => 'claude-haiku-5-5',
 };
-export const auxModel = (role, o) => ROLES[role](o);
+// Which model a role runs on: the owner's choice (Settings → Providers), else the default above — and when the Claude
+// subscription is not signed in at all, the cheapest capable model of the other connections.
+const noClaude = () => claudeauth.current().loggedIn === false;
+const fallbackModel = (role) => (noClaude() ? providers.cheapest({ needTools: role !== 'classify' && role !== 'draft' }) : null);
+export function auxModel(role, o) {
+  if (role === 'probe') return ROLES.probe();
+  if (role === 'routine') { const r = o?.routine; if (r && (r.model || r.trigger.type !== 'email')) return r.model || null; return providers.auxChoice('routine') || fallbackModel(role) || ROLES.routine(o); }
+  return providers.auxChoice(role) || fallbackModel(role) || ROLES[role](o);
+}
+providers.setAuxDefault((role) => fallbackModel(role) || (role === 'routine' ? ROLES.routine({ routine: { trigger: { type: 'email' } } }) : ROLES[role]()));
 
 /** Run one auxiliary call to its end: spec as for engine.run (model optional — the role decides). → { text, costUsd }. */
 export async function auxRun(role, { model = auxModel(role), ...spec }) {

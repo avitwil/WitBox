@@ -5,6 +5,7 @@ import { openComputer, openArtifact, closePanel, panelState, onDesktopEvent } fr
 import * as V from './views.js';
 import * as Dash from './dashboard.js';
 import * as Upd from './update.js';
+import * as Prov from './providers.js';
 import { startDictation, stopDictation, voiceMode, dictating } from './voice.js';
 
 const $app = document.getElementById('app'), $side = document.getElementById('sidebar'), $main = document.getElementById('main');
@@ -30,6 +31,12 @@ function connect() {
 let refreshT = null;
 const softRefresh = () => { clearTimeout(refreshT); refreshT = setTimeout(async () => { await refresh(); renderSidebar(); if (route.name !== 'bot') renderMain(); else { if (!botById(route.id)) return go('#/'); renderChatHead(); syncDetails(botById(route.id)); } }, 120); };
 
+// Providers changed (here or on another device): the model lists everywhere come from the state. The providers screen
+// repaints itself, so it is not rebuilt (it would lose its scroll position).
+let provT = null;
+const provSync = () => { clearTimeout(provT); provT = setTimeout(async () => { try { await refresh(); } catch { return; } renderSidebar(); if (route.name === 'bot') { if (!botById(route.id)) return go('#/'); renderChatHead(); syncDetails(botById(route.id)); } else if (route.name !== 'settings' || route.arg !== 'providers') renderMain(); }, 150); };
+window.addEventListener('cb-providers', provSync);
+
 function onEvent(e) {
   switch (e.type) {
     case 'desk-voice': { // the 🎤 button of the chat sidebar inside the bot's desktop: the microphone is here, in the app that shows that desktop
@@ -48,6 +55,7 @@ function onEvent(e) {
       break;
     }
     case 'claude': S.claude = e.claude; if (route.name === 'settings') renderMain(); break;
+    case 'providers': Prov.loadProviders(); provSync(); break;
     case 'update': S.update = e.update; window.dispatchEvent(new CustomEvent('cb-update')); break;
     case 'status': { const b = botById(e.botId); if (b) { const was = b.status; b.status = e.status; if (was && !e.status) { b._doneAt = Date.now(); setTimeout(() => { renderSidebar(); if (route.name === 'bot' && route.id === b.id) renderChatHead(); }, 2700); } renderSidebarSoon(); if (route.name === 'dashboard') Dash.update(); if (route.name === 'bot' && route.id === e.botId) { renderStatus(); if (was !== e.status) renderChatHead(); } } break; }
     case 'cleared': msgs.set(e.botId, []); if (route.name === 'bot' && route.id === e.botId) renderChat(); break;
@@ -201,7 +209,7 @@ function chatHead(b) {
       ibtn('monitor', T('המחשב של הבוט', "Bot's computer"), () => openComputer(b.id), panelState.kind === 'computer' ? 'on' : ''),
       ibtn('gear', T('הגדרות הבוט', 'Bot settings'), () => V.botSettings(b))));
 }
-const modelLabel = (b) => b.modelMode === 'auto' ? T('מודל אוטומטי', 'Auto model') : (S.models.find((m) => m.id === b.model)?.name || (b.model || '').replace('local:', '⌂ '));
+const modelLabel = (b) => b.modelMode === 'auto' ? T('מודל אוטומטי', 'Auto model') : Prov.modelName(b.model);
 
 function renderChat() {
   const b = botById(route.id); if (!b) return;
@@ -296,6 +304,15 @@ function uiAction(a) {
   post(`/bots/${route.id}/messages`, { text: String(a.value).slice(0, 4000) }).catch((e) => toast(e.message));
 }
 
+// What a turn used: tokens when the server recorded them (old messages have none), and money only when the model that
+// answered is paid per use and has a known price — a subscription or a local model shows tokens only.
+function turnUsage(meta) {
+  const n = (meta.tok?.in || 0) + (meta.tok?.out || 0), parts = [];
+  if (n) parts.push((n >= 1e6 ? +(n / 1e6).toFixed(1) + 'M' : n >= 1000 ? +(n / 1000).toFixed(n < 1e4 ? 1 : 0) + 'K' : n) + ' ' + T('טוקנים', 'tokens'));
+  if (meta.cost > 0 && Prov.priceKnown(meta.model)) parts.push(h('bdi', { dir: 'ltr' }, '$' + (meta.cost < 0.01 ? meta.cost.toFixed(4) : meta.cost.toFixed(2))));
+  return parts.length ? h('span', {}, parts.flatMap((x, i) => (i ? [' · ', x] : [x]))) : null;
+}
+
 function msgEl(m, openKeys = []) {
   const bot = botById(route.id);
   const el = h('div', { class: 'msg ' + (m.role === 'user' ? 'user' : 'bot'), 'data-id': m.id });
@@ -365,7 +382,10 @@ function msgEl(m, openKeys = []) {
       const body = h('div', { class: 'memtext', dir: 'auto', style: { display: 'none' } }, mm.text, mm.saved ? h('div', { class: 'tiny', style: { marginTop: '6px' } }, T(`${mm.saved} מהם נמצאו רק בשיחות ישנות ונשמרו במוח.`, `${mm.saved} of these were found only in old conversations and were saved to the Brain.`)) : null);
       el.append(h('button', { class: 'memchip', onclick: () => { body.style.display = body.style.display === 'none' ? '' : 'none'; } }, '🧠 ' + (n === 1 ? T('נזכרתי בדבר אחד', 'Remembered 1 thing') : T(`נזכרתי ב־${n} דברים`, `Remembered ${n} things`)) + (mm.history ? T(' · גם מההיסטוריה', ' · also from history') : '') + (mm.late ? T(' · תוך כדי עבודה', ' · while working') : '')), body);
     }
-    if (m.status !== 'streaming' && m.meta?.model) el.append(h('div', { class: 'msgmeta' }, h('span', {}, fmtTime(m.ts)), h('span', {}, (S.models.find((x) => x.id === m.meta.model)?.name || m.meta.model.replace('local:', '⌂ ')) + (m.meta.effort ? ' · ' + m.meta.effort : '')), m.meta.why?.startsWith('auto') ? h('span', {}, T('אוטומטי', 'auto')) : null));
+    if (m.status !== 'streaming' && m.meta?.model) { // meta.model is the model that answered; after a fallback it is not the bot's own model, and that is said
+      const fb = !!m.meta.fallbackFrom || /^fallback/.test(m.meta.why || '');
+      el.append(h('div', { class: 'msgmeta' }, h('span', {}, fmtTime(m.ts)), h('span', { title: fb && m.meta.fallbackFrom ? T('המודל של הבוט לא היה זמין: ', "The bot's model was unavailable: ") + Prov.modelName(m.meta.fallbackFrom) : null }, (fb ? T('ענה מודל הגיבוי ', 'Answered by the fallback model ') : '') + Prov.modelName(m.meta.model) + (m.meta.effort ? ' · ' + m.meta.effort : '')), m.meta.why?.startsWith('auto') ? h('span', {}, T('אוטומטי', 'auto')) : null, turnUsage(m.meta)));
+    }
   }
   return el;
 }
@@ -376,6 +396,7 @@ const hideSplash = () => { const el = document.getElementById('splash'); if (!el
   try { await refresh(); } catch (e) { hideSplash(); document.body.append(h('div', { class: 'empty' }, T('לא ניתן להתחבר לשרת', 'Cannot reach the server'), h('br'), String(e.message))); return; }
   window.addEventListener('cb-update', () => { renderSidebar(); if (route.name === 'settings' && route.id === 'updates') renderMain(); });
   Upd.init();
+  Prov.loadProviders();
   hideSplash();
   connect();
   render();

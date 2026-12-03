@@ -133,6 +133,16 @@ Pin a model and thinking effort to each bot (a fast one for mail triage, the str
 **Auto**: WitBox picks the cheapest model that is good enough for each task, from the list you allow. Local models with
 an Anthropic-compatible API can be connected too.
 
+**Not locked to one provider.** In **Settings → Providers** you connect any model provider with an API key (OpenAI,
+Anthropic, xAI, Google Gemini, OpenRouter, DeepSeek, Mistral, Groq and more), a local model running on your own
+machine (Ollama, LM Studio, or any OpenAI-compatible server), or the Claude subscription as always. Each bot gets its
+own provider and model, and a fallback model can take over when a provider is overloaded or out of quota. Keys are
+stored encrypted on your server and never shown again. Approvals, live memory, visual answers and the "only on the
+bot's own computer" rule work the same on every provider. The connectors of the Claude account are available only to
+bots running on a Claude model, and WitBox warns before a switch to another model.
+
+![Providers](docs/screenshots/en/providers.jpg)
+
 <p>
   <img src="docs/screenshots/en/botmodel.jpg" width="49%" alt="Model per bot">
   <img src="docs/screenshots/en/models.jpg" width="49%" alt="Models allowed in auto mode">

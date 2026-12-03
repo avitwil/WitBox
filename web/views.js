@@ -3,6 +3,7 @@ import { S, T, h, icon, ibtn, api, post, patch, del, toast, modal, confirmDlg, f
 import { go, pageHead, rerender, botById } from './app.js';
 import { openComputer } from './panel.js';
 import * as Upd from './update.js';
+import { P as PV, providersView, modelBtn, modelName, canUseConnectors, connectorsWarning, botsWithConnectors, botModelGroups, tierPill, swc } from './providers.js';
 
 const field = (label, el, hint) => [h('label', { class: 'f' }, label), el, hint ? h('div', { class: 'tiny', style: { marginTop: '4px' } }, hint) : null];
 const seg = (opts, val, onchange, cls = '') => { const w = h('div', { class: 'seg ' + cls }); const draw = (v) => w.replaceChildren(...opts.map(([k, l]) => h('button', { class: v === k ? 'on' : '', onclick: () => { draw(k); onchange(k); } }, l))); draw(val); return w; };
@@ -14,7 +15,6 @@ const facePicker = (cur, onpick) => { const w = h('div', {}); const draw = () =>
   h('div', { class: 'shapes', style: { marginTop: '8px', alignItems: 'center' } }, COLORS.map((c) => h('button', { type: 'button', class: (cur.color || '').toLowerCase() === c ? 'on' : '', style: { width: '32px', height: '32px', padding: '4px' }, onclick: () => { cur.color = c; onpick({ color: c }); draw(); } }, h('span', { style: { display: 'block', width: '100%', height: '100%', borderRadius: '50%', background: c } }))),
     h('input', { type: 'color', title: T('צבע אחר', 'Custom colour'), style: { width: '34px', height: '32px', padding: '0', border: '0', background: 'none' }, value: /^#[0-9a-f]{6}$/i.test(cur.color || '') ? cur.color : '#d97757', onchange: (e) => { cur.color = e.target.value; onpick({ color: e.target.value }); draw(); } }))); draw(); return w; };
 const levels = () => [['always', T('תמיד', 'Always')], ['ask', T('שאל אותי', 'Ask me')], ['never', T('אף פעם', 'Never')]];
-const modelOptions = (includeLocal = true) => [...S.models.map((m) => [m.id, `${m.name} — ${T(m.note, m.noteEn || m.note)}`]), ...(includeLocal ? (S.settings.localModels || []).map((l) => ['local:' + l.id, `⌂ ${l.name} (${T('מקומי', 'local')})`]) : [])];
 const select = (opts, val, onchange) => h('select', { class: 'in', onchange: (e) => onchange(e.target.value) }, opts.map(([k, l]) => h('option', { value: k, selected: k === val }, l)));
 export const triggerText = (t) => t.type === 'interval' ? T(`כל ${t.minutes} דקות`, `every ${t.minutes} min`) : t.type === 'email' ? T(`מייל חדש (בדיקה כל ${t.minutes} דק')`, `new email (every ${t.minutes} min)`) : t.type === 'daily' ? T(`כל יום ב-${t.time}`, `daily at ${t.time}`) + (t.days?.length < 7 ? ' · ' + t.days.map((d) => T('אבגדהוש', 'SMTWTFS')[d]).join(',') : '') : 'Webhook';
 
@@ -33,6 +33,7 @@ export function newBot() {
       field(T('הוראות — התפקיד ואיך לעבוד', 'Instructions — role and how to work'), inp('instructions', '', true)),
       field(T('משימות קבועות', 'Standing tasks'), inp('tasks', '', true)),
       field(T('תחומי עניין (מופרדים בפסיק)', 'Interests (comma separated)'), inp('interests')),
+      field(T('מודל', 'Model'), modelBtn({ value: draft.modelMode === 'manual' ? draft.model : '', first: T('אוטומטי (הזול ביותר שמספיק למשימה)', 'Automatic (the cheapest that fits the task)'), onpick: (v) => { draft.modelMode = v ? 'manual' : 'auto'; if (v) draft.model = v; else delete draft.model; } })),
       h('div', { class: 'row', style: { marginTop: '14px' } }, h('div', { class: 'grow' }, h('b', {}, '⚡ ' + T('בוט פרואקטיבי', 'Proactive bot')), h('div', { class: 'tiny' }, T('יכול לפעול לבד: הוקים על מיילים חדשים, שגרות והתראות', 'Can act on its own: new-mail hooks, routines, alerts'))), sw(draft.proactive, (v) => (draft.proactive = v)))),
       h('div', { class: 'row', style: { justifyContent: 'flex-end' } }, h('button', { class: 'btn primary', onclick: async () => { if (!draft.name.trim()) return toast(T('חסר שם', 'Name is required')); const b = await post('/bots', draft); S.bots.push({ ...b, desktop: { running: false } }); go('#/bot/' + b.id); } }, T('צור בוט', 'Create bot'))));
   };
@@ -59,12 +60,17 @@ export function botSettings(bot, startTab = 'profile') {
       field(T('משימות קבועות', 'Standing tasks'), inp('tasks', true)),
       field(T('תחומי עניין (מופרדים בפסיק)', 'Interests (comma separated)'), inp('interests')));
     else if (tab === 'model') {
-      const manualBox = h('div'), effBox = h('div');
-      const drawM = () => manualBox.replaceChildren(...(bot.modelMode === 'manual' ? field(T('המודל שמריץ את הבוט', 'Model'), select(modelOptions(), bot.model, (v) => save({ model: v }))) : [h('div', { class: 'card small muted', style: { marginTop: '10px' } }, T('הבוט בוחר לכל משימה את המודל הזול ביותר שמספיק לה, רק מתוך הרשימה המותרת: ', 'For each task the bot picks the cheapest sufficient model, only from the allowed list: '), h('b', {}, (S.settings.autoModels || []).map((id) => S.models.find((m) => m.id === id)?.name || id.replace('local:', '⌂ ')).join(' · ') || '—'), ' ', h('a', { href: '#/settings', onclick: () => close() }, T('(שינוי בהגדרות)', '(change in Settings)')))]));
+      const manualBox = h('div'), effBox = h('div'), fbBox = h('div');
+      const pool = () => S.settings.autoModels || [];
+      const drawM = () => manualBox.replaceChildren(...(bot.modelMode === 'manual' ? field(T('המודל שמריץ את הבוט', 'Model'), modelBtn({ value: bot.model, title: T(`המודל של ${bot.name}`, `Model for ${bot.name}`), onpick: async (v) => { if (!await connectorsWarning(bot, v)) return false; await save({ model: v }); } })) : [h('div', { class: 'card small muted', style: { marginTop: '10px' } }, T('הבוט בוחר לכל משימה את המודל הזול ביותר שמספיק לה, רק מתוך הרשימה המותרת: ', 'For each task the bot picks the cheapest sufficient model, only from the allowed list: '), h('b', {}, pool().map(modelName).join(' · ') || '—'), ' ', h('a', { href: '#/settings/models', onclick: () => close() }, T('(שינוי בהגדרות)', '(change in Settings)')))]));
+      const drawF = () => fbBox.replaceChildren(...field(T('מודל גיבוי', 'Fallback model'), modelBtn({ value: bot.fallbackModel || '', title: T(`מודל גיבוי של ${bot.name}`, `Fallback model for ${bot.name}`), first: T('ללא (לפי הרשימה הכללית בהגדרות ← ספקים)', 'None (use the general list in Settings → Providers)'), exclude: bot.modelMode === 'manual' ? [bot.model] : [],
+        onpick: async (v) => { if (v && !await connectorsWarning(bot, v, 'fallback')) return false; await save({ fallbackModel: v || null }); } }), T('כשהמודל של הבוט לא זמין (עומס, מכסה שנגמרה או תקלה אצל הספק), הבוט ממשיך במודל הזה.', "When the bot's model is unavailable (rate limit, used-up quota or an outage), the bot carries on with this one.")));
       const drawE = () => effBox.replaceChildren(...(bot.effortMode === 'manual' ? [h('div', { style: { marginTop: '10px' } }, seg(S.efforts.map((e) => [e, e]), bot.effort, (v) => save({ effort: v })))] : [h('div', { class: 'tiny', style: { marginTop: '8px' } }, T('הבוט מחליט לבד כמה לחשוב לפי קושי המשימה', 'The bot decides how hard to think per task'))]));
-      body.replaceChildren(h('label', { class: 'f' }, T('בחירת מודל', 'Model selection')), seg([['auto', T('אוטומטי', 'Auto')], ['manual', T('ידני', 'Manual')]], bot.modelMode, (v) => { save({ modelMode: v }); drawM(); }, 'acc'), manualBox,
+      // A bot with Claude-account connectors is asked before it can land on a model that cannot use them.
+      const setMode = async (v) => { if (!await (v === 'auto' ? connectorsWarning(bot, pool(), 'auto') : connectorsWarning(bot, bot.model))) return draw(); await save({ modelMode: v }); drawM(); drawF(); };
+      body.replaceChildren(h('label', { class: 'f' }, T('בחירת מודל', 'Model selection')), seg([['auto', T('אוטומטי', 'Auto')], ['manual', T('ידני', 'Manual')]], bot.modelMode, setMode, 'acc'), manualBox, fbBox,
         h('label', { class: 'f', style: { marginTop: '22px' } }, T('רמת חשיבה', 'Thinking effort')), seg([['auto', T('אוטומטי', 'Auto')], ['manual', T('ידני', 'Manual')]], bot.effortMode, (v) => { save({ effortMode: v }); drawE(); }, 'acc'), effBox);
-      drawM(); drawE();
+      drawM(); drawF(); drawE();
     }
     else if (tab === 'perms') {
       // Nothing here is saved until "Save changes": everything edits a draft.
@@ -77,7 +83,12 @@ export function botSettings(bot, startTab = 'profile') {
       const paintBar = () => { const dirty = JSON.stringify(d) !== snap(); bar.classList.toggle('on', dirty); bar.replaceChildren(...(dirty ? [h('span', { class: 'grow small' }, T('יש שינויים שלא נשמרו', 'Unsaved changes')), h('button', { class: 'btn sm', onclick: () => draw() }, T('בטל', 'Cancel')), h('button', { class: 'btn sm primary', onclick: doSave }, T('שמור שינויים', 'Save changes'))] : [])); };
       const connBox = h('div'), devBox = h('div'), tagBox = h('div');
       const CL = () => [['none', T('ללא גישה', 'No access')], ['read', T('קריאה בלבד', 'Read only')], ['write', T('קריאה, כתיבה ומחיקה', 'Read, write and delete')]];
-      const drawConns = () => connBox.replaceChildren(h('div', { class: 'card' }, h('b', {}, T('קונקטורים', 'Connectors')), h('div', { class: 'tiny', style: { marginBottom: '6px' } }, T('מה הבוט רשאי לעשות בכל שירות שמחובר לחשבון ה-Claude שלך', 'What this bot may do in each service connected to your Claude account')),
+      // The connectors of the Claude account reach a bot only while it runs on a Claude-subscription model.
+      const connNote = () => S.claude?.loggedIn && S.claude.connectors === false ? h('div', { class: 'pvnote' }, T('הקונקטורים של חשבון Claude זמינים רק בהתחברות רגילה לחשבון claude.ai. פרטים בהגדרות ← ספקים.', 'The connectors of the Claude account are available only with a regular claude.ai sign-in. See Settings → Providers.'))
+        : bot.modelMode === 'manual' && !canUseConnectors(bot.model) ? h('div', { class: 'pvnote' }, T(`${bot.name} על המודל ${modelName(bot.model)}, והקונקטורים של Claude לא זמינים בו. כדי להשתמש בהם בוחרים מודל של Claude בלשונית "מודל וחשיבה".`, `${bot.name} is on ${modelName(bot.model)}, where the Claude connectors are not available. To use them, pick a Claude model in the "Model" tab.`))
+        : bot.modelMode !== 'manual' && (S.settings.autoModels || []).some((id) => !canUseConnectors(id)) ? h('div', { class: 'pvnote' }, T('במצב אוטומטי הבוט עשוי לבחור מודל שאינו של Claude. במשימה כזו הקונקטורים של Claude לא זמינים לו.', 'In auto mode the bot may pick a model that is not a Claude model. In such a task the Claude connectors are not available to it.'))
+        : bot.fallbackModel && !canUseConnectors(bot.fallbackModel) ? h('div', { class: 'pvnote' }, T(`כשהבוט עובר למודל הגיבוי ${modelName(bot.fallbackModel)}, הקונקטורים של Claude לא זמינים לו.`, `When the bot moves to its fallback model ${modelName(bot.fallbackModel)}, the Claude connectors are not available to it.`)) : null;
+      const drawConns = () => connBox.replaceChildren(h('div', { class: 'card' }, h('b', {}, T('קונקטורים', 'Connectors')), h('div', { class: 'tiny', style: { marginBottom: '6px' } }, T('מה הבוט רשאי לעשות בכל שירות שמחובר לחשבון ה-Claude שלך', 'What this bot may do in each service connected to your Claude account')), connNote(),
         ...(conns === null ? [h('div', { class: 'small muted' }, T('בודק קונקטורים…', 'Checking connectors…'))] : !conns.length ? [h('div', { class: 'small muted' }, T('אין קונקטורים מחוברים. מחברים אותם באפליקציית Claude (Settings ← Connectors).', 'No connectors yet. Connect them in the Claude app (Settings → Connectors).'))]
           : conns.map((c) => { const v = cp(c.key); return h('div', { class: 'prow' }, h('div', { class: 'row wrap' }, h('div', { class: 'grow' }, h('b', {}, c.name), c.status !== 'connected' ? h('span', { class: 'pill warn', style: { marginInlineStart: '8px' } }, T('לא מחובר', 'not connected')) : null), seg(CL(), v.level, (lv) => { d.c[c.key] = { level: lv, ask: cp(c.key).ask }; drawConns(); paintBar(); })),
             v.level === 'write' ? h('div', { class: 'row wrap', style: { marginTop: '8px' } }, h('div', { class: 'grow tiny' }, T('לפני כתיבה ומחיקה', 'Before writing or deleting')), seg([['ask', T('שאל אותי', 'Ask me')], ['always', T('אפשר תמיד', 'Always allow')]], v.ask ? 'ask' : 'always', (x) => { d.c[c.key] = { level: 'write', ask: x === 'ask' }; paintBar(); })) : null); }))));
@@ -307,7 +318,8 @@ export function settingsPage(arg) {
   });
   const saveS = async (p) => { Object.assign(S.settings, p); await patch('/settings', p); };
   const autoBox = h('div');
-  const drawAuto = () => autoBox.replaceChildren(...modelOptions().filter(([id]) => !id.startsWith('addon:')).map(([id, label]) => h('div', { class: 'row', style: { padding: '7px 0' } }, h('div', { class: 'grow' }, label), sw((S.settings.autoModels || []).includes(id), async (v) => { const set = new Set(S.settings.autoModels || []); v ? set.add(id) : set.delete(id); await saveS({ autoModels: [...set] }); }))));
+  const drawAuto = () => autoBox.replaceChildren(...botModelGroups().filter(([, ms]) => ms.some((m) => !m.id.startsWith('addon:'))).flatMap(([g, ms]) => [h('div', { class: 'mpgroup' }, g), ...ms.filter((m) => !m.id.startsWith('addon:')).map((m) => h('div', { class: 'mprow' }, h('div', { class: 'grow' }, m.name + (m.note ? ' — ' + m.note : '')), m.toolTier !== 'full' ? tierPill(m.toolTier) : null,
+    swc((S.settings.autoModels || []).includes(m.id), async (v) => { if (v && !await connectorsWarning(S.bots.filter((b) => b.modelMode !== 'manual'), m.id, 'auto')) return false; const set = new Set(S.settings.autoModels || []); v ? set.add(m.id) : set.delete(m.id); await saveS({ autoModels: [...set] }); })))]));
   drawAuto();
   const localBox = h('div');
   const drawLocal = () => localBox.replaceChildren(...(S.settings.localModels || []).map((l) => h('div', { class: 'row', style: { padding: '6px 0' } }, h('div', { class: 'grow' }, h('b', {}, '⌂ ' + l.name), h('div', { class: 'tiny', dir: 'ltr', style: { textAlign: 'start' } }, l.baseUrl + ' · ' + l.model)), ibtn('trash', '', async () => { await saveS({ localModels: S.settings.localModels.filter((x) => x.id !== l.id), autoModels: (S.settings.autoModels || []).filter((x) => x !== 'local:' + l.id) }); drawLocal(); drawAuto(); }))),
@@ -321,7 +333,7 @@ export function settingsPage(arg) {
   loadConn();
   const vm = S.vm || {};
   const cat = arg || (matchMedia('(min-width: 821px)').matches ? 'general' : '');
-  const CATS = [['general', 'gear', T('כללי', 'General')], ['computer', 'monitor', T('מחשב', 'Computer')], ['permissions', 'shield', T('הרשאות', 'Permissions')], ['vault', 'vault', T('כספת', 'Vault')], ['models', 'spark', T('מודלים', 'Models')], ['connectors', 'cloud', T('קונקטורים', 'Connectors')], ['addons', 'grid', T('תוספות', 'Add-ons')], ['usage', 'usage', T('שימוש', 'Usage')], ['updates', 'dl', T('עדכונים', 'Updates')]];
+  const CATS = [['general', 'gear', T('כללי', 'General')], ['computer', 'monitor', T('מחשב', 'Computer')], ['permissions', 'shield', T('הרשאות', 'Permissions')], ['vault', 'vault', T('כספת', 'Vault')], ['providers', 'plug', T('ספקים', 'Providers')], ['models', 'spark', T('מודלים', 'Models')], S.claude?.connectors ? ['connectors', 'cloud', T('קונקטורים', 'Connectors')] : null, ['addons', 'grid', T('תוספות', 'Add-ons')], ['usage', 'usage', T('שימוש', 'Usage')], ['updates', 'dl', T('עדכונים', 'Updates')]].filter(Boolean);
   const row = (title, sub, ctl) => h('div', { class: 'srow' }, h('div', { class: 'grow' }, h('div', {}, title), sub ? h('div', { class: 'tiny' }, sub) : null), ctl);
   const group = (title, ...rows) => [h('h4', { class: 'sgt' }, title), h('div', { class: 'sgroup' }, rows)];
   const pref = (k, d) => localStorage[k] ?? d;
@@ -373,18 +385,12 @@ export function settingsPage(arg) {
         h('p', { class: 'tiny', style: { marginTop: '14px' } }, T('הכללים חלים על כל הבוטים. הרשאות לבוט בודד: הגדרות הבוט ← הרשאות.', 'Rules apply to all bots. Per-bot permissions: bot settings → Permissions.')));
     },
     vault: () => vaultView(content),
+    providers: () => providersView(content),
     models: () => content.replaceChildren(h('h2', {}, T('מודלים', 'Models')),
-      ...(() => { const c = S.claude || {}; if (c.loggedIn == null) return [];
-        const day = c.expiresAt ? new Date(c.expiresAt).toLocaleDateString(S.lang === 'he' ? 'he-IL' : 'en-GB') : '';
-        const sub = !c.loggedIn ? T('לא מחובר. במחשב השרת מריצים: witbox login', 'Not signed in. On the server machine run: witbox login')
-          : c.mode === 'token' ? T('מחובר באסימון לשנה. הקונקטורים של חשבון Claude לא זמינים במצב הזה.', 'Signed in with a one-year token. The connectors of the Claude account are not available in this mode.')
-          : c.mode === 'apikey' ? T('מחובר במפתח API.', 'Signed in with an API key.')
-          : T(`מחובר כ-${c.email}${c.plan ? ' (' + c.plan + ')' : ''}. ההתחברות בתוקף עד ${day}; מחדשים במחשב השרת עם witbox login. להתחברות לשנה בלי חידוש (ובלי הקונקטורים של Claude): witbox login --year`, `Signed in as ${c.email}${c.plan ? ' (' + c.plan + ')' : ''}. The sign-in is valid until ${day}; renew on the server machine with witbox login. For a one-year sign-in with no renewal (and without the Claude connectors): witbox login --year`);
-        const pill = !c.loggedIn ? h('span', { class: 'pill bad' }, T('מנותק', 'Signed out')) : c.daysLeft != null && c.daysLeft <= 10 ? h('span', { class: 'pill warn' }, T(`עוד ${c.daysLeft} ימים`, `${c.daysLeft} days left`)) : h('span', { class: 'pill ok' }, T('מחובר', 'Signed in'));
-        return group(T('החיבור ל-Claude', 'The Claude sign-in'), row(h('b', {}, 'Claude'), sub, pill)); })(),
+      h('div', { class: 'sgroup' }, row(T('החיבור ל-Claude ולספקים אחרים', 'The Claude sign-in and other providers'), T('ההתחברות ל-Claude, מפתחות API ומודלים מקומיים עברו למסך "ספקים".', 'The Claude sign-in, API keys and local models moved to the "Providers" screen.'), h('button', { class: 'btn sm', onclick: () => go('#/settings/providers') }, T('פתח', 'Open')))),
       ...group(T('מודלים מותרים במצב אוטומטי', 'Models allowed in auto mode'), h('div', { class: 'srow plain' }, h('div', { class: 'grow' }, h('div', { class: 'tiny', style: { marginBottom: '4px' } }, T('בוט במצב אוטומטי יבחר רק מתוך המודלים שמסומנים כאן — הזול ביותר שמספיק למשימה.', 'Auto-mode bots only pick from the models enabled here — the cheapest that fits the task.')), autoBox))),
-      ...group(T('מודל לבנייה וללמידה', 'Model for building and learning'), h('div', { class: 'srow plain' }, h('div', { class: 'grow' }, h('div', { class: 'tiny', style: { marginBottom: '6px' } }, T('המודל הזה, בחשיבה עמוקה, כותב לבוטים את הכלים (קוד), הסקילים והזיכרון. הוא רץ לעיתים רחוקות, וכל ריצה אחריו נעשית זולה ומהירה יותר, ולכן כדאי לבחור מודל חזק.', 'This model, thinking deeply, writes the bots\' tools (code), skills and memory. It runs rarely and makes every later run cheaper and faster, so pick a strong one.')), select(modelOptions(false), S.settings.builderModel || 'claude-opus-5-5', (v) => saveS({ builderModel: v }))))),
-      ...group(T('מודלים מקומיים', 'Local models'), h('div', { class: 'srow plain' }, h('div', { class: 'grow' }, h('div', { class: 'tiny', style: { marginBottom: '4px' } }, T('חיבור מודל שרץ מקומית (Ollama, LM Studio, llama.cpp…) עם API תואם Anthropic.', 'Connect a locally running model with an Anthropic-compatible API.')), localBox)))),
+      ...group(T('מודל לבנייה וללמידה', 'Model for building and learning'), h('div', { class: 'srow plain' }, h('div', { class: 'grow' }, h('div', { class: 'tiny', style: { marginBottom: '6px' } }, T('המודל הזה, בחשיבה עמוקה, כותב לבוטים את הכלים (קוד), הסקילים והזיכרון. הוא רץ לעיתים רחוקות, וכל ריצה אחריו נעשית זולה ומהירה יותר, ולכן כדאי לבחור מודל חזק.', 'This model, thinking deeply, writes the bots\' tools (code), skills and memory. It runs rarely and makes every later run cheaper and faster, so pick a strong one.')), modelBtn({ value: S.settings.builderModel || 'claude-opus-5-5', title: T('מודל לבנייה וללמידה', 'Model for building and learning'), only: (m) => !m.id.startsWith('local:'), onpick: async (v) => { await saveS({ builderModel: v }); } })))),
+      ...(PV.ok === false || (S.settings.localModels || []).length ? group(T('מודלים מקומיים', 'Local models'), h('div', { class: 'srow plain' }, h('div', { class: 'grow' }, h('div', { class: 'tiny', style: { marginBottom: '4px' } }, T('חיבור מודל שרץ מקומית (Ollama, LM Studio, llama.cpp…) עם API תואם Anthropic.', 'Connect a locally running model with an Anthropic-compatible API.')), localBox))) : [])),
     addons: () => {
       // Add-on packages: each one describes its own settings (fields), status lines and actions; this screen only draws them.
       const L = (o, k) => T(o[k], o[k + 'En'] || o[k]) || '';
@@ -428,7 +434,7 @@ export function settingsPage(arg) {
       if (!content.querySelector('.sgroup')) content.replaceChildren(h('h2', {}, T('תוספות', 'Add-ons')));
       load();
     },
-    connectors: () => content.replaceChildren(h('h2', {}, T('קונקטורים', 'Connectors')), connBox),
+    connectors: () => content.replaceChildren(h('h2', {}, T('קונקטורים', 'Connectors')), S.claude?.connectors ? connBox : h('p', { class: 'muted small' }, T('הקונקטורים של חשבון Claude זמינים רק כש-Claude מחובר בהתחברות רגילה לחשבון claude.ai. פרטים בהגדרות ← ספקים.', 'The connectors of the Claude account are available only when Claude is connected with a regular claude.ai sign-in. See Settings → Providers.'))),
     usage: () => { drawRoutines(); content.replaceChildren(h('h2', {}, T('שימוש', 'Usage')), usageBox, h('p', { class: 'tiny' }, T('הכול רץ על מנוי ה-Claude שלך; אין חיוב נפרד ב-WitBox.', 'Everything runs on your Claude subscription; WitBox has no separate billing.')), h('h3', {}, T('כמה עולה כל שגרה', 'What each routine costs')), h('p', { class: 'tiny' }, T('המדידה מתחילה מגרסה 1.7. שגרה עם בדיקה מקדימה בקוד מעירה מודל רק כשיש משהו חדש.', 'Measured from version 1.7 on. A routine with a coded pre-check wakes a model only when something is new.')), routBox); },
     updates: () => {
       const box = h('div', { class: 'sgroup' }, row('…'));
