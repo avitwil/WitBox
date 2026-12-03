@@ -48,6 +48,8 @@ export const transient = (kind) => ['overloaded', 'server_error', 'timeout'].inc
 /** A message for the owner of the server, in the app's language. Never contains a key. */
 export function explain(e, en, label = '') {
   const k = classify(e), who = label ? ` (${label})` : '';
+  // a failure that comes with its own words for the owner (the CLI engine: not signed in, plan, agent missing…)
+  if (e?.hint) { const h = en ? e.hint.en : e.hint.he, raw = mask(e.message || '').slice(0, 300); return raw && raw !== e.why && !h.includes(raw) ? `${h} — ${raw}` : h; }
   const t = {
     auth: en ? `The API key was rejected${who}. Check it in Settings → Providers.` : `מפתח ה-API נדחה${who}. בודקים אותו בהגדרות ← ספקים.`,
     billing: en ? `The account is out of credit${who}.` : `נגמר האשראי בחשבון${who}.`,

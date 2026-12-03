@@ -1,6 +1,23 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.16.0', date='2026-12-04', he_title='מנויים של ChatGPT, xAI ו-Google, ומחשב לבוטים בקונטיינרים', en_title='ChatGPT, xAI and Google subscriptions, and bot computers in containers',
+         he=['<b>התחברות במנוי (ניסיוני):</b> ב"הגדרות ← ספקים" אפשר לחבר מנוי ChatGPT (Plus/Pro) דרך Codex CLI, מנוי xAI (SuperGrok / X Premium+, וגם מי שהגיע מ-Cursor) דרך Grok Build, ומנוי Google דרך Antigravity CLI. WitBox מריץ את האפליקציה הרשמית של הספק, מכבה את הכלים המובנים שלה ומגיש לה את הכלים של WitBox.',
+             '<b>מתחברים ישירות מול הספק:</b> המסך מציג קישור, קוד וקוד QR; פותחים בטלפון או בדפדפן ומאשרים. WitBox לא רואה ולא שומר את פרטי החשבון.',
+             '<b>אותה התנהגות:</b> אישור לפני פעולה, זיכרון חי, המשך שיחה, מודל גיבוי ושיחה קולית עובדים גם במנויים. הקונקטורים של Claude לא זמינים בהם, ועלות לא מוצגת (רק טוקנים).',
+             '<b>Google באחריותכם:</b> לפני החיבור מופיעה אזהרה שצריך לאשר. גוגל השעתה בעבר חשבונות על שימוש כזה; המסלול הבטוח הוא מפתח API של Gemini.',
+             '<b>מה צריך:</b> האפליקציה של הספק מותקנת במחשב השרת. אם היא חסרה, המסך מציג את פקודת ההתקנה הרשמית.',
+             '<b>מחשב לבוטים בקונטיינרים (ניסיוני):</b> למחשבים שאי אפשר להריץ בהם מכונה וירטואלית. מחשב קטן לכל בוט עם אותו שולחן עבודה ו-Chrome מלא, שעולה בשניות ומתאפס לכל בוט בנפרד. הבידוד חלש יותר ממכונה וירטואלית. מפעילים עם <code>PC_BACKEND=containers</code> ב-<code>data/config.env</code>; ברירת המחדל לא השתנתה.',
+             'המנויים נבדקו עם האפליקציות האמיתיות של שלושת הספקים מול מודל בדיקה, אבל עוד לא מול מנוי אמיתי. אם משהו לא עובד, מחזירים את הבוט ל-Claude ומדווחים.',
+             'מספיק לעדכן את השרת.'],
+         en=['<b>Sign in with a subscription (experimental):</b> in "Settings → Providers" you can connect a ChatGPT plan (Plus/Pro) through Codex CLI, an xAI plan (SuperGrok / X Premium+, including people coming from Cursor) through Grok Build, and a Google plan through Antigravity CLI. WitBox runs the vendor\'s official app, switches its built-in tools off and gives it WitBox\'s tools.',
+             '<b>You sign in directly with the vendor:</b> the screen shows a link, a code and a QR code; open it on your phone or in a browser and approve. WitBox never sees or stores the account\'s credentials.',
+             '<b>The same behaviour:</b> approvals, live memory, continuing a conversation, a fallback model and voice chat work on subscriptions too. The Claude connectors are not available on them, and no cost is shown (tokens only).',
+             '<b>Google at your own risk:</b> a warning must be accepted before connecting. Google has suspended accounts for this kind of use in the past; the safe route is a Gemini API key.',
+             '<b>What it needs:</b> the vendor\'s app installed on the server machine. If it is missing, the screen shows the official install command.',
+             '<b>Bot computers in containers (experimental):</b> for machines that cannot run a virtual machine. A small computer per bot with the same desktop and full Chrome, starting in seconds and reset per bot. Isolation is weaker than a virtual machine. Enable with <code>PC_BACKEND=containers</code> in <code>data/config.env</code>; the default is unchanged.',
+             'Subscriptions were tested with the three vendors\' real apps against a test model, but not yet against a real subscription. If something does not work, switch the bot back to Claude and report it.',
+             'Updating the server is enough.']),
     dict(v='1.15.0', date='2026-12-04', he_title='כל ספק מודלים, לא רק Claude', en_title='Any model provider, not only Claude',
          he=['<b>הגדרות ← ספקים:</b> מחברים כל ספק מודלים במפתח API (OpenAI, Anthropic, xAI, Google Gemini, OpenRouter, DeepSeek, Mistral, Groq ועוד), מודל מקומי (Ollama, LM Studio, או כל שרת תואם OpenAI), או כתובת מותאמת. מנוי ה-Claude ממשיך לעבוד כמו תמיד.',
              '<b>ספק ומודל לכל בוט:</b> בחירת המודל מקובצת לפי ספק, ומצב "אוטומטי" בוחר מתוך כל מה שמחובר.',

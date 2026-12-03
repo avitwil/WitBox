@@ -19,6 +19,8 @@ const CLAUDE_MODELS = [
   { id: 'claude-opus-5-5', name: 'Opus 5.5', tier: 3, note: 'חזק', noteEn: 'strong' },
   { id: 'claude-fable-5-2', name: 'Fable 5.2', tier: 4, note: 'הכי חזק, יקר', noteEn: 'strongest, costly' },
 ];
+const NOCLI = (process.env.MOCK_NOCLI ?? 'grok').split(',');
+const SUB = (cli, app, v, command, url, login) => ({ cli, app, vendor: { codex: 'OpenAI', grok: 'xAI', agy: 'Google' }[cli], installed: !NOCLI.includes(cli), version: NOCLI.includes(cli) ? null : v, minVersion: v, tooOld: false, installHint: { command, url }, login });
 const catalog = [
   { id: 'openai', name: 'OpenAI', kinds: ['apikey', 'subscription'], apiMode: 'responses', baseUrl: 'https://api.openai.com/v1', keyUrl: 'https://platform.openai.com/api-keys', note: { he: 'מודלי GPT. משלמים לפי שימוש.', en: 'GPT models. Pay as you go.' }, subscription: { soon: true } },
   { id: 'google', name: 'Google Gemini', kinds: ['apikey'], apiMode: 'chat', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', keyUrl: 'https://aistudio.google.com/apikey', note: { he: '', en: '' }, subscription: null },
@@ -30,7 +32,10 @@ const catalog = [
   { id: 'anthropic', name: 'Anthropic API', kinds: ['apikey'], apiMode: 'anthropic', baseUrl: 'https://api.anthropic.com', keyUrl: 'https://console.anthropic.com/settings/keys', note: { he: 'מודלי Claude במפתח API, בתשלום לפי שימוש. בלי הקונקטורים של חשבון Claude.', en: 'Claude models with an API key, pay as you go. Without the Claude-account connectors.' }, subscription: null },
   { id: 'ollama', name: 'Ollama', kinds: ['local'], apiMode: 'chat', baseUrl: 'http://127.0.0.1:11434/v1', keyUrl: null, note: { he: 'מודלים שרצים על המחשב שלך.', en: 'Models running on your own machine.' }, subscription: null },
   { id: 'lmstudio', name: 'LM Studio', kinds: ['local'], apiMode: 'chat', baseUrl: 'http://127.0.0.1:1234/v1', keyUrl: null, note: { he: '', en: '' }, subscription: null },
-  { id: 'chatgpt', name: 'ChatGPT', kinds: ['subscription'], apiMode: 'responses', baseUrl: '', keyUrl: null, note: { he: 'התחברות במנוי ChatGPT.', en: 'Sign in with a ChatGPT subscription.' }, subscription: { soon: true } },
+  // subscriptions (1.16): the vendor's own app runs the bot; MOCK_NOCLI lists the apps that are "not installed"
+  { id: 'chatgpt', name: 'ChatGPT', kinds: ['subscription'], apiMode: 'cli', baseUrl: '', keyUrl: '', note: { he: 'מנוי ChatGPT Plus או Pro, דרך Codex CLI של OpenAI.', en: "A ChatGPT Plus or Pro subscription, through OpenAI's Codex CLI." }, subscription: SUB('codex', 'Codex CLI', '0.163.0', 'npm install -g @openai/codex', 'https://developers.openai.com/codex/cli', 'device') },
+  { id: 'xai-grok', name: 'Grok (SuperGrok / X Premium+)', kinds: ['subscription'], apiMode: 'cli', baseUrl: '', keyUrl: '', note: { he: 'מנוי SuperGrok או X Premium+, דרך Grok Build של xAI. גם מי שהיה מנוי ב-Cursor מתחבר כאן (ה-CLI של Cursor מוזג לתוך Grok Build); איך תוכניות Cursor ישנות ממופות עדיין לא אושר.', en: "A SuperGrok or X Premium+ subscription, through xAI's Grok Build. Former Cursor subscribers sign in here too (Cursor's CLI was merged into Grok Build); how old Cursor plans map is not confirmed yet." }, subscription: SUB('grok', 'Grok Build', '2.0.9', 'curl -fsSL https://x.ai/cli/unified/install.sh | bash', 'https://docs.grok.com/build/overview', 'link') },
+  { id: 'google-antigravity', name: 'Google Antigravity', kinds: ['subscription'], apiMode: 'cli', baseUrl: '', keyUrl: '', note: { he: 'מנוי Google AI Pro או Ultra, דרך Antigravity CLI. ניסיוני: Google השעתה חשבונות בגלל שימוש של תוכנות אחרות בהתחברות של Antigravity.', en: 'A Google AI Pro or Ultra subscription, through the Antigravity CLI. Experimental: Google has suspended accounts over other programs using the Antigravity sign-in.' }, subscription: { ...SUB('agy', 'Antigravity CLI', '1.5.23', 'curl -fsSL https://antigravity.google/cli/install.sh | bash', 'https://antigravity.google/docs/install', 'paste'), experimental: true, safer: 'google' } },
   { id: 'copilot', name: 'GitHub Copilot', kinds: ['subscription'], apiMode: 'chat', baseUrl: '', keyUrl: null, note: { he: '', en: '' }, subscription: { soon: true } },
   { id: 'custom', name: 'Custom', kinds: ['custom'], apiMode: 'chat', baseUrl: '', keyUrl: null, note: { he: 'כל שרת שמדבר בפרוטוקול של OpenAI או Anthropic.', en: 'Any server that speaks the OpenAI or Anthropic protocol.' }, subscription: null },
 ];
@@ -43,6 +48,15 @@ const connections = [
   { id: 'g2rq', provider: 'groq', label: 'Groq', kind: 'apikey', baseUrl: 'https://api.groq.com/openai/v1', apiMode: 'chat', hasKey: true, status: 'error', error: process.env.MOCK_LANG === 'en' ? 'The provider rejected the key (401). It may have been revoked.' : 'הספק דחה את המפתח (401). ייתכן שהוא בוטל.', addedAt: now - 9 * 864e5, checkedAt: now - 12e4, auxModel: null,
     models: [M('llama-3.3-70b-versatile', 'Llama 3.3 70B', 131072, 'full', { in: 0.59, out: 0.79 })] },
 ];
+// MOCK_SUB = ok | needs-login | none: the seeded ChatGPT connection (cg01) and Antigravity connection (ag01)
+const SUBMODELS = () => [{ ...M('gpt-6.1-sol', 'GPT-6.1-Sol', 400000, 'full', null), efforts: ['low', 'medium', 'high', 'xhigh', 'max'] }, M('gpt-6-astra', 'GPT-6-Astra', 400000, 'unknown', null, false)];
+if ((process.env.MOCK_SUB || 'ok') !== 'none') { const okNow = (process.env.MOCK_SUB || 'ok') === 'ok';
+  connections.push({ id: 'cg01', provider: 'chatgpt', label: 'ChatGPT', kind: 'subscription', cli: 'codex', baseUrl: '', apiMode: 'cli', hasKey: false, status: okNow ? 'ok' : 'needs-login', error: null, addedAt: now - 2 * 864e5, checkedAt: now, account: okNow ? { email: 'owner@example.com', plan: 'plus' } : null, models: okNow ? SUBMODELS() : [], auxModel: '' });
+  if (!okNow) connections.push({ id: 'ag01', provider: 'google-antigravity', label: 'Google Antigravity', kind: 'subscription', cli: 'agy', baseUrl: '', apiMode: 'cli', hasKey: false, status: 'needs-login', error: null, addedAt: now, checkedAt: now, account: null, models: [], auxModel: '' }); }
+// MOCK_LOGIN = waiting (never ends) | done (after two polls; the default) | failed | expired
+const logins = new Map();
+const LINKS = { codex: ['https://auth.openai.com/codex/device', 'K7QF-3M9XD'], grok: ['https://cursor.com/api/auth/login?redirect_uri=%2FloginDeepControl%3Fchallenge%3DSVzj13h_yZ0RRWcQiuY5QGs_UN2g-mock0000000%26uuid%3D0f3b1c2d-1111-2222-3333-444455556666%26mode%3Dlogin%26redirectTarget%3Dcli%26surface%3Dgrok-build%26signInStarted%3D1&force_authkit=1', null],
+  agy: ['https://accounts.google.com/o/oauth2/auth?access_type=offline&client_id=0000000000-mockmockmockmockmockmockmock.apps.googleusercontent.com&code_challenge=NByX9HyYROeAksfKiwW8qj4ZX55Xuy_MD61wyi_12WI&code_challenge_method=S256&prompt=consent&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback&response_type=code&scope=https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fcloud-platform+https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.email+openid&state=_mockmockmock', null] };
 const claudeMode = process.env.MOCK_CLAUDE || 'login';
 const claude = claudeMode === 'out' ? { loggedIn: false, mode: null, email: '', plan: '', expiresAt: null, daysLeft: null, connectors: false }
   : claudeMode === 'token' ? { loggedIn: true, mode: 'token', email: '', plan: 'max', expiresAt: null, daysLeft: null, connectors: false }
@@ -77,7 +91,7 @@ const messages = {
 const priceClass = (p) => (!p ? 1 : p.out >= 8 ? 3 : p.out >= 1.5 ? 2 : 1);
 const stateModels = () => [
   ...CLAUDE_MODELS.map((m) => ({ ...m, provider: 'Claude', engine: 'claude', toolTier: 'full', ctx: 200000, connectors: claude.connectors })),
-  ...connections.flatMap((c) => c.models.filter((m) => m.enabled).map((m) => ({ id: `p:${c.id}:${m.id}`, name: m.name, tier: priceClass(m.price), provider: c.label, engine: 'generic', toolTier: m.tier, ctx: m.ctx, connectors: false }))),
+  ...connections.flatMap((c) => c.models.filter((m) => m.enabled).map((m) => ({ id: `p:${c.id}:${m.id}`, name: m.name, tier: priceClass(m.price), provider: c.label, engine: c.kind === 'subscription' ? 'cli' : 'generic', toolTier: m.tier, ctx: m.ctx, connectors: false, ...(c.kind === 'subscription' ? { note: `${c.label} · דרך Codex CLI · במנוי, בלי מחיר לשימוש · בלי קונקטורים של Claude`, noteEn: `${c.label} · through Codex CLI · on the subscription, no per-use price · no Claude connectors`, limits: { cost: false, usage: true, connectors: false, webSearch: false } } : {}) }))),
 ];
 const fullState = () => ({ bots, routines: [], settings, models: stateModels(), efforts: ['low', 'medium', 'high', 'xhigh', 'max'], devices: [], inbox: [], dashboard: { widgets: [], suggestions: [] }, vm: { ready: true, running: true, os: 'Ubuntu 24.04', cpus: 6, memGb: 16 }, adminDesktop: { running: false }, server: { host: 'mock', version: '1.15.0-mock' }, update: { current: '1.15.0', available: false, auto: true, checkedAt: now }, claude });
 const providers = () => ({ catalog, connections, claude, aux, fallback });
@@ -104,7 +118,15 @@ async function apiCall(req, res, p, url) {
     const cat = catalog.find((c) => c.id === body.provider);
     if (!cat) return json(res, 400, { error: 'Unknown provider' });
     const kind = body.kind || cat.kinds[0];
-    if (kind === 'subscription') return json(res, 400, { error: 'Not available yet' });
+    if (kind === 'subscription') {
+      const sub = cat.subscription || {};
+      if (sub.soon) return json(res, 400, { error: 'Not available yet' });
+      if (sub.experimental && body.acceptRisk !== true) return json(res, 400, { error: 'Experimental: confirm that you accept the risk (acceptRisk).' });
+      if (!sub.installed) return json(res, 400, { error: sub.app + ' is not installed on this server yet.' });
+      if (connections.some((c) => c.kind === 'subscription' && c.cli === sub.cli)) return json(res, 400, { error: cat.name + ' is already connected. One account per server.' });
+      const c = { id: uid(), provider: cat.id, label: cat.name.replace(/\s*\(.*\)$/, ''), kind, cli: sub.cli, baseUrl: '', apiMode: 'cli', hasKey: false, status: 'needs-login', error: null, addedAt: Date.now(), checkedAt: Date.now(), account: null, models: [], auxModel: '' };
+      connections.push(c); emit('providers'); return json(res, 200, c);
+    }
     if (kind === 'apikey' && !body.apiKey) return json(res, 400, { error: 'An API key is required' });
     if (/bad/i.test(body.apiKey || '')) return json(res, 400, { error: 'The provider rejected the key (401). Check that it was copied in full.' });
     if (kind === 'custom' && !body.baseUrl) return json(res, 400, { error: 'A server address is required' });
@@ -118,6 +140,18 @@ async function apiCall(req, res, p, url) {
   if (p === '/providers/detect-local' && m === 'POST') { await sleep(900); return json(res, 200, { found: url.searchParams.get('none') ? [] : LOCAL_FOUND }); }
   if (p === '/providers/aux' && m === 'PATCH') { aux = { ...aux, ...body }; emit('providers'); return json(res, 200, aux); }
   if (p === '/providers/fallback' && m === 'PATCH') { fallback = Array.isArray(body.models) ? body.models : []; emit('providers'); return json(res, 200, fallback); }
+  if ((x = p.match(/^\/providers\/([^/]+)\/(login|login\/code|logout)$/))) { // the sign-in of a subscription connection
+    const c = connections.find((q) => q.id === x[1]); if (!c) return json(res, 404, { error: 'not found' });
+    if (c.kind !== 'subscription') return json(res, 400, { error: 'This connection is not a subscription.' });
+    const mode = process.env.MOCK_LOGIN || 'done', pub = (l) => (l ? { state: l.state, error: l.error, url: l.url, code: l.code, needsCode: l.needsCode, expiresAt: l.expiresAt } : { state: 'idle', error: null });
+    const finish = (l) => { l.state = 'done'; Object.assign(c, { status: 'ok', account: { email: 'owner@example.com', plan: c.cli === 'codex' ? 'plus' : '' }, models: SUBMODELS() }); emit('providers'); };
+    if (x[2] === 'logout') { logins.delete(c.id); Object.assign(c, { status: 'needs-login', account: null }); emit('providers'); return json(res, 200, c); }
+    if (x[2] === 'login' && m === 'POST') { await sleep(600); const [url, code] = LINKS[c.cli] || LINKS.codex, l = { state: 'waiting', error: null, url, code, needsCode: c.cli === 'agy', expiresAt: Date.now() + 15 * 60000, polls: 0 }; logins.set(c.id, l); return json(res, 200, pub(l)); }
+    const l = logins.get(c.id);
+    if (x[2] === 'login/code') { if (!l?.needsCode) return json(res, 400, { error: 'No sign-in is waiting for a code.' }); if (/bad/i.test(body.code || '')) { l.state = 'failed'; l.error = 'login failed: the code was not accepted'; } else finish(l); return json(res, 200, pub(l)); }
+    if (l?.state === 'waiting' && ++l.polls >= 2 && !l.needsCode) { if (mode === 'done') finish(l); else if (mode === 'failed') { l.state = 'failed'; l.error = 'access was denied'; } else if (mode === 'expired') l.state = 'expired'; }
+    return json(res, 200, pub(l));
+  }
   if ((x = p.match(/^\/providers\/([^/]+)(?:\/(refresh|probe))?$/))) {
     const c = connections.find((q) => q.id === x[1]);
     if (!c) return json(res, 404, { error: 'not found' });

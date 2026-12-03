@@ -3,6 +3,7 @@
 // { content: [{ type: 'text', text } | { type: 'image', data, mimeType }], isError? }. Every engine exposes the same list
 // in its own way; the Claude engine serves it as an in-process MCP server, so the model sees mcp__<server>__<name>.
 import { z } from 'zod';
+import { builtins as makeBuiltins } from './builtins.mjs';
 
 // `opts.safe` marks a tool that only reads: an engine may run several such calls of one step at the same time.
 export const def = (name, description, shape, handler, opts) => ({ name, description, shape, handler, ...opts });
@@ -18,3 +19,38 @@ export const CORE_TOOLS = ['pc_shell', 'computer', 'show_artifact', 'send_file',
 export const CORE_BUILTINS = ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'WebFetch'];
 const brief = (d, n = 260) => { d = String(d || ''); if (d.length <= n) return d; const cut = d.slice(0, n), i = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf(': ')); return (i > 80 ? cut.slice(0, i + 1) : cut.replace(/\s+\S*$/, '') + '…').trim(); };
 export const slim = (tools, { images = true } = {}) => tools.filter((t) => CORE_TOOLS.includes(t.name) && (images || t.name !== 'computer')).map((t) => ({ ...t, description: brief(t.description) }));
+
+// ---- one run's tools, as an engine that carries the tools itself serves them (the generic engine to a model API, the
+// CLI engine through its MCP endpoint): the registry under mcp__<server>__<name>, the file tools of builtins.mjs under
+// their own names. → { tools: Map(name → { name, description, schema, safe, run }), defs, todo, call }.
+const says = (text) => ({ isError: true, content: [{ type: 'text', text }] });
+export function toolset(spec) {
+  const todo = { todos: [] }, tools = new Map(), own = makeBuiltins(spec.cwd || process.cwd(), todo);
+  for (const n of spec.builtins || []) if (own[n]) tools.set(n, own[n]);
+  for (const r of spec.tools || []) {
+    const shape = r.shape || r.inputSchema || {}, name = `mcp__${spec.toolServer || 'bot'}__${r.name}`, zo = z.object(shape);
+    tools.set(name, { name, description: r.description, schema: (() => { const s = schemaOf({ shape }); delete s.$schema; return s; })(), safe: !!r.safe,
+      run: async (input) => { const p = zo.safeParse(input); if (!p.success) return { isError: true, content: [{ type: 'text', text: 'Error: invalid arguments — ' + p.error.issues.slice(0, 4).map((i) => `${i.path.join('.') || 'input'}: ${i.message}`).join('; ') }] }; return r.handler(p.data, {}); } });
+  }
+  const defs = [...tools.values()].map((x) => ({ name: x.name, description: x.description, schema: x.schema }));
+  /**
+   * One call, start to finish: unknown tool → the permission gate → validation and the handler → what the memory
+   * found meanwhile (afterTool). `racing(promise)` lets the engine cut a wait short when the turn is stopped; it then
+   * rejects, and so does this. → { isError, content: [text | image parts], text, hasImage }.
+   */
+  async function call(name, input, { racing = (p) => p, bad = null } = {}) {
+    let out; const tool = tools.get(name);
+    if (bad != null) out = says('Error: the arguments of this call were not valid JSON, so it did not run. Send the call again with a complete, valid JSON object.');
+    else if (!tool) out = says(`Error: there is no tool named ${name}.`);
+    else {
+      const d = spec.gate ? await racing(spec.gate(name, input)) : { behavior: 'allow', updatedInput: input };
+      if (d.behavior !== 'allow') out = says(d.message || 'This action is not allowed.');
+      else { try { out = await racing(tool.run(d.updatedInput ?? input)); } catch (e) { if (e?.name === 'AbortError') throw e; out = says('Error: ' + (e.message || e)); } }
+    }
+    const content = (out?.content || []).filter((p) => p.type === 'text' || p.type === 'image').map((p) => (p.type === 'image' ? { type: 'image', data: p.data, mimeType: p.mimeType } : { type: 'text', text: String(p.text) }));
+    const text = (out?.content || []).filter((p) => p.type === 'text').map((p) => p.text).join('\n'), hasImage = content.some((p) => p.type === 'image');
+    const late = spec.afterTool?.(); if (late) content.push({ type: 'text', text: late }); // what the memory found meanwhile rides on this result
+    return { isError: !!out?.isError, content, text, hasImage };
+  }
+  return { tools, defs, todo, call };
+}

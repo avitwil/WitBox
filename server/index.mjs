@@ -7,7 +7,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { WebSocketServer } from 'ws';
 import { ROOT, DATA, SHARED_DIR, BRAIN, SKILLS_DIR, memFile, state, save, bus, emit, uid, botDir, getBot, createBot, publicBot, messages, clearMessages, MODELS, EFFORTS, inside, shareDir, botFile } from './store.mjs';
-import * as vm from './vm.mjs';
+import * as vm from './pc.mjs';
 import * as agent from './agent.mjs';
 import * as routines from './routines.mjs';
 import * as devices from './devices.mjs';
@@ -101,8 +101,6 @@ async function usage() {
   return v;
 }
 
-const adminBot = () => ({ id: 'admin', name: 'Administrator', pcUser: vm.ADMIN_USER, pcPass: fs.readFileSync(path.join(DATA, 'vm_admin_pass'), 'utf8').trim() });
-
 // --- API ---------------------------------------------------------------------
 async function api(req, res, url) {
   const p = url.pathname.replace(/^\/api/, '');
@@ -173,7 +171,7 @@ async function api(req, res, url) {
   // ---- model providers (docs/PROVIDERS_API.md). No answer here ever carries a key.
   if (seg[0] === 'providers') {
     try {
-      const view = async () => providers.publicState(await claudeauth.status());
+      const view = async () => providers.publicState(await claudeauth.status(), await providers.subscriptions());
       if (!seg[1] && M === 'GET') return json(res, 200, await view());
       if (!seg[1] && M === 'POST') return json(res, 200, await providers.create(await readJson(req)));
       if (seg[1] === 'detect-local' && M === 'POST') return json(res, 200, await providers.detectLocal());
@@ -182,6 +180,10 @@ async function api(req, res, url) {
       if (seg[1] && !seg[2] && M === 'PATCH') return json(res, 200, await providers.patch(seg[1], await readJson(req)));
       if (seg[1] && !seg[2] && M === 'DELETE') return json(res, 200, providers.remove(seg[1]));
       if (seg[2] === 'refresh' && M === 'POST') return json(res, 200, await providers.refresh(seg[1]));
+      if (seg[2] === 'login' && !seg[3] && M === 'POST') return json(res, 200, await providers.login(seg[1]));
+      if (seg[2] === 'login' && !seg[3] && M === 'GET') return json(res, 200, providers.loginState(seg[1]));
+      if (seg[2] === 'login' && seg[3] === 'code' && M === 'POST') return json(res, 200, providers.loginCode(seg[1], (await readJson(req)).code));
+      if (seg[2] === 'logout' && M === 'POST') return json(res, 200, await providers.logout(seg[1]));
       if (seg[2] === 'probe' && M === 'POST') return json(res, 200, await providers.probe(seg[1], String((await readJson(req)).model || '')));
     } catch (e) { if (e.status) return json(res, e.status, { error: String(e.message) }); throw e; }
     return json(res, 404, { error: 'not found' });
@@ -210,14 +212,11 @@ async function api(req, res, url) {
     const bot = getBot(seg[1]);
     const sub = seg[2];
     if (seg[1] === 'admin' && sub === 'desktop' && M === 'POST') {
-      const b = await readJson(req);
-      if (b.action === 'start' || b.action === 'takeover') { await vm.ensureDesktop(adminBot()); vm.setTakeover('admin', true); }
-      else if (b.action === 'stop') vm.stopDesktop('admin');
-      return json(res, 200, vm.desktopInfo('admin'));
+      try { return json(res, 200, await vm.adminDesktop((await readJson(req)).action)); } catch (e) { if (e.status) return json(res, e.status, { error: e.message }); throw e; }
     }
     if (!bot) return json(res, 404, { error: 'no such bot' });
     if (!sub && M === 'PATCH') {
-      const b = await readJson(req);
+      const b = await readJson(req), sudo = !!bot.pcSudo;
       for (const k of ['name', 'title', 'description', 'instructions', 'interests', 'tasks', 'emoji', 'shape', 'color', 'modelMode', 'model', 'effortMode', 'effort', 'proactive', 'connectors', 'rules', 'hidden', 'allowTools', 'learning', 'pcSudo', 'pinned', 'group']) if (k in b) bot[k] = b[k];
       if ('fallbackModel' in b) { if (b.fallbackModel && typeof b.fallbackModel === 'string' && b.fallbackModel !== 'auto') bot.fallbackModel = b.fallbackModel.slice(0, 200); else delete bot.fallbackModel; }
       const LV = ['always', 'ask', 'never'];
@@ -227,6 +226,7 @@ async function api(req, res, url) {
       if (b.devicePerms && typeof b.devicePerms === 'object') { bot.devicePerms = {}; for (const [k, v] of Object.entries(b.devicePerms)) if (state.devices[k] && LV.includes(v)) bot.devicePerms[k] = v; }
       if ('unread' in b) bot.unread = Math.max(0, Number(b.unread) || 0);
       save(); emit('bots');
+      if (!!bot.pcSudo !== sudo) vm.sudoChanged(bot).catch((e) => console.error('sudo switch', bot.id, e.message));
       return json(res, 200, publicBot(bot));
     }
     if (sub === 'rules-plan' && M === 'POST') { // which permission settings do the free-text rules imply? (the user confirms before anything changes)
@@ -433,26 +433,12 @@ async function api(req, res, url) {
     return json(res, 200, { files: out });
   }
   if (p === '/vm' && M === 'POST') {
-    const b = await readJson(req);
-    if (b.action === 'start') await vm.vmStart();
-    if (b.action === 'restart') { vm.stopAllDesktops(); vm.forgetShares(); (async () => { await vm.run('sudo', ['-n', 'systemctl', 'stop', 'witbox-vm'], { timeout: 120000 }); await vm.run('sudo', ['-n', 'systemctl', 'start', 'witbox-vm'], { timeout: 60000 }); })(); return json(res, 200, { started: true }); }
-    if (b.action === 'update') { vm.pcExec('apt-get update -q && apt-get -y -q dist-upgrade && apt-get -y -q autoremove', { timeout: 40 * 60000 }).then((r) => devices.notify({ botId: '', botName: 'WitBox', title: r.code === 0 ? 'המחשב המשותף עודכן' : 'עדכון המחשב המשותף נכשל', body: r.code === 0 ? 'כל החבילות מעודכנות.' : (r.stderr || '').slice(-300), priority: 'normal' })); return json(res, 200, { started: true }); }
-    if (b.action === 'snapshot' || b.action === 'reset') {
-      const reset = b.action === 'reset'; vm.stopAllDesktops(); vm.forgetShares();
-      (async () => {
-        const img = path.join(ROOT, 'vm/ubuntu.qcow2');
-        await vm.run('sudo', ['-n', 'systemctl', 'stop', 'witbox-vm'], { timeout: 120000 });
-        const r = await vm.run('qemu-img', ['snapshot', reset ? '-a' : '-c', 'clean', img], { timeout: 300000 });
-        if (reset && r.code === 0) { for (const bt of state.bots) bt.pcSudoApplied = null; save(); }
-        await vm.run('sudo', ['-n', 'systemctl', 'start', 'witbox-vm'], { timeout: 60000 });
-        devices.notify({ botId: '', botName: 'WitBox', title: r.code === 0 ? (reset ? 'המחשב המשותף אופס' : 'נשמרה תמונת מצב של המחשב המשותף') : 'הפעולה על המחשב המשותף נכשלה', body: r.code === 0 ? 'המחשב עולה מחדש.' : (r.stderr || '').slice(-300), priority: 'normal' });
-      })();
-      return json(res, 200, { started: true });
-    }
-    if (b.action === 'restart') { vm.stopAllDesktops(); await vm.pcExec('systemctl reboot').catch(() => {}); }
-    if (b.action === 'shutdown') { vm.stopAllDesktops(); await vm.pcExec('systemctl poweroff').catch(() => {}); }
-    return json(res, 200, await vm.vmStatus());
+    const b = await readJson(req), bot = b.botId ? getBot(b.botId) : null;
+    if (b.botId && !bot) return json(res, 404, { error: 'no such bot' });
+    try { return json(res, 200, await vm.machine(b.action, { bot, wipeHome: !!b.wipeHome, notify: (title, body) => devices.notify({ botId: '', botName: 'WitBox', title, body, priority: 'normal' }) })); }
+    catch (e) { if (e.status) return json(res, e.status, { error: e.message }); throw e; }
   }
+  if (p === '/vm/bots' && M === 'GET') return json(res, 200, { bots: await vm.pcList() });
   return json(res, 404, { error: 'not found' });
 }
 
@@ -529,13 +515,13 @@ server.on('upgrade', (req, socket, head) => {
     } else if (p === '/ws/notify') devices.attachNotify(ws, url.searchParams);
     else if (p === '/ws/device') devices.attachDevice(ws, url.searchParams);
     else if (p.startsWith('/ws/vnc/')) {
-      const bid = p.slice(8), info = vm.desktopInfo(bid);
-      if (!info.running) return ws.close();
+      const bid = p.slice(8), target = vm.vncTarget(bid);
+      if (!target) return ws.close();
       // when the last viewer of a desktop goes away (tab closed, reload, network), the user's control goes with it:
       // a desktop is never left in shared control or taken over with nobody there
       vncViewers.set(bid, (vncViewers.get(bid) || 0) + 1);
       ws.on('close', () => { const n = (vncViewers.get(bid) || 1) - 1; vncViewers.set(bid, n); if (n <= 0) setTimeout(() => { if ((vncViewers.get(bid) || 0) <= 0 && !vm.desktopInfo(bid).teaching) { vm.setShared(bid, false); vm.setTakeover(bid, false); } }, 4000); });
-      const tcp = net.connect(info.vncPort, '127.0.0.1');
+      const tcp = net.connect(target); // a TCP port on loopback (VM) or a private unix socket (containers)
       tcp.on('data', (d) => { if (ws.readyState === 1) ws.send(d); });
       tcp.on('close', () => ws.close()); tcp.on('error', () => ws.close());
       ws.on('message', (d) => tcp.write(d)); ws.on('close', () => tcp.destroy()); ws.on('error', () => tcp.destroy());
@@ -562,6 +548,5 @@ mobile.start(); desk.start(); update.start(); claudeauth.start(); // the chat si
 if (!process.env.WITBOX_NO_SCHEDULER) { routines.startScheduler(); learn.startDaily(); } // WITBOX_NO_SCHEDULER=1: demo / development instance, never runs routines on its own
 // First run: nobody is allowed in yet — let in the tailnet user who owns this machine (and nobody else).
 if (!state.settings.allowedLogins?.length) vm.run('tailscale', ['status', '--json'], { timeout: 8000 }).then((r) => { try { const j = JSON.parse(r.stdout); const login = j.User?.[j.Self?.UserID]?.LoginName; if (login) { state.settings.allowedLogins = [login]; save(); console.log('access granted to the tailnet owner: ' + login); } else console.log('could not detect the tailnet owner; add it to settings.allowedLogins in data/state.json'); } catch { console.log('tailscale is not running: nobody can connect until it is, then restart witbox'); } });
-process.on('SIGTERM', () => { vm.stopAllDesktops(); process.exit(0); });
-process.on('SIGINT', () => { vm.stopAllDesktops(); process.exit(0); });
+for (const sig of ['SIGTERM', 'SIGINT']) process.once(sig, () => vm.shutdown().finally(() => process.exit(0)));
 process.on('unhandledRejection', (e) => console.error('unhandledRejection', e));

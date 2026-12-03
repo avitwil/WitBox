@@ -4,7 +4,8 @@
 //   node tests/smoke.mjs [--port 47905] [--spawn --data <dir> [--dump <dir>]] [--out report.json] [--only plain,tool,…]
 //                        [--model mock [--api chat|responses|anthropic] | --model <model id>]
 // --model runs the same scenarios with the bots (and the small jobs around them) on another model: "mock" connects
-// the scripted provider of tests/mock-llm.mjs (nothing is billed), any other value is a model id the server knows.
+// the scripted provider of tests/mock-llm.mjs (nothing is billed), "mock-cli" a subscription connection on the stand-in
+// command-line agent of tests/mock-acp-agent.mjs (the CLI engine; needs --spawn), any other value is a model id the server knows.
 // --spawn starts server/index.mjs itself (WITBOX_NO_SCHEDULER=1) and stops it at the end.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -87,11 +88,12 @@ function shape(r, { status = 'done', usage = true } = {}) {
 }
 
 // ---- server
-let child = null, mock = null, conn = null;
+let child = null, mock = null, conn = null, dataDir = null;
 async function up() { for (let i = 0; i < 80; i++) { try { await api('GET', '/state'); return true; } catch { await sleep(250); } } return false; }
 if (arg('spawn')) {
   const here = path.dirname(fileURLToPath(import.meta.url)), data = path.resolve(String(arg('data', path.join(process.env.HOME, '.cache/wbu/data'))));
-  const env = { ...process.env, WITBOX_DATA: data, WITBOX_NO_SCHEDULER: '1', PORT: String(PORT) };
+  const env = { ...process.env, WITBOX_DATA: data, WITBOX_NO_SCHEDULER: '1', PORT: String(PORT) }; dataDir = data;
+  if (MODEL === 'mock-cli') env.WITBOX_MOCK_ACP = path.join(here, 'mock-acp-agent.mjs'); // the stand-in for a vendor's command-line agent
   if (arg('dump')) env.WITBOX_DUMP_SDK = path.resolve(String(arg('dump')));
   const log = fs.openSync(String(arg('log', path.join(here, 'server.log'))), 'w');
   child = spawn(process.execPath, ['index.mjs'], { cwd: path.join(here, '../server'), env, stdio: ['ignore', log, log] });
@@ -112,8 +114,21 @@ try {
     mock = await startMock({ script: smokeBrain });
     conn = await api('POST', '/providers', { provider: 'custom', kind: 'custom', baseUrl: api_ === 'anthropic' ? mock.url : mock.url + '/v1', apiMode: api_, label: 'Mock (' + api_ + ')' });
     CHEAP = `p:${conn.id}:${conn.models[0].id}`; report.mock = api_;
+  } else if (MODEL === 'mock-cli') {
+    // a subscription connection backed by tests/mock-acp-agent.mjs: created signed out, signed in the way an owner would
+    if (!dataDir) throw new Error('--model mock-cli needs --spawn (the server must be started with the stand-in agent)');
+    const old = (await api('GET', '/providers')).connections.find((c) => c.provider === 'mock-cli'); if (old) await api('DELETE', '/providers/' + old.id);
+    conn = await api('POST', '/providers', { provider: 'mock-cli', kind: 'subscription' });
+    if (conn.status !== 'needs-login') throw new Error('a new subscription connection should need a sign-in, got ' + conn.status);
+    const l = await api('POST', `/providers/${conn.id}/login`);
+    if (!/^https:/.test(l.url) || !/^[A-Z0-9]{4}-/.test(l.code || '')) throw new Error('the sign-in link and code were not read: ' + JSON.stringify(l));
+    fs.writeFileSync(path.join(dataDir, 'cli', 'mock', 'approve'), '1'); // "the owner finished in the browser"
+    for (let i = 0; i < 60 && (await api('GET', `/providers/${conn.id}/login`)).state === 'waiting'; i++) await sleep(250);
+    conn = (await api('GET', '/providers')).connections.find((c) => c.id === conn.id);
+    if (conn.status !== 'ok') throw new Error('the sign-in did not finish: ' + JSON.stringify(await api('GET', `/providers/${conn.id}/login`)));
+    CHEAP = `p:${conn.id}:mock-1`; report.mock = 'cli';
   } else if (MODEL) CHEAP = String(MODEL);
-  if (GENERIC) { const m = st.models.find((x) => x.id === CHEAP) || (await api('GET', '/state')).models.find((x) => x.id === CHEAP); if (!m || m.engine !== 'generic') throw new Error('not a model of a connection: ' + CHEAP); await api('PATCH', '/providers/aux', { classify: CHEAP, memory: CHEAP, draft: CHEAP, learn: CHEAP, routine: CHEAP }); }
+  if (GENERIC) { const m = st.models.find((x) => x.id === CHEAP) || (await api('GET', '/state')).models.find((x) => x.id === CHEAP); if (!m || !['generic', 'cli'].includes(m.engine)) throw new Error('not a model of a connection: ' + CHEAP); await api('PATCH', '/providers/aux', { classify: CHEAP, memory: CHEAP, draft: CHEAP, learn: CHEAP, routine: CHEAP }); }
   report.model = CHEAP;
   // cheapest model everywhere (the background learner included); every chat starts empty, so runs are comparable
   await api('PATCH', '/settings', { builderModel: CHEAP });
@@ -281,7 +296,7 @@ try {
     const s2 = await api('GET', '/state');
     check('every bot lists its Claude connectors', s2.bots.every((b) => Array.isArray(b.claudeConnectors)), s2.bots.map((b) => b.claudeConnectors));
     const row = s2.models.find((m) => m.id === CHEAP), cl = s2.models.find((m) => m.id === 'claude-haiku-5-5');
-    check('model rows carry engine, toolTier, ctx, connectors', row?.engine === 'generic' && row.connectors === false && typeof row.toolTier === 'string' && [1, 2, 3].includes(row.tier) && typeof row.provider === 'string' && cl?.engine === 'claude' && typeof cl.connectors === 'boolean', { row, cl });
+    check('model rows carry engine, toolTier, ctx, connectors', row?.engine === (MODEL === 'mock-cli' ? 'cli' : 'generic') && row.connectors === false && typeof row.toolTier === 'string' && [1, 2, 3].includes(row.tier) && typeof row.provider === 'string' && cl?.engine === 'claude' && typeof cl.connectors === 'boolean', { row, cl });
     const pv = await api('GET', '/providers');
     check('GET /providers shape, no secrets', Array.isArray(pv.catalog) && Array.isArray(pv.connections) && pv.claude && pv.aux && Array.isArray(pv.fallback) && !/apiKey|"key"|sealed/.test(JSON.stringify(pv.connections)), Object.keys(pv));
     const r = await api('POST', '/routines', { botId: B.id, name: 'mail check', prompt: 'Look in Gmail for new mail from the bank and tell me.', trigger: { type: 'interval', minutes: 100000 } });

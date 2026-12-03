@@ -31,3 +31,8 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## QR Code generator (algorithm)
+The small QR encoder in `web/providers.js` (shown on the subscription sign-in sheet) is written after the reference
+algorithm of Project Nayuki's "QR Code generator library" — https://www.nayuki.io/page/qr-code-generator-library —
+Copyright (c) Project Nayuki, MIT License. Only byte mode and error-correction level L are implemented.

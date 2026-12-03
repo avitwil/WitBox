@@ -154,6 +154,14 @@ export function ensurePcUser(bot) {
   });
 }
 const byUser = (user) => state.bots.find((b) => b.pcUser === user);
+export const pcOn = async (bot) => (await cstate(bot.id)) === 'running';
+// For Settings → Computer: every bot's computer that exists — on or off, its memory, and whether it was created from an image older than the current one.
+export async function pcList() {
+  const [ps, st, img] = await Promise.all([pm(['ps', '-a', '--filter', 'label=witbox.bot', '--format', '{{index .Labels "witbox.bot"}} {{.State}} {{.ImageID}}'], { timeout: 20000 }), pm(['stats', '--no-stream', '--format', '{{.Name}} {{.MemUsageBytes}}'], { timeout: 20000 }), pm(['image', 'inspect', '-f', '{{.Id}}', IMAGE], { timeout: 20000 })]);
+  const mem = new Map(st.stdout.split('\n').map((l) => l.trim().split(/\s+/)).filter((p) => p[0]?.startsWith('witbox-bot-')).map((p) => { const x = /^([\d.]+)([kKMGT]?)i?B$/.exec(p[1] || ''); return [p[0].slice(11), x ? Math.round(Number(x[1]) * ({ '': 1 / 1048576, k: 1 / 1024, K: 1 / 1024, M: 1, G: 1024, T: 1048576 })[x[2]]) : null]; }));
+  const cur = img.stdout.trim();
+  return ps.stdout.split('\n').filter(Boolean).map((l) => { const [id, state, image] = l.trim().split(/\s+/); return { id, state: state === 'running' ? 'running' : 'off', memMb: mem.get(id) ?? null, stale: !!cur && !!image && !cur.startsWith(image) && !image.startsWith(cur) }; });
+}
 
 // Run a bash script inside a bot's computer. {user: bot.pcUser} -> as the bot, on its desktop (starts the computer when
 // it is off); {bot} without user -> as root of that bot's container. There is no machine-wide administrator.
@@ -255,6 +263,7 @@ export function resetPc(bot, { wipeHome = false } = {}) {
     stopDesktop(bot.id); shared.delete(bot.id);
     await rmContainer(bot.id);
     if (wipeHome) await rmHome(bot.id);
+    hooks.pcReset?.(bot);
     await ensureContainer(bot);
     return { ok: true, wipedHome: !!wipeHome };
   });
@@ -270,7 +279,7 @@ export function desktopInfo(botId) {
   return d ? { running: true, takeover: !!d.takeover, shared: !!d.shared, teaching: !!d.teach, width: W, height: H, vncSocket: vncSock(botId), vncPort: null } : { running: false };
 }
 
-export const hooks = { beforeDesktop: null }; // set by desk.mjs: writes the chat sidebar's settings (see writeDeskConfig)
+export const hooks = { beforeDesktop: null, pcReset: null }; // set by desk.mjs: beforeDesktop writes the chat sidebar's settings (see writeDeskConfig); pcReset: the home folder may be a new one
 // The sidebar's settings file in the bot's home; only that bot's container can see it.
 export async function writeDeskConfig(bot, cfg) {
   const r = await cx(bot.id, ['sh', '-c', 'mkdir -p ~/.config && umask 077 && cat > ~/.config/witbox-chat.json.new && mv -f ~/.config/witbox-chat.json.new ~/.config/witbox-chat.json && echo cfgok'], { input: typeof cfg === 'string' ? cfg : JSON.stringify(cfg), timeout: 20000 });

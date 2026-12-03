@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { state, save, DATA, SKILLS_DIR, botFile, realOf, shareDir } from './store.mjs';
-import * as vm from './vm.mjs';
+import * as vm from './pc.mjs';
 
 export const CODE_DIR = path.join(DATA, 'skills', 'code');
 const SKIP = new Set(['node_modules', '.venv', 'venv', '__pycache__', '.git', '.cache', 'dist', 'build']);
@@ -104,7 +104,7 @@ export async function runSkill(bot, name, { args = [], input = '', timeout = 120
   if (!slug) throw new Error(`no skill named "${name}"`);
   const m = meta(slug), run = m?.run || '', setup = m?.setup || '', dir = codeDir(slug);
   if (!run || !fs.existsSync(dir)) throw new Error(`the skill "${slug}" has no code; Read its file and follow the steps`);
-  if (!(await vm.vmStatus()).ready) throw new Error('The shared computer is not ready.');
+  if (!(await vm.vmStatus()).ready) throw new Error(vm.BACKEND === 'containers' ? 'Your computer is not ready.' : 'The shared computer is not ready.');
   await vm.ensurePcUser(bot);
   const key = keyOf(slug), hash = hashDir(dir, run + '\0' + setup), tag = bot.pcUser + ':' + key;
   const script = (withCode, b64) => `D="$HOME/.witbox/skills/${key}"; S="$HOME/.witbox/state/${key}"; mkdir -p "$S"
@@ -119,11 +119,11 @@ export WITBOX_STATE_DIR="$S" WITBOX_SKILL=${shq(slug)}
 ${input ? `base64 -d <<'WITBOX_IN' | { ${run} ${args.map(shq).join(' ')}\n}\n${Buffer.from(String(input)).toString('base64')}\nWITBOX_IN` : `${run} ${args.map(shq).join(' ')} </dev/null`}
 `;
   const ms = Math.max(5, Math.min(900, Number(timeout) || 120)) * 1000;
-  let r = synced.get(tag) === hash ? await vm.pcExec(script(false), { user: bot.pcUser, timeout: ms }) : { code: 213 };
+  let r = synced.get(tag) === hash ? await vm.pcExec(script(false), { user: bot.pcUser, bot, timeout: ms }) : { code: 213 };
   if (r.code === 213) {
     const t = await vm.run('tar', ['-czf', '-', '-C', dir, '.'], { encoding: 'buffer', timeout: 30000 });
     if (t.code !== 0) throw new Error('could not pack the skill code');
-    r = await vm.pcExec(script(true, Buffer.from(t.stdout).toString('base64').replace(/(.{76})/g, '$1\n')), { user: bot.pcUser, timeout: ms + 120000 });
+    r = await vm.pcExec(script(true, Buffer.from(t.stdout).toString('base64').replace(/(.{76})/g, '$1\n')), { user: bot.pcUser, bot, timeout: ms + 120000 });
   }
   if (r.code !== 213 && r.code !== 214) synced.set(tag, hash); else synced.delete(tag);
   const stats = (state.skillStats ||= {}); if (!Object.hasOwn(stats, slug)) stats[slug] = { runs: 0, fails: 0 };

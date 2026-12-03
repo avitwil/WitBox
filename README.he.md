@@ -138,6 +138,14 @@ Gemini, OpenRouter, DeepSeek, Mistral, Groq ועוד), מודל מקומי שר�
 
 ![ספקים](docs/screenshots/he/providers.jpg)
 
+**גם במנוי, לא רק במפתח API (ניסיוני).** מנוי ChatGPT (Plus/Pro), מנוי xAI (SuperGrok / X Premium+) ומנוי Google
+(AI Pro/Ultra) מתחברים דרך האפליקציה הרשמית של כל ספק: Codex CLI, Grok Build ו-Antigravity CLI. WitBox מריץ את
+האפליקציה הרשמית, מכבה את הכלים המובנים שלה ומגיש לה את הכלים של WitBox, ואתם מתחברים ישירות מול הספק עם קישור וקוד.
+WitBox לא רואה ולא שומר את פרטי החשבון. החיבור ל-Google מסומן בסיכון: גוגל השעתה בעבר חשבונות על שימוש כזה, והמסלול
+הבטוח הוא מפתח API של Gemini.
+
+![התחברות במנוי](docs/screenshots/he/subscription.jpg)
+
 <p>
   <img src="docs/screenshots/he/botmodel.jpg" width="49%" alt="מודל לכל בוט">
   <img src="docs/screenshots/he/models.jpg" width="49%" alt="מודלים מותרים במצב אוטומטי">

@@ -30,10 +30,12 @@ export const CATALOG = [
   P('ollama', 'Ollama', 'chat', 'http://127.0.0.1:11434/v1', '', { kinds: ['local'], quirks: { local: 'ollama' }, note: { he: 'מודלים שרצים על המחשב הזה או ברשת הביתית. אין מפתח ואין חיוב.', en: 'Models that run on this machine or on your network. No key, no charge.' } }),
   P('lmstudio', 'LM Studio', 'chat', 'http://127.0.0.1:1234/v1', '', { kinds: ['local'], quirks: { local: 'lmstudio' }, note: { he: 'מודלים שרצים על המחשב הזה או ברשת הביתית. אין מפתח ואין חיוב.', en: 'Models that run on this machine or on your network. No key, no charge.' } }),
   P('custom', 'Custom endpoint', 'chat', '', '', { kinds: ['custom'], note: { he: 'כל כתובת שתואמת ל-OpenAI (Chat Completions או Responses) או ל-Anthropic Messages.', en: 'Any address compatible with OpenAI (Chat Completions or Responses) or with Anthropic Messages.' } }),
-  // Sign-in with a subscription instead of a key: these arrive with the next engine (the vendors' own agents).
-  P('chatgpt', 'ChatGPT (subscription)', 'responses', '', '', { kinds: ['subscription'], subscription: { soon: true } }),
-  P('grok-build', 'xAI Grok Build (subscription)', 'responses', '', '', { kinds: ['subscription'], subscription: { soon: true } }),
-  P('antigravity', 'Google Antigravity (subscription)', 'chat', '', '', { kinds: ['subscription'], subscription: { soon: true } }),
+  // Sign-in with a subscription instead of a key: the vendor's own command-line agent runs the bot (the CLI engine,
+  // engine/acp.mjs; `cli` names its adapter). The owner signs in inside that program; WitBox holds no credential.
+  P('chatgpt', 'ChatGPT', 'cli', '', '', { kinds: ['subscription'], subscription: { cli: 'codex', app: 'Codex CLI', vendor: 'OpenAI' }, note: { he: 'מנוי ChatGPT Plus או Pro, דרך Codex CLI של OpenAI.', en: 'A ChatGPT Plus or Pro subscription, through OpenAI\'s Codex CLI.' } }),
+  P('xai-grok', 'Grok (SuperGrok / X Premium+)', 'cli', '', '', { kinds: ['subscription'], subscription: { cli: 'grok', app: 'Grok Build', vendor: 'xAI' }, note: { he: 'מנוי SuperGrok או X Premium+, דרך Grok Build של xAI. גם מי שהיה מנוי ב-Cursor מתחבר כאן (ה-CLI של Cursor מוזג לתוך Grok Build); איך תוכניות Cursor ישנות ממופות עדיין לא אושר.', en: 'A SuperGrok or X Premium+ subscription, through xAI\'s Grok Build. Former Cursor subscribers sign in here too (Cursor\'s CLI was merged into Grok Build); how old Cursor plans map is not confirmed yet.' } }),
+  P('google-antigravity', 'Google Antigravity', 'cli', '', '', { kinds: ['subscription'], subscription: { cli: 'agy', app: 'Antigravity CLI', vendor: 'Google', experimental: true, safer: 'google' }, note: { he: 'מנוי Google AI Pro או Ultra, דרך Antigravity CLI. ניסיוני: Google השעתה חשבונות בגלל שימוש של תוכנות אחרות בהתחברות של Antigravity.', en: 'A Google AI Pro or Ultra subscription, through the Antigravity CLI. Experimental: Google has suspended accounts over other programs using the Antigravity sign-in.' } }),
+  ...(process.env.WITBOX_MOCK_ACP ? [P('mock-cli', 'Mock CLI (subscription)', 'cli', '', '', { kinds: ['subscription'], subscription: { cli: 'mock', app: 'Mock CLI', vendor: 'Mock' } })] : []), // the tests' stand-in agent
 ];
 export const provider = (id) => CATALOG.find((p) => p.id === id) || null;
 export const publicCatalog = () => CATALOG.map(({ models, auxModel, quirks, ...p }) => p);

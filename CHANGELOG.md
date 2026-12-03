@@ -2,6 +2,19 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.16.0](https://github.com/avitwil/WitBox/releases/tag/v1.16.0) — 4 December 2026
+
+**ChatGPT, xAI and Google subscriptions, and bot computers in containers**
+
+- **Sign in with a subscription (experimental):** in "Settings → Providers" you can connect a ChatGPT plan (Plus/Pro) through Codex CLI, an xAI plan (SuperGrok / X Premium+, including people coming from Cursor) through Grok Build, and a Google plan through Antigravity CLI. WitBox runs the vendor's official app, switches its built-in tools off and gives it WitBox's tools.
+- **You sign in directly with the vendor:** the screen shows a link, a code and a QR code; open it on your phone or in a browser and approve. WitBox never sees or stores the account's credentials.
+- **The same behaviour:** approvals, live memory, continuing a conversation, a fallback model and voice chat work on subscriptions too. The Claude connectors are not available on them, and no cost is shown (tokens only).
+- **Google at your own risk:** a warning must be accepted before connecting. Google has suspended accounts for this kind of use in the past; the safe route is a Gemini API key.
+- **What it needs:** the vendor's app installed on the server machine. If it is missing, the screen shows the official install command.
+- **Bot computers in containers (experimental):** for machines that cannot run a virtual machine. A small computer per bot with the same desktop and full Chrome, starting in seconds and reset per bot. Isolation is weaker than a virtual machine. Enable with <code>PC_BACKEND=containers</code> in <code>data/config.env</code>; the default is unchanged.
+- Subscriptions were tested with the three vendors' real apps against a test model, but not yet against a real subscription. If something does not work, switch the bot back to Claude and report it.
+- Updating the server is enough.
+
 ## [1.15.0](https://github.com/avitwil/WitBox/releases/tag/v1.15.0) — 4 December 2026
 
 **Any model provider, not only Claude**

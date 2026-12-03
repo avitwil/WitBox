@@ -7,9 +7,7 @@
 // price, local }, caps (engineFor's), sessionFile, summarize(text) → summary (for compaction; default: the model itself).
 import fs from 'node:fs';
 import crypto from 'node:crypto';
-import { z } from 'zod';
-import { schemaOf } from './tools.mjs';
-import { builtins as makeBuiltins } from './builtins.mjs';
+import { toolset } from './tools.mjs';
 import { stream } from './wire.mjs';
 import { ProviderError, classify, transient } from './errors.mjs';
 import { costOf, effortOf } from '../providers/registry.mjs';
@@ -54,15 +52,7 @@ export function run(spec) {
   const rewrite = () => { if (file) saveSession(file, sessionId, messages); };
 
   // ---- tools: the registry under mcp__<server>__<name>, the file tools under their own names
-  const todo = { todos: [] }, tools = new Map();
-  const own = makeBuiltins(spec.cwd || process.cwd(), todo);
-  for (const n of spec.builtins || []) if (own[n]) tools.set(n, own[n]);
-  for (const r of spec.tools || []) {
-    const shape = r.shape || r.inputSchema || {}, name = `mcp__${spec.toolServer || 'bot'}__${r.name}`, zo = z.object(shape);
-    tools.set(name, { name, description: r.description, schema: (() => { const s = schemaOf({ shape }); delete s.$schema; return s; })(), safe: !!r.safe,
-      run: async (input) => { const p = zo.safeParse(input); if (!p.success) return { isError: true, content: [{ type: 'text', text: 'Error: invalid arguments — ' + p.error.issues.slice(0, 4).map((i) => `${i.path.join('.') || 'input'}: ${i.message}`).join('; ') }] }; return r.handler(p.data, {}); } });
-  }
-  const toolDefs = [...tools.values()].map((x) => ({ name: x.name, description: x.description, schema: x.schema }));
+  const { tools, defs: toolDefs, todo, call } = toolset(spec);
   const search = (spec.builtins || []).includes('WebSearch') && !!t.quirks.search;
 
   let turnAbort = null, total, steps, lastCtx = 0, repaired = false;
@@ -123,19 +113,9 @@ export function run(spec) {
 
   async function* callTool(c) {
     yield { type: 'tool_use', id: c.id, name: c.name, input: c.input };
-    let out, tool = tools.get(c.name);
-    if (c.bad != null) out = { isError: true, content: [{ type: 'text', text: 'Error: the arguments of this call were not valid JSON, so it did not run. Send the call again with a complete, valid JSON object.' }] };
-    else if (!tool) out = { isError: true, content: [{ type: 'text', text: `Error: there is no tool named ${c.name}.` }] };
-    else {
-      let input = c.input;
-      const d = spec.gate ? await racing(spec.gate(c.name, input)) : { behavior: 'allow', updatedInput: input };
-      if (d.behavior !== 'allow') out = { isError: true, content: [{ type: 'text', text: d.message || 'This action is not allowed.' }] };
-      else { input = d.updatedInput ?? input; try { out = await racing(tool.run(input)); } catch (e) { if (live().aborted) throw abortErr(); out = { isError: true, content: [{ type: 'text', text: 'Error: ' + (e.message || e) }] }; } }
-    }
-    const content = (out?.content || []).filter((p) => p.type === 'text' || p.type === 'image').map((p) => (p.type === 'image' ? { type: 'image', data: p.data, mimeType: p.mimeType } : { type: 'text', text: String(p.text) }));
-    const late = spec.afterTool?.(); if (late) content.push({ type: 'text', text: late }); // what the memory found meanwhile rides on this result
-    record({ role: 'tool', id: c.id, name: c.name, isError: !!out?.isError, content });
-    yield { type: 'tool_result', id: c.id, isError: !!out?.isError, text: textOf((out?.content || []).filter((p) => p.type === 'text')), hasImage: content.some((p) => p.type === 'image') };
+    const out = await call(c.name, c.input, { racing, bad: c.bad }), content = out.content;
+    record({ role: 'tool', id: c.id, name: c.name, isError: out.isError, content });
+    yield { type: 'tool_result', id: c.id, isError: out.isError, text: out.text, hasImage: out.hasImage };
   }
 
   async function* turn(text) {

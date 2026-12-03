@@ -7,13 +7,11 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
 import { state, save, emit, messages, CONFIG } from './store.mjs';
-import * as vm from './vm.mjs';
+import * as vm from './pc.mjs';
 import * as agent from './agent.mjs';
 import { flatten } from './witui.mjs';
 
 export const DESK_PORT = Number(process.env.WITBOX_DESK_PORT || CONFIG.WITBOX_DESK_PORT) || 47810;
-const GATEWAY = '10.0.2.2'; // the host as the shared computer sees it (QEMU user networking)
-const shq = (v) => "'" + String(v).replace(/'/g, "'\\''") + "'";
 
 const tokenOf = (bot) => { if (!bot.deskToken) { bot.deskToken = crypto.randomBytes(24).toString('base64url'); save(); } return bot.deskToken; };
 const botByToken = (t) => { if (!t || t.length < 20) return null; const a = Buffer.from(t); return state.bots.find((b) => b.deskToken && b.deskToken.length === t.length && crypto.timingSafeEqual(Buffer.from(b.deskToken), a)) || null; };
@@ -22,11 +20,9 @@ const botByToken = (t) => { if (!t || t.length < 20) return null; const a = Buff
 const written = new Map(); // botId -> signature of what is on disk
 export async function writeConfig(bot) {
   if (!bot?.pcUser || bot.id === 'admin' || !listening) return;
-  const cfg = JSON.stringify({ url: `http://${GATEWAY}:${DESK_PORT}`, token: tokenOf(bot), name: bot.name, lang: state.settings.language === 'en' ? 'en' : 'he' });
+  const cfg = JSON.stringify({ url: `http://${vm.DESK_HOST}:${DESK_PORT}`, token: tokenOf(bot), name: bot.name, lang: state.settings.language === 'en' ? 'en' : 'he' });
   if (written.get(bot.id) === cfg) return;
-  const u = bot.pcUser, f = `/home/${u}/.config/witbox-chat.json`;
-  const r = await vm.pcExec(`install -d -o ${u} -g ${u} /home/${u}/.config && umask 077 && printf %s ${shq(cfg)} > ${f}.new && chown ${u}:${u} ${f}.new && chmod 600 ${f}.new && mv -f ${f}.new ${f} && echo cfgok`).catch(() => ({ stdout: '' }));
-  if (r.stdout.includes('cfgok')) written.set(bot.id, cfg);
+  if (await vm.writeDeskConfig(bot, cfg).catch(() => false)) written.set(bot.id, cfg);
 }
 
 const view = (m) => {
@@ -46,7 +42,7 @@ export function start() {
       if (!bot) return json(401, { error: 'unauthorized' });
       const p = (req.url || '').split('?')[0], en = state.settings.language === 'en';
       if (req.method === 'GET' && p === '/desk/messages') {
-        return json(200, { bot: { name: bot.name, emoji: bot.emoji || '', color: bot.color || '', status: agent.botStatus(bot.id) }, control: vm.desktopInfo(bot.id), messages: messages(bot.id).slice(-40).map(view).filter((m) => m.text || m.tools || m.approval) });
+        return json(200, { bot: { name: bot.name, emoji: bot.emoji || '', color: bot.color || '', status: agent.botStatus(bot.id) }, control: (({ vncSocket, ...d }) => d)(vm.desktopInfo(bot.id)), messages: messages(bot.id).slice(-40).map(view).filter((m) => m.text || m.tools || m.approval) });
       }
       if (req.method !== 'POST') return json(404, { error: 'not found' });
       let body = ''; for await (const c of req) { body += c; if (body.length > 20000) return json(413, { error: 'too large' }); }
@@ -75,8 +71,8 @@ export function start() {
   });
   srv.on('error', (e) => console.error('desk channel:', e.message));
   srv.listen(DESK_PORT, '127.0.0.1', () => { listening = true; console.log('desk channel on 127.0.0.1:' + DESK_PORT); });
-  vm.hooks.beforeDesktop = writeConfig;
+  vm.hooks.beforeDesktop = writeConfig; vm.hooks.pcReset = (bot) => written.delete(bot.id);
   // sessions that are already open on the shared computer get their settings without waiting for the desktop to be opened
-  const all = async () => { if ((await vm.vmStatus()).ready) for (const b of state.bots) await writeConfig(b); };
+  const all = async () => { if ((await vm.vmStatus()).ready) for (const b of state.bots) if (await vm.pcOn(b)) await writeConfig(b); }; // never the reason a computer is started
   setTimeout(() => all().catch(() => {}), 20000); setInterval(() => all().catch(() => {}), 10 * 60000);
 }

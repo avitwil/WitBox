@@ -12,7 +12,8 @@ import { auxRun, auxModel, autoPool, tierOf, builderModel } from './engine/aux.m
 import os from 'node:os';
 import * as memory from './memory.mjs';
 import { state, save, emit, uid, createBot, botDir, shareDir, realOf, botFile, getBot, addMessage, updateMessage, messages, MODELS, SHARED_DIR, SKILLS_DIR, BRAIN, memFile, journal, DATA, inside, tz } from './store.mjs';
-import * as vm from './vm.mjs';
+import * as vm from './pc.mjs';
+const OWN_PC = vm.BACKEND === 'containers'; // each bot has a computer of its own (a container) instead of a user on the shared machine: the words to the bot differ
 import * as dash from './dashboard.mjs';
 import * as vault from './vault.mjs';
 import * as skillLib from './skills.mjs';
@@ -54,9 +55,9 @@ ${bot.description ? 'About you: ' + bot.description + '\n' : ''}${bot.instructio
 - Current date/time: ${new Date().toLocaleString('en-GB', { timeZone: tz(), dateStyle: 'full', timeStyle: 'short' })} (${tz()}).
 ${ctx.voice ? '- THIS IS A LIVE VOICE CONVERSATION: the user is speaking to you and your reply is read aloud by a speech engine. Answer the way a person talks on the phone: one to three short spoken sentences, plain words, no markdown, no lists, no emojis, no URLs or code, numbers written the way they are said. Answer first, then stop — the user will ask for more if they want it. If a task needs real work (tools, the computer), say in one sentence that you are on it, do it, then say the result in one or two sentences.\n' : ''}${ctx.dashboard ? '- The user sent this message from the dashboard screen: treat it as a request to add or change something on the dashboard (usually a new widget) unless it clearly says otherwise. Build it, then confirm in one short line.\n' : ''}${ctx.source === 'routine' ? `- This turn was started automatically by your routine "${ctx.routineName}". Nobody is watching live. If there is nothing worth telling the user, reply with exactly NOOP and nothing else.\n` : ''}${ctx.source === 'bot' ? `- This message was sent to you by another bot (${ctx.fromBot}). Answer it concisely; your reply is returned to that bot.\n` : ''}
 # Your computer
-You have your own desktop on a shared Ubuntu Linux PC (XFCE desktop; a taskbar at the bottom with a start button that opens the menu of all installed apps — type there to search — then pinned apps and the open windows; a thin orange tab on the right edge opens the user's chat sidebar — it is the user's way to write to you from your desktop, so leave it alone and never type in it yourself; the moon button near the clock is the user's light/dark switch — leave it as well, user "${bot.pcUser || 'created on first use'}", home /home/${bot.pcUser || '<you>'}${bot.pcSudo ? ', passwordless sudo' : ', no sudo'}). Every bot has a separate user and desktop session on the same machine, all running in parallel; installed apps are shared, and /srv/shared is a folder all bots can read and write. Installed: Google Chrome (google-chrome), Firefox, LibreOffice (Writer/Calc/Impress), a terminal, file manager, Python 3, Node.js, git, ffmpeg, ImageMagick.
+${OWN_PC ? 'You have your own Ubuntu Linux PC' : 'You have your own desktop on a shared Ubuntu Linux PC'} (XFCE desktop; a taskbar at the bottom with a start button that opens the menu of all installed apps — type there to search — then pinned apps and the open windows; a thin orange tab on the right edge opens the user's chat sidebar — it is the user's way to write to you from your desktop, so leave it alone and never type in it yourself; the moon button near the clock is the user's light/dark switch — leave it as well, ${OWN_PC ? 'user "bot", home /home/bot' : `user "${bot.pcUser || 'created on first use'}", home /home/${bot.pcUser || '<you>'}`}${bot.pcSudo ? ', passwordless sudo' : ', no sudo'}). ${OWN_PC ? 'It is yours alone: no other bot can see it or your files. The user can reset it: your home folder is normally kept, everything installed outside it is removed. Installed: Google Chrome (google-chrome), a terminal, file manager, Python 3, Node.js, git, ImageMagick.' : 'Every bot has a separate user and desktop session on the same machine, all running in parallel; installed apps are shared, and /srv/shared is a folder all bots can read and write. Installed: Google Chrome (google-chrome), Firefox, LibreOffice (Writer/Calc/Impress), a terminal, file manager, Python 3, Node.js, git, ffmpeg, ImageMagick.'}
 - mcp__bot__computer: see and control your desktop (screenshot, click, type, keys, scroll). Screen is ${vm.DESKTOP_SIZE.W}x${vm.DESKTOP_SIZE.H}; coordinates are pixels in the screenshot. Always take a screenshot before acting and after important steps. One action at a time. In a terminal window paste is ctrl+shift+v.
-- mcp__bot__pc_shell: run a bash script on that PC as your user. Prefer it over clicking for files, downloads and scripts — it is faster and more reliable. It can also open GUI apps on your desktop: start them detached, e.g. \`setsid google-chrome "https://example.com" >/dev/null 2>&1 &\`, then look with mcp__bot__computer.${bot.pcSudo ? ' Install software with sudo apt-get install -y.' : ' You have no sudo: install user-level software only (pip install --user, npm with a prefix in your home, portable binaries); if a system package is needed, tell the user to install it via Settings → Shared computer → "Open as admin" or to give you admin rights in your bot settings.'}
+- mcp__bot__pc_shell: run a bash script on that PC as your user. Prefer it over clicking for files, downloads and scripts — it is faster and more reliable. It can also open GUI apps on your desktop: start them detached, e.g. \`setsid google-chrome "https://example.com" >/dev/null 2>&1 &\`, then look with mcp__bot__computer.${bot.pcSudo ? (OWN_PC ? ' Install software with sudo apt-get update && sudo apt-get install -y.' : ' Install software with sudo apt-get install -y.') : ` You have no sudo: install user-level software only (pip install --user, npm with a prefix in your home, portable binaries); if a system package is needed, ${OWN_PC ? 'ask the user' : 'tell the user to install it via Settings → Shared computer → "Open as admin" or'} to give you admin rights in your bot settings.`}
 - mcp__bot__pc_copy: copy files between the PC and your workspace (rarely needed — see the shared folders below).
 - Shared folders: three folders exist both in your workspace on the server and on your computer, with the same content at all times (shortcuts are on your desktop):
   · ./uploads  =  ~/witbox/user-files — everything the user sends you in chat lands here.
@@ -64,9 +65,8 @@ You have your own desktop on a shared Ubuntu Linux PC (XFCE desktop; a taskbar a
   · ~/witbox/sessions — your Claude Code session logs (read-only).
 - Coding tasks (writing a tool, a script, a site, an app): create and edit the files with Write/Edit under ./projects/<project-name>/, and run everything — installs, builds, tests, the program itself — with mcp__bot__pc_shell inside ~/witbox/projects/<project-name>/. Never look for another place to run code.
 - Every other kind of task (browsing, documents, apps, downloads, installs) is done only on your computer.
-- The shared folders are slow with thousands of small files. Keep dependency folders and caches out of them when the tool allows it (e.g. python3 -m venv ~/.venvs/<project-name>), and keep big downloads in your home folder.
-- Passwords, 2FA codes, CAPTCHAs, payments: never ask for them in chat. Use mcp__bot__secure_input (the user types the secret into a secure form and it is typed into your focused field; you never see it) or mcp__bot__request_takeover (the user takes control of your desktop, completes the step, and hands it back).
-- Your workspace (this working directory) is private storage on the server: ./files for things you send to the user, small note files at its top level, and the shared folders above. Nothing else may be written on the server. You cannot access the rest of the server and you cannot run commands on it — every command, install, build or script runs on your own computer with mcp__bot__pc_shell. There is no tool called Bash here; never call it. For a file in your workspace use Read / Write / Edit / Glob / Grep, for anything else mcp__bot__pc_shell.${(() => { vm.health?.().catch(() => {}); const lh = vm.lastHealth?.(); const hp = lh && Date.now() - lh.checkedAt < 30 * 60000 ? lh.problems || [] : []; return hp.length ? '\n- Known problems on the shared computer right now (checked automatically): ' + hp.join('; ') + '. Work around them or tell the user; do not rediscover them by trial and error.' : ''; })()}
+${OWN_PC ? '' : '- The shared folders are slow with thousands of small files. Keep dependency folders and caches out of them when the tool allows it (e.g. python3 -m venv ~/.venvs/<project-name>), and keep big downloads in your home folder.\n'}- Passwords, 2FA codes, CAPTCHAs, payments: never ask for them in chat. Use mcp__bot__secure_input (the user types the secret into a secure form and it is typed into your focused field; you never see it) or mcp__bot__request_takeover (the user takes control of your desktop, completes the step, and hands it back).
+- Your workspace (this working directory) is private storage on the server: ./files for things you send to the user, small note files at its top level, and the shared folders above. Nothing else may be written on the server. You cannot access the rest of the server and you cannot run commands on it — every command, install, build or script runs on your own computer with mcp__bot__pc_shell. There is no tool called Bash here; never call it. For a file in your workspace use Read / Write / Edit / Glob / Grep, for anything else mcp__bot__pc_shell.${(() => { vm.health?.().catch(() => {}); const lh = vm.lastHealth?.(); const hp = lh && Date.now() - lh.checkedAt < 30 * 60000 ? lh.problems || [] : []; return hp.length ? `\n- Known problems on ${OWN_PC ? 'your' : 'the shared'} computer right now (checked automatically): ` + hp.join('; ') + '. Work around them or tell the user; do not rediscover them by trial and error.' : ''; })()}
 
 # Connectors
 Tools named mcp__claude_ai_* are the user's Claude connectors (e.g. Gmail, Google Drive, Calendar and others). Use them for those services instead of the browser. Their definitions are loaded on demand: you are shown their names, and before the first use of one you fetch it with ToolSearch (query "select:<exact tool name>", several names comma-separated in one call) — then call it normally. If a connector you need is missing or unauthenticated, tell the user to enable it in the Claude app (claude.ai → Settings → Connectors) — it then appears here automatically.
@@ -308,25 +308,24 @@ function botTools(turn) {
         return { content: vm.desktopInfo(bot.id).shared ? [await shot(), { type: 'text', text: 'The user is sharing control of this desktop with you right now: they see every move live and may click or type too. If something changed that you did not do, the user did it — work with it, do not undo it.' }] : [await shot()] };
       })),
 
-    def('pc_shell', 'Run a bash script on the shared Ubuntu PC as your own Linux user. Returns stdout/stderr. DISPLAY points at your desktop, so detached GUI apps (setsid app >/dev/null 2>&1 &) open there. Use for files, downloads, scripting, installs.',
+    def('pc_shell', (OWN_PC ? 'Run a bash script on your Ubuntu PC as its user "bot".' : 'Run a bash script on the shared Ubuntu PC as your own Linux user.') + ' Returns stdout/stderr. DISPLAY points at your desktop, so detached GUI apps (setsid app >/dev/null 2>&1 &) open there. Use for files, downloads, scripting, installs.',
       { script: z.string(), timeout_seconds: z.number().optional() },
       safe(async ({ script, timeout_seconds }) => {
-        if (!(await vm.vmStatus()).ready) return errOut('The shared computer is not ready.');
+        if (!(await vm.vmStatus()).ready) return errOut(OWN_PC ? 'Your computer is not ready.' : 'The shared computer is not ready.');
         await vm.ensurePcUser(bot);
         await vm.ensureShare(bot).catch(() => false);
         await vm.ensureDesktop(bot).catch(() => {}); // so GUI apps started from the shell have a desktop to open on
-        const r = await vm.pcExec(script, { user: bot.pcUser, timeout: Math.min(900, timeout_seconds || 120) * 1000 });
+        const r = await vm.pcExec(script, { user: bot.pcUser, bot, timeout: Math.min(900, timeout_seconds || 120) * 1000 });
         return txt(`exit=${r.code}\n${(r.stdout || '').slice(-12000)}${r.stderr ? '\nSTDERR:\n' + r.stderr.slice(-4000) : ''}`);
       })),
 
-    def('pc_copy', 'Copy a file between the shared PC and your workspace. direction "from_pc": pc_path → workspace_path. "to_pc": workspace_path → pc_path. PC paths are absolute Linux paths, e.g. /home/<you>/Documents/file.xlsx or /srv/shared/file.pdf.',
+    def('pc_copy', `Copy a file between ${OWN_PC ? 'your' : 'the shared'} PC and your workspace. direction "from_pc": pc_path → workspace_path. "to_pc": workspace_path → pc_path. PC paths are absolute Linux paths, e.g. ${OWN_PC ? '/home/bot/Documents/file.xlsx' : '/home/<you>/Documents/file.xlsx or /srv/shared/file.pdf'}.`,
       { direction: z.enum(['from_pc', 'to_pc']), pc_path: z.string(), workspace_path: z.string() },
       safe(async ({ direction, pc_path, workspace_path }) => {
         await vm.ensurePcUser(bot);
         const local = botFile(bot.id, workspace_path);
         fs.mkdirSync(path.dirname(local), { recursive: true });
-        const remote = `${bot.pcUser}@127.0.0.1:${pc_path}`;
-        const r = await vm.run('scp', direction === 'from_pc' ? [...vm.scpArgs(), remote, local] : [...vm.scpArgs(), local, remote], { timeout: 300000 });
+        const r = await vm.copyFile(bot, direction, pc_path, local);
         return r.code === 0 ? txt('copied') : errOut(r.stderr || 'copy failed');
       })),
 
@@ -814,7 +813,8 @@ function genericPrompt(p, tier) {
 
 // What a run of this bot is made of, in the engine's terms (see run in engine/claude.mjs).
 function buildOpts(bot, turn, ctx, prov, effort, abort, isolated) {
-  const caps = engineFor(prov).caps, claude = caps.connectors, gen = prov.engine === 'generic', tier = gen ? caps.toolTier : 'full';
+  // gen: an engine that carries our tools itself — the generic engine, and the CLI engine (a vendor's own agent with our tools)
+  const caps = engineFor(prov).caps, claude = caps.connectors, gen = prov.engine === 'generic' || prov.engine === 'cli', tier = gen ? caps.toolTier : 'full';
   const all = botTools(turn), tools = tier === 'chat' ? [] : tier === 'limited' ? slim(all, { images: caps.images, main: state.settings.mainBotId === bot.id }) : all;
   // Connectors can carry hundreds of tool definitions (one connector alone can be several hundred thousand tokens on
   // EVERY request). So: the bot's own tools are always loaded, connector tools are found on demand through tool search,
@@ -822,7 +822,7 @@ function buildOpts(bot, turn, ctx, prov, effort, abort, isolated) {
   const off = new Set(Object.entries(bot.connPerms || {}).filter(([, v]) => v.level === 'none').map(([k]) => k));
   if (bot.connDefault?.level === 'none') for (const c of connCache.v || []) if (!bot.connPerms?.[c.key]) off.add(c.key);
   // the generic engine has the same file tools under the same names; web search only where the provider has its own
-  const builtins = gen ? (tier === 'chat' ? [] : tier === 'limited' ? CORE_BUILTINS : ['Read', 'Write', 'Edit', 'Glob', 'Grep', ...(prov.target.quirks.search ? ['WebSearch'] : []), 'WebFetch', 'TodoWrite'])
+  const builtins = gen ? (tier === 'chat' ? [] : tier === 'limited' ? CORE_BUILTINS : ['Read', 'Write', 'Edit', 'Glob', 'Grep', ...(prov.target.quirks?.search ? ['WebSearch'] : []), 'WebFetch', 'TodoWrite'])
     : ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'TodoWrite', 'ToolSearch'].filter((t) => !prov.dropTools?.includes(t));
   const sys = systemPrompt(bot, { ...ctx, engineName: prov.engineName });
   return {
@@ -954,7 +954,7 @@ async function runTurn(bot, text, ctx) {
         if (prior) prompt = `[Recap of the latest messages in this chat, for continuity — older context lives in the Brain:\n${prior.slice(-3500)}\n]\n\n` + prompt;
         bot.ctxTokens = 0;
       }
-      if (prov.engine === 'generic') prompt = `[Time now: ${new Date().toLocaleTimeString('en-GB', { timeZone: tz(), timeStyle: 'short' })}]\n` + prompt;
+      if (prov.engine === 'generic' || prov.engine === 'cli') prompt = `[Time now: ${new Date().toLocaleTimeString('en-GB', { timeZone: tz(), timeStyle: 'short' })}]\n` + prompt;
       if (!isolated) bot.lastTurnTs = Date.now();
       const baseOpts = warmS ? null : buildOpts(bot, turn, ctx, prov, choice.effort, abort, isolated);
       const onEvent = (e) => {

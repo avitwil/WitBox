@@ -7,6 +7,8 @@ import { DATA, state, save, emit, uid } from '../store.mjs';
 import { seal, open } from '../vault.mjs';
 import { CATALOG, provider as catalogOf, publicCatalog, readListed, knownCtx, knownPrice, priceClass, prettyName, sees, effortOf, isLocalUrl } from './registry.mjs';
 import { ProviderError, classify, explain } from '../engine/errors.mjs';
+import { adapter } from '../engine/cli/index.mjs';
+import { installed as cliInstalled, older } from '../engine/cli/common.mjs';
 
 const FILE = path.join(DATA, 'providers.json'), LOCK = FILE + '.lock';
 export const MIN_CTX = 64000; // below this a model cannot carry a bot's prompt, tools and a working conversation
@@ -51,6 +53,11 @@ const toolTier = (m) => (m.ctx && m.ctx < MIN_CTX ? 'chat' : m.tier || 'unknown'
 const ctxOf = (m) => m.ctx || knownCtx(m.id) || 128000;
 /** Everything the generic engine needs to call this model. The key is opened here and goes nowhere else. */
 export function target(r) {
+  if (r.conn.kind === 'subscription') { // the CLI engine: no key and no address — the vendor's program holds the sign-in
+    const { conn: c, model: m } = r, ad = adapter(c.cli), tier = toolTier(m);
+    return { engine: 'cli', target: { cli: c.cli, model: m.id, label: c.label, onNeedsLogin: () => { if (c.status === 'ok') { c.status = 'needs-login'; changed(); } } },
+      caps: { connectors: false, thinking: !!ad?.caps.thinking, efforts: m.efforts?.length ? m.efforts : ['low', 'medium', 'high'], cache: true, images: m.images ?? !!ad?.caps.images, toolTier: tier === 'unknown' ? 'full' : tier, ctxWindow: ctxOf(m), usage: !!ad?.caps.usage, warm: !!ad?.caps.warm } };
+  }
   const { conn: c, model: m } = r, p = catalogOf(c.provider) || catalogOf('custom'), local = c.kind === 'local' || isLocalUrl(c.baseUrl);
   const eff = effortOf(c.provider, c.apiMode, m.id), tier = toolTier(m);
   return {
@@ -58,11 +65,21 @@ export function target(r) {
     caps: { connectors: false, thinking: eff.efforts.length > 0, efforts: eff.efforts, cache: c.apiMode !== 'chat' || !local, images: m.images ?? sees(c.provider, m.id), toolTier: tier === 'unknown' ? 'full' : tier, ctxWindow: ctxOf(m) },
   };
 }
-const pubConn = (c) => ({ id: c.id, provider: c.provider, label: c.label, kind: c.kind, baseUrl: c.baseUrl, apiMode: c.apiMode, hasKey: !!c.key, status: c.status, error: c.error || null, addedAt: c.addedAt, checkedAt: c.checkedAt || 0,
+const pubConn = (c) => ({ id: c.id, provider: c.provider, label: c.label, kind: c.kind, baseUrl: c.baseUrl, apiMode: c.apiMode, hasKey: !!c.key, status: c.status, error: c.error || null, addedAt: c.addedAt, checkedAt: c.checkedAt || 0, ...(c.kind === 'subscription' ? { cli: c.cli, account: c.account || null } : {}),
   models: c.models.map((m) => ({ id: m.id, name: m.name, ctx: m.ctx || null, enabled: !!m.enabled, tier: toolTier(m), probedAt: m.probedAt || 0, price: m.price || null })), auxModel: c.auxModel || '' });
-export const publicState = (claude) => ({ catalog: publicCatalog(), connections: db.connections.map(pubConn), claude, aux: auxView(), fallback: db.fallback.filter((id) => known(id)) });
+// What is known right now about each subscription provider's program: { cli, app, installed, version, minVersion,
+// tooOld, installHint: { command, url }, login: device | link | paste, experimental? }.
+export async function subscriptions() {
+  const out = {};
+  for (const p of CATALOG) { if (!p.subscription?.cli) continue; const ad = adapter(p.subscription.cli); if (!ad) continue; const w = await cliInstalled(ad).catch(() => null);
+    out[p.id] = { ...p.subscription, installed: !!w, version: w?.version || null, minVersion: ad.minVersion, tooOld: !!(w?.version && older(w.version, ad.minVersion)), installHint: ad.install, login: ad.id === 'agy' ? 'paste' : ad.id === 'grok' ? 'link' : 'device' }; }
+  return out;
+}
+export const publicState = (claude, subs = {}) => ({ catalog: publicCatalog().map((p) => (subs[p.id] ? { ...p, subscription: subs[p.id] } : p)), connections: db.connections.map(pubConn), claude, aux: auxView(), fallback: db.fallback.filter((id) => known(id)) });
 /** The enabled models of every connection, as rows of the flat model list of GET /api/state. */
-export const publicModels = () => db.connections.flatMap((c) => c.models.filter((m) => m.enabled).map((m) => ({ id: modelId(c, m), name: m.name, tier: priceClass(m.price, c.kind === 'local' || isLocalUrl(c.baseUrl)), provider: c.label, engine: 'generic', toolTier: toolTier(m), ctx: m.ctx || null, connectors: false, note: c.label, noteEn: c.label })));
+export const publicModels = () => db.connections.flatMap((c) => c.models.filter((m) => m.enabled).map((m) => ({ id: modelId(c, m), name: m.name, tier: priceClass(m.price, c.kind === 'local' || isLocalUrl(c.baseUrl)), provider: c.label, engine: c.kind === 'subscription' ? 'cli' : 'generic', toolTier: toolTier(m), ctx: m.ctx || null, connectors: false, ...(c.kind === 'subscription' ? subNote(c) : { note: c.label, noteEn: c.label }) })));
+// a model that runs through a vendor's program says so, with what it lacks, wherever models are listed
+const subNote = (c) => { const ad = adapter(c.cli), nu = ad?.caps.usage ? '' : ' · בלי ספירת טוקנים', nuE = ad?.caps.usage ? '' : ' · no token counts'; return { note: `${c.label} · דרך ${ad?.name || c.cli} · במנוי, בלי מחיר לשימוש · בלי קונקטורים של Claude${nu}`, noteEn: `${c.label} · through ${ad?.name || c.cli} · on the subscription, no per-use price · no Claude connectors${nuE}`, limits: { cost: false, usage: !!ad?.caps.usage, connectors: false, webSearch: false } }; };
 
 // ---- asking a provider what it has
 async function getJson(url, headers, ms = 12000) {
@@ -143,7 +160,7 @@ async function enrich(c) {
 // ---- changing
 export async function create(b = {}) {
   const p = catalogOf(String(b.provider || '')); if (!p) throw fail(en() ? 'Unknown provider.' : 'ספק לא מוכר.');
-  if (p.subscription) throw fail(en() ? 'Signing in with a subscription arrives in a later version.' : 'התחברות עם מנוי תגיע בגרסה מאוחרת יותר.');
+  if (p.subscription) return createSub(p, b);
   const kind = p.kinds.includes(b.kind) ? b.kind : p.kinds[0], baseUrl = trimUrl(b.baseUrl || p.baseUrl), key = String(b.apiKey || '').trim();
   if (!baseUrl) throw fail(en() ? 'An address (base URL) is required.' : 'חסרה כתובת (base URL).');
   try { if (!/^https?:$/.test(new URL(baseUrl).protocol)) throw 0; } catch { throw fail(en() ? 'The address is not a valid http(s) URL.' : 'הכתובת אינה כתובת http(s) תקינה.'); }
@@ -158,8 +175,9 @@ export async function patch(id, b = {}) {
   const c = connection(id); if (!c) throw fail('no such connection', 404);
   if (typeof b.label === 'string' && b.label.trim()) c.label = b.label.trim().slice(0, 60);
   let recheck = false;
-  if (typeof b.apiKey === 'string' && b.apiKey.trim()) { c.key = seal(b.apiKey.trim()); recheck = true; }
-  if (typeof b.baseUrl === 'string' && trimUrl(b.baseUrl) && trimUrl(b.baseUrl) !== c.baseUrl) { try { if (!/^https?:$/.test(new URL(trimUrl(b.baseUrl)).protocol)) throw 0; } catch { throw fail(en() ? 'The address is not a valid http(s) URL.' : 'הכתובת אינה כתובת http(s) תקינה.'); } c.baseUrl = trimUrl(b.baseUrl); recheck = true; }
+  const sub = c.kind === 'subscription';
+  if (!sub && typeof b.apiKey === 'string' && b.apiKey.trim()) { c.key = seal(b.apiKey.trim()); recheck = true; }
+  if (!sub && typeof b.baseUrl === 'string' && trimUrl(b.baseUrl) && trimUrl(b.baseUrl) !== c.baseUrl) { try { if (!/^https?:$/.test(new URL(trimUrl(b.baseUrl)).protocol)) throw 0; } catch { throw fail(en() ? 'The address is not a valid http(s) URL.' : 'הכתובת אינה כתובת http(s) תקינה.'); } c.baseUrl = trimUrl(b.baseUrl); recheck = true; }
   if (typeof b.auxModel === 'string') c.auxModel = c.models.some((m) => m.id === b.auxModel) ? b.auxModel : '';
   for (const [mid, v] of Object.entries(b.models && typeof b.models === 'object' ? b.models : {})) {
     let m = c.models.find((x) => x.id === mid); if (!v) continue;
@@ -183,11 +201,12 @@ export function remove(id) {
   for (const k of Object.keys(db.aux)) if (mine(db.aux[k])) delete db.aux[k];
   db.fallback = db.fallback.filter((x) => !mine(x));
   for (const [k, v] of Object.entries(db.aliases)) if (v.startsWith(`p:${id}:`)) delete db.aliases[k];
+  if (c.kind === 'subscription') { logins.get(id)?.handle?.cancel(); logins.delete(id); Promise.resolve().then(() => adapter(c.cli)?.logout()).catch(() => {}); } // the sign-in goes with the connection
   db.connections = db.connections.filter((x) => x.id !== id);
   save(); changed(); if (usedBy.length) emit('bots');
   return { ok: true, usedBy };
 }
-export async function refresh(id) { const c = connection(id); if (!c) throw fail('no such connection', 404); await check(c, keyOf(c), { strict: false }); changed(); return pubConn(c); }
+export async function refresh(id) { const c = connection(id); if (!c) throw fail('no such connection', 404); if (c.kind === 'subscription') { await syncSub(c); changed(); return pubConn(c); } await check(c, keyOf(c), { strict: false }); changed(); return pubConn(c); }
 
 /** Local model servers that answer on this machine right now (nothing is saved). */
 export async function detectLocal() {
@@ -204,7 +223,7 @@ export async function detectLocal() {
 export async function probe(id, model) {
   const r = resolve(`p:${id}:${model}`); if (!r) throw fail('no such connection', 404);
   const m = r.conn.models.find((x) => x.id === model); if (!m) throw fail(en() ? 'This model is not on the connection.' : 'המודל לא נמצא בחיבור.');
-  const { run } = await import('../engine/generic.mjs'), { z } = await import('zod');
+  const { run } = await import(r.conn.kind === 'subscription' ? '../engine/acp.mjs' : '../engine/generic.mjs'), { z } = await import('zod');
   const calls = [], t0 = Date.now(), tg = target(r), abort = new AbortController(), timer = setTimeout(() => abort.abort(), tg.target.local ? 15 * 60000 : 90000);
   const tools = [
     { name: 'add', description: 'Add two numbers and return the sum.', shape: { a: z.number(), b: z.number() }, handler: async (a) => { calls.push({ tool: 'add', args: a }); return { content: [{ type: 'text', text: String(a.a + a.b) }] }; } },
@@ -224,6 +243,69 @@ export async function probe(id, model) {
   return { tier: small ? 'chat' : tools2, ctx, details: { tools: tools2, calls, answer: String(res?.text || '').slice(0, 200), ms: Date.now() - t0, usage: res?.usage || null, images: tg.caps.images, efforts: tg.caps.efforts, ...(small ? { reason: en() ? `The context window (${ctx} tokens) is below the ${MIN_CTX} a bot needs.` : `חלון ההקשר (${ctx} טוקנים) קטן מ-${MIN_CTX} שבוט צריך.` } : {}), ...(error ? { error: explain(error, en()) } : {}) } };
 }
 
+// ---- subscription connections: the vendor's own program is signed in by the owner; here only its state is kept
+const logins = new Map(); // connection id → { state, url, code, needsCode, expiresAt, error, handle }
+const subWords = (ad, k) => ({
+  missing: en() ? `${ad.name} is not installed on this server yet.` : `${ad.name} עדיין לא מותקן בשרת הזה.`,
+  old: en() ? `${ad.name} on this server is too old; version ${ad.minVersion} or newer is needed.` : `הגרסה של ${ad.name} בשרת ישנה מדי; נדרשת ${ad.minVersion} ומעלה.`,
+}[k]);
+// Ask the program whether it is signed in and what models it offers; the owner's choices (enabled models) stay.
+async function syncSub(c) {
+  const ad = adapter(c.cli), w = ad && await cliInstalled(ad).catch(() => null);
+  c.checkedAt = Date.now();
+  if (!w) { c.status = 'error'; c.error = subWords(ad || { name: c.cli }, 'missing'); return; }
+  if (w.version && older(w.version, ad.minVersion)) { c.status = 'error'; c.error = subWords(ad, 'old'); return; }
+  let st; try { st = await ad.status(); } catch (e) { c.status = 'error'; c.error = explain(e, en()); return; }
+  if (!st.signedIn) { c.status = 'needs-login'; c.error = null; c.account = null; return; }
+  c.account = { email: st.email || '', plan: st.plan || '' };
+  let rows = null; try { rows = await ad.listModels(); } catch {}
+  if (!rows?.length) rows = ad.curated;
+  const old = new Map(c.models.map((m) => [m.id, m])), first = !c.models.length, anyDefault = rows.some((m) => m.isDefault);
+  c.models = rows.slice(0, 40).map((m, i) => { const o = old.get(m.id); return { id: m.id, name: o?.name || m.name || prettyName(m.id), ctx: o?.ctxSet ? o.ctx : knownCtx(m.id) || 200000, ...(o?.ctxSet ? { ctxSet: true } : {}), enabled: o ? !!o.enabled : first ? (anyDefault ? !!m.isDefault : i < 2) : false, tier: o?.tier || 'unknown', probedAt: o?.probedAt || 0, price: null, ...(m.efforts?.length ? { efforts: m.efforts } : {}), ...(m.images != null ? { images: m.images } : {}) }; });
+  if (!c.models.some((m) => m.enabled) && c.models[0]) c.models[0].enabled = true;
+  c.status = 'ok'; c.error = null;
+}
+async function createSub(p, b) {
+  const ad = adapter(p.subscription.cli); if (!ad) throw fail('unknown agent');
+  if (p.subscription.experimental && b.acceptRisk !== true) throw fail(en() ? `${p.name} is experimental: Google has suspended accounts over third-party use of the Antigravity sign-in. To connect it anyway, confirm that you accept this risk (acceptRisk). The safe route is a Google Gemini API key.` : `${p.name} הוא ניסיוני: Google השעתה חשבונות בגלל שימוש של תוכנות אחרות בהתחברות של Antigravity. כדי לחבר בכל זאת צריך לאשר שמקבלים את הסיכון (acceptRisk). הדרך הבטוחה היא מפתח API של Google Gemini.`);
+  if (db.connections.some((c) => c.kind === 'subscription' && c.cli === ad.id)) throw fail(en() ? `${p.name} is already connected. One account per server.` : `${p.name} כבר מחובר. חשבון אחד לשרת.`);
+  const w = await cliInstalled(ad).catch(() => null);
+  if (!w) throw fail(subWords(ad, 'missing')); if (w.version && older(w.version, ad.minVersion)) throw fail(subWords(ad, 'old'));
+  const c = { id: uid(6).replace(/[^a-zA-Z0-9]/g, 'x'), provider: p.id, label: String(b.label || '').trim().slice(0, 60) || p.name.replace(/\s*\(.*\)$/, ''), kind: 'subscription', cli: ad.id, baseUrl: '', apiMode: 'cli', key: null, status: 'needs-login', error: null, addedAt: Date.now(), checkedAt: 0, models: [], auxModel: '', account: null, ...(p.subscription.experimental ? { riskAcceptedAt: Date.now() } : {}) };
+  await syncSub(c); // an agent home that is already signed in (a connection removed and added again) is taken as it is
+  if (c.status === 'error') throw fail(c.error);
+  db.connections.push(c); changed();
+  return pubConn(c);
+}
+const subConn = (id) => { const c = connection(id); if (!c) throw fail('no such connection', 404); if (c.kind !== 'subscription') throw fail(en() ? 'This connection is not a subscription.' : 'החיבור הזה אינו מנוי.'); return c; };
+const pubLogin = (l) => (l ? { state: l.state, error: l.error || null, url: l.url, code: l.code || null, needsCode: !!l.needsCode, expiresAt: l.expiresAt } : { state: 'idle', error: null });
+/** Start the program's own sign-in in its home and hand back the link (and code) it printed. It keeps waiting in the background. */
+export async function login(id) {
+  const c = subConn(id), ad = adapter(c.cli), prev = logins.get(id);
+  if (prev?.state === 'waiting' && Date.now() < prev.expiresAt) return pubLogin(prev);
+  prev?.handle?.cancel();
+  let h; try { h = await ad.login(); } catch (e) { throw fail((en() ? 'The sign-in could not be started: ' : 'לא הצלחנו להתחיל את ההתחברות: ') + (e instanceof ProviderError ? explain(e, en()) : String(e.message || e).slice(0, 300))); }
+  const l = { state: 'waiting', url: h.url, code: h.code || null, needsCode: !!h.needsCode, expiresAt: h.expiresAt, error: null, handle: h };
+  logins.set(id, l);
+  const timer = setTimeout(() => { if (l.state === 'waiting') { l.state = 'expired'; h.cancel(); } }, Math.max(1000, h.expiresAt - Date.now())); timer.unref?.();
+  h.done.then(async (r) => {
+    clearTimeout(timer); if (l.state !== 'waiting') return;
+    if (!r.ok) { l.state = Date.now() >= l.expiresAt ? 'expired' : 'failed'; l.error = String(r.error || '').slice(0, 300) || null; return; }
+    if (connection(id)) { await syncSub(c); changed(); }
+    if (c.status === 'ok') l.state = 'done'; else { l.state = 'failed'; l.error = c.error || (en() ? 'The sign-in finished, but the program still reports that nobody is signed in.' : 'ההתחברות הסתיימה, אבל התוכנה עדיין מדווחת שאף אחד לא מחובר.'); }
+  }).catch((e) => { l.state = 'failed'; l.error = String(e.message || e).slice(0, 300); });
+  return pubLogin(l);
+}
+export const loginState = (id) => { subConn(id); return pubLogin(logins.get(id)); };
+/** For a sign-in that ends with a code shown in the browser (Antigravity): hand that code to the waiting program. */
+export function loginCode(id, code) { subConn(id); const l = logins.get(id); if (l?.state !== 'waiting' || !l.needsCode) throw fail(en() ? 'No sign-in is waiting for a code.' : 'אין התחברות שמחכה לקוד.'); const s = String(code || '').trim(); if (!s || s.length > 4000) throw fail(en() ? 'The code is missing.' : 'חסר קוד.'); l.handle.submit(s); return pubLogin(l); }
+export async function logout(id) {
+  const c = subConn(id); logins.get(id)?.handle?.cancel(); logins.delete(id);
+  try { await adapter(c.cli).logout(); } catch (e) { throw fail((en() ? 'Signing out failed: ' : 'ההתנתקות נכשלה: ') + String(e.message || e).slice(0, 200)); }
+  await syncSub(c); if (c.status === 'ok') { c.status = 'needs-login'; c.account = null; } changed();
+  return pubConn(c);
+}
+
 // ---- auxiliary roles and the fallback chain
 export const AUX_ROLES = ['classify', 'memory', 'draft', 'learn', 'routine'];
 const known = (id) => typeof id === 'string' && (/^claude-/.test(id) || !!resolve(id)?.model.enabled);
@@ -236,7 +318,7 @@ export function setFallback(b = {}) { if (!Array.isArray(b.models)) throw fail('
 export const fallbackChain = () => db.fallback.filter(known);
 /** The cheapest enabled model of a connection that can carry tools — what small jobs run on by default. */
 export function cheapest({ needTools = true } = {}) {
-  const rows = db.connections.filter((c) => c.status !== 'error').flatMap((c) => c.models.filter((m) => m.enabled && (!needTools || ['full', 'unknown'].includes(toolTier(m)))).map((m) => ({ id: modelId(c, m), cls: priceClass(m.price, c.kind === 'local' || isLocalUrl(c.baseUrl)), cost: m.price ? m.price.in + m.price.out : c.kind === 'local' ? 0 : 5, aux: c.auxModel === m.id })));
+  const rows = db.connections.filter((c) => c.status !== 'error' && c.status !== 'needs-login').flatMap((c) => c.models.filter((m) => m.enabled && (!needTools || ['full', 'unknown'].includes(toolTier(m)))).map((m) => ({ id: modelId(c, m), cls: priceClass(m.price, c.kind === 'local' || isLocalUrl(c.baseUrl)), cost: m.price ? m.price.in + m.price.out : c.kind === 'local' ? 0 : 5, aux: c.auxModel === m.id })));
   return rows.sort((a, b) => Number(b.aux) - Number(a.aux) || a.cost - b.cost)[0]?.id || null;
 }
 

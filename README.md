@@ -143,6 +143,15 @@ bots running on a Claude model, and WitBox warns before a switch to another mode
 
 ![Providers](docs/screenshots/en/providers.jpg)
 
+**By subscription too, not only by API key (experimental).** A ChatGPT plan (Plus/Pro), an xAI plan (SuperGrok /
+X Premium+) and a Google plan (AI Pro/Ultra) connect through each vendor's own official app: Codex CLI, Grok Build and
+Antigravity CLI. WitBox runs the official app, switches its built-in tools off and gives it WitBox's tools, and you
+sign in directly with the vendor using a link and a code. WitBox never sees or stores the account's credentials. The
+Google route carries a risk: Google has suspended accounts for this kind of use in the past, and the safe route is a
+Gemini API key.
+
+![Subscription sign-in](docs/screenshots/en/subscription.jpg)
+
 <p>
   <img src="docs/screenshots/en/botmodel.jpg" width="49%" alt="Model per bot">
   <img src="docs/screenshots/en/models.jpg" width="49%" alt="Models allowed in auto mode">

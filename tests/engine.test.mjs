@@ -256,7 +256,7 @@ await test('connections: create, keys never returned, listing errors, patch, del
   try { await providers.create({ provider: 'custom', kind: 'custom', baseUrl: mock.url + '/v1', apiKey: 'sk-bad-KEYKEYKEY' }); } catch (e) { err = e; }
   ok(err?.status === 400 && /key/i.test(err.message) && !/KEYKEYKEY/.test(err.message), 'a rejected key is a readable 400: ' + err?.message); mock.modelsStatus = 0;
   err = null; try { await providers.create({ provider: 'custom', kind: 'custom', baseUrl: 'http://127.0.0.1:1/v1' }); } catch (e) { err = e; } ok(err?.status === 400, 'an unreachable URL is a 400');
-  err = null; try { await providers.create({ provider: 'chatgpt' }); } catch (e) { err = e; } ok(err?.status === 400, 'subscription providers are not connectable yet');
+  err = null; try { await providers.create({ provider: 'google-antigravity', kind: 'subscription' }); } catch (e) { err = e; } ok(err?.status === 400 && /acceptRisk/.test(err.message), 'the experimental subscription is refused without acceptRisk (subscriptions: see cli-engine.test.mjs)');
   err = null; try { await providers.create({ provider: 'openai', kind: 'apikey' }); } catch (e) { err = e; } ok(err?.status === 400, 'an API-key provider needs a key');
   mock.models = [{ id: 'mock-1', context_length: 128000, pricing: { prompt: '0.000001', completion: '0.000002' } }, { id: 'mock-mini', context_window: 32000 }, { id: 'text-embedding-3', context_length: 8000 }];
   const c = await providers.create({ provider: 'custom', kind: 'custom', baseUrl: mock.url + '/v1/', apiKey: 'sk-good-KEYKEYKEY', label: 'Mock' });
@@ -264,7 +264,7 @@ await test('connections: create, keys never returned, listing errors, patch, del
   eq(c.models[0].price, { in: 1, out: 2 }, 'price from the listing, per million');
   const raw = fs.readFileSync(providers._test.FILE, 'utf8'); ok(!raw.includes('KEYKEYKEY') && !JSON.stringify(providers.publicState({})).includes('KEYKEYKEY') && !('key' in c), 'the key is sealed on disk and absent from every view');
   ok((fs.statSync(providers._test.FILE).mode & 0o777) === 0o600 && !fs.existsSync(providers._test.FILE + '.lock'), 'file mode 600, lock released');
-  const st = providers.publicState({ loggedIn: true }); ok(st.catalog.length >= 20 && st.catalog.filter((p) => p.subscription?.soon).length === 3 && st.catalog.every((p) => p.id && p.name && Array.isArray(p.kinds) && p.note && 'keyUrl' in p) && AUXKEYS(st.aux), 'catalogue and aux view');
+  const st = providers.publicState({ loggedIn: true }); ok(st.catalog.length >= 20 && st.catalog.filter((p) => p.subscription?.cli && !p.subscription.soon).length === 3 && st.catalog.every((p) => p.id && p.name && Array.isArray(p.kinds) && p.note && 'keyUrl' in p) && AUXKEYS(st.aux), 'catalogue and aux view');
   const id = `p:${c.id}:mock-1`, prov = providerOf(id), eng = engineFor(prov);
   eq([prov.engine, prov.provider, prov.model, eng.id, eng.caps.connectors, eng.caps.ctxWindow, freshLimit(eng.caps), freshLimit(engineFor('claude').caps)], ['generic', 'p:' + c.id, 'mock-1', 'generic', false, 128000, 57600, 90000], 'engine selection and the scaled fresh-session limit');
   eq(engineFor('claude-haiku-5-5').id, 'claude', 'Claude ids stay on the Claude engine');

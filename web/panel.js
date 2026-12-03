@@ -90,7 +90,7 @@ export async function openComputer(botId, { takeover = false } = {}) {
     const d = deskInfo(botId);
     if (!d.running) {
       overlay.hidden = false;
-      overlay.replaceChildren(h('div', {}, S.vm.ready ? h('div', {}, T('שולחן העבודה כבוי', 'Desktop is off'), h('br'), h('button', { class: 'btn primary', style: { marginTop: '12px' }, onclick: async (e) => { e.target.disabled = true; e.target.textContent = T('מתחבר…', 'Connecting…'); await act('start'); } }, T('הפעל שולחן עבודה', 'Start desktop'))) : h('div', {}, T('המחשב המשותף לא מוכן', 'The shared computer is not ready'), h('br'), h('span', { class: 'tiny' }, S.vm.running ? T('המכונה עולה…', 'VM is booting…') : T('המכונה כבויה (הגדרות → מחשב)', 'VM is off (Settings → Computer)')))));
+      overlay.replaceChildren(h('div', {}, S.vm.ready ? h('div', {}, T('שולחן העבודה כבוי', 'Desktop is off'), h('br'), h('button', { class: 'btn primary', style: { marginTop: '12px' }, onclick: async (e) => { e.target.disabled = true; e.target.textContent = T('מתחבר…', 'Connecting…'); await act('start'); } }, T('הפעל שולחן עבודה', 'Start desktop'))) : S.vm.backend === 'containers' ? h('div', {}, T('המחשב של הבוט לא מוכן', "The bot's computer is not ready"), h('br'), h('span', { class: 'tiny', dir: 'auto' }, S.vm.problem || '')) : h('div', {}, T('המחשב המשותף לא מוכן', 'The shared computer is not ready'), h('br'), h('span', { class: 'tiny' }, S.vm.running ? T('המכונה עולה…', 'VM is booting…') : T('המכונה כבויה (הגדרות → מחשב)', 'VM is off (Settings → Computer)')))));
       bar.replaceChildren(); keys.hidden = true; return;
     }
     connectVnc();
