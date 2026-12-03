@@ -1,0 +1,110 @@
+// Updates: the blue "Update" button and everything behind it. One tap brings the server to the newest GitHub release,
+// then this device's app (and the watch) to the version the server now serves — nothing is downloaded by hand.
+import { S, T, h, icon, api, post, toast, modal, confirmDlg, native } from './ui.js';
+
+export const U = { app: null, watch: null, busy: false };
+const nums = (v) => String(v || '').replace(/^v/, '').split(/[.\-+]/).slice(0, 3).map((x) => parseInt(x, 10) || 0);
+export const newer = (a, b) => { const x = nums(a), y = nums(b); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i]; return false; };
+const changed = () => window.dispatchEvent(new CustomEvent('cb-update'));
+
+export function appFile() {
+  if (native.platform === 'android') return U.app?.edition === 'full' || /-full/.test(U.app?.appVersion || '') ? 'WitBox-full.apk' : 'WitBox.apk';
+  return native.platform === 'windows' ? 'WitBox-windows-x64.exe' : native.platform === 'linux' ? 'witbox-linux-x86_64' : null;
+}
+// What is waiting: { server, app, watch, any, version }
+export function pending() {
+  const u = S.update || {}; const f = appFile();
+  const server = !!u.available && !!u.canInstall;
+  const app = !!(native.available && f && u.apps?.[f] && U.app?.appVersion && newer(u.current, U.app.appVersion) && U.app.canSelfUpdate !== false);
+  const watch = !!(native.platform === 'android' && U.watch?.connected && U.watch.version && u.apps?.['WitBox-wear.apk'] && newer(u.current, U.watch.version));
+  return { server, app, watch, any: server || app || watch, version: server ? u.latest : u.current };
+}
+export async function init() {
+  if (native.available) {
+    const i = await native.call('getDeviceInfo'); if (!i.error) U.app = i;
+    if (native.platform === 'android') native.call('getWatchInfo').then((w) => { if (!w.error) { U.watch = w; changed(); } });
+  }
+  changed();
+  const after = localStorage.cbUpdated; // set just before the page reloaded onto the new server
+  if (after) { delete localStorage.cbUpdated; toast(T('WitBox עודכן לגרסה ', 'WitBox was updated to ') + (S.server?.version || ''), 4000); if (pending().app) updateNow({ only: 'app' }); }
+}
+
+// The blue button for the top of the sidebar; null when everything is current.
+export function updateButton() {
+  const p = pending(); if (!p.any && !U.busy) return null;
+  const what = p.server ? T('עדכן עכשיו לגרסה ', 'Update now to version ') + p.version : p.app ? T('עדכן את האפליקציה לגרסה ', 'Update the app to version ') + p.version : T('עדכן את אפליקציית השעון', 'Update the watch app');
+  return h('button', { class: 'updpill' + (U.busy ? ' busy' : ''), title: what, 'aria-label': what, onclick: () => updateNow() }, icon('dl'), h('span', {}, U.busy ? T('מעדכן…', 'Updating…') : T('עדכון', 'Update')));
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let dlg = null; // the one progress dialog
+function progress(title) {
+  if (dlg) { dlg.title.textContent = title; return dlg; }
+  const t = h('b', {}, title), line = h('div', { class: 'small muted', style: { marginTop: '6px', minHeight: '20px' } }), bar = h('i', {}), foot = h('div', { class: 'foot', hidden: true });
+  const close = modal(h('div', { class: 'sheet updsheet', style: { width: 'min(420px,100%)' } }, h('div', { class: 'body' }, h('div', { class: 'row' }, h('span', { class: 'updico' }, icon('dl')), t), h('div', { class: 'updbar' }, bar), line), foot), { onclose: () => { dlg = null; } });
+  dlg = { title: t, close,
+    set(text, pct) { line.textContent = text; bar.style.width = (pct == null ? 100 : Math.max(3, pct)) + '%'; bar.classList.toggle('run', pct == null); },
+    end(text, bad) { line.textContent = text; line.className = 'small ' + (bad ? 'bad' : ''); bar.style.width = bad ? '0' : '100%'; bar.classList.remove('run'); foot.hidden = false; foot.replaceChildren(h('button', { class: 'btn primary', onclick: close }, T('סגור', 'Close'))); },
+  };
+  return dlg;
+}
+const WHY = () => ({ dev: T('זה עותק פיתוח של השרת; הוא מתעדכן ידנית.', 'This server is a development copy; it is updated by hand.'), readonly: T('לשרת אין הרשאת כתיבה לתיקיית ההתקנה. הרץ במחשב השרת: witbox update', 'The server cannot write to its install folder. On the server machine run: witbox update') });
+
+export async function updateNow({ only } = {}) {
+  if (U.busy) return; const p = pending();
+  if (!only && !p.any) { const u = S.update || {}; return toast(u.available && u.why ? WHY()[u.why] : T('הכול מעודכן', 'Everything is up to date')); }
+  U.busy = true; changed();
+  try {
+    if (p.server && !only) return await updateServer(p.version); // the page reloads at the end and carries on with the app
+    if (p.watch && (!only || only === 'watch')) { await updateWatch(); if (only) return; } // the watch first: updating the phone app closes it, and the file travels through it
+    if (p.app && (!only || only === 'app')) return await updateApp();
+  } catch (e) { progress(T('העדכון נכשל', 'The update failed')).end(String(e.message || e), true); }
+  finally { U.busy = false; changed(); }
+}
+
+async function updateServer(version) {
+  const working = S.bots.filter((b) => b.status).length;
+  if (working && !await confirmDlg(T(`${working} בוטים עובדים כרגע. העדכון מפעיל את השרת מחדש ועוצר אותם. לעדכן עכשיו?`, `${working} bots are working right now. Updating restarts the server and stops them. Update now?`), T('עדכן עכשיו', 'Update now'))) return;
+  const d = progress(T('מעדכן את WitBox לגרסה ', 'Updating WitBox to ') + version);
+  d.set(T('מוריד מ-GitHub…', 'Downloading from GitHub…'), 0);
+  await post('/update', { action: 'install' });
+  const label = { downloading: T('מוריד מ-GitHub…', 'Downloading from GitHub…'), verifying: T('בודק את הקובץ…', 'Checking the file…'), installing: T('מתקין…', 'Installing…'), restarting: T('מפעיל את השרת מחדש…', 'Restarting the server…') };
+  const t0 = Date.now();
+  while (Date.now() - t0 < 30 * 60000) {
+    await sleep(1200);
+    let st = null, ver = null; try { st = await api('/update'); ver = st.current; } catch { try { ver = (await api('/state')).server.version; } catch {} }
+    if (ver && !newer(version, ver)) { localStorage.cbUpdated = '1'; d.set(T('עודכן. טוען מחדש…', 'Updated. Reloading…'), 100); await sleep(700); return location.reload(); }
+    if (!st) { d.set(label.restarting, null); continue; }
+    if (st.phase === 'failed') throw new Error(st.error || 'failed');
+    if (st.phase === 'restarting') d.set(label.restarting, null); else if (label[st.phase]) d.set(label[st.phase], st.phase === 'downloading' ? st.pct : null);
+  }
+  throw new Error(T('השרת לא חזר. בדוק במחשב השרת: witbox status', 'The server did not come back. On the server machine check: witbox status'));
+}
+
+const ERR = () => ({ 'checksum mismatch': T('הקובץ שירד פגום. נסו שוב.', 'The downloaded file is corrupted. Try again.'), 'wrong signature': T('הקובץ לא חתום במפתח של האפליקציה הזאת.', 'The file is not signed with this app\'s key.'), cancelled: T('העדכון בוטל.', 'The update was cancelled.'), confirmation: T('משאירים את WitBox פתוח ולוחצים שוב על "עדכון".', 'Keep WitBox open and tap "Update" again.'), 'transfer failed': T('ההעברה לשעון נכשלה. קרבו את השעון לטלפון ונסו שוב.', 'Sending to the watch failed. Bring the watch close to the phone and try again.'), unreachable: T('השעון לא בהישג יד.', 'The watch is out of reach.'), busy: T('עדכון כבר רץ.', 'An update is already running.') });
+// Asks the native app to replace itself (or the watch app) with the file this server serves; progress comes back as events.
+function nativeUpdate(cmd, file, evProgress, evError, title, phases) {
+  return new Promise(async (res, rej) => {
+    const a = S.update.apps[file]; const d = progress(title); d.set(phases.download, 0);
+    const offs = []; const done = (f, x) => { offs.forEach((o) => o()); clearTimeout(timer); f(x); };
+    let timer = setTimeout(() => done(rej, new Error(T('אין תגובה מהאפליקציה', 'The app did not answer'))), 10 * 60000);
+    offs.push(native.on(evProgress, (e) => { d.set(phases[e.phase] || e.phase, e.phase === 'download' || e.phase === 'send' ? e.pct : null); if (e.phase === 'done') { d.end(phases.done); done(res); } }));
+    offs.push(native.on(evError, (e) => done(rej, new Error(phases[e.message] || ERR()[e.message] || e.message || 'error'))));
+    const r = await native.call(cmd, { url: location.origin + '/downloads/' + file, sha256: a.sha256, size: a.size, version: S.update.current });
+    if (r.error === 'unsupported') { d.close(); done(res); return manual(file); }
+    if (r.error === 'permission') { d.end(T('צריך לאשר ל-WitBox להתקין עדכונים (המסך שנפתח), ואז ללחוץ שוב על "עדכון".', 'Allow WitBox to install updates (the screen that opened), then tap "Update" again.')); return done(res); }
+    if (r.error) return done(rej, new Error(ERR()[r.error] || (r.error === 'readonly' ? T('אין הרשאת כתיבה למקום שבו האפליקציה מותקנת.', 'The app cannot write to the folder it is installed in.') : r.error)));
+  });
+}
+// An app from before self-update existed: this once, the file is downloaded the old way.
+function manual(file) {
+  toast(T('האפליקציה הזאת עדיין לא יודעת להתעדכן לבד. מוריד את הקובץ — מתקינים אותו פעם אחת, ומכאן העדכונים בלחיצה.', 'This app cannot update itself yet. Downloading the file — install it once, and from then on updates are one tap.'), 9000);
+  h('a', { href: '/downloads/' + file, download: file }).click();
+}
+const updateApp = () => nativeUpdate('updateApp', appFile(), 'updateProgress', 'updateError', T('מעדכן את האפליקציה לגרסה ', 'Updating the app to ') + S.update.current,
+  { download: T('מוריד מהשרת שלך…', 'Downloading from your server…'), verify: T('בודק את הקובץ…', 'Checking the file…'), install: native.platform === 'android' ? T('מתקין… האפליקציה תיסגר; פותחים אותה שוב מההתראה. אם המערכת שואלת, מאשרים.', 'Installing… the app will close; reopen it from the notification. Confirm if the system asks.') : T('מתקין…', 'Installing…'), restart: T('מפעיל מחדש…', 'Restarting…'), done: T('עודכן', 'Updated') });
+const updateWatch = () => nativeUpdate('updateWatch', 'WitBox-wear.apk', 'watchUpdateProgress', 'watchUpdateError', T('מעדכן את אפליקציית השעון', 'Updating the watch app'),
+  { download: T('מוריד מהשרת שלך…', 'Downloading from your server…'), send: T('שולח לשעון בבלוטות׳…', 'Sending to the watch over Bluetooth…'), install: T('מתקין בשעון… אם השעון שואל, מאשרים בו.', 'Installing on the watch… confirm on the watch if it asks.'), confirm: T('פותחים את WitBox בשעון ומאשרים את העדכון.', 'Open WitBox on the watch and approve the update.'), done: T('השעון עודכן', 'The watch was updated'), 'no watch': T('השעון לא מחובר לטלפון.', 'The watch is not connected to the phone.'), timeout: T('השעון לא ענה.', 'The watch did not answer.'), unsupported: T('השעון הזה לא מאפשר התקנה מתוך האפליקציה; את אפליקציית השעון מעדכנים דרך adb.', 'This watch does not allow installing from inside the app; update the watch app through adb.') })
+  .then(() => native.call('getWatchInfo').then((w) => { if (!w.error) U.watch = w; }));
+
+export async function checkNow() { try { S.update = await post('/update', { action: 'check' }); } catch (e) { toast(String(e.message || e)); } changed(); return S.update; }

@@ -25,6 +25,9 @@ interface Transport {
         /** The answer to say(): the text spoken by the server's voice, as an audio file. */
         void onVoice(String req, java.io.File audio);
 
+        /** A step of an update of this app, from the phone: {phase:"download"|"send", pct} or {error}. */
+        void onUpdate(JSONObject state);
+
         /** The phone has no spoken audio for say() (the watch may fall back to its own voice). */
         void onVoiceFailed(String req);
     }
@@ -41,4 +44,7 @@ interface Transport {
 
     /** Asks the phone for the text as speech (the server's voice); answered by onVoice or onVoiceFailed. */
     void say(String req, String text);
+
+    /** Asks the phone to bring the newer watch app (see Update); answered by onUpdate, or onSendFailed. */
+    void requestUpdate();
 }

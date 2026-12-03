@@ -1,6 +1,21 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.14.0', date='2026-12-03', wear=True, he_title='עדכון בלחיצה אחת, מכל מכשיר', en_title='Updates in one tap, from any device',
+         he=['<b>כפתור כחול "עדכון":</b> WitBox בודק לבד אם יצאה גרסה חדשה ב-GitHub. כשיש, מופיע כפתור כחול בראש רשימת הבוטים, בכל הממשקים. לחיצה אחת מורידה את הגרסה, בודקת אותה, מעדכנת את השרת ומפעילה אותו מחדש.',
+             '<b>האפליקציות מחליפות את עצמן:</b> אחרי השרת, האפליקציה במכשיר שבידכם (אנדרואיד, Windows, לינוקס) מתעדכנת מהשרת שלכם בלי הורדה והתקנה מחדש. ב-Windows ובלינוקס היא חוזרת לבד; באנדרואיד היא נסגרת ונפתחת שוב מההתראה.',
+             '<b>גם השעון:</b> הטלפון שולח את אפליקציית השעון בבלוטות׳ והשעון מתקין אותה. בשעון מופיע כפתור "עדכון" קטן כשיש גרסה חדשה.',
+             '<b>הגדרות ← עדכונים:</b> הגרסה המותקנת והאחרונה, מה חדש, "בדוק עכשיו", ומתג לבדיקה אוטומטית.',
+             'לפני כל החלפה נבדקים הקובץ (SHA-256) והחתימה, והאפליקציות מורידות רק מהשרת שלכם, דרך Tailscale.',
+             'אפליקציות המחשב מציגות עכשיו את מספר הגרסה האמיתי של WitBox.',
+             'זו הפעם האחרונה שמתקינים ידנית: מעדכנים את השרת ואת האפליקציות לגרסה הזאת, ומכאן הכול בלחיצה. באנדרואיד ובשעון מאשרים פעם אחת "התקנת אפליקציות לא מוכרות" ל-WitBox.'],
+         en=['<b>A blue "Update" button:</b> WitBox checks GitHub for a new release by itself. When there is one, a blue button appears at the top of the bot list, in every interface. One tap downloads the release, checks it, updates the server and restarts it.',
+             '<b>The apps replace themselves:</b> after the server, the app on the device you are holding (Android, Windows, Linux) updates from your own server, with nothing to download or reinstall. On Windows and Linux it comes back by itself; on Android it closes and reopens from the notification.',
+             '<b>The watch too:</b> the phone sends the watch app over Bluetooth and the watch installs it. A small "Update" chip appears on the watch when a new version is out.',
+             '<b>Settings → Updates:</b> the installed and newest versions, what is new, "Check now", and a switch for the automatic check.',
+             'Before anything is replaced the file (SHA-256) and the signature are checked, and the apps download only from your own server, over Tailscale.',
+             'The desktop apps now show the real WitBox version number.',
+             'This is the last manual install: bring the server and the apps to this version, and from here everything is one tap. On Android and on the watch, allow "Install unknown apps" for WitBox once.']),
     dict(v='1.13.0', date='2026-12-03', wear=True, he_title='תשובות ויזואליות: הבוטים עונים בממשק, לא רק בטקסט', en_title='Visual answers: bots reply with interface, not only text',
          he=['<b>WitUI, שפת ממשק מובנית:</b> כשהתשובה היא מספרים, השוואה, תוכנית, לוח זמנים או בחירה, הבוט מצייר אותה בתוך הצ׳אט, עוד בזמן הכתיבה: כרטיסים, מדדים עם מגמה, גרפים, טבלאות, צירי זמן, רשימות סימון, טפסים וכפתורים.',
              '<b>יותר מחמישים אבני בניין</b>, כולל כרטיסים מוכנים למזג אוויר, טיסה, מוצר, מתכון, אירוע, מניה ומקום, לשוניות, קרוסלה, סליידרים וטבלאות עם מיון.',

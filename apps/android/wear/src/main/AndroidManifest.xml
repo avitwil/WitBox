@@ -5,6 +5,9 @@
 
     <!-- keeps the screen on while a bot is answering -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- the watch app updates itself with a package the phone app brings (see Update.java) -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 
     <!-- Package visibility: the system speech activity and text-to-speech engines. -->
     <queries>
@@ -40,5 +43,22 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <service android:name="net.witbox.wear.Update$Link" android:exported="true">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
+                <data android:host="*" android:path="/witbox/version" android:scheme="wear" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.CHANNEL_EVENT" />
+                <data android:host="*" android:pathPrefix="/witbox/update" android:scheme="wear" />
+            </intent-filter>
+        </service>
+        <receiver android:name="net.witbox.wear.Update$Status" android:exported="false" />
+        <receiver android:name="net.witbox.wear.Update$Replaced" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

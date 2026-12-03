@@ -44,8 +44,8 @@ import java.util.UUID;
  */
 public class MainActivity extends Activity implements Transport.Listener {
     static final int BG = 0xFF0B0B0C, ACCENT = 0xFFD97757, TEXT = 0xFFECECEC, DIM = 0xFF9A9A9F,
-            SURFACE = 0xFF1A1A1C, SURFACE_HI = 0xFF26262A;
-    private static final int LIST = 0, TALK = 1;
+            SURFACE = 0xFF1A1A1C, SURFACE_HI = 0xFF26262A, BLUE = 0xFF4C8DF6;
+    private static final int LIST = 0, TALK = 1, UPDATE = 2;
     private static final int LOADING = 0, OK = 1, ERROR = 2;
     private static final int REQ_SPEECH = 7;
     private static final long SUMMARY_TIMEOUT_MS = 10_000;
@@ -62,6 +62,13 @@ public class MainActivity extends Activity implements Transport.Listener {
     private String summaryMsg = "";
     private JSONArray bots = new JSONArray();
     private JSONObject bot;                 // the chosen bot (talk screen)
+
+    // updating the app itself (see Update)
+    private String watchLatest = "";        // the newest watch app the phone knows of
+    private JSONObject updState;            // the last step: {phase, pct} or {error}
+    private TextView updLine;
+    private boolean updHidden;              // the user left the update screen: it goes on in the background
+    boolean resumed;
 
     // talk state
     private String heard, answer = "", note;
@@ -84,6 +91,9 @@ public class MainActivity extends Activity implements Transport.Listener {
 
     private final Runnable summaryTimeout = () -> {
         if (summaryState == LOADING) summaryFailed(s.noAnswer());
+    };
+    private final Runnable updateTimeout = () -> {
+        if (screen == UPDATE && updState != null && str(updState, "error").isEmpty()) onUpdate(Update.obj("error", "timeout"));
     };
     private final Runnable replyTimeout = () -> {
         if (!waiting) return;
@@ -137,6 +147,20 @@ public class MainActivity extends Activity implements Transport.Listener {
         if (bot != null) showTalk();
         else showList();
         loadSummary();
+
+        Update.ui = this;
+        final String file = Env.updateFile(getIntent());   // always null in release builds
+        if (file != null) {
+            onUpdate(Update.obj("phase", "install"));
+            new Thread(() -> {
+                try {
+                    java.io.File f = new java.io.File(file);
+                    Update.received(getApplicationContext(), f, Update.sha256(f));
+                } catch (Throwable t) {
+                    h.post(() -> onUpdate(Update.obj("error", String.valueOf(t.getMessage()))));
+                }
+            }).start();
+        }
     }
 
     @Override
@@ -151,12 +175,21 @@ public class MainActivity extends Activity implements Transport.Listener {
     @Override
     protected void onResume() {
         super.onResume();
+        resumed = true;
+        if (Update.resumePending(this)) onUpdate(Update.obj("phase", "install"));
         // refresh the status dots when the user comes back to the app
         if (summaryState == OK && System.currentTimeMillis() - lastSummaryAt > 15_000) transport.requestSummary();
     }
 
     @Override
+    protected void onPause() {
+        resumed = false;
+        super.onPause();
+    }
+
+    @Override
     protected void onDestroy() {
+        if (Update.ui == this) Update.ui = null;
         h.removeCallbacksAndMessages(null);
         if (transport != null) transport.stop();
         stopPlayer();
@@ -204,6 +237,8 @@ public class MainActivity extends Activity implements Transport.Listener {
         }
         if ("he".equals(lang) || "en".equals(lang)) prefs.edit().putString("lang", lang).apply();
 
+        watchLatest = str(sum, "watchLatest");
+
         JSONArray list = sum.optJSONArray("bots");
         String err = str(sum, "error");
         if (list == null || list.length() == 0) {
@@ -212,11 +247,12 @@ public class MainActivity extends Activity implements Transport.Listener {
             if (err.isEmpty() && bot != null && !waiting) {   // the remembered bot is gone with the rest
                 bot = null;
                 prefs.edit().remove("bot").apply();
-                screen = LIST;
+                if (screen == TALK) screen = LIST;
             }
             if (err.isEmpty()) summaryMsg = s.noBots();
             else summaryMsg = err.toLowerCase(Locale.ROOT).replace('_', ' ').contains("no server") ? s.noServer() : s.serverDown();
             if (screen == LIST) showList();
+            else if (screen == UPDATE) showUpdate();
             else if (langChanged) showTalk();
             else if (!waiting && heard == null) renderTalk();
             return;
@@ -233,7 +269,7 @@ public class MainActivity extends Activity implements Transport.Listener {
                 if (!waiting) {
                     bot = null;
                     prefs.edit().remove("bot").apply();
-                    showList();
+                    if (screen != UPDATE) showList();
                     return;
                 }
             } else {
@@ -242,6 +278,7 @@ public class MainActivity extends Activity implements Transport.Listener {
             }
         }
         if (screen == LIST) showList();
+        else if (screen == UPDATE) showUpdate();
         else if (langChanged) showTalk();
         else {
             renderHeader();
@@ -260,7 +297,105 @@ public class MainActivity extends Activity implements Transport.Listener {
             renderTalk();
         } else if (Transport.PATH_SAY.equals(path)) {
             onVoiceFailed(r);
+        } else if (Update.PATH_UPDATE.equals(path)) {
+            onUpdate(Update.obj("error", "nophone"));
         }
+    }
+
+    // ---------------------------------------------------------------- updating the app
+
+    private boolean updateAvailable() {
+        return Update.newer(watchLatest, BuildConfig.VERSION_NAME);
+    }
+
+    /** The Update chip: the phone downloads the newer watch app from the server and sends it over. */
+    private void startUpdate() {
+        updHidden = false;
+        updState = Update.obj("phase", "start");
+        showUpdate();
+        h.removeCallbacks(updateTimeout);
+        h.postDelayed(updateTimeout, 30_000);
+        transport.requestUpdate();
+    }
+
+    /** A step of the update, from the phone (download) or from this watch (receiving, installing). Main thread. */
+    @Override
+    public void onUpdate(JSONObject o) {
+        String err = str(o, "error"), phase = str(o, "phase");
+        if (err.isEmpty() && phase.isEmpty()) return;
+        // an update the phone started shows up by itself, but never over an answer that is on its way
+        if (screen != UPDATE && (waiting || updHidden || !err.isEmpty())) return;
+        boolean same = screen == UPDATE && updLine != null && updState != null && str(updState, "error").isEmpty() && err.isEmpty()
+                && !"confirm".equals(phase) && !"confirm".equals(str(updState, "phase"));
+        updState = o;
+        h.removeCallbacks(updateTimeout);
+        if (err.isEmpty() && !"confirm".equals(phase)) h.postDelayed(updateTimeout, 150_000);
+        if (same) updLine.setText(updateLine());
+        else showUpdate();
+    }
+
+    private String updateLine() {
+        String phase = str(updState, "phase");
+        String pct = updState != null && updState.has("pct") ? " " + updState.optInt("pct") + "%" : "…";
+        if ("download".equals(phase)) return s.updDownload() + pct;
+        if ("send".equals(phase)) return s.updSend() + pct;
+        if ("install".equals(phase)) return s.updInstall();
+        if ("confirm".equals(phase)) return s.updConfirm();
+        return "";
+    }
+
+    private void showUpdate() {
+        screen = UPDATE;
+        stopSpeaking();
+        root.removeAllViews();
+        talkScroll = null;
+        bar = null;
+        String err = str(updState, "error");
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(Gravity.CENTER);
+        int side = Math.round(getResources().getDisplayMetrics().widthPixels * (round ? 0.15f : 0.06f));
+        col.setPadding(side, side, side, side);
+        if (err.isEmpty()) {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            ProgressBar pb = new ProgressBar(this);
+            pb.setIndeterminateTintList(ColorStateList.valueOf(BLUE));
+            col.addView(pb, new LinearLayout.LayoutParams(dp(34), dp(34)));
+            TextView t = text(s.updating(), 15, TEXT);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(0, dp(8), 0, 0);
+            col.addView(t);
+            updLine = text(updateLine(), 13, DIM);
+            updLine.setGravity(Gravity.CENTER);
+            updLine.setPadding(0, dp(4), 0, 0);
+            col.addView(updLine, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            if ("confirm".equals(str(updState, "phase"))) {   // the system's question is over this screen; if it went away unanswered, a tap brings it back
+                updLine.setTextColor(BLUE);
+                col.setOnClickListener(v -> Update.askAgain(getApplicationContext()));
+            }
+        } else {
+            if (!waiting) getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            updLine = null;
+            String msg = "unsupported".equals(err) ? s.updUnsupported() : "cancelled".equals(err) ? s.updCancelled() : "nophone".equals(err) ? s.noPhone()
+                    : "unreachable".equals(err) ? s.serverDown() : s.updFailed() + (err.length() <= 60 && !"timeout".equals(err) ? "\n" + err : "");
+            TextView t = text(msg, 14, TEXT);
+            t.setGravity(Gravity.CENTER);
+            col.addView(t);
+            TextView r = text(s.back(), 13, ACCENT);
+            r.setGravity(Gravity.CENTER);
+            r.setPadding(0, dp(8), 0, 0);
+            col.addView(r);
+            col.setOnClickListener(v -> leaveUpdate());
+        }
+        root.addView(col, matchParent());
+    }
+
+    private void leaveUpdate() {
+        updHidden = str(updState, "error").isEmpty();
+        h.removeCallbacks(updateTimeout);
+        if (!waiting) getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        updLine = null;
+        backToList();
     }
 
     // ---------------------------------------------------------------- bot list
@@ -289,6 +424,18 @@ public class MainActivity extends Activity implements Transport.Listener {
         title.setGravity(Gravity.CENTER);
         title.setPadding(0, 0, 0, dp(6));
         col.addView(title, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        if (updateAvailable()) {                 // a newer watch app is on the server: one tap brings it through the phone
+            TextView chip = text(s.update(), 12, 0xFF0B1220);
+            chip.setTypeface(Typeface.DEFAULT_BOLD);
+            chip.setGravity(Gravity.CENTER);
+            chip.setPadding(dp(14), 0, dp(14), 0);
+            chip.setBackground(pill(BLUE, dp(14)));
+            chip.setOnClickListener(v -> startUpdate());
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(28));
+            clp.bottomMargin = dp(4);
+            col.addView(chip, clp);
+        }
 
         for (int i = 0; i < bots.length(); i++) {
             JSONObject o = bots.optJSONObject(i);
@@ -819,6 +966,7 @@ public class MainActivity extends Activity implements Transport.Listener {
     @Override
     public void onBackPressed() {
         if (screen == TALK) backToList();
+        else if (screen == UPDATE) leaveUpdate();
         else super.onBackPressed();
     }
 

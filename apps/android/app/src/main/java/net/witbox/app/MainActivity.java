@@ -79,6 +79,7 @@ public class MainActivity extends Activity {
     private static final String KEY_FIRST_RUN_DONE = "first_run_prompts_done";
 
     private static WeakReference<MainActivity> current = new WeakReference<>(null);
+    private volatile boolean resumed;
 
     private final Handler main = new Handler(Looper.getMainLooper());
 
@@ -163,6 +164,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        resumed = true;
         if (webView != null) webView.onResume();
         // The service may have been killed while we were in the background.
         NotifyService.start(this);
@@ -173,6 +175,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         Widgets.refresh(this); // what was done in the app shows on the home screen
+        resumed = false;
         if (webView != null) webView.onPause();
         super.onPause();
     }
@@ -988,6 +991,20 @@ public class MainActivity extends Activity {
         if (a != null && !a.destroyed) a.emit(event, data);
     }
 
+    /** Any thread. Opens a system screen (the install confirmation) over the app; false when the app is not on screen. */
+    static boolean startFromUi(final Intent i) {
+        final MainActivity a = current.get();
+        if (a == null || a.destroyed || !a.resumed) return false;
+        a.main.post(() -> {
+            try {
+                a.startActivity(i);
+            } catch (Throwable t) {
+                Log.w(TAG, "cannot open " + i + ": " + t);
+            }
+        });
+        return true;
+    }
+
     private static JSONObject put(JSONObject o, String k, Object v) {
         try {
             o.put(k, v);
@@ -1222,6 +1239,8 @@ public class MainActivity extends Activity {
                     o.put("appVersion", BuildConfig.VERSION_NAME);
                     o.put("controlAvailable", BuildConfig.CONTROL);
                     o.put("widgets", true);
+                    o.put("canSelfUpdate", true);
+                    o.put("edition", BuildConfig.CONTROL ? "full" : "standard");
                     o.put("controlEnabled", controlEnabled());
                     if (BuildConfig.CONTROL) {
                         o.put("tools", DeviceTools.state(this));
@@ -1343,6 +1362,21 @@ public class MainActivity extends Activity {
                     }
                     if (wm.requestPinAppWidget(new android.content.ComponentName(this, cls), null, done)) replyOk(id);
                     else replyError(id, "launcher");
+                    break;
+                }
+                case "updateApp": { // replace this app with the server's newer build (see Updater)
+                    String err = Updater.start(this, args);
+                    if (err == null) replyOk(id);
+                    else replyError(id, err);
+                    break;
+                }
+                case "getWatchInfo":
+                    WearBridge.watchInfo(getApplicationContext(), o -> main.post(() -> reply(id, o)));
+                    break;
+                case "updateWatch": {
+                    String err = WearBridge.updateWatch(getApplicationContext(), args);
+                    if (err == null) replyOk(id);
+                    else replyError(id, err);
                     break;
                 }
                 default:

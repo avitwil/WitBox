@@ -78,6 +78,7 @@ final class FakeTransport implements Transport {
                     bots.put(bot("demoFin1", he ? "שקל" : "Penny", false, "", "#E5B454", BLOB, 5, -5));
                 }
                 s.put("bots", bots);
+                if ("update".equals(mode)) s.put("watchLatest", "99.0.0");
                 listener.onSummary(s);
             } catch (Exception ignored) {
             }
@@ -166,6 +167,28 @@ final class FakeTransport implements Transport {
     @Override
     public void stopBot(String botId) {
         h.removeCallbacksAndMessages(null);
+    }
+
+    @Override
+    public void requestUpdate() {   // the phone downloads, sends, and here the package never arrives
+        for (int i = 0; i <= 4; i++) update(400 + i * 500L, "download", i * 25, null);
+        for (int i = 0; i <= 4; i++) update(3000 + i * 700L, "send", i * 25, null);
+        update(6500, "install", -1, null);
+        update(9000, null, -1, "unsupported");
+    }
+
+    private void update(long delay, String phase, int pct, String error) {
+        h.postDelayed(() -> {
+            if (listener == null) return;
+            try {
+                JSONObject o = new JSONObject();
+                if (phase != null) o.put("phase", phase);
+                if (pct >= 0) o.put("pct", pct);
+                if (error != null) o.put("error", error);
+                listener.onUpdate(o);
+            } catch (Exception ignored) {
+            }
+        }, delay);
     }
 
     @Override

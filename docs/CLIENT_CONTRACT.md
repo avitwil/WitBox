@@ -48,6 +48,12 @@ Commands (every platform must answer every command; unsupported → `{"error":"u
 | `stopSpeaking` | – | `{ok:true}` |
 | `getServerUrl` | – | `{url}` |
 | `changeServer` | – | opens the native "server URL" screen/dialog |
+| `updateApp` | `{url, sha256, version, size}` | The app replaces itself with the file the server serves (`<server>/downloads/<file for this platform>`; any other origin is refused). `{ok:true}` at once, or `{error}`: `permission` (Android opened "Install unknown apps" for WitBox — the user allows it and taps again), `readonly` (desktop: the folder of the executable is not writable), `busy`, `foreign url`. Then events `updateProgress {phase:"download", pct}` → `{phase:"verify"}` → `{phase:"install"}` (Android; the process ends when the system replaces the app) or `{phase:"restart"}` (desktop; the app comes back by itself), or `updateError {message}`. The file is checked before anything is replaced: SHA-256, and on Android the package name and signing certificate, on desktop the executable format. |
+| `getWatchInfo` | – | Android only: `{connected, name, version, hasApp}`; `version` is null for a watch app from before 1.14 |
+| `updateWatch` | `{url, sha256, version, size}` | Android only: downloads `WitBox-wear.apk` from the server and sends it to the watch over Bluetooth; the watch checks hash, package and signature and installs it. Events `watchUpdateProgress {phase:"download"|"send"|"install"|"confirm"|"done", pct}` (`confirm` = the user has to open WitBox on the watch and approve), `watchUpdateError {message}` |
+
+`getDeviceInfo` also returns `canSelfUpdate` (false when the desktop executable sits in a folder the user cannot write to) and, on Android, `edition: "standard" | "full"`.
+The page learns what to install from `GET /api/update` → `{current, latest, available, canInstall, why, phase, pct, error, notes, apps: {"<file>": {sha256, size}}}`; `POST /api/update {action: "check" | "install"}` checks GitHub or updates the server itself.
 
 ## 3. Notifications channel (native, must work with the UI closed / in background)
 WebSocket: `wss://<host>/ws/notify?deviceId=<id>&name=<name>&platform=<platform>`

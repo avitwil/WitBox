@@ -156,6 +156,11 @@ home = f'''
     'A bot does not have to answer in paragraphs. Numbers, comparisons, plans and choices are drawn right in the chat: cards, charts, tables, forms and buttons.',
     [('יותר מחמישים אבני בניין, כולל כרטיסי מזג אוויר, טיסה, מוצר ואירוע', 'More than fifty building blocks, including weather, flight, product and event cards'), ('לוחצים על כפתור או ממלאים טופס, והבוט ממשיך משם', 'Tap a button or fill a form and the bot carries on from there'), ('שפה מובנית וקומפקטית במקום HTML: חלק קטן מהטוקנים, ואף קוד לא רץ', 'A compact built-in language instead of HTML: a fraction of the tokens, and no code runs'), ('אותן אבני בניין בדשבורד, במסך הבית של אנדרואיד ובשעון', 'The same blocks on the dashboard, the Android home screen and the watch')],
     pic('ui', 'Visual answers drawn by the bots', 1350, 1122))}
+  {feature(t('חדש', 'New'), 'עדכון בלחיצה אחת', 'Updates in one tap',
+    'כשיוצאת גרסה חדשה מופיע כפתור כחול "עדכון". לחיצה אחת מעדכנת את השרת, ואחריו את האפליקציה במכשיר שבידכם ואת השעון.',
+    'When a new version is out, a blue "Update" button appears. One tap updates the server, then the app on the device you are holding and the watch.',
+    [('ישר מ-GitHub, בלי להוריד ולהתקין מחדש', 'Straight from GitHub, nothing to download or reinstall'), ('אנדרואיד, Windows, לינוקס ושעון Wear OS', 'Android, Windows, Linux and the Wear OS watch'), ('כל קובץ נבדק (SHA-256 וחתימה) לפני שמשהו מוחלף', 'Every file is checked (SHA-256 and signature) before anything is replaced'), ('האפליקציות מורידות רק מהשרת שלכם, דרך Tailscale', 'The apps download only from your own server, over Tailscale')],
+    pic('update', 'The Updates screen with the blue Update button', 1280, 800))}
   {feature(t('חדש', 'New'), 'ווידג׳טים במסך הבית של הטלפון', 'Widgets on your phone\'s home screen',
     'הצוות שלכם זמין בלי לפתוח את האפליקציה: שלושה ווידג׳טים לאנדרואיד שמתעדכנים לבד כשמשהו משתנה.',
     'Your team is within reach without opening the app: three Android widgets that update by themselves when something changes.',

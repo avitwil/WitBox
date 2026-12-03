@@ -15,6 +15,10 @@ final class Env {
         return null;
     }
 
+    static String updateFile(Intent i) {
+        return null;
+    }
+
     static long replyTimeoutMs(Intent i) {
         return 180_000L;
     }

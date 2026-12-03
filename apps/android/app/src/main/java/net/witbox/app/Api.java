@@ -73,6 +73,28 @@ final class Api {
     }
 
     /**
+     * Saves a file of the server (an absolute URL on it) to dest, reporting 0..100 as it comes. Redirects are
+     * not followed, so the bytes come from the configured server itself.
+     */
+    static void download(Context c, String url, java.io.File dest, long size, Updater.Progress p) throws IOException {
+        if (!Prefs.isServerOrigin(c, url)) throw new IOException("foreign url");
+        Request r = new Request.Builder().url(url).header("User-Agent", "WitBoxApp/" + BuildConfig.VERSION_NAME + " (android)").header("X-CB", "1").build();
+        try (Response res = client().newBuilder().followRedirects(false).followSslRedirects(false).build().newCall(r).execute()) {
+            if (res.code() != 200 || res.body() == null) throw new IOException("HTTP " + res.code());
+            long total = size > 0 ? size : res.body().contentLength(), got = 0;
+            try (java.io.InputStream in = res.body().byteStream(); java.io.OutputStream out = new java.io.FileOutputStream(dest)) {
+                byte[] buf = new byte[65536];
+                for (int n; (n = in.read(buf)) > 0; ) {
+                    out.write(buf, 0, n);
+                    got += n;
+                    if (got > 200L * 1024 * 1024) throw new IOException("too large");
+                    if (p != null && total > 0) p.on((int) Math.min(100, got * 100 / total));
+                }
+            }
+        }
+    }
+
+    /**
      * Sends a sentence to a bot and waits for the answer (the server keeps each poll open up to
      * 25 s). {@code onProgress} gets every intermediate frame; the final frame is returned.
      */

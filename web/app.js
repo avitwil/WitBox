@@ -4,6 +4,7 @@ import { syncDetails, toggleDetails, detailsShown } from './details.js';
 import { openComputer, openArtifact, closePanel, panelState, onDesktopEvent } from './panel.js';
 import * as V from './views.js';
 import * as Dash from './dashboard.js';
+import * as Upd from './update.js';
 import { startDictation, stopDictation, voiceMode, dictating } from './voice.js';
 
 const $app = document.getElementById('app'), $side = document.getElementById('sidebar'), $main = document.getElementById('main');
@@ -46,6 +47,7 @@ function onEvent(e) {
       if (e.message.role === 'assistant' && e.message.status === 'done') window.dispatchEvent(new CustomEvent('cb-reply', { detail: { botId: e.botId, message: e.message } }));
       break;
     }
+    case 'update': S.update = e.update; window.dispatchEvent(new CustomEvent('cb-update')); break;
     case 'status': { const b = botById(e.botId); if (b) { const was = b.status; b.status = e.status; if (was && !e.status) { b._doneAt = Date.now(); setTimeout(() => { renderSidebar(); if (route.name === 'bot' && route.id === b.id) renderChatHead(); }, 2700); } renderSidebarSoon(); if (route.name === 'dashboard') Dash.update(); if (route.name === 'bot' && route.id === e.botId) { renderStatus(); if (was !== e.status) renderChatHead(); } } break; }
     case 'cleared': msgs.set(e.botId, []); if (route.name === 'bot' && route.id === e.botId) renderChat(); break;
     case 'desktop': { const b = botById(e.botId); if (b) b.desktop = e.desktop; else if (e.botId === 'admin') S.adminDesktop = e.desktop; onDesktopEvent(e.botId, e.desktop); if (route.name === 'bot' && route.id === e.botId) syncDetails(botById(route.id)); break; }
@@ -157,7 +159,7 @@ function renderSidebar() {
     shut ? null : bots.map(row)]; };
   const groups = groupNames();
   $side.replaceChildren(
-    h('div', { class: 'brand' }, h('img', { src: '/assets/icon-96.png', alt: '', title: T('WitBox · נוצר ע"י Avi Twil', 'WitBox · created by Avi Twil') }), h('b', {}, 'WitBox'), ibtn('grid', T('דשבורד', 'Dashboard'), () => go('#/dashboard')), ibtn('plus', T('בוט חדש', 'New bot'), () => go('#/new'))),
+    h('div', { class: 'brand' }, h('img', { src: '/assets/icon-96.png', alt: '', title: T('WitBox · נוצר ע"י Avi Twil', 'WitBox · created by Avi Twil') }), h('b', {}, 'WitBox'), Upd.updateButton(), ibtn('grid', T('דשבורד', 'Dashboard'), () => go('#/dashboard')), ibtn('plus', T('בוט חדש', 'New bot'), () => go('#/new'))),
     h('div', { class: 'search' }, icon('search', 16), h('input', { id: 'botsearch', placeholder: T('חיפוש', 'Search'), value: filter, oninput: (e) => { filter = e.target.value.toLowerCase(); renderSidebar(); } })),
     h('div', { class: 'botlist' },
       tiles.length ? h('div', { class: 'tiles' }, tiles.map(tile)) : null,
@@ -371,6 +373,8 @@ function msgEl(m, openKeys = []) {
 const hideSplash = () => { const el = document.getElementById('splash'); if (!el) return; (window.__intro || Promise.resolve()).then(() => { el.classList.add('out'); setTimeout(() => el.remove(), 750); }); }; // the intro film plays, then the app appears
 (async function boot() {
   try { await refresh(); } catch (e) { hideSplash(); document.body.append(h('div', { class: 'empty' }, T('לא ניתן להתחבר לשרת', 'Cannot reach the server'), h('br'), String(e.message))); return; }
+  window.addEventListener('cb-update', () => { renderSidebar(); if (route.name === 'settings' && route.id === 'updates') renderMain(); });
+  Upd.init();
   hideSplash();
   connect();
   render();

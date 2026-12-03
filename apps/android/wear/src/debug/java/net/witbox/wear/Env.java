@@ -5,11 +5,13 @@ import android.content.Intent;
 
 /**
  * Debug build only (the release source set has its own Env without any of this). Intent extras:
- *   --es fake 1|error|empty|none   use FakeTransport (canned bots / phone has no server / no bots /
- *                                  no phone) instead of the Data Layer
+ *   --es fake 1|error|empty|none|update   use FakeTransport (canned bots / phone has no server / no bots /
+ *                                  no phone / canned bots and a newer watch app to update to) instead of the Data Layer
  *   --es fake_lang en|he           language of the canned summary (default he)
  *   --es say "text"                skip speech recognition: the mic (or this intent, when the app
  *                                  is already open on the talk screen) "hears" this text
+ *   --es update_file /path.apk     install this package as an update of the app, as if the phone had sent it
+ *                                  (the file must be readable by the app, e.g. in its cache directory)
  *   --ei timeout_s 5               shorten the 3 minute reply timeout
  */
 final class Env {
@@ -26,6 +28,10 @@ final class Env {
 
     static String cannedSpeech(Intent i) {
         return i == null ? null : i.getStringExtra("say");
+    }
+
+    static String updateFile(Intent i) {
+        return i == null ? null : i.getStringExtra("update_file");
     }
 
     static long replyTimeoutMs(Intent i) {

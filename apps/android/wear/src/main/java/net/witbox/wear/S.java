@@ -39,5 +39,15 @@ final class S {
     String mic() { return t("Speak", "דיבור"); }
     String stop() { return t("Stop", "עצירה"); }
     String bots() { return t("Bots", "בוטים"); }
+    String update() { return t("Update", "עדכון"); }
+    String updating() { return t("Updating WitBox…", "מעדכן את WitBox…"); }
+    String updDownload() { return t("The phone is downloading", "הטלפון מוריד"); }
+    String updSend() { return t("Coming from the phone", "מגיע מהטלפון"); }
+    String updInstall() { return t("Installing… WitBox will close", "מתקין… WitBox ייסגר"); }
+    String updConfirm() { return t("Tap to approve the update", "הקישו כדי לאשר את העדכון"); }
+    String updFailed() { return t("The update didn't work.", "העדכון לא הצליח."); }
+    String updUnsupported() { return t("This watch doesn't let WitBox update itself. Install the new version from a computer.", "השעון הזה לא מאפשר ל-WitBox לעדכן את עצמו. התקינו את הגרסה החדשה מהמחשב."); }
+    String updCancelled() { return t("The update was cancelled.", "העדכון בוטל."); }
+    String back() { return t("Tap to go back", "הקישו כדי לחזור"); }
     String speaker() { return t("Read aloud", "הקראה"); }
 }

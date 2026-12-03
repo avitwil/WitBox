@@ -6,15 +6,28 @@ import android.util.Log;
 import com.google.android.gms.tasks.Tasks;
 import com.google.android.gms.wearable.ChannelClient;
 
+import com.google.android.gms.wearable.CapabilityClient;
 import com.google.android.gms.wearable.MessageEvent;
+import com.google.android.gms.wearable.Node;
 import com.google.android.gms.wearable.Wearable;
 import com.google.android.gms.wearable.WearableListenerService;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
+
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -30,6 +43,12 @@ import java.util.concurrent.TimeUnit;
  *   /witbox/stop {botId}
  *   /witbox/say {req, text}  ->  the answer spoken by the server's own voice, as a file on the channel /witbox/voice/<req>
  *                                (a watch rarely has a voice for Hebrew); or the message /witbox/voice {req, error} when there is none
+ * and it brings the watch app its updates (the summary carries watchLatest, the newest watch app the server has):
+ *   phone: /witbox/version  ->  watch: /witbox/version {version, code}        (a watch app before 1.13.1 does not answer)
+ *   watch: /witbox/update   "bring me the update" (or the app's page asks: bridge command updateWatch)
+ *   phone: /witbox/update {phase:"download", pct} | {error}   then the package on the channel /witbox/update/<version>/<sha256>/<size>
+ *   watch: /witbox/update/state {phase:"send", pct} | {phase:"install"} | {phase:"confirm"} | {phase:"done", version} | {error}
+ * Every step also goes to the app's page as the event watchUpdateProgress {phase, pct?, version?} or watchUpdateError {message}.
  */
 public class WearBridge extends WearableListenerService {
     private static final String TAG = "CBWear";
@@ -44,6 +63,11 @@ public class WearBridge extends WearableListenerService {
                 if ("/witbox/summary".equals(path)) summary(node);
                 else if ("/witbox/ask".equals(path)) ask(node, new JSONObject(new String(data, StandardCharsets.UTF_8)));
                 else if ("/witbox/say".equals(path)) say(node, new JSONObject(new String(data, StandardCharsets.UTF_8)));
+                else if (PATH_VERSION.equals(path)) {
+                    CompletableFuture<JSONObject> w = VERSION_WAIT.remove(node);
+                    if (w != null) w.complete(new JSONObject(new String(data, StandardCharsets.UTF_8)));
+                } else if (PATH_UPDATE.equals(path)) updateFromWatch(node);
+                else if (PATH_UPDATE_STATE.equals(path)) watchState(new JSONObject(new String(data, StandardCharsets.UTF_8)));
                 else if ("/witbox/stop".equals(path)) Api.post(getApplicationContext(), "/api/mobile/stop", new JSONObject().put("botId", new JSONObject(new String(data, StandardCharsets.UTF_8)).optString("botId")));
             } catch (Throwable t) {
                 Log.w(TAG, path + ": " + t);
@@ -83,6 +107,10 @@ public class WearBridge extends WearableListenerService {
                     .put("eye", b.optString("eye")).put("gaze", b.optJSONArray("gaze")));
         }
         out.put("bots", bots);
+        if (err.isEmpty()) {
+            String latest = watchLatest(this);
+            if (!latest.isEmpty()) out.put("watchLatest", latest);
+        }
         if (!err.isEmpty() && bots.length() == 0) out.put("error", err);
         send(node, "/witbox/summary", out);
     }
@@ -139,5 +167,193 @@ public class WearBridge extends WearableListenerService {
             Log.w(TAG, "say: " + t);
             send(node, "/witbox/voice", new JSONObject().put("req", req).put("error", true));
         }
+    }
+
+    // ---------------------------------------------------------------- the watch app's updates
+
+    private static final String PATH_VERSION = "/witbox/version", PATH_UPDATE = "/witbox/update", PATH_UPDATE_STATE = "/witbox/update/state",
+            WEAR_APK = "WitBox-wear.apk", WEAR_CAPABILITY = "witbox_wear";
+    private static final ConcurrentHashMap<String, CompletableFuture<JSONObject>> VERSION_WAIT = new ConcurrentHashMap<>();
+    private static final AtomicBoolean updating = new AtomicBoolean();
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static final Runnable WATCHDOG = () -> {
+        if (updating.get()) watchError(null, null, "timeout");
+    };
+    private static volatile String latest = "";
+    private static volatile long latestAt;
+
+    interface Reply {
+        void on(JSONObject o);
+    }
+
+    /** The version of the watch app that the server has now ("" when unknown); asked at most every ten minutes. */
+    private static String watchLatest(Context c) {
+        if (System.currentTimeMillis() - latestAt > 10 * 60_000L) {
+            latestAt = System.currentTimeMillis();
+            try {
+                JSONObject u = Api.get(c, "/api/update"), apps = u.optJSONObject("apps");
+                latest = apps != null && apps.has(WEAR_APK) ? u.optString("current") : "";
+            } catch (Throwable t) { // an older server, or a hiccup: keep what we knew
+                Log.w(TAG, "update info: " + t);
+            }
+        }
+        return latest;
+    }
+
+    /** Worker thread. {node, hasApp}: the watch with the WitBox app, a nearby one first; else any connected watch; else null. */
+    private static Object[] watch(Context c) {
+        try {
+            Node best = null;
+            for (Node n : Tasks.await(Wearable.getCapabilityClient(c).getCapability(WEAR_CAPABILITY, CapabilityClient.FILTER_REACHABLE), 5, TimeUnit.SECONDS).getNodes()) {
+                if (best == null || (n.isNearby() && !best.isNearby())) best = n;
+            }
+            if (best != null) return new Object[]{best, true};
+            List<Node> all = Tasks.await(Wearable.getNodeClient(c).getConnectedNodes(), 5, TimeUnit.SECONDS);
+            for (Node n : all) if (best == null || (n.isNearby() && !best.isNearby())) best = n;
+            return best == null ? null : new Object[]{best, false};
+        } catch (Throwable t) { // no Google Play services, no watch ever paired
+            Log.w(TAG, "watch lookup: " + t);
+            return null;
+        }
+    }
+
+    /** Bridge command getWatchInfo: {connected, name, version, hasApp}; version is null when the watch app is too old to say. */
+    static void watchInfo(final Context c, final Reply cb) {
+        POOL.execute(() -> {
+            JSONObject o = new JSONObject();
+            try {
+                Object[] w = watch(c);
+                o.put("connected", w != null).put("name", JSONObject.NULL).put("version", JSONObject.NULL).put("hasApp", w != null && (Boolean) w[1]);
+                if (w != null) {
+                    Node n = (Node) w[0];
+                    o.put("name", n.getDisplayName());
+                    CompletableFuture<JSONObject> f = new CompletableFuture<>();
+                    VERSION_WAIT.put(n.getId(), f);
+                    try {
+                        Tasks.await(Wearable.getMessageClient(c).sendMessage(n.getId(), PATH_VERSION, new byte[0]), 5, TimeUnit.SECONDS);
+                        String v = f.get(4, TimeUnit.SECONDS).optString("version");
+                        if (!v.isEmpty()) o.put("version", v).put("hasApp", true);
+                    } catch (Throwable t) { // an old watch app, or none at all: no answer
+                        VERSION_WAIT.remove(n.getId(), f);
+                    }
+                }
+            } catch (Throwable t) {
+                Log.w(TAG, "watch info: " + t);
+            }
+            cb.on(o);
+        });
+    }
+
+    /** Bridge command updateWatch {url, sha256, version, size}. Returns null when it started, else the error. */
+    static String updateWatch(final Context c, JSONObject args) {
+        final String url = args.optString("url"), sha = args.optString("sha256"), version = args.optString("version");
+        final long size = args.optLong("size", 0);
+        String bad = Updater.badRequest(c, url, sha);
+        if (bad != null) return bad;
+        if (!updating.compareAndSet(false, true)) return "busy";
+        POOL.execute(() -> {
+            Object[] w = watch(c);
+            if (w == null) watchError(c, null, "no watch");
+            else transfer(c, ((Node) w[0]).getId(), url, sha, version, size);
+        });
+        return null;
+    }
+
+    /** The watch's Update chip: the same transfer, with what the server says it has. */
+    private void updateFromWatch(String node) {
+        Context c = getApplicationContext();
+        if (!updating.compareAndSet(false, true)) return; // one is on its way already; its steps reach the watch too
+        try {
+            if (!Prefs.hasServer(c)) throw new IllegalStateException("no server");
+            JSONObject u = Api.get(c, "/api/update"), f = u.getJSONObject("apps").getJSONObject(WEAR_APK);
+            transfer(c, node, Prefs.serverUrl(c) + "/downloads/" + WEAR_APK, f.getString("sha256"), u.optString("current"), f.optLong("size", 0));
+        } catch (Throwable t) {
+            Log.w(TAG, "update for the watch: " + t);
+            watchError(c, node, "unreachable");
+        }
+    }
+
+    /** Worker thread: server -> this phone -> the watch. The watch checks the package again and installs it. */
+    private static void transfer(final Context c, final String node, String url, String sha, String version, long size) {
+        try {
+            sha = sha.toLowerCase(java.util.Locale.ROOT);
+            if (!version.matches("[0-9A-Za-z.-]{1,32}")) version = "0";
+            File apk = new File(Updater.dir(c), WEAR_APK);
+            final int[] last = {-1};
+            watchProgress(c, node, "download", 0);
+            Updater.fetch(c, url, sha, size, apk, pct -> {
+                if (pct >= last[0] + 5 || (pct == 100 && last[0] != 100)) watchProgress(c, node, "download", last[0] = pct);
+            });
+            String why = Updater.checkApk(c, apk); // the watch app is this app's twin: same package name, same key
+            if (why != null) throw new java.io.IOException(why);
+            emit("watchUpdateProgress", new JSONObject().put("phase", "send").put("pct", 0));
+            ChannelClient cc = Wearable.getChannelClient(c);
+            ChannelClient.Channel ch = Tasks.await(cc.openChannel(node, PATH_UPDATE + "/" + version + "/" + sha + "/" + apk.length()), 20, TimeUnit.SECONDS);
+            arm(10 * 60_000L);
+            // the watch closes the channel when it has the whole file; from here on it reports the steps itself (watchState)
+            Tasks.await(cc.sendFile(ch, Uri.fromFile(apk)), 10, TimeUnit.MINUTES);
+        } catch (Throwable t) {
+            Log.w(TAG, "watch update: " + t);
+            String m = t instanceof java.io.IOException && t.getMessage() != null ? t.getMessage() : "transfer failed";
+            watchError(c, node, m);
+        }
+    }
+
+    private static void arm(long ms) {
+        MAIN.removeCallbacks(WATCHDOG);
+        if (ms > 0) MAIN.postDelayed(WATCHDOG, ms);
+    }
+
+    private static void emit(String event, JSONObject o) {
+        MainActivity.emitToPage(event, o);
+    }
+
+    private static void tell(Context c, String node, JSONObject o) {
+        if (c == null || node == null) return;
+        try {
+            Wearable.getMessageClient(c).sendMessage(node, PATH_UPDATE, o.toString().getBytes(StandardCharsets.UTF_8));
+        } catch (Throwable t) {
+            Log.w(TAG, "send update step: " + t);
+        }
+    }
+
+    /** A step done on the phone: to the page, and to the watch's own "Updating" screen. */
+    private static void watchProgress(Context c, String node, String phase, int pct) {
+        try {
+            JSONObject o = new JSONObject().put("phase", phase).put("pct", pct);
+            emit("watchUpdateProgress", o);
+            tell(c, node, o);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void watchError(Context c, String node, String message) {
+        updating.set(false);
+        arm(0);
+        try {
+            emit("watchUpdateError", new JSONObject().put("message", message));
+            tell(c, node, new JSONObject().put("error", message));
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** What the watch reports while it receives and installs. */
+    private void watchState(JSONObject o) throws Exception {
+        String err = o.optString("error"), phase = o.optString("phase");
+        if (!err.isEmpty()) {
+            watchError(null, null, err);
+            return;
+        }
+        if (!phase.matches("send|install|confirm|done")) return;
+        boolean done = "done".equals(phase);
+        if (done) {
+            updating.set(false);
+            new File(Updater.dir(getApplicationContext()), WEAR_APK).delete();
+        }
+        arm(done ? 0 : "confirm".equals(phase) ? 30 * 60_000L : 5 * 60_000L);
+        JSONObject e = new JSONObject().put("phase", phase);
+        if (o.has("pct")) e.put("pct", o.optInt("pct"));
+        if (done) e.put("version", o.optString("version"));
+        emit("watchUpdateProgress", e);
     }
 }

@@ -21,7 +21,7 @@ const DEAD_AFTER: Duration = Duration::from_secs(80);
 /// Socket read timeout = how long a queued outgoing frame can wait at most.
 const POLL: Duration = Duration::from_millis(40);
 
-fn tls_config() -> Arc<rustls::ClientConfig> {
+pub(crate) fn tls_config() -> Arc<rustls::ClientConfig> {
     static CFG: OnceLock<Arc<rustls::ClientConfig>> = OnceLock::new();
     CFG.get_or_init(|| {
         let roots = rustls::RootCertStore {
@@ -44,7 +44,7 @@ pub fn probe(server_url: &str) -> Result<(), String> {
     tcp_connect(&url, Duration::from_secs(6)).map(|_| ())
 }
 
-fn tcp_connect(url: &url::Url, timeout: Duration) -> Result<TcpStream, String> {
+pub(crate) fn tcp_connect(url: &url::Url, timeout: Duration) -> Result<TcpStream, String> {
     let host = url.host_str().ok_or("no host in URL")?;
     let port = url.port_or_known_default().ok_or("no port in URL")?;
     // IPv6 literals come back bracketed from host_str()

@@ -425,3 +425,15 @@ a.dcard:hover,button.dcard:hover{border-color:var(--line2);background:var(--bg3)
 
 /* an answer that contains interface gets the room it needs */
 .bubble.hasui{max-width:min(100%,600px); width:100%}
+
+/* updates */
+.updpill{display:inline-flex;align-items:center;gap:6px;background:var(--blue);color:#fff;border:0;border-radius:999px;padding:6px 12px 6px 10px;font:600 13px/1 inherit;cursor:pointer;white-space:nowrap;box-shadow:0 0 0 0 #6c8eef66;animation:updpulse 2.6s ease-out 3}
+.updpill svg{width:15px;height:15px;stroke:#fff} .updpill:hover{filter:brightness(1.1)} .updpill.busy{opacity:.75;animation:none;pointer-events:none}
+@keyframes updpulse{0%{box-shadow:0 0 0 0 #6c8eef77}70%{box-shadow:0 0 0 9px #6c8eef00}100%{box-shadow:0 0 0 0 #6c8eef00}}
+@media (prefers-reduced-motion:reduce){.updpill{animation:none}}
+.btn.blue{background:var(--blue);border-color:var(--blue);color:#fff} .btn.blue:hover{background:var(--blue);filter:brightness(1.1)} .btn.blue svg{stroke:#fff}
+.updbar{height:6px;border-radius:999px;background:var(--bg4);overflow:hidden;margin-top:14px} .updbar i{display:block;height:100%;width:0;background:var(--blue);border-radius:999px;transition:width .35s}
+.updbar i.run{background:linear-gradient(90deg,var(--blue) 0,#a9bdf7 50%,var(--blue) 100%);background-size:200% 100%;animation:updrun 1.2s linear infinite} @keyframes updrun{to{background-position:-200% 0}}
+.updico{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:50%;background:#6c8eef22;color:var(--blue)} .updico svg{width:16px;height:16px}
+.updsheet .bad{color:var(--bad)} .updnotes{padding:10px 16px;font-size:14px;max-height:320px;overflow:auto}
+@media (min-width:821px){.app.with-panel .updpill span{display:none} .app.with-panel .updpill{padding:7px}}

@@ -3366,6 +3366,7 @@ dependencies = [
  "gtk",
  "image",
  "libloading 0.8.9",
+ "ring",
  "rustls",
  "serde",
  "serde_json",

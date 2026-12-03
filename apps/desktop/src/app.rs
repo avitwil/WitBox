@@ -13,9 +13,10 @@ use tao::event_loop::EventLoopProxy;
 pub const APP_NAME: &str = "WitBox";
 #[allow(dead_code)]
 pub const APP_ID: &str = "net.witbox.app";
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// The WitBox release this binary was built from (`<repo>/VERSION`, set by build.rs).
+pub const VERSION: &str = env!("WITBOX_VERSION");
 /// Credit line shown on the built-in pages and in the tray menu.
-pub const CREDIT: &str = concat!("WitBox ", env!("CARGO_PKG_VERSION"), " · Created by Avi Twil");
+pub const CREDIT: &str = concat!("WitBox ", env!("WITBOX_VERSION"), " · Created by Avi Twil");
 /// Placeholder shown in the "server address" screen. There is no built-in server: WitBox
 /// runs on the user's own machine, so the address is asked for on first run.
 pub const SERVER_URL_EXAMPLE: &str = "https://my-server.my-tailnet.ts.net";
@@ -86,6 +87,10 @@ pub enum UserEvent {
     Downloaded { path: Option<PathBuf>, ok: bool },
     /// Load a same-origin URL in the main view (window.open / target=_blank).
     Navigate(String),
+    /// Self-update progress for the page: (bridge event name, data).
+    UpdateEvent(&'static str, serde_json::Value),
+    /// The executable was replaced on disk: restart into the new version.
+    UpdateReady(crate::updater::Swapped),
     /// Tray / menu.
     Menu(String),
     TrayClick,

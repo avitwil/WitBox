@@ -2,6 +2,18 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.14.0](https://github.com/avitwil/WitBox/releases/tag/v1.14.0) — 3 December 2026
+
+**Updates in one tap, from any device**
+
+- **A blue "Update" button:** WitBox checks GitHub for a new release by itself. When there is one, a blue button appears at the top of the bot list, in every interface. One tap downloads the release, checks it, updates the server and restarts it.
+- **The apps replace themselves:** after the server, the app on the device you are holding (Android, Windows, Linux) updates from your own server, with nothing to download or reinstall. On Windows and Linux it comes back by itself; on Android it closes and reopens from the notification.
+- **The watch too:** the phone sends the watch app over Bluetooth and the watch installs it. A small "Update" chip appears on the watch when a new version is out.
+- **Settings → Updates:** the installed and newest versions, what is new, "Check now", and a switch for the automatic check.
+- Before anything is replaced the file (SHA-256) and the signature are checked, and the apps download only from your own server, over Tailscale.
+- The desktop apps now show the real WitBox version number.
+- This is the last manual install: bring the server and the apps to this version, and from here everything is one tap. On Android and on the watch, allow "Install unknown apps" for WitBox once.
+
 ## [1.13.0](https://github.com/avitwil/WitBox/releases/tag/v1.13.0) — 3 December 2026
 
 **Visual answers: bots reply with interface, not only text**

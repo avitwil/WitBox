@@ -1,5 +1,5 @@
 ; WitBox Windows installer (NSIS 3, Modern UI 2). Build with ./build.sh, which passes:
-;   /DVERSION=1.1.0  /DAPP_EXE=<WitBox-windows-x64.exe>  /DICON=<icon.ico>
+;   /DVERSION=<repo VERSION, e.g. 1.13.0>  /DAPP_EXE=<WitBox-windows-x64.exe>  /DICON=<icon.ico>
 ;   /DWELCOME_BMP=<164x314 bmp>  /DHEADER_BMP=<150x57 bmp>  /DOUTFILE=<WitBox-Setup.exe>
 ;   /DSERVER_DIR=<dir>   only when install-server.ps1, install.sh and
 ;                        witbox-linux-x86_64.tar.gz all exist there (adds the server component)
@@ -18,7 +18,7 @@ ManifestSupportedOS all
 RequestExecutionLevel user
 
 !ifndef VERSION
-  !define VERSION "1.1.0"
+  !define VERSION "0.0.0" ; build.sh passes the release version (<repo>/VERSION)
 !endif
 !define PRODUCT   "WitBox"
 !define PUBLISHER "Avi Twil"
@@ -259,6 +259,9 @@ Section "Uninstall"
   !insertmacro CloseRunningApp
 
   Delete "$INSTDIR\${EXE_NAME}"
+  ; left behind only if the app's self-update was interrupted
+  Delete "$INSTDIR\${EXE_NAME}.old"
+  Delete "$INSTDIR\${EXE_NAME}.download"
   Delete "$INSTDIR\server\install-server.ps1"
   Delete "$INSTDIR\server\install.sh"
   Delete "$INSTDIR\server\witbox-linux-x86_64.tar.gz"

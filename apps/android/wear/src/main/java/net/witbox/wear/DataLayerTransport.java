@@ -85,6 +85,11 @@ final class DataLayerTransport implements Transport, MessageClient.OnMessageRece
         }
     }
 
+    @Override
+    public void requestUpdate() {
+        send(Update.PATH_UPDATE, new byte[0], null);
+    }
+
     /** Spoken answers arrive as a file on a channel named /witbox/voice/<req> (too big for a message). */
     private final ChannelClient.ChannelCallback voiceChannels = new ChannelClient.ChannelCallback() {
         @Override
@@ -201,7 +206,7 @@ final class DataLayerTransport implements Transport, MessageClient.OnMessageRece
     @Override
     public void onMessageReceived(MessageEvent ev) {
         String path = ev.getPath();
-        if (!PATH_SUMMARY.equals(path) && !PATH_REPLY.equals(path) && !PATH_VOICE.equals(path)) return;
+        if (!PATH_SUMMARY.equals(path) && !PATH_REPLY.equals(path) && !PATH_VOICE.equals(path) && !Update.PATH_UPDATE.equals(path)) return;
         JSONObject o;
         try {
             byte[] d = ev.getData();
@@ -211,7 +216,8 @@ final class DataLayerTransport implements Transport, MessageClient.OnMessageRece
         }
         main.post(() -> {
             if (listener == null) return;
-            if (PATH_VOICE.equals(path)) listener.onVoiceFailed(o.optString("req"));
+            if (Update.PATH_UPDATE.equals(path)) listener.onUpdate(o);
+            else if (PATH_VOICE.equals(path)) listener.onVoiceFailed(o.optString("req"));
             else if (PATH_SUMMARY.equals(path)) listener.onSummary(o);
             else listener.onReply(o);
         });

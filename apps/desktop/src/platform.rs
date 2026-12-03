@@ -24,6 +24,12 @@ pub fn open_path(path: &std::path::Path) {
     imp::open_path(path);
 }
 
+/// Blocks until the process `pid` has exited (or `timeout` passed). Used by the process
+/// started after a self-update to wait for its predecessor.
+pub fn wait_for_exit(pid: u32, timeout: std::time::Duration) {
+    imp::wait_for_exit(pid, timeout);
+}
+
 pub fn fatal(message: &str) -> ! {
     crate::log!("fatal: {message}");
     imp::error_box(message);
@@ -101,6 +107,15 @@ mod imp {
         true
     }
 
+    pub fn wait_for_exit(pid: u32, timeout: std::time::Duration) {
+        // not used by the Linux updater (it re-execs in place); kept for symmetry
+        let until = std::time::Instant::now() + timeout;
+        let proc_dir = PathBuf::from(format!("/proc/{pid}"));
+        while pid != std::process::id() && proc_dir.exists() && std::time::Instant::now() < until {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    }
+
     fn spawn_detached(program: &str, arg: &std::ffi::OsStr) {
         let child = Command::new(program)
             .arg(arg)
@@ -148,9 +163,10 @@ mod imp {
     use windows::{
         core::{w, HSTRING},
         Win32::{
-            Foundation::{GetLastError, ERROR_ALREADY_EXISTS, HANDLE, WAIT_OBJECT_0},
+            Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE, WAIT_OBJECT_0},
             System::Threading::{
-                CreateEventW, CreateMutexW, SetEvent, WaitForSingleObject, INFINITE,
+                CreateEventW, CreateMutexW, OpenProcess, SetEvent, WaitForSingleObject, INFINITE,
+                PROCESS_ACCESS_RIGHTS,
             },
             UI::{
                 Shell::ShellExecuteW,
@@ -186,6 +202,17 @@ mod imp {
                     .ok();
             }
             true
+        }
+    }
+
+    pub fn wait_for_exit(pid: u32, timeout: std::time::Duration) {
+        const SYNCHRONIZE: PROCESS_ACCESS_RIGHTS = PROCESS_ACCESS_RIGHTS(0x0010_0000);
+        unsafe {
+            // fails when the process is already gone, which is just as good
+            if let Ok(process) = OpenProcess(SYNCHRONIZE, false, pid) {
+                WaitForSingleObject(process, timeout.as_millis().min(60_000) as u32);
+                let _ = CloseHandle(process);
+            }
         }
     }
 

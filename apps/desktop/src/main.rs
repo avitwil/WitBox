@@ -14,6 +14,7 @@ mod notify;
 mod pages;
 mod platform;
 mod screen;
+mod updater;
 #[cfg(target_os = "linux")]
 mod webkit_ext;
 #[cfg(windows)]
@@ -521,7 +522,12 @@ impl State {
                     "controlAvailable": self.shared.control_available,
                     // desktop has no separate "enable" step (Android: accessibility service)
                     "controlEnabled": self.shared.control_available,
+                    // false when the directory of the executable is not writable
+                    "canSelfUpdate": updater::can_self_update(),
                 }),
+                // `{url, sha256, version, size}`: replace this executable with the server's
+                // build and restart (events `updateProgress` / `updateError`). Server page only.
+                "updateApp" if from_server && !local => updater::start(&self.shared, args),
                 "getPermissions" => self.permissions_json(),
                 "openControlSetup" => json!({"ok": true}),
                 "startListening" | "speak" => json!({"error": "unsupported"}),
@@ -715,6 +721,20 @@ impl State {
                     self.notify("Download failed", &name, Target::Show, false);
                 }
             }
+            UserEvent::UpdateEvent(event, data) => self.emit(event, data),
+            UserEvent::UpdateReady(swapped) => {
+                log!("update: restarting into {:?} ({})", swapped.version, swapped.exe.display());
+                self.tray = None; // removes the tray icon
+                match updater::restart(&swapped) {
+                    // Windows: the new process waits for this one (single-instance lock)
+                    Ok(()) => *control_flow = ControlFlow::Exit,
+                    Err(e) => {
+                        log!("update: {e}");
+                        self.init_tray();
+                        self.emit("updateError", json!({"message": e}));
+                    }
+                }
+            }
             UserEvent::Menu(id) => match id.as_str() {
                 "open" => self.show_window(),
                 "reload" => {
@@ -771,6 +791,17 @@ fn main() {
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
 
+    // Started by the previous version after a self-update: it is still on its way out and
+    // holds the single-instance lock (and, on Windows, its renamed executable).
+    if let Some(pid) = args
+        .iter()
+        .position(|a| a == "--wait-pid")
+        .and_then(|i| args.get(i + 1))
+        .and_then(|p| p.parse::<u32>().ok())
+    {
+        platform::wait_for_exit(pid, std::time::Duration::from_secs(20));
+    }
+
     {
         let proxy = std::sync::Mutex::new(proxy.clone());
         let first = platform::single_instance(move || {
@@ -781,6 +812,8 @@ fn main() {
             return;
         }
     }
+
+    updater::startup_cleanup();
 
     let cfg = Config::load();
     let control_available = screen::available();
@@ -823,6 +856,13 @@ fn main() {
                 }
                 state.notifier = Some(notifier);
                 state.go_home(None);
+                #[cfg(feature = "update-selftest")]
+                if let Some(args) = std::env::var("WITBOX_SELFTEST_UPDATE")
+                    .ok()
+                    .and_then(|v| serde_json::from_str::<Value>(&v).ok())
+                {
+                    log!("selftest: updateApp -> {}", updater::start(&state.shared, &args));
+                }
             }
             Event::WindowEvent {
                 event: WindowEvent::CloseRequested,

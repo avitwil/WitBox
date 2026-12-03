@@ -8,9 +8,20 @@
 // (so screen capture / input coordinates are real pixels), UTF-8, Win10/11 compat.
 1 24 "app.manifest"
 
+// WB_VERSION_QUAD (1,13,0,0) and WB_VERSION (1.13.0) are passed in by build.rs, which reads
+// the release version from <repo>/VERSION.
+#ifndef WB_VERSION_QUAD
+#define WB_VERSION_QUAD 0,0,0,0
+#endif
+#ifndef WB_VERSION
+#define WB_VERSION 0.0.0
+#endif
+#define WB_STR2(x) #x
+#define WB_STR(x) WB_STR2(x)
+
 VS_VERSION_INFO VERSIONINFO
-FILEVERSION     1,1,0,0
-PRODUCTVERSION  1,1,0,0
+FILEVERSION     WB_VERSION_QUAD
+PRODUCTVERSION  WB_VERSION_QUAD
 FILEFLAGSMASK   VS_FFI_FILEFLAGSMASK
 FILEFLAGS       0
 FILEOS          VOS_NT_WINDOWS32
@@ -23,11 +34,11 @@ BEGIN
         BEGIN
             VALUE "CompanyName",      "Avi Twil"
             VALUE "FileDescription",  "WitBox"
-            VALUE "FileVersion",      "1.1.0.0"
+            VALUE "FileVersion",      WB_STR(WB_VERSION)
             VALUE "InternalName",     "WitBox"
             VALUE "OriginalFilename", "WitBox-windows-x64.exe"
             VALUE "ProductName",      "WitBox"
-            VALUE "ProductVersion",   "1.1.0"
+            VALUE "ProductVersion",   WB_STR(WB_VERSION)
             VALUE "LegalCopyright",   "Created by Avi Twil"
         END
     END

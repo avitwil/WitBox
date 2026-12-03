@@ -148,6 +148,17 @@ browser on your tailnet). Start a task at your desk, follow it from your phone, 
   <img src="docs/screenshots/en/m-chat.jpg" width="24%" alt="Chat on a phone">
 </p>
 
+### Updates in one tap
+
+WitBox checks GitHub for a new release by itself. When there is one, a blue **Update** button appears at the top of
+the bot list — on the web, on the phone and in the desktop apps. One tap downloads the release, checks it, updates the
+server and restarts it; then the app on the device you are holding replaces itself with the version your server now
+serves, and the watch app is sent from the phone over Bluetooth. Nothing is downloaded or reinstalled by hand, and the
+apps still talk to nothing but your own server. **Settings → Updates** shows the installed and newest versions and
+what is new, and has a "Check now" button.
+
+![Updates](docs/screenshots/en/update.jpg)
+
 ### And also
 - **Voice chat** that answers like a phone call (with a natural, fully local Hebrew voice as an option).
 - **Connectors** — Gmail, Calendar, Drive and everything else connected to your Claude account, available to the bots.
@@ -252,6 +263,7 @@ Download **`WitBox-Setup.exe`** from the [latest release](https://github.com/avi
 ## The apps
 
 The installed server serves the apps itself — open **Settings → Updates** in WitBox, or download from the release page:
+After the first install the apps update themselves from the blue **Update** button (Android and the watch ask once for permission to install updates).
 
 | Device | File | Notes |
 |---|---|---|
