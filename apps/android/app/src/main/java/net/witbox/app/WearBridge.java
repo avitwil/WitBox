@@ -16,6 +16,10 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import android.content.Context;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Intent;
+import androidx.core.app.NotificationCompat;
 import android.os.Handler;
 import android.os.Looper;
 
@@ -63,6 +67,7 @@ public class WearBridge extends WearableListenerService {
                 if ("/witbox/summary".equals(path)) summary(node);
                 else if ("/witbox/ask".equals(path)) ask(node, new JSONObject(new String(data, StandardCharsets.UTF_8)));
                 else if ("/witbox/say".equals(path)) say(node, new JSONObject(new String(data, StandardCharsets.UTF_8)));
+                else if ("/witbox/login".equals(path)) watchLogin(new JSONObject(new String(data, StandardCharsets.UTF_8)).optString("url"));
                 else if (PATH_VERSION.equals(path)) {
                     CompletableFuture<JSONObject> w = VERSION_WAIT.remove(node);
                     if (w != null) w.complete(new JSONObject(new String(data, StandardCharsets.UTF_8)));
@@ -112,8 +117,42 @@ public class WearBridge extends WearableListenerService {
             if (!latest.isEmpty()) out.put("watchLatest", latest);
         }
         if (!err.isEmpty() && bots.length() == 0) out.put("error", err);
+        // The watch has no settings of its own: whether it may reach the server by itself when this phone is away,
+        // and where the server is, it learns here (absent = switched off; the watch then forgets it).
+        String target = Net.watchDirect(this) && Prefs.hasServer(this) ? Net.target(Prefs.serverUrl(this)) : null;
+        if (target != null) out.put("direct", new JSONObject().put("server", target).put("control", Net.controlUrl(this)));
         send(node, "/witbox/summary", out);
     }
+
+    /**
+     * The watch's own node wants a sign-in to the tailnet: the link is opened here, on the phone, from a
+     * notification. Only a link to the sign-in service is taken (Tailscale's, or the configured control
+     * server's), and only while the owner has the watch's own connection switched on.
+     */
+    private void watchLogin(String url) {
+        if (!Net.watchDirect(this) || url == null) return;
+        String control = Net.controlUrl(this);
+        boolean ok = control.isEmpty() ? url.startsWith("https://login.tailscale.com/") : Prefs.sameOrigin(url, control);
+        if (!ok) {
+            Log.w(TAG, "watch sign-in link refused");
+            return;
+        }
+        boolean he = Widgets.he(Widgets.cached(this));
+        PendingIntent pi = PendingIntent.getActivity(this, 5, new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        if (nm != null) nm.notify(NOTIF_WATCH_LOGIN, new NotificationCompat.Builder(this, App.CH_MESSAGES)
+                .setSmallIcon(R.drawable.ic_stat)
+                .setColor(0xFFD97757)
+                .setContentTitle(Widgets.L(he, "חיבור השעון לרשת ה-Tailscale שלך", "Connect your watch to your Tailscale network"))
+                .setContentText(Widgets.L(he, "הקישו כדי להתחבר פעם אחת. אחר כך השעון יגיע ל-WitBox גם כשהטלפון רחוק.", "Tap to sign in once. After that the watch reaches WitBox even when the phone is away."))
+                .setStyle(new NotificationCompat.BigTextStyle().bigText(Widgets.L(he, "הקישו כדי להתחבר פעם אחת. אחר כך השעון יגיע ל-WitBox גם כשהטלפון רחוק.", "Tap to sign in once. After that the watch reaches WitBox even when the phone is away.")))
+                .setAutoCancel(true)
+                .setContentIntent(pi)
+                .build());
+    }
+
+    private static final int NOTIF_WATCH_LOGIN = 1003;
 
     private void ask(final String node, JSONObject q) throws Exception {
         final String req = q.optString("req"), botId = q.optString("botId"), text = q.optString("text").trim();
@@ -266,7 +305,7 @@ public class WearBridge extends WearableListenerService {
         try {
             if (!Prefs.hasServer(c)) throw new IllegalStateException("no server");
             JSONObject u = Api.get(c, "/api/update"), f = u.getJSONObject("apps").getJSONObject(WEAR_APK);
-            transfer(c, node, Prefs.serverUrl(c) + "/downloads/" + WEAR_APK, f.getString("sha256"), u.optString("current"), f.optLong("size", 0));
+            transfer(c, node, Net.base(c) + "/downloads/" + WEAR_APK, f.getString("sha256"), u.optString("current"), f.optLong("size", 0));
         } catch (Throwable t) {
             Log.w(TAG, "update for the watch: " + t);
             watchError(c, node, "unreachable");

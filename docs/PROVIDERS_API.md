@@ -1,12 +1,23 @@
-# Providers API (1.15, subscriptions added in 1.16) — contract between the server and the web UI
+# Providers API — contract between the server and the web UI
+
+Shipped in 1.15 (API keys and local models); subscriptions of other vendors were added in 1.16 and their sandbox in 1.17.
 
 All under `/api`, same auth as the rest (non-GET needs `X-CB: 1`). Secrets are write-only: no response ever
 contains an API key or token, only `hasKey: true`.
 
+Errors, for every call below:
+
+| Status | Body | When |
+|---|---|---|
+| `400` | `{error}` | The request cannot be carried out; `error` is a sentence for the user, in the server's language. A few are English on every server: `models must be a list`, `unknown agent`. `login`, `login/code` and `logout` on a connection that is not a subscription also answer `400`. |
+| `403` | `{"error":"missing X-CB header"}` | A non-GET request without `X-CB: 1`. |
+| `404` | `{"error":"no such connection"}` | `PATCH`, `DELETE`, `refresh`, `probe`, `login`, `login/code`, `logout` on an id that does not exist. |
+| `404` | `{"error":"not found"}` | Any other path or method under `/api/providers` (for example `GET /api/providers/:id`, `PUT`). |
+
 ## Model ids
 - Claude through the subscription keeps today's ids (`claude-…`), engine `claude`.
-- Every other model is `p:<connectionId>:<modelId>` (e.g. `p:k3x9:gpt-5.1`), engine `generic`.
-- A model of a subscription connection (1.16) has the same id shape, engine `cli`: the vendor's own command-line
+- Every other model is `p:<connectionId>:<modelId>` (e.g. `p:cv8xRW:gpt-5.1`; `<connectionId>` is six letters and digits), engine `generic`.
+- A model of a subscription connection has the same id shape, engine `cli`: the vendor's own command-line
   agent runs the bot, with WitBox's tools.
 - Existing `local:<id>` settings entries and the OpenAI add-on's models are migrated to connections at startup;
   old ids stored on bots keep resolving (alias) so nothing breaks.
@@ -16,7 +27,7 @@ contains an API key or token, only `hasKey: true`.
 {
   "catalog": [ { "id": "openai", "name": "OpenAI", "kinds": ["apikey"], "apiMode": "responses", "baseUrl": "https://api.openai.com/v1",
                  "keyUrl": "https://platform.openai.com/api-keys", "note": {"he": "", "en": ""}, "subscription": null } ],
-  "connections": [ { "id": "k3x9", "provider": "openai", "label": "OpenAI", "kind": "apikey", "baseUrl": "…", "apiMode": "responses",
+  "connections": [ { "id": "cv8xRW", "provider": "openai", "label": "OpenAI", "kind": "apikey", "baseUrl": "…", "apiMode": "responses",
                      "hasKey": true, "status": "ok", "error": null, "addedAt": 0, "checkedAt": 0,
                      "models": [ { "id": "gpt-5.1", "name": "GPT-5.1", "ctx": 400000, "enabled": true,
                                    "tier": "full", "probedAt": 0, "price": {"in": 1.25, "out": 10, "cacheRead": 0.125} } ],
@@ -26,33 +37,54 @@ contains an API key or token, only `hasKey: true`.
   "fallback": []
 }
 ```
-- `kinds`: `apikey` | `local` (no key; base URL on this machine or LAN) | `custom` (any OpenAI/Anthropic-compatible URL) | `subscription` (1.16, see below).
-- `status`: also `needs-login` for a subscription connection whose program is not signed in.
-- `status`: `ok` | `error` | `unchecked` | `needs-login`. `tier`: `full` | `limited` | `chat` | `unknown` (not probed yet).
+- `kinds`: `apikey` | `local` (no key; base URL on this machine or LAN) | `custom` (any OpenAI/Anthropic-compatible URL) | `subscription` (see below).
+- `status`: `ok` | `error` | `unchecked` | `needs-login` (a subscription connection whose program is not signed in).
+- `tier` of a model: `full` | `limited` | `chat` | `unknown` (not probed yet). A model whose `ctx` is below 64,000 is
+  reported as `chat` whatever the probe said.
 - `price` is USD per million tokens or `null` (local / unknown).
+- `aux` always carries the five roles; a role the owner did not choose shows the model it runs on by default.
+- `fallback` lists only models that still exist and are enabled.
 
 ## Mutations
 | Call | Body | Result |
 |---|---|---|
-| `POST /api/providers` | `{provider, kind, apiKey?, baseUrl?, apiMode?, label?}` (`provider:"custom"` needs `baseUrl`; `apiMode`: `chat` \| `responses` \| `anthropic`) | the new connection, after listing its models; `400 {error}` with a readable reason when the key or URL does not work |
+| `POST /api/providers` | `{provider, kind, apiKey?, baseUrl?, apiMode?, label?}` (`provider:"custom"` needs `baseUrl`; `apiMode`: `chat` \| `responses` \| `anthropic`) | the new connection, after listing its models; `400 {error}` with a readable reason for an unknown provider, a missing or invalid `baseUrl`, a missing key (`kind: "apikey"`), or a key or URL that does not work |
 | `POST /api/providers/detect-local` | – | `{found: [{provider:"ollama"|"lmstudio", baseUrl, models:[…]}]}` (nothing is saved) |
-| `PATCH /api/providers/:id` | any of `{label, apiKey, baseUrl, auxModel, models: {"<modelId>": {enabled?, ctx?}}}` | the connection |
-| `DELETE /api/providers/:id` | – | `{ok:true, usedBy:[botId…]}`; bots on its models fall back to the default model and are listed |
+| `PATCH /api/providers/:id` | any of `{label, apiKey, baseUrl, auxModel, models: {"<modelId>": {enabled?, ctx?}}}` | the connection (details below); `400` for a `baseUrl` that is not an http(s) URL |
+| `DELETE /api/providers/:id` | – | `{ok:true, usedBy:[botId…], bots:[…]}` (details below) |
 | `POST /api/providers/:id/refresh` | – | the connection with a fresh model list |
 | `POST /api/providers/:id/probe` | `{model}` | `{tier, ctx, details}`; runs a short scripted tool round trip (a few seconds, costs a few hundred tokens) |
-| `PATCH /api/providers/aux` | `{classify?, memory?, draft?, learn?, routine?}` (model ids or `null` = automatic) | `aux` |
-| `PATCH /api/providers/fallback` | `{models: [modelId…]}` | `fallback` (tried in order when a bot's model fails with a rate limit, quota or outage) |
+| `PATCH /api/providers/aux` | `{classify?, memory?, draft?, learn?, routine?}` (a model id; `null` or `""` = automatic) | the roles object itself, not wrapped: `{"classify": "…", "memory": "…", "draft": "…", "learn": "…", "routine": "…"}`. Keys other than the five roles are ignored. `400` for a model id that is unknown or not enabled |
+| `PATCH /api/providers/fallback` | `{models: [modelId…]}` | the stored chain itself, a bare array: `["p:cv8xRW:gpt-5.1", "claude-haiku-5-5"]` (tried in order when a bot's model fails with a rate limit, quota or outage). Duplicates are dropped and only the first 8 entries are kept. `400` when `models` is not an array or names a model that is unknown or not enabled |
+
+`PATCH /api/providers/:id`, the `models` map:
+- `enabled`: switches a listed model on or off.
+- A `<modelId>` the connection does not list is **added** when it is sent with `enabled: true` (letters, digits and
+  `. : / @ + -`, up to 120 characters) — for providers whose listing is incomplete. Such a model is kept only until the
+  list is rebuilt: `POST …/refresh`, or a change of `apiKey` or `baseUrl`, replaces the list with what the provider
+  reports and drops it. An unknown id without `enabled: true` is ignored.
+- `ctx`: an integer from 1,000 to 4,000,000 sets the context window; `null` returns to the known size of the model;
+  any other value is ignored. Below 64,000 the model's `tier` becomes `chat`.
+- `auxModel` must be one of the connection's models, otherwise it is cleared.
+
+`DELETE /api/providers/:id`: the connection and its key are removed; its models leave the helper roles, the fallback
+chain, the auto-mode list and the routines that named them. A bot that ran on the connection is **never moved to a
+Claude model by this call**. It moves to the first enabled model of another connection of the same kind (API key, local,
+subscription), or, when there is none, is left without a working model, flagged as such, until you choose one
+for it. A bot whose *fallback* model was on the connection loses that fallback. The response is
+`{ok: true, usedBy: [botId…], bots: [{id, name, action: "moved"|"none"|"kept", model, modelName, fallbackCleared}]}`:
+what was done to each bot that was affected.
 
 ## State and events
 - `GET /api/state` → `models` stays the flat list the UI already uses, now including every enabled model of every
-  connection: `{id, name, tier (1|2|3 price class as today), provider: "<connection label>", engine: "claude"|"generic"|"cli", toolTier, ctx, connectors: boolean}`.
+  connection: `{id, name, tier (price class: 1–4 for Claude models, 1–3 for the models of other connections), provider: "<connection label>", engine: "claude"|"generic"|"cli", toolTier, ctx, connectors: boolean}`.
   A `cli` row also carries `note`/`noteEn` (what it runs through and what it lacks, for the pickers) and
   `limits: {cost: false, usage: boolean, connectors: false, webSearch: false}` (`usage: false` = no token counts are shown).
   `connectors` is true only for Claude-subscription models (the Claude-account connectors work only there).
 - Bot fields: `model` (as today, may be `auto`), new optional `fallbackModel`.
 - Event on the UI socket when anything here changes: `{type: "providers"}` → the UI refetches.
 
-## Subscriptions (1.16)
+## Subscriptions
 A bot can run on a consumer subscription of another vendor: WitBox starts the vendor's **own official command-line
 agent** on the server (its built-in tools switched off, WitBox's tools handed to it), and the owner signs in
 **directly with the vendor** inside that program. WitBox never sees a password or a token and stores none; the
@@ -73,14 +105,18 @@ Catalogue entries of kind `subscription` carry what is known about the program r
   "Check again" is simply a refetch. `login`: `device` (a link and a code to type there) | `link` (a link only) |
   `paste` (a link; the page then shows a code that is pasted back with `login/code`).
 - An entry with `"subscription": {"soon": true}` (a server before 1.16) cannot be connected.
+- The programs are not installed by WitBox: `installHint` is what the owner runs on the server.
 
 A subscription connection: `{id, provider, label, kind: "subscription", cli, baseUrl: "", apiMode: "cli", hasKey: false,
 status: "needs-login"|"ok"|"error", error, account: {email, plan}|null, sandboxed, models: […], …}`. Its models have `price: null`.
-`sandboxed` (1.20): whether the vendor's program runs in a bubblewrap sandbox on this server — its own file system with
-only its home, its program and the tool socket; none of the owner's home or of WitBox's data. `false` on a host
-without a working `bwrap` (not installed, or unprivileged user namespaces are blocked): the program then runs as the
-server's user, as before 1.20, and the connection sheet says so. `CLI_SANDBOX` in `data/config.env`: `auto` (default),
-`require` (no sandbox → the connection is `error` and nothing is started), `off`. The check is made once, at start-up.
+`sandboxed` (since 1.17): whether the vendor's program runs in a bubblewrap sandbox on this server — its own file
+system with only its home, its program and the tool socket; none of the owner's home or of WitBox's data. `false` on a
+host without a working `bwrap` (not installed, or unprivileged user namespaces are blocked): the program then runs as
+the server's user, with that user's access to files, and the connection sheet (Settings → Providers → the connection,
+row "The app") says so. `CLI_SANDBOX` in `data/config.env`: `auto` (default: sandboxed where it works), `require` (no
+sandbox → the connection is `error` and nothing is started), `off`. The check is made once, at start-up; restart the
+server after installing bubblewrap or changing the setting. The in-app update does not install bubblewrap — the
+installer's root step does (`witbox update`, see `INSTALL.md`).
 
 | Call | Body | Result |
 |---|---|---|

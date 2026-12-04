@@ -34,7 +34,7 @@ async function dump(tag, bot, kind, prov) {
   if (!k.ctx.voice) turn.lateMemory = () => '';
   const o = await toSdk(agent._test.buildOpts(bot, turn, k.ctx, PROVS[prov], 'low', turn.abort, !!k.isolated));
   const d = await describeSdk({ prompt: (async function* () {})(), options: o });
-  d.systemPrompt.prompt = d.systemPrompt.prompt.replace(/- Current date\/time: .*/, '- Current date/time: <now>');
+  d.systemPrompt.prompt = d.systemPrompt.prompt.replace(/- (Current date\/time:|Today is) .*/, '- <date line>');
   fs.writeFileSync(path.join(out, tag + '.json'), JSON.stringify(d, null, 1)); n++;
 }
 fs.mkdirSync(out, { recursive: true });

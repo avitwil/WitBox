@@ -90,6 +90,16 @@ public class MainActivity extends Activity {
     private TextView errorBody;
     private Button retryButton;
     private Button changeButton;
+    // the built-in connection's screen (sign-in link, live state) and what waits behind it
+    private View netView;
+    private TextView netTitle, netBody, netState;
+    private Button netOpen, netCopy;
+    private String pendingPath;     // the page to open once the built-in connection reaches the server
+    private Boolean shownBuiltin;   // which way the page in the web view was loaded (null: none yet)
+    private boolean connecting;
+    private int connGen;
+    private long lastReenter;
+    private final Net.Listener netListener = this::onNet;
     private ProgressBar progress;
     private FrameLayout fullscreenHolder;
     private View customView;
@@ -140,12 +150,15 @@ public class MainActivity extends Activity {
             if (savedInstanceState == null) openServerScreen();
             return;
         }
-        if (savedInstanceState != null && webView.restoreState(savedInstanceState) != null && deep == null) {
+        Net.addListener(netListener);
+        // A saved page can be shown again only on the direct route: the loopback address of the built-in
+        // connection needs this process's token first.
+        boolean direct = Net.MODE_SYSTEM.equals(Net.mode(this)) || !Net.available(this);
+        if (direct && savedInstanceState != null && webView.restoreState(savedInstanceState) != null && deep == null) {
             Log.i(TAG, "restored WebView state");
-        } else if (deep != null) {
-            loadUrl(deep);
+            shownBuiltin = false;
         } else {
-            loadHome();
+            connect(deep != null ? deep : "/");
         }
 
         NotifyService.start(this);
@@ -173,6 +186,18 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        Net.hold(this, "ui");
+    }
+
+    @Override
+    protected void onStop() {
+        Net.release(this, "ui");
+        super.onStop();
+    }
+
+    @Override
     protected void onPause() {
         Widgets.refresh(this); // what was done in the app shows on the home screen
         resumed = false;
@@ -189,6 +214,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         destroyed = true;
+        Net.removeListener(netListener);
         if (current.get() == this) current = new WeakReference<>(null);
         main.removeCallbacksAndMessages(null);
         if (speech != null) speech.destroy();
@@ -256,6 +282,11 @@ public class MainActivity extends Activity {
         errorView = buildErrorView();
         errorView.setVisibility(View.GONE);
         root.addView(errorView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+
+        netView = buildNetView();
+        netView.setVisibility(View.GONE);
+        root.addView(netView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
 
         fullscreenHolder = new FrameLayout(this);
@@ -341,6 +372,172 @@ public class MainActivity extends Activity {
         return col;
     }
 
+    /** The built-in connection while it is not there yet: what it waits for, and the sign-in link. */
+    private View buildNetView() {
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(Gravity.CENTER);
+        col.setBackgroundColor(getColor(R.color.bg));
+        col.setPadding(dp(32), dp(32), dp(32), dp(32));
+        col.setClickable(true);
+
+        android.widget.ImageView icon = new android.widget.ImageView(this);
+        icon.setImageResource(R.drawable.ic_launcher_foreground);
+        col.addView(icon, new LinearLayout.LayoutParams(dp(96), dp(96)));
+
+        netTitle = new TextView(this);
+        netTitle.setTextColor(getColor(R.color.text));
+        netTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+        netTitle.setGravity(Gravity.CENTER);
+        col.addView(netTitle);
+
+        netBody = new TextView(this);
+        netBody.setTextColor(getColor(R.color.text_dim));
+        netBody.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        netBody.setGravity(Gravity.CENTER);
+        netBody.setPadding(0, dp(10), 0, dp(14));
+        col.addView(netBody, new LinearLayout.LayoutParams(Math.min(dp(440), getResources().getDisplayMetrics().widthPixels - dp(64)),
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        netState = new TextView(this);
+        netState.setTextColor(getColor(R.color.accent));
+        netState.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        netState.setGravity(Gravity.CENTER);
+        netState.setPadding(0, 0, 0, dp(18));
+        col.addView(netState);
+
+        netOpen = pill(getString(R.string.net_open_login), getColor(R.color.accent), Color.WHITE);
+        netOpen.setOnClickListener(v -> {
+            String url = Net.status().optString("authUrl");
+            if (!url.isEmpty()) openExternal(Uri.parse(url)); // the sign-in happens in the browser, not in this app
+        });
+        col.addView(netOpen, new LinearLayout.LayoutParams(dp(240), ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        netCopy = pill(getString(R.string.net_copy_link), getColor(R.color.surface), getColor(R.color.text));
+        netCopy.setOnClickListener(v -> { // to sign in on another device
+            String url = Net.status().optString("authUrl");
+            android.content.ClipboardManager cb = (android.content.ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            if (url.isEmpty() || cb == null) return;
+            cb.setPrimaryClip(ClipData.newPlainText("WitBox", url));
+            Toast.makeText(this, R.string.net_copied, Toast.LENGTH_SHORT).show();
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(240), ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(10);
+        col.addView(netCopy, lp);
+
+        Button retry = pill(getString(R.string.retry), getColor(R.color.surface), getColor(R.color.text));
+        retry.setOnClickListener(v -> loadHome()); // e.g. after switching the phone's own Tailscale on
+        lp = new LinearLayout.LayoutParams(dp(240), ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(10);
+        col.addView(retry, lp);
+
+        Button change = pill(getString(R.string.change_server), Color.TRANSPARENT, getColor(R.color.text_dim));
+        change.setOnClickListener(v -> openServerScreen());
+        lp = new LinearLayout.LayoutParams(dp(240), ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(4);
+        col.addView(change, lp);
+        return col;
+    }
+
+    private void showNet() {
+        JSONObject st = Net.status();
+        String state = st.optString("state"), url = st.optString("authUrl"), server = Prefs.serverUrl(this);
+        boolean login = "needs-login".equals(state);
+        progress.setVisibility(View.GONE);
+        errorView.setVisibility(View.GONE);
+        netTitle.setText(login ? R.string.net_title_login : R.string.net_title_connecting);
+        netBody.setText(!login ? "" : Net.MODE_AUTO.equals(Net.mode(this)) ? getString(R.string.net_body_login_auto, server) : getString(R.string.net_body_login));
+        netBody.setVisibility(login ? View.VISIBLE : View.GONE);
+        String line;
+        if (login) line = getString(url.isEmpty() ? R.string.net_wait_link : R.string.net_wait_login);
+        else if ("error".equals(state)) line = getString(R.string.net_error, st.optString("error"));
+        else if ("NeedsMachineAuth".equals(st.optString("backendState"))) line = getString(R.string.net_wait_approval);
+        else if ("running".equals(state)) line = st.optString("targetError").isEmpty() ? getString(R.string.net_wait_server)
+                : getString(R.string.net_unreachable, server, st.optString("targetError"));
+        else line = "";
+        netState.setText(line);
+        netOpen.setVisibility(login && !url.isEmpty() ? View.VISIBLE : View.GONE);
+        netCopy.setVisibility(login && !url.isEmpty() ? View.VISIBLE : View.GONE);
+        netView.setVisibility(View.VISIBLE);
+    }
+
+    /**
+     * Opens a page of the server ("/…"): finds the way first (directly, or through the built-in connection,
+     * which may need a sign-in — then its screen stays up until the server is reached).
+     */
+    private void connect(final String path) {
+        if (webView == null) return;
+        if (!Prefs.hasServer(this)) {
+            showNoServer();
+            return;
+        }
+        final int gen = ++connGen;
+        connecting = true;
+        pendingPath = null;
+        shownBuiltin = null;
+        loadError = false;
+        errorView.setVisibility(View.GONE);
+        netView.setVisibility(View.GONE);
+        if (!pageShown) progress.setVisibility(View.VISIBLE);
+        final Context app = getApplicationContext();
+        new Thread(() -> {
+            final Net.Route r = Net.route(app, 0, true);
+            main.post(() -> {
+                if (gen != connGen || destroyed || webView == null) return;
+                connecting = false;
+                if (r != null) {
+                    shownBuiltin = r.token != null;
+                    loadUrl(shownBuiltin ? Net.enterUrl(this, path) : r.base + path);
+                } else if (Net.builtin()) {
+                    pendingPath = path;
+                    showNet();
+                } else {
+                    showError();
+                }
+            });
+        }, "cb-connect").start();
+    }
+
+    /** Main thread: the route changed, or the built-in connection has news. */
+    private void onNet() {
+        if (destroyed || webView == null || connecting) return;
+        if (pendingPath != null) {
+            if (Net.ready()) {
+                String p = pendingPath;
+                pendingPath = null;
+                netView.setVisibility(View.GONE);
+                pageShown = false;
+                shownBuiltin = true;
+                webView.clearHistory();
+                loadUrl(Net.enterUrl(this, p));
+            } else if (!Net.builtin()) {
+                connect(pendingPath);
+            } else {
+                showNet();
+            }
+            return;
+        }
+        if (shownBuiltin == null) return;
+        String state = Net.status().optString("state");
+        // the page was loaded the other way, or the node lost its sign-in: the address under the page is gone
+        if (shownBuiltin != Net.builtin() || (shownBuiltin && ("needs-login".equals(state) || "error".equals(state)))) {
+            pageShown = false;
+            connect("/");
+        }
+    }
+
+    /** The part of a URL after the server's address ("/…", with query and fragment), or null when it is elsewhere. */
+    private String pathOn(String url, String base) {
+        if (url == null || base == null || base.isEmpty() || !Prefs.sameOrigin(url, base)) return null;
+        Uri u = Uri.parse(url);
+        String p = u.getEncodedPath() == null || u.getEncodedPath().isEmpty() ? "/" : u.getEncodedPath();
+        String bp = Net.basePath(base);
+        if (!bp.isEmpty() && p.startsWith(bp + "/")) p = p.substring(bp.length());
+        if (u.getEncodedQuery() != null) p += "?" + u.getEncodedQuery();
+        if (u.getEncodedFragment() != null) p += "#" + u.getEncodedFragment();
+        return p;
+    }
+
     private Button pill(String text, int bgColor, int textColor) {
         Button b = new Button(this);
         b.setText(text);
@@ -362,6 +559,8 @@ public class MainActivity extends Activity {
             return;
         }
         loadError = true;
+        Net.invalidate(); // Retry looks again which way works
+        netView.setVisibility(View.GONE);
         progress.setVisibility(View.GONE);
         errorTitle.setText(R.string.err_title);
         errorBody.setText(getString(R.string.err_body, Prefs.serverUrl(this)));
@@ -387,7 +586,8 @@ public class MainActivity extends Activity {
             showNoServer();
             return;
         }
-        loadUrl(Prefs.serverUrl(this) + "/");
+        Net.invalidate();
+        connect("/");
     }
 
     private void loadUrl(String url) {
@@ -415,23 +615,25 @@ public class MainActivity extends Activity {
         intent.removeExtra(EXTRA_URL); // do not replay on recreation
         String base = Prefs.serverUrl(this);
         if (base.isEmpty()) return null;
-        if (path.startsWith("/") && !path.startsWith("//")) return base + path;
-        // Absolute URLs are only accepted for the configured server.
-        if (Prefs.sameOrigin(path, base)) return path;
-        return null;
+        if (path.startsWith("/") && !path.startsWith("//")) return path;
+        // Absolute URLs are only accepted for the configured server (or its loopback stand-in).
+        String p = pathOn(path, base);
+        return p != null ? p : Net.builtin() ? pathOn(path, Net.origin(this)) : null;
     }
 
-    private void openDeepLink(String url) {
+    /** @param path "/…" on the server, as deepLinkUrl returns it */
+    private void openDeepLink(String path) {
         if (webView == null) return;
-        String base = Prefs.serverUrl(this);
+        String base = Net.base(this);
+        String url = base + path;
         String cur = webView.getUrl();
         int hash = url.indexOf('#');
         // Same single-page app already loaded: just switch the route instead of reloading.
-        if (!loadError && pageShown && cur != null && hash >= 0 && Prefs.sameOrigin(cur, base)
+        if (!loadError && pageShown && pendingPath == null && cur != null && hash >= 0 && Prefs.sameOrigin(cur, base)
                 && stripHash(cur).equals(stripHash(url))) {
             webView.evaluateJavascript("window.location.hash=" + JSONObject.quote(url.substring(hash)) + ";", null);
         } else {
-            loadUrl(url);
+            connect(path);
         }
     }
 
@@ -481,6 +683,13 @@ public class MainActivity extends Activity {
             String scheme = u.getScheme() == null ? "" : u.getScheme().toLowerCase(Locale.ROOT);
             boolean web = scheme.equals("http") || scheme.equals("https");
             if (web && Prefs.isServerOrigin(MainActivity.this, u.toString())) return false;
+            // Through the built-in connection the server lives at the loopback address; a link to its real
+            // address (which this phone cannot open) means the same page there.
+            String onServer = web && Net.builtin() && request.isForMainFrame() ? pathOn(u.toString(), Prefs.serverUrl(MainActivity.this)) : null;
+            if (onServer != null) {
+                connect(onServer);
+                return true;
+            }
             if (!request.isForMainFrame()) {
                 return !web; // embedded frames may load web content, nothing else
             }
@@ -519,6 +728,15 @@ public class MainActivity extends Activity {
 
         @Override
         public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse response) {
+            // The built-in connection's proxy refused the page: the cookie is from an earlier run of the app
+            // (the token is new in every process). Enter again, with the same page.
+            if (request != null && request.isForMainFrame() && response != null && response.getStatusCode() == 403 && Net.builtin()
+                    && Prefs.isServerOrigin(MainActivity.this, request.getUrl().toString()) && System.currentTimeMillis() - lastReenter > 10_000) {
+                lastReenter = System.currentTimeMillis();
+                String again = pathOn(request.getUrl().toString(), Net.origin(MainActivity.this));
+                connect(again == null ? "/" : again);
+                return;
+            }
             // "tailscale serve" answers 502 when the backend is down.
             if (request != null && request.isForMainFrame() && response != null && response.getStatusCode() >= 500) {
                 showError();
@@ -1240,6 +1458,8 @@ public class MainActivity extends Activity {
                     o.put("controlAvailable", BuildConfig.CONTROL);
                     o.put("widgets", true);
                     o.put("canSelfUpdate", true);
+                    o.put("netMode", Net.builtin() ? "builtin" : "system"); // how the server is reached right now
+                    o.put("netAvailable", Net.available(this));
                     o.put("edition", BuildConfig.CONTROL ? "full" : "standard");
                     o.put("controlEnabled", controlEnabled());
                     if (BuildConfig.CONTROL) {

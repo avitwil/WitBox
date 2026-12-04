@@ -23,7 +23,11 @@ import androidx.core.view.WindowInsetsCompat;
 
 /** Native "server URL" screen. RESULT_OK when the URL was saved. */
 public class ServerUrlActivity extends Activity {
-    private EditText input;
+    private EditText input, control;
+    private android.widget.CheckBox watch;
+    private String mode;
+    private final TextView[] modeRows = new TextView[3];
+    private static final String[] MODES = {Net.MODE_AUTO, Net.MODE_SYSTEM, Net.MODE_BUILTIN};
 
     private int dp(float v) {
         return Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics()));
@@ -102,6 +106,101 @@ public class ServerUrlActivity extends Activity {
             return false;
         });
 
+        // How to reach the server: this phone's own Tailscale, or the built-in connection (see Net).
+        mode = Net.mode(this);
+        TextView modeLabel = new TextView(this);
+        modeLabel.setText(R.string.net_mode_label);
+        modeLabel.setTextColor(getColor(R.color.text_dim));
+        modeLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        LinearLayout.LayoutParams mlLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        mlLp.topMargin = dp(18);
+        box.addView(modeLabel, mlLp);
+        final boolean available = Net.available(this);
+        int[] names = {R.string.net_auto, R.string.net_system, R.string.net_builtin};
+        int[] descs = {R.string.net_auto_desc, R.string.net_system_desc, R.string.net_builtin_desc};
+        for (int i = 0; i < MODES.length; i++) {
+            final String m = MODES[i];
+            TextView row = modeRows[i] = new TextView(this);
+            android.text.SpannableString t = new android.text.SpannableString(getString(names[i]) + "\n" + getString(descs[i]));
+            int cut = getString(names[i]).length();
+            t.setSpan(new android.text.style.RelativeSizeSpan(0.8f), cut, t.length(), 0);
+            t.setSpan(new android.text.style.ForegroundColorSpan(getColor(R.color.text_dim)), cut, t.length(), 0);
+            row.setText(t);
+            row.setTextColor(getColor(R.color.text));
+            row.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            row.setPadding(dp(14), dp(10), dp(14), dp(10));
+            row.setEnabled(available || Net.MODE_SYSTEM.equals(m));
+            row.setAlpha(row.isEnabled() ? 1f : 0.45f);
+            row.setOnClickListener(v -> {
+                mode = m;
+                showMode();
+            });
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rowLp.topMargin = dp(6);
+            box.addView(row, rowLp);
+        }
+        if (!available) {
+            mode = Net.MODE_SYSTEM;
+            TextView none = new TextView(this);
+            none.setText(R.string.net_unavailable);
+            none.setTextColor(getColor(R.color.text_dim));
+            none.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            none.setPadding(0, dp(6), 0, 0);
+            box.addView(none);
+        }
+        showMode();
+
+        // An own control server (Headscale) for the built-in connection: rare, so behind "Advanced".
+        final TextView adv = new TextView(this);
+        adv.setText(R.string.net_advanced);
+        adv.setTextColor(getColor(R.color.text_dim));
+        adv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        adv.setPadding(0, dp(12), 0, dp(4));
+        final LinearLayout advBox = new LinearLayout(this);
+        advBox.setOrientation(LinearLayout.VERTICAL);
+        TextView cLabel = new TextView(this);
+        cLabel.setText(R.string.net_control_label);
+        cLabel.setTextColor(getColor(R.color.text_dim));
+        cLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        advBox.addView(cLabel);
+        control = new EditText(this);
+        control.setSingleLine(true);
+        control.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        control.setTextColor(getColor(R.color.text));
+        control.setHintTextColor(getColor(R.color.text_dim));
+        control.setHint(R.string.net_control_hint);
+        control.setTextDirection(View.TEXT_DIRECTION_LTR);
+        control.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
+        control.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        control.setText(Net.controlUrl(this));
+        GradientDrawable cBg = new GradientDrawable();
+        cBg.setColor(getColor(R.color.surface));
+        cBg.setCornerRadius(dp(10));
+        cBg.setStroke(dp(1), 0x33FFFFFF);
+        control.setBackground(cBg);
+        control.setPadding(dp(14), dp(12), dp(14), dp(12));
+        LinearLayout.LayoutParams ctlLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ctlLp.topMargin = dp(6);
+        advBox.addView(control, ctlLp);
+        advBox.setVisibility(Net.controlUrl(this).isEmpty() ? View.GONE : View.VISIBLE);
+        adv.setOnClickListener(v -> advBox.setVisibility(advBox.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
+        if (available) {
+            box.addView(adv);
+            box.addView(advBox);
+        }
+
+        // The watch app reaching the server by itself when this phone is away (it gets the address from here).
+        watch = new android.widget.CheckBox(this);
+        watch.setText(R.string.net_watch);
+        watch.setTextColor(getColor(R.color.text));
+        watch.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        watch.setButtonTintList(android.content.res.ColorStateList.valueOf(accent));
+        watch.setChecked(Net.watchDirect(this));
+        watch.setPadding(dp(6), dp(8), 0, dp(8));
+        LinearLayout.LayoutParams wLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        wLp.topMargin = dp(10);
+        box.addView(watch, wLp);
+
         Button save = button(getString(R.string.save), accent, Color.WHITE);
         save.setOnClickListener(v -> save());
         LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(
@@ -120,6 +219,26 @@ public class ServerUrlActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         rLp.topMargin = dp(10);
         box.addView(reset, rLp);
+
+        if (Net.signedIn(this)) { // forget this phone's own device on the tailnet (the next use asks to sign in again)
+            final Button out = button(getString(R.string.net_signout), getColor(R.color.surface), getColor(R.color.text));
+            out.setOnClickListener(v -> {
+                out.setEnabled(false);
+                final android.content.Context app = getApplicationContext();
+                new Thread(() -> {
+                    Net.signOut(app);
+                    runOnUiThread(() -> {
+                        android.widget.Toast.makeText(app, R.string.net_signed_out, android.widget.Toast.LENGTH_LONG).show();
+                        out.setVisibility(View.GONE);
+                        NotifyService.restartSocket();
+                        DeviceLink.restart();
+                    });
+                }, "cb-signout").start();
+            });
+            LinearLayout.LayoutParams oLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            oLp.topMargin = dp(10);
+            box.addView(out, oLp);
+        }
 
         Button cancel = button(getString(R.string.cancel), Color.TRANSPARENT, getColor(R.color.text_dim));
         cancel.setOnClickListener(v -> {
@@ -170,14 +289,33 @@ public class ServerUrlActivity extends Activity {
         return b;
     }
 
+    /** The chosen connection mode gets the accent outline. */
+    private void showMode() {
+        for (int i = 0; i < MODES.length; i++) {
+            GradientDrawable d = new GradientDrawable();
+            d.setColor(getColor(R.color.surface));
+            d.setCornerRadius(dp(10));
+            d.setStroke(dp(MODES[i].equals(mode) ? 2 : 1), MODES[i].equals(mode) ? getColor(R.color.accent) : 0x33FFFFFF);
+            modeRows[i].setBackground(d);
+            modeRows[i].setSelected(MODES[i].equals(mode));
+        }
+    }
+
     private void save() {
         String url = Prefs.normalizeUrl(input.getText().toString());
         if (url == null) {
             input.setError(getString(R.string.invalid_url));
             return;
         }
-        boolean changed = !url.equals(Prefs.serverUrl(this));
+        String ctl = control.getText().toString().trim();
+        if (!ctl.isEmpty() && (ctl = Prefs.normalizeUrl(ctl)) == null) {
+            control.setError(getString(R.string.invalid_url));
+            return;
+        }
+        boolean changed = !url.equals(Prefs.serverUrl(this)) || !mode.equals(Net.mode(this)) || !ctl.equals(Net.controlUrl(this));
         Prefs.setServerUrl(this, url);
+        Net.setWatchDirect(this, watch.isChecked());
+        if (changed) Net.configure(this, mode, ctl); // before the sockets restart: they ask Net for the route
         if (changed) {
             // Sockets must follow the new server (on first run they were not started yet).
             NotifyService.restartSocket();

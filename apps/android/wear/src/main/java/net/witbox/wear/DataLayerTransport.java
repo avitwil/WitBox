@@ -66,6 +66,11 @@ final class DataLayerTransport implements Transport, MessageClient.OnMessageRece
         }
     }
 
+    /** A message for the phone that nobody waits for (a failure is not reported). */
+    void send(String path, byte[] payload) {
+        send(path, payload, "-");
+    }
+
     @Override
     public void stopBot(String botId) {
         try {

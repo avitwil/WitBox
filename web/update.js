@@ -64,7 +64,7 @@ export async function updateNow({ only } = {}) {
 
 async function updateServer(version) {
   const working = S.bots.filter((b) => b.status).length;
-  if (working && !await confirmDlg(T(`${working} בוטים עובדים כרגע. העדכון מפעיל את השרת מחדש ועוצר אותם. לעדכן עכשיו?`, `${working} bots are working right now. Updating restarts the server and stops them. Update now?`), T('עדכן עכשיו', 'Update now'))) return;
+  if (working && !await confirmDlg((working === 1 ? T('בוט אחד עובד כרגע. העדכון מפעיל את השרת מחדש ועוצר אותו. לעדכן עכשיו?', '1 bot is working right now. Updating restarts the server and stops it. Update now?') : T(`${working} בוטים עובדים כרגע. העדכון מפעיל את השרת מחדש ועוצר אותם. לעדכן עכשיו?`, `${working} bots are working right now. Updating restarts the server and stops them. Update now?`)), T('עדכן עכשיו', 'Update now'))) return;
   const d = progress(T('מעדכן את WitBox לגרסה ', 'Updating WitBox to ') + version);
   d.set(T('מוריד מ-GitHub…', 'Downloading from GitHub…'), 0);
   await post('/update', { action: 'install' });
@@ -81,7 +81,7 @@ async function updateServer(version) {
   throw new Error(T('השרת לא חזר. בדוק במחשב השרת: witbox status', 'The server did not come back. On the server machine check: witbox status'));
 }
 
-const ERR = () => ({ 'checksum mismatch': T('הקובץ שירד פגום. נסו שוב.', 'The downloaded file is corrupted. Try again.'), 'wrong signature': T('הקובץ לא חתום במפתח של האפליקציה הזאת.', 'The file is not signed with this app\'s key.'), cancelled: T('העדכון בוטל.', 'The update was cancelled.'), confirmation: T('משאירים את WitBox פתוח ולוחצים שוב על "עדכון".', 'Keep WitBox open and tap "Update" again.'), 'transfer failed': T('ההעברה לשעון נכשלה. קרבו את השעון לטלפון ונסו שוב.', 'Sending to the watch failed. Bring the watch close to the phone and try again.'), unreachable: T('השעון לא בהישג יד.', 'The watch is out of reach.'), busy: T('עדכון כבר רץ.', 'An update is already running.') });
+const ERR = () => ({ 'checksum mismatch': T('הקובץ שירד פגום. אפשר לנסות שוב.', 'The downloaded file is corrupted. Try again.'), 'wrong signature': T('הקובץ לא חתום במפתח של האפליקציה הזאת.', 'The file is not signed with this app\'s key.'), cancelled: T('העדכון בוטל.', 'The update was cancelled.'), confirmation: T('השאר את WitBox פתוח ולחץ שוב על "עדכון".', 'Keep WitBox open and tap "Update" again.'), 'transfer failed': T('ההעברה לשעון נכשלה. קרב את השעון לטלפון ונסה שוב.', 'Sending to the watch failed. Bring the watch close to the phone and try again.'), unreachable: T('השעון לא בהישג יד.', 'The watch is out of reach.'), busy: T('עדכון כבר רץ.', 'An update is already running.') });
 // Asks the native app to replace itself (or the watch app) with the file this server serves; progress comes back as events.
 function nativeUpdate(cmd, file, evProgress, evError, title, phases) {
   return new Promise(async (res, rej) => {
@@ -100,13 +100,13 @@ function nativeUpdate(cmd, file, evProgress, evError, title, phases) {
 }
 // An app from before self-update existed: this once, the file is downloaded the old way.
 function manual(file) {
-  toast(T('האפליקציה הזאת עדיין לא יודעת להתעדכן לבד. מוריד את הקובץ — מתקינים אותו פעם אחת, ומכאן העדכונים בלחיצה.', 'This app cannot update itself yet. Downloading the file — install it once, and from then on updates are one tap.'), 9000);
+  toast(T('האפליקציה הזאת עדיין לא יודעת להתעדכן לבד. מוריד את הקובץ — התקן אותו פעם אחת, ומכאן העדכונים בלחיצה.', 'This app cannot update itself yet. Downloading the file — install it once, and from then on updates are one tap.'), 9000);
   h('a', { href: '/downloads/' + file, download: file }).click();
 }
 const updateApp = () => nativeUpdate('updateApp', appFile(), 'updateProgress', 'updateError', T('מעדכן את האפליקציה לגרסה ', 'Updating the app to ') + S.update.current,
-  { download: T('מוריד מהשרת שלך…', 'Downloading from your server…'), verify: T('בודק את הקובץ…', 'Checking the file…'), install: native.platform === 'android' ? T('מתקין… האפליקציה תיסגר; פותחים אותה שוב מההתראה. אם המערכת שואלת, מאשרים.', 'Installing… the app will close; reopen it from the notification. Confirm if the system asks.') : T('מתקין…', 'Installing…'), restart: T('מפעיל מחדש…', 'Restarting…'), done: T('עודכן', 'Updated') });
+  { download: T('מוריד מהשרת שלך…', 'Downloading from your server…'), verify: T('בודק את הקובץ…', 'Checking the file…'), install: native.platform === 'android' ? T('מתקין… האפליקציה תיסגר; פתח אותה שוב מההתראה. אם המערכת שואלת, אשר.', 'Installing… the app will close; reopen it from the notification. Confirm if the system asks.') : T('מתקין…', 'Installing…'), restart: T('מפעיל מחדש…', 'Restarting…'), done: T('עודכן', 'Updated') });
 const updateWatch = () => nativeUpdate('updateWatch', 'WitBox-wear.apk', 'watchUpdateProgress', 'watchUpdateError', T('מעדכן את אפליקציית השעון', 'Updating the watch app'),
-  { download: T('מוריד מהשרת שלך…', 'Downloading from your server…'), send: T('שולח לשעון בבלוטות׳…', 'Sending to the watch over Bluetooth…'), install: T('מתקין בשעון… אם השעון שואל, מאשרים בו.', 'Installing on the watch… confirm on the watch if it asks.'), confirm: T('פותחים את WitBox בשעון ומאשרים את העדכון.', 'Open WitBox on the watch and approve the update.'), done: T('השעון עודכן', 'The watch was updated'), 'no watch': T('השעון לא מחובר לטלפון.', 'The watch is not connected to the phone.'), timeout: T('השעון לא ענה.', 'The watch did not answer.'), unsupported: T('השעון הזה לא מאפשר התקנה מתוך האפליקציה; את אפליקציית השעון מעדכנים דרך adb.', 'This watch does not allow installing from inside the app; update the watch app through adb.') })
+  { download: T('מוריד מהשרת שלך…', 'Downloading from your server…'), send: T('שולח לשעון בבלוטות׳…', 'Sending to the watch over Bluetooth…'), install: T('מתקין בשעון… אם השעון שואל, אשר בו.', 'Installing on the watch… confirm on the watch if it asks.'), confirm: T('פתח את WitBox בשעון ואשר את העדכון.', 'Open WitBox on the watch and approve the update.'), done: T('השעון עודכן', 'The watch was updated'), 'no watch': T('השעון לא מחובר לטלפון.', 'The watch is not connected to the phone.'), timeout: T('השעון לא ענה.', 'The watch did not answer.'), unsupported: T('השעון הזה לא מאפשר התקנה מתוך האפליקציה; את אפליקציית השעון עדכן דרך adb.', 'This watch does not allow installing from inside the app; update the watch app through adb.') })
   .then(() => native.call('getWatchInfo').then((w) => { if (!w.error) U.watch = w; }));
 
 export async function checkNow() { try { S.update = await post('/update', { action: 'check' }); } catch (e) { toast(String(e.message || e)); } changed(); return S.update; }

@@ -4,7 +4,7 @@
 // install it is served by the wizard's own loopback address, which has none; see server/setup.mjs).
 // The same page is in the app at /setup (Settings → Setup wizard). The terminal twin is `witbox setup`.
 import { S, T, h, icon, api, post, toast, applyPrefs, native } from './ui.js';
-import { providersView, loadProviders, modelBtn, P } from './providers.js';
+import { providersView, loadProviders, modelBtn, P, connectorsWarning, connectorsHint, errText } from './providers.js';
 import { qrMatrix } from './qr.mjs';
 
 const root = document.getElementById('su');
@@ -70,7 +70,7 @@ function rail() {
       h('span', { class: 'grow' }, h('b', {}, N[id][0]), h('small', {}, N[id][1]))); }),
     h('div', { class: 'su-foot' }, h('span', { class: 'grow' }, 'WitBox ' + V.version), h('button', { class: 'btn sm', onclick: () => saveLang(S.lang === 'he' ? 'en' : 'he') }, S.lang === 'he' ? 'English' : 'עברית')));
 }
-async function saveLang(l) { setLang(l); try { await send('/profile', { language: l, done: false }); } catch (e) { toast(e.message); paint(); } }
+async function saveLang(l) { setLang(l); try { await send('/profile', { language: l, done: false }); } catch (e) { toast(errText(e.message)); paint(); } }
 
 const PAGES = { profile, network, providers, computer, apps, done };
 let pageEl = null, softFn = null, nav = null;
@@ -90,14 +90,14 @@ function paint({ soft = false } = {}) {
   root.replaceChildren(rail(), h('main', { class: 'su-main' }, h('div', { class: 'su-scroll' }, pageEl), nav()));
   root.querySelector('.su-step.on')?.scrollIntoView({ inline: 'center', block: 'nearest' }); // a phone shows the checklist as one scrolling row
 }
-const cont = (label, fn) => h('button', { class: 'btn primary', onclick: async (e) => { const b = e.currentTarget; b.disabled = true; try { if (fn) await fn(); next(); } catch (er) { toast(er.message, 5000); b.disabled = false; } } }, label || T('המשך', 'Continue'));
+const cont = (label, fn) => h('button', { class: 'btn primary', onclick: async (e) => { const b = e.currentTarget; b.disabled = true; try { if (fn) await fn(); next(); } catch (er) { toast(errText(er.message), 5000); b.disabled = false; } } }, label || T('המשך', 'Continue'));
 
 // ---- 1. language and name
 function profile() {
   const name = h('input', { class: 'in', dir: 'auto', value: nameDraft ?? V.userName, maxLength: 60, autocomplete: 'given-name', placeholder: T('השם הפרטי שלך', 'Your first name'), oninput: (e) => { nameDraft = e.target.value; } });
   return { body: [
     h('h1', {}, T('ברוכים הבאים ל-WitBox', 'Welcome to WitBox')),
-    h('p', { class: 'lead' }, T('צוות של בוטים שרץ אצלך, על המחשב שלך, ונגיש רק לך. כמה דקות של הגדרה והוא מוכן. אפשר לדלג על כל שלב ולחזור אליו אחר כך.', 'A team of bots that runs on your own machine and is reachable only by you. A few minutes of setup and it is ready. Any step can be skipped and picked up later.')),
+    h('p', { class: 'lead' }, T('צוות של בוטים שרץ אצלך, על המחשב שלך, ונגיש רק לך. כמה דקות של הגדרה והוא מוכן. על שלבי הרשת, הספקים והמחשב אפשר לדלג ולחזור אליהם אחר כך.', 'A team of bots that runs on your own machine and is reachable only by you. A few minutes of setup and it is ready. The network, providers and computer steps can be skipped and picked up later.')),
     h('label', { class: 'f' }, T('שפת הממשק', 'Interface language')),
     h('div', { class: 'su-choice' }, [['he', 'עברית', 'Hebrew'], ['en', 'English', 'אנגלית']].map(([l, a, b]) => h('button', { class: S.lang === l ? 'on' : '', 'aria-pressed': S.lang === l, onclick: () => { nameDraft = name.value; saveLang(l); } }, a, h('small', {}, b)))),
     h('label', { class: 'f', style: { marginTop: '18px' } }, T('איך לקרוא לך?', 'What should the bots call you?')), name,
@@ -112,29 +112,29 @@ function network() {
     const n = V.net, s = V.system;
     if (n.mode !== 'builtin') return box.replaceChildren(h('div', { class: 'sgroup' },
       row(T('סוג החיבור', 'Connection'), T('Tailscale שמותקן במחשב השרת (נבחר בהתקנה).', 'The Tailscale installed on the server machine (chosen at install).'), s.state === 'running' ? pill('ok', T('מחובר', 'Connected')) : s.installed ? pill('warn', T('לא מחובר', 'Not connected')) : pill('bad', T('לא מותקן', 'Not installed'))),
-      s.state === 'running' ? row(T('הכתובת של WitBox', "WitBox's address"), T('פותחים אותה מכל מכשיר שמחובר ל-Tailscale שלך.', 'Open it from any device signed in to your Tailscale.'), h('bdi', { class: 'small', dir: 'ltr' }, s.dnsName)) : null),
-      s.state === 'running' ? null : h('div', { class: 'su-note' }, !s.installed ? [T('Tailscale לא נמצא במחשב השרת. מתקינים ומחברים אותו (', 'Tailscale was not found on the server machine. Install and connect it ('), link('https://tailscale.com/download', 'tailscale.com/download'), T('), או עוברים לרשת המובנית: מריצים שוב את ההתקנה עם ', '), or switch to the built-in network: run the installer again with '), code('--net builtin'), '.']
-        : [T('במחשב השרת מריצים ', 'On the server machine run '), code('sudo tailscale up'), T(' ופותחים את הקישור שמופיע. המסך הזה יתעדכן לבד.', ' and open the link it prints. This screen updates by itself.')]));
+      s.state === 'running' ? row(T('הכתובת של WitBox', "WitBox's address"), T('פתח אותה מכל מכשיר שמחובר ל-Tailscale שלך.', 'Open it from any device signed in to your Tailscale.'), h('bdi', { class: 'small', dir: 'ltr' }, s.dnsName)) : null),
+      s.state === 'running' ? null : h('div', { class: 'su-note' }, !s.installed ? [T('Tailscale לא נמצא במחשב השרת. התקן וחבר אותו (', 'Tailscale was not found on the server machine. Install and connect it ('), link('https://tailscale.com/download', 'tailscale.com/download'), T('), או עוברים לרשת המובנית: הרץ שוב את ההתקנה עם ', '), or switch to the built-in network: run the installer again with '), code('--net builtin'), '.']
+        : [T('במחשב השרת הרץ ', 'On the server machine run '), code('sudo tailscale up'), T(' ופתח את הקישור שמופיע. המסך הזה יתעדכן לבד.', ' and open the link it prints. This screen updates by itself.')]));
     const st = { running: pill('ok', T('מחובר', 'Connected')), 'needs-login': pill('warn', T('מחכה להתחברות', 'Waiting for sign-in')), starting: pill('', n.waitingApproval ? T('מחכה לאישור', 'Waiting for approval') : T('מתחבר…', 'Connecting…')), error: pill('bad', T('תקלה', 'Problem')), stopped: pill('', T('כבוי', 'Stopped')) }[n.state] || pill('', n.state);
     const head = h('div', { class: 'sgroup' }, row(T('הרשת המובנית', 'The built-in network'), [T('WitBox מצטרף לרשת ה-Tailscale שלך בעצמו, כמכשיר בשם ', 'WitBox joins your Tailscale network by itself, as a device named '), h('bdi', { dir: 'ltr' }, n.hostname || 'witbox'), '.'], st));
     if (n.state === 'needs-login') return box.replaceChildren(head, h('div', { class: 'su-card su-center' },
-      n.authUrl ? [h('ol', { class: 'su-ol' }, h('li', {}, T('פותחים את הקישור, כאן או בטלפון (אפשר לסרוק).', 'Open the link, here or on your phone (you can scan it).')), h('li', {}, T('מתחברים לחשבון Tailscale שלך (חשבון חינמי מספיק) ומאשרים את המכשיר.', 'Sign in to your Tailscale account (a free one is enough) and approve the device.')), h('li', {}, T('חוזרים לכאן. המסך יתעדכן לבד.', 'Come back here. This screen updates by itself.'))),
+      n.authUrl ? [h('ol', { class: 'su-ol' }, h('li', {}, T('פתח את הקישור, כאן או בטלפון (אפשר לסרוק).', 'Open the link, here or on your phone (you can scan it).')), h('li', {}, T('התחבר לחשבון Tailscale שלך (חשבון חינמי מספיק) ואשר את המכשיר.', 'Sign in to your Tailscale account (a free one is enough) and approve the device.')), h('li', {}, T('חזור לכאן. המסך יתעדכן לבד.', 'Come back here. This screen updates by itself.'))),
         h('div', { class: 'row', style: { justifyContent: 'center', flexWrap: 'wrap' } }, h('a', { class: 'btn primary', href: n.authUrl, target: '_blank', rel: 'noopener noreferrer' }, T('פתח את הקישור', 'Open the link')), h('button', { class: 'btn', onclick: () => copy(n.authUrl) }, T('העתק קישור', 'Copy link'))),
         qr(n.authUrl), h('div', { class: 'su-link' }, n.authUrl),
-        h('div', { class: 'su-wait' }, spin(), T('מחכה שתסיים בדפדפן…', 'Waiting for you to finish in the browser…')),
+        h('div', { class: 'su-wait' }, spin(), T('מחכה לסיום ההתחברות בדפדפן…', 'Waiting for you to finish in the browser…')),
         h('div', { class: 'tiny' }, T('מי שפותח את הקישור הזה קובע לאיזו רשת השרת מצטרף: לא משתפים אותו.', 'Whoever opens this link decides which network the server joins: do not share it.'))]
         : h('div', { class: 'su-wait' }, spin(), T('מכין קישור התחברות…', 'Preparing a sign-in link…'))));
-    if (n.state === 'error') return box.replaceChildren(head, h('div', { class: 'pverr', dir: 'auto' }, n.error || T('הרשת המובנית לא עלתה.', 'The built-in network did not start.')),
-      h('button', { class: 'btn', onclick: async (e) => { e.currentTarget.disabled = true; try { await post('/net', { action: 'restart' }); } catch (er) { toast(er.message); } tick(); } }, icon('refresh'), T('נסה שוב', 'Try again')));
+    if (n.state === 'error') return box.replaceChildren(head, h('div', { class: 'pverr', dir: 'auto' }, errText(n.error) || T('הרשת המובנית לא עלתה.', 'The built-in network did not start.')),
+      h('button', { class: 'btn', onclick: async (e) => { e.currentTarget.disabled = true; try { await post('/net', { action: 'restart' }); } catch (er) { toast(errText(er.message)); } tick(); } }, icon('refresh'), T('נסה שוב', 'Try again')));
     if (n.state !== 'running') return box.replaceChildren(head, h('div', { class: 'su-card' }, n.waitingApproval
-      ? h('div', {}, T('הרשת שלך דורשת אישור למכשירים חדשים. מאשרים את המכשיר ב', 'Your network asks for approval of new devices. Approve this one in the '), link(ADMIN + 'machines', T('רשימת המכשירים של Tailscale', 'Tailscale machines list')), T('. המסך יתעדכן לבד.', '. This screen updates by itself.'))
+      ? h('div', {}, T('הרשת שלך דורשת אישור למכשירים חדשים. אשר את המכשיר ב', 'Your network asks for approval of new devices. Approve this one in the '), link(ADMIN + 'machines', T('רשימת המכשירים של Tailscale', 'Tailscale machines list')), T('. המסך יתעדכן לבד.', '. This screen updates by itself.'))
       : h('div', { class: 'su-wait' }, spin(), T('מתחבר לרשת…', 'Connecting to the network…'))));
     const when = n.keyExpiry ? new Date(n.keyExpiry) : null;
     box.replaceChildren(head, h('div', { class: 'sgroup' },
-      row(T('הכתובת של WitBox', "WitBox's address"), T('פותחים אותה מכל מכשיר שמחובר ל-Tailscale שלך.', 'Open it from any device signed in to your Tailscale.'), h('bdi', { class: 'small', dir: 'ltr' }, n.dnsName || n.hostname)),
+      row(T('הכתובת של WitBox', "WitBox's address"), T('פתח אותה מכל מכשיר שמחובר ל-Tailscale שלך.', 'Open it from any device signed in to your Tailscale.'), h('bdi', { class: 'small', dir: 'ltr' }, n.dnsName || n.hostname)),
       row(T('חיבור מאובטח (HTTPS)', 'Secure connection (HTTPS)'), n.httpsReady ? T('פעיל.', 'On.') : (n.certDomains || []).length ? T('התעודה בהנפקה. זה לוקח עד דקה.', 'The certificate is being issued. This takes up to a minute.') : T('עוד לא הופעל ברשת שלך.', 'Not enabled for your network yet.'), n.httpsReady ? pill('ok', T('פעיל', 'On')) : h('span', { class: 'su-wait' }, spin(), pill('warn', T('לא פעיל', 'Off')))),
-      when ? row(T('תוקף החיבור', 'Connection valid until'), [when.toLocaleDateString(S.lang === 'he' ? 'he-IL' : 'en-GB') + '. ', T('כדי שהשרת לא יתנתק בתאריך הזה: ב', 'So that the server does not drop off on that date: in the '), link(ADMIN + 'machines', T('רשימת המכשירים', 'machines list')), T(', בתפריט של המכשיר, בוחרים Disable key expiry.', ", in this machine's menu, choose Disable key expiry.")]) : null),
-      n.httpsReady ? null : h('div', { class: 'su-note' }, h('b', {}, T('פעולה חד-פעמית ב-Tailscale', 'A one-time switch in Tailscale')), h('div', {}, T('בלי HTTPS הדפדפן לא מאפשר מיקרופון והתראות, והאפליקציות לא מתחברות. פותחים את ', 'Without HTTPS the browser allows no microphone and no notifications, and the apps do not connect. Open the '), link(ADMIN + 'dns', T('דף ה-DNS של Tailscale', 'Tailscale DNS page')), T(', מפעילים MagicDNS ולוחצים Enable HTTPS. WitBox מזהה את זה לבד וממשיך.', ', turn on MagicDNS and press Enable HTTPS. WitBox notices by itself and carries on.'))));
+      when ? row(T('תוקף החיבור', 'Connection valid until'), [when.toLocaleDateString(S.lang === 'he' ? 'he-IL' : 'en-GB') + '. ', T('כדי שהשרת לא יתנתק בתאריך הזה: ב', 'So that the server does not drop off on that date: in the '), link(ADMIN + 'machines', T('רשימת המכשירים', 'machines list')), T(', בתפריט של המכשיר, בחר Disable key expiry.', ", in this machine's menu, choose Disable key expiry.")]) : null),
+      n.httpsReady ? null : h('div', { class: 'su-note' }, h('b', {}, T('פעולה חד-פעמית ב-Tailscale', 'A one-time switch in Tailscale')), h('div', {}, T('בלי HTTPS הדפדפן לא מאפשר מיקרופון והתראות, והאפליקציות לא מתחברות. פתח את ', 'Without HTTPS the browser allows no microphone and no notifications, and the apps do not connect. Open the '), link(ADMIN + 'dns', T('דף ה-DNS של Tailscale', 'Tailscale DNS page')), T(', הפעל MagicDNS ולחץ Enable HTTPS. WitBox מזהה את זה לבד וממשיך.', ', turn on MagicDNS and press Enable HTTPS. WitBox notices by itself and carries on.'))));
   };
   draw(); softFn = draw;
   return { body: [h('h1', {}, T('הרשת הפרטית שלך', 'Your private network')),
@@ -149,14 +149,18 @@ function providers() {
     const p = V.providers, any = p.working;
     pick.replaceChildren(
       any ? null : h('div', { class: 'su-note' }, T('צריך לפחות ספק אחד שעובד כדי שהבוטים יענו: מנוי (Claude, ChatGPT, Grok), מפתח API או מודל מקומי. "הוספת ספק" למעלה, או שורת Claude להתחברות עם המנוי.', 'At least one working provider is needed for the bots to answer: a subscription (Claude, ChatGPT, Grok), an API key or a local model. Use "Add provider" above, or the Claude row to sign in with your subscription.')),
-      h('div', { class: 'sgroup' }, h('div', { class: 'srow pvaux' }, h('div', { class: 'grow' }, h('div', {}, T('המודל של הבוט הראשי', "The main bot's model")), h('div', { class: 'tiny' }, any ? T('אפשר לשנות לכל בוט בנפרד בהגדרות שלו.', "Each bot's model can be changed in its own settings.") : T('נבחר אחרי שמחברים ספק.', 'Chosen once a provider is connected.'))),
+      h('div', { class: 'sgroup' }, h('div', { class: 'srow pvaux' }, h('div', { class: 'grow' }, h('div', {}, T('המודל של הבוט הראשי', "The main bot's model")), h('div', { class: 'tiny' }, any ? T('אפשר לשנות לכל בוט בנפרד בהגדרות שלו.', "Each bot's model can be changed in its own settings.") : T('נבחר אחרי שתחבר ספק.', 'Chosen once a provider is connected.'))),
         any ? modelBtn({ sm: true, value: p.defaultModel === 'auto' ? '' : p.defaultModel, title: T('המודל של הבוט הראשי', "The main bot's model"), first: p.claude.loggedIn ? T('אוטומטי (Claude בוחר לפי המשימה)', 'Automatic (Claude picks per task)') : undefined, only: (m) => m.engine !== 'claude' || m.group !== 'Claude' || p.claude.loggedIn,
-          onpick: async (v) => { try { await send('/model', { model: v || 'auto' }); } catch (e) { toast(e.message, 5000); return false; } } }) : pill('', T('אין עדיין', 'None yet')))),
+          onpick: async (v) => { // the same question as everywhere a bot's model changes: what happens to the connectors of the Claude account
+            const cur = p.defaultModel && p.defaultModel !== 'auto' ? p.defaultModel : '', main = { name: T('הבוט הראשי', 'the main bot'), modelMode: cur ? 'manual' : 'auto', model: cur, claudeConnectors: [T('כל שירות שמחובר לחשבון Claude שלך (מייל, יומן ועוד)', 'every service connected to your Claude account (mail, calendar and more)')] };
+            if (!await connectorsWarning(main, v || S.settings.autoModels || [])) return false;
+            try { await send('/model', { model: v || 'auto' }); } catch (e) { toast(errText(e.message), 5000); return false; } } }) : pill('', T('אין עדיין', 'None yet')))),
+      any && p.modelOk && connectorsHint(p.defaultModel === 'auto' ? '' : p.defaultModel, p.defaultModel === 'auto') ? h('div', { class: 'su-note', role: 'note' }, connectorsHint(p.defaultModel === 'auto' ? '' : p.defaultModel, p.defaultModel === 'auto')) : null,
       any && !p.modelOk ? h('div', { class: 'tiny', style: { margin: '2px 4px' } }, T('לא נבחר מודל: בסיום ייבחר הראשון שמתאים.', 'No model chosen: the first one that fits is picked when you finish.')) : null);
   };
   providersView(provBox); draw(); softFn = draw;
   return { body: [h('h1', {}, T('על מה הבוטים רצים', 'What the bots run on')),
-    h('p', { class: 'lead' }, T('מחברים מנוי קיים, מפתח API או מודל מקומי שרץ אצלך. ההתחברות למנוי נעשית ישירות מול הספק; WitBox לא רואה סיסמה. מפתחות נשמרים מוצפנים בשרת בלבד.', 'Connect an existing subscription, an API key, or a local model on your own machine. A subscription is signed in directly with its vendor; WitBox sees no password. Keys are stored encrypted on the server only.')),
+    h('p', { class: 'lead' }, T('חבר מנוי קיים, מפתח API או מודל מקומי שרץ אצלך. ההתחברות למנוי נעשית ישירות מול הספק; WitBox לא רואה סיסמה. מפתחות נשמרים מוצפנים בשרת בלבד.', 'Connect an existing subscription, an API key, or a local model on your own machine. A subscription is signed in directly with its vendor; WitBox sees no password. Keys are stored encrypted on the server only.')),
     provBox, pick], skip: () => !V.providers.working, primary: () => cont() };
 }
 
@@ -168,7 +172,7 @@ function computer() {
   const form = c0.choice === 'none' ? null : h('div', { class: 'su-card' }, h('h3', {}, c0.perBot ? T('משאבים לכל בוט', 'Resources per bot') : T('משאבים למחשב המשותף', 'Resources for the shared computer')),
     h('p', { class: 'tiny' }, T(`במחשב הזה: ${c0.host.cpus} ליבות, ${c0.host.memGb} GB זיכרון. `, `This machine has ${c0.host.cpus} cores and ${c0.host.memGb} GB of memory. `) + T('שינוי נכנס לתוקף בהפעלה הבאה של השרת.', 'A change takes effect the next time the server starts.')),
     h('div', { class: 'su-two', style: { marginTop: '12px' } }, h('div', {}, h('label', { class: 'f' }, T('ליבות מעבד', 'CPU cores')), num('cpus', c0.host.cpus)), h('div', {}, h('label', { class: 'f' }, T('זיכרון (GB)', 'Memory (GB)')), num('memGb', c0.host.memGb))),
-    h('div', { class: 'row', style: { marginTop: '12px' } }, h('button', { class: 'btn sm', onclick: async () => { try { await send('/computer', { cpus: Number(limits.cpus), memGb: Number(limits.memGb) }); limits = null; toast(T('נשמר', 'Saved')); paint(); } catch (e) { toast(e.message, 5000); } } }, T('שמור', 'Save'))));
+    h('div', { class: 'row', style: { marginTop: '12px' } }, h('button', { class: 'btn sm', onclick: async () => { try { await send('/computer', { cpus: Number(limits.cpus), memGb: Number(limits.memGb) }); limits = null; toast(T('נשמר', 'Saved')); paint(); } catch (e) { toast(errText(e.message), 5000); } } }, T('שמור', 'Save'))));
   const draw = () => {
     const c = V.computer, b = c.build;
     const kind = { vm: [T('מכונה וירטואלית משותפת', 'One shared virtual machine'), T('מחשב Ubuntu מלא אחד, עם משתמש ושולחן עבודה לכל בוט. הבידוד החזק ביותר.', 'One full Ubuntu computer, with a user and a desktop per bot. The strongest isolation.')],
@@ -176,14 +180,14 @@ function computer() {
       none: [T('בלי מחשב לבוטים', 'No computer for the bots'), T('הבוטים משוחחים, זוכרים ומשתמשים בקונקטורים, אבל לא גולשים ולא מריצים תוכנות.', 'The bots chat, remember and use connectors, but do not browse or run programs.')] }[c.choice];
     const st = c.choice === 'none' ? pill('', T('לא נבחר', 'Not chosen')) : c.ready ? pill('ok', T('מוכן', 'Ready')) : b.state === 'running' ? pill('acc', T('בבנייה', 'Building')) : b.state === 'failed' ? pill('bad', T('הבנייה נכשלה', 'Build failed')) : pill('warn', T('עוד לא נבנה', 'Not built yet'));
     box.replaceChildren(h('div', { class: 'sgroup' }, row(kind[0], kind[1], st)),
-      c.choice === 'none' ? h('div', { class: 'su-note' }, T('כדי להוסיף מחשב לבוטים מריצים שוב את ההתקנה במחשב השרת עם ', "To add a computer for the bots, run the installer again on the server machine with "), code('--pc containers'), T(' או ', ' or '), code('--pc vm'), '.')
+      c.choice === 'none' ? h('div', { class: 'su-note' }, T('כדי להוסיף מחשב לבוטים הרץ שוב את ההתקנה במחשב השרת עם ', "To add a computer for the bots, run the installer again on the server machine with "), code('--pc containers'), T(' או ', ' or '), code('--pc vm'), '.')
         : c.ready ? h('div', { class: 'su-note ok' }, T('המחשב של הבוטים מוכן לעבודה.', "The bots' computer is ready."))
         : b.state === 'running' ? h('div', { class: 'su-card' }, h('h3', {}, T('בונה ברקע', 'Building in the background') + ' · ' + b.pct + '%'), h('div', { class: 'su-bar', role: 'progressbar', 'aria-valuenow': b.pct, 'aria-valuemin': 0, 'aria-valuemax': 100 }, h('i', { style: { width: b.pct + '%' } })), h('div', { class: 'su-line' }, b.line || '…'),
             h('p', { class: 'small muted' }, c.choice === 'vm' ? T('הבנייה לוקחת 20 עד 40 דקות. אין צורך לחכות: אפשר להמשיך ולסיים, WitBox עובד בינתיים, והמחשב יהיה זמין כשהבנייה תסתיים.', 'The build takes 20 to 40 minutes. No need to wait: carry on and finish; WitBox works meanwhile, and the computer becomes available when the build ends.') : T('הבנייה לוקחת כמה דקות. אפשר להמשיך בינתיים.', 'The build takes a few minutes. You can carry on meanwhile.')))
-        : h('div', { class: 'su-card' }, b.state === 'failed' ? h('div', { class: 'pverr', dir: 'auto', style: { marginTop: 0 } }, b.error || T('הבנייה נכשלה.', 'The build failed.')) : null,
+        : h('div', { class: 'su-card' }, b.state === 'failed' ? h('div', { class: 'pverr', dir: 'auto', style: { marginTop: 0 } }, errText(b.error) || T('הבנייה נכשלה.', 'The build failed.')) : null,
             c.canBuild ? [h('p', { class: 'small muted', style: { marginBottom: '12px' } }, c.choice === 'vm' ? T('הבנייה מורידה כ-600MB ואורכת 20 עד 40 דקות, ברקע.', 'The build downloads about 600 MB and takes 20 to 40 minutes, in the background.') : T('הבנייה מורידה כ-1.5GB ואורכת כמה דקות, ברקע.', 'The build downloads about 1.5 GB and takes a few minutes, in the background.')),
-              h('button', { class: 'btn primary', onclick: async (e) => { e.currentTarget.disabled = true; try { await send('/computer/build', {}); } catch (er) { toast(er.message, 6000); paint(); } } }, b.state === 'failed' ? T('נסה שוב', 'Try again') : T('בנה עכשיו', 'Build now'))]
-              : h('p', { class: 'small', dir: 'auto' }, c.why === 'no-kvm' ? T('המחשב הזה לא יכול להריץ מכונה וירטואלית (אין ‎/dev/kvm). אפשר לעבור לקונטיינרים: מריצים שוב את ההתקנה עם ', 'This machine cannot run a virtual machine (no /dev/kvm). Containers work instead: run the installer again with ') : (c.problem || '') + ' ', c.why === 'no-kvm' ? code('--pc containers') : null)));
+              h('button', { class: 'btn primary', onclick: async (e) => { e.currentTarget.disabled = true; try { await send('/computer/build', {}); } catch (er) { toast(errText(er.message), 6000); paint(); } } }, b.state === 'failed' ? T('נסה שוב', 'Try again') : T('בנה עכשיו', 'Build now'))]
+              : h('p', { class: 'small', dir: 'auto' }, c.why === 'no-kvm' ? T('המחשב הזה לא יכול להריץ מכונה וירטואלית (אין ‎/dev/kvm). אפשר לעבור לקונטיינרים: הרץ שוב את ההתקנה עם ', 'This machine cannot run a virtual machine (no /dev/kvm). Containers work instead: run the installer again with ') : (c.problem || '') + ' ', c.why === 'no-kvm' ? code('--pc containers') : null)));
   };
   draw(); softFn = draw;
   return { body: [h('h1', {}, T('המחשב של הבוטים', "The bots' computer")),
@@ -197,8 +201,8 @@ function apps() {
   const draw = () => {
     const u = V.apps.url, f = (name) => V.apps.files.includes(name), dl = (name) => (u || '') + '/downloads/' + name;
     box.replaceChildren(
-      u ? h('div', { class: 'su-card su-center' }, h('b', {}, T('פותחים את WitBox בטלפון', 'Open WitBox on your phone')), qr(u), h('div', { class: 'su-link' }, u),
-          h('div', { class: 'small muted' }, T('קודם מתקינים בטלפון את אפליקציית Tailscale ומתחברים לאותו חשבון. אחר כך סורקים, או מקלידים את הכתובת באפליקציית WitBox.', 'First install the Tailscale app on the phone and sign in to the same account. Then scan, or type the address into the WitBox app.')),
+      u ? h('div', { class: 'su-card su-center' }, h('b', {}, T('פתח את WitBox בטלפון', 'Open WitBox on your phone')), qr(u), h('div', { class: 'su-link' }, u),
+          h('div', { class: 'small muted' }, T('קודם התקן בטלפון את אפליקציית Tailscale והתחבר לאותו חשבון. אחר כך סרוק, או הקלד את הכתובת באפליקציית WitBox.', 'First install the Tailscale app on the phone and sign in to the same account. Then scan, or type the address into the WitBox app.')),
           h('button', { class: 'btn sm', onclick: () => copy(u) }, T('העתק כתובת', 'Copy address')))
         : h('div', { class: 'su-note' }, T('הכתובת של WitBox תופיע כאן אחרי שהרשת מחוברת (שלב 2).', "WitBox's address appears here once the network is connected (step 2).")),
       h('h4', { class: 'sgt', style: { margin: '18px 4px 8px' } }, T('האפליקציות', 'The apps')),
@@ -206,7 +210,7 @@ function apps() {
         [['WitBox.apk', 'Android', T('טלפון וטאבלט', 'Phone and tablet')], ['WitBox-wear.apk', 'Wear OS', T('שעון חכם', 'Smartwatch')], ['WitBox-Setup.exe', 'Windows', T('מתקין לאפליקציית שולחן העבודה', 'Installer of the desktop app')], ['witbox-linux-x86_64', 'Linux', T('אפליקציית שולחן העבודה', 'The desktop app')]]
           .filter(([n]) => f(n)).map(([n, t, s]) => h('a', u ? { href: dl(n), target: '_blank', rel: 'noopener noreferrer' } : { href: V.apps.site, target: '_blank', rel: 'noopener noreferrer' }, h('b', {}, t), h('small', {}, s))),
         h('a', { href: V.apps.site, target: '_blank', rel: 'noopener noreferrer' }, h('b', {}, 'witbox.avitwil.io'), h('small', {}, T('כל ההורדות וההוראות', 'All downloads and guides')))),
-      h('p', { class: 'tiny', style: { margin: '10px 4px' } }, T('ההורדות מהשרת שלך עובדות ממכשיר שמחובר ל-Tailscale שלך. iPhone ו-Mac: פותחים את הכתובת בדפדפן ומוסיפים למסך הבית.', 'Downloads from your own server work from a device signed in to your Tailscale. iPhone and Mac: open the address in the browser and add it to the home screen.')));
+      h('p', { class: 'tiny', style: { margin: '10px 4px' } }, T('ההורדות מהשרת שלך עובדות ממכשיר שמחובר ל-Tailscale שלך. iPhone ו-Mac: פתח את הכתובת בדפדפן והוסף למסך הבית.', 'Downloads from your own server work from a device signed in to your Tailscale. iPhone and Mac: open the address in the browser and add it to the home screen.')));
   };
   draw(); softFn = draw;
   return { body: [h('h1', {}, T('WitBox בכל מכשיר', 'WitBox on every device')), h('p', { class: 'lead' }, T('אותו WitBox בדפדפן, בטלפון, בשעון ובמחשב. כולם מתחברים לשרת שלך דרך הרשת הפרטית.', 'The same WitBox in the browser, on the phone, the watch and the desktop. All of them connect to your server through the private network.')), box],
@@ -225,7 +229,7 @@ function done() {
   draw(); softFn = draw;
   return { body: [h('h1', {}, V.pending ? T('כמעט שם', 'Almost there') : T('ההגדרה הושלמה', 'Setup is complete')),
     h('p', { class: 'lead' }, V.pending ? T('בלחיצה על "סיום" נוצר הבוט הראשי שלך ו-WitBox נפתח. לכל שלב אפשר לחזור אחר כך מההגדרות.', 'Pressing Finish creates your main bot and opens WitBox. Every step can be revisited later from Settings.') : T('אפשר לחזור לכל שלב ולשנות. השינויים נשמרים מיד.', 'Any step can be revisited and changed. Changes are saved at once.')), box],
-    primary: () => (V.pending ? h('button', { class: 'btn primary', disabled: !V.providers.working, onclick: async (e) => { e.currentTarget.disabled = true; try { finished = await post('/setup/finish', {}); clearInterval(timer); paint(); } catch (er) { toast(er.message, 6000); e.currentTarget.disabled = false; } } }, T('סיום', 'Finish'))
+    primary: () => (V.pending ? h('button', { class: 'btn primary', disabled: !V.providers.working, onclick: async (e) => { e.currentTarget.disabled = true; try { finished = await post('/setup/finish', {}); clearInterval(timer); paint(); } catch (er) { toast(errText(er.message), 6000); e.currentTarget.disabled = false; } } }, T('סיום', 'Finish'))
       : h('a', { class: 'btn primary', href: '/' }, T('חזרה ל-WitBox', 'Back to WitBox'))) };
 }
 // After Finish. From the wizard's own loopback address the app is somewhere else (the tailnet address), and this
@@ -237,12 +241,12 @@ function paintFinished() {
     h('p', { class: 'lead', style: { margin: 0 } }, f.mainBot ? T(`הבוט הראשי שלך, ${f.mainBot.name}, מחכה לך.`, `Your main bot, ${f.mainBot.name}, is waiting for you.`) : ''),
     here ? h('a', { class: 'btn primary', href: '/' }, T('פתח את WitBox', 'Open WitBox'))
       : f.url ? [h('a', { class: 'btn primary', href: f.url }, T('פתח את WitBox', 'Open WitBox')), qr(f.url), h('div', { class: 'su-link' }, f.url),
-          h('div', { class: 'small muted', style: { maxWidth: '52ch' } }, T('הכתובת נפתחת ממכשיר שמחובר ל-Tailscale שלך. כתובת ההגדרה המקומית נסגרה; להגדרות נוספות: הגדרות ← אשף ההגדרה, או witbox setup במחשב השרת.', 'The address opens from a device signed in to your Tailscale. The local setup address is now closed; for more setup: Settings → Setup wizard, or witbox setup on the server machine.'))]
-        : h('div', { class: 'su-note', style: { maxWidth: '56ch' } }, T('הרשת עוד לא מחוברת, ולכן אין עדיין כתובת לפתוח. במחשב השרת מריצים ', 'The network is not connected yet, so there is no address to open. On the server machine run '), code('witbox setup network'), T(' ואחר כך ', ' and then '), code('witbox url'), '.')))));
+          h('div', { class: 'small muted', style: { maxWidth: '52ch' } }, T('הכתובת נפתחת ממכשיר שמחובר ל-Tailscale שלך. כתובת ההגדרה המקומית נסגרה; להגדרות נוספות: הגדרות › כללי › אשף ההגדרה, או witbox setup במחשב השרת.', 'The address opens from a device signed in to your Tailscale. The local setup address is now closed; for more setup: Settings › General › Setup wizard, or witbox setup on the server machine.'))]
+        : h('div', { class: 'su-note', style: { maxWidth: '56ch' } }, T('הרשת עוד לא מחוברת, ולכן אין עדיין כתובת לפתוח. במחשב השרת הרץ ', 'The network is not connected yet, so there is no address to open. On the server machine run '), code('witbox setup network'), T(' ואחר כך ', ' and then '), code('witbox url'), '.')))));
 }
 function paintGone() {
   document.body.append(h('div', { class: 'su-gone' }, h('div', { class: 'su-center' }, h('h1', { style: { margin: 0, fontSize: '22px' } }, T('הקישור הזה כבר לא פעיל', 'This link is no longer active')),
-    h('p', { class: 'muted', style: { maxWidth: '46ch', margin: 0 } }, T('ההגדרה הסתיימה, או שהשרת הופעל מחדש. במחשב השרת מריצים witbox setup url לקישור עדכני, או פותחים את WitBox בכתובת הרגילה שלו.', 'Setup was finished, or the server was restarted. On the server machine run witbox setup url for a current link, or open WitBox at its usual address.')))));
+    h('p', { class: 'muted', style: { maxWidth: '46ch', margin: 0 } }, T('ההגדרה הסתיימה, או שהשרת הופעל מחדש. במחשב השרת הרץ witbox setup url לקישור עדכני, או פתח את WitBox בכתובת הרגילה שלו.', 'Setup was finished, or the server was restarted. On the server machine run witbox setup url for a current link, or open WitBox at its usual address.')))));
 }
 
 // ---- start
@@ -256,4 +260,4 @@ if (await load()) {
   paint();
   timer = setInterval(tick, 2000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
-} else if (!gone) root.replaceChildren(h('p', { class: 'muted', style: { padding: '40px', gridColumn: '1/-1' } }, T('השרת לא עונה. מנסים שוב בעוד רגע.', 'The server is not answering. Try again in a moment.')));
+} else if (!gone) root.replaceChildren(h('p', { class: 'muted', style: { padding: '40px', gridColumn: '1/-1' } }, T('השרת לא עונה. נסה שוב בעוד רגע.', 'The server is not answering. Try again in a moment.')));

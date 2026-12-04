@@ -110,6 +110,10 @@ export function smokeBrain(rq) {
   if (/FALLBACK-TEST/.test(user) && rq.body.model === 'mock-mini') return { status: 429, error: 'Rate limit reached for mock-mini' };
   if (/FALLBACK-TEST/.test(user)) return { text: 'answered by ' + rq.body.model };
   const code = (history.match(/[֐-׿]+-\d{4}/g) || []).pop();
+  if (/DATE=YYYY-MM-DD TIME=HH:MM/.test(user)) { // answers only from what it was given: the date line of the prompt, the time on the message
+    const d = new Date(Date.parse(((system.match(/Today is \w+,? (\d{1,2} \w+ \d{4})/) || [])[1] || '') + ' 12:00Z')), t = (user.match(/\[Time now: (\d{1,2}:\d{2})\]/) || [])[1];
+    return { text: isNaN(d) || !t ? 'I do not know.' : `DATE=${d.toISOString().slice(0, 10)} TIME=${t.padStart(5, '0')}` };
+  }
   if (/reply exactly NOOP/.test(user)) return { text: 'NOOP' };
   if (/sent to you by another bot/.test(system)) return { text: '5' };
   if (/LIVE VOICE CONVERSATION/.test(system)) return { text: /איזה צבע הזכרת/.test(user) ? (/כחול/.test(history.replace(user, '')) ? 'כחול' : 'לא זוכר') : 'השמיים כחולים ביום בהיר.' };

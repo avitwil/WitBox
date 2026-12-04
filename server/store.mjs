@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
 
 export const ROOT = path.resolve(import.meta.dirname, '..');
+export const VERSION = (() => { try { return fs.readFileSync(path.join(ROOT, 'VERSION'), 'utf8').trim() || 'dev'; } catch { return 'dev'; } })();
 export const DATA = process.env.WITBOX_DATA ? path.resolve(process.env.WITBOX_DATA) : path.join(ROOT, 'data');
 fs.mkdirSync(DATA, { recursive: true });
 // Install-time settings (data/config.env, KEY=VALUE lines written by the installer): VM size, language, …
@@ -66,6 +67,38 @@ if (fs.existsSync(STATE_FILE)) {
     state = { ...defaults(), ...s, settings: { ...defaults().settings, ...(s.settings || {}) } };
   } catch (e) { console.error('state load failed', e); }
 }
+// Whatever the file held, the rest of the server gets the shapes it expects: a damaged entry is repaired or dropped
+// with a line in the log, instead of an exception on every request (or at every start).
+function sanitizeState() {
+  const d = defaults(), obj = (v) => v && typeof v === 'object' && !Array.isArray(v), fixed = [];
+  for (const k of ['bots', 'routines', 'inbox']) if (!Array.isArray(state[k])) { state[k] = []; fixed.push(k); }
+  for (const k of ['devices', 'dashboard', 'settings']) if (!obj(state[k])) { state[k] = d[k]; fixed.push(k); }
+  if (!Array.isArray(state.dashboard.widgets)) state.dashboard.widgets = []; if (!Array.isArray(state.dashboard.suggestions)) state.dashboard.suggestions = [];
+  const s = state.settings;
+  for (const k of ['autoModels', 'localModels', 'allowedLogins']) if (!Array.isArray(s[k])) { s[k] = d.settings[k]; fixed.push('settings.' + k); }
+  for (const k of ['askRules', 'allowRules', 'groups']) if (s[k] != null && !Array.isArray(s[k])) { delete s[k]; fixed.push('settings.' + k); }
+  for (const k of ['language', 'userName', 'voiceLang']) if (typeof s[k] !== 'string') { s[k] = d.settings[k]; fixed.push('settings.' + k); }
+  s.autoModels = s.autoModels.filter((x) => typeof x === 'string'); s.allowedLogins = s.allowedLogins.filter((x) => typeof x === 'string'); s.localModels = s.localModels.filter(obj);
+  if (s.timezone != null && typeof s.timezone !== 'string') delete s.timezone;
+  const ids = new Set(), str = (v, def, max) => (typeof v === 'string' ? v.slice(0, max) : def);
+  state.bots = state.bots.filter((b) => { if (!obj(b) || typeof b.id !== 'string' || !/^[\w-]{1,40}$/.test(b.id) || ids.has(b.id)) { fixed.push('a bot without a usable id (dropped)'); return false; } ids.add(b.id); return true; });
+  for (const b of state.bots) {
+    const before = JSON.stringify([b.name, b.model, b.interests, b.allowTools]);
+    b.name = str(b.name, '', 60).trim() || 'Bot'; b.model = str(b.model, '', 200);
+    for (const k of ['title', 'description', 'instructions', 'tasks', 'rules', 'emoji']) b[k] = str(b[k], '', 20000);
+    b.interests = Array.isArray(b.interests) ? b.interests.filter((x) => typeof x === 'string') : [];
+    b.allowTools = Array.isArray(b.allowTools) ? b.allowTools.filter((x) => typeof x === 'string') : [];
+    if (!['auto', 'manual'].includes(b.modelMode)) b.modelMode = 'auto'; if (!['auto', 'manual'].includes(b.effortMode)) b.effortMode = 'auto'; if (!EFFORTS.includes(b.effort)) b.effort = 'medium';
+    if (b.fallbackModel != null && typeof b.fallbackModel !== 'string') delete b.fallbackModel;
+    if (b.connectors != null && !Array.isArray(b.connectors)) b.connectors = null;
+    for (const k of ['perms', 'connPerms', 'devicePerms', 'connDefault']) if (b[k] != null && !obj(b[k])) delete b[k];
+    if (JSON.stringify([b.name, b.model, b.interests, b.allowTools]) !== before) fixed.push('bot ' + b.id);
+  }
+  if (s.mainBotId != null && !ids.has(s.mainBotId)) s.mainBotId = state.bots[0]?.id || null;
+  if (fixed.length) console.error('[start-up] state.json had invalid entries that were repaired: ' + [...new Set(fixed)].slice(0, 20).join(', '));
+  return fixed.length;
+}
+const repaired = sanitizeState();
 // 1.3: bots work only on their own computer (no host shell), connector access is per connector.
 for (const b of state.bots) {
   const p = (b.perms ||= {});
@@ -75,15 +108,13 @@ for (const b of state.bots) {
 }
 fs.mkdirSync(path.join(DATA, 'pcshare'), { recursive: true });
 let saveTimer = null;
+const writeState = () => { const tmp = STATE_FILE + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(state, null, 1), { mode: 0o600 }); fs.renameSync(tmp, STATE_FILE); };
 export function save() {
   if (saveTimer) return;
-  saveTimer = setTimeout(() => {
-    saveTimer = null;
-    const tmp = STATE_FILE + '.tmp';
-    fs.writeFileSync(tmp, JSON.stringify(state, null, 1), { mode: 0o600 });
-    fs.renameSync(tmp, STATE_FILE);
-  }, 150);
+  saveTimer = setTimeout(() => { saveTimer = null; try { writeState(); } catch (e) { console.error('state.json could not be written:', e.message); } }, 150);
 }
+/** Write now (the server is about to exit). */
+export function saveNow() { if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; } try { writeState(); } catch (e) { console.error('state.json could not be written:', e.message); } }
 
 export const botDir = (id) => path.join(BOTS_DIR, id);
 // Per-bot folder that is shared with that bot's own user on the shared computer (and only with it):
@@ -98,7 +129,8 @@ export function ensureBotDirs(id) {
   for (const [name, target] of [['uploads', 'user-files'], ['projects', 'projects']]) {
     const link = path.join(botDir(id), name), dest = path.join(shareDir(id), target);
     let st = null; try { st = fs.lstatSync(link); } catch {}
-    if (st?.isSymbolicLink()) continue;
+    // a link that points somewhere else — the data folder was copied or moved — is made again (F14)
+    if (st?.isSymbolicLink()) { let to = ''; try { to = fs.readlinkSync(link); } catch {} if (to === dest) continue; fs.unlinkSync(link); st = null; }
     if (st?.isDirectory()) { // pre-1.4 workspace folder: move what is in it into the shared folder
       for (const e of fs.readdirSync(link)) { const to = path.join(dest, e); if (!fs.existsSync(to)) fs.renameSync(path.join(link, e), to); }
       fs.rmSync(link, { recursive: true, force: true });
@@ -121,6 +153,8 @@ export function botFile(id, rel) {
 }
 export const getBot = (id) => state.bots.find((b) => b.id === id);
 
+// hooks.defaultModel(): the model of a bot that is created without one (set by index.mjs, which knows the models).
+export const hooks = { defaultModel: null };
 const COLORS = ['#D97757', '#6C8EEF', '#57B894', '#C792EA', '#E5B454', '#EF6C8E', '#4FB8C9', '#A0A56B'];
 export function createBot(input = {}) {
   const id = uid(8);
@@ -137,7 +171,7 @@ export function createBot(input = {}) {
     shape: input.shape || null,
     color: input.color || COLORS[n % COLORS.length],
     modelMode: input.modelMode || 'auto',     // auto | manual
-    model: input.model || 'claude-sonnet-5-5',
+    model: input.model || hooks.defaultModel?.() || 'claude-sonnet-5-5', // without a choice: where the team already runs (index.mjs sets the rule)
     effortMode: input.effortMode || 'auto',   // auto | manual
     effort: input.effort || 'medium',
     proactive: !!input.proactive,
@@ -159,8 +193,10 @@ export function createBot(input = {}) {
   return bot;
 }
 
+// What a client gets of a bot: nothing that works as a credential (the passwords of its computer user, the token of
+// the chat sidebar on its desktop) and nothing only the server uses.
 export function publicBot(b) {
-  const { pcPass, winPass, ...rest } = b;
+  const { pcPass, winPass, deskToken, ...rest } = b;
   return rest;
 }
 
@@ -209,3 +245,4 @@ export function inside(base, rel) {
 }
 
 for (const b of state.bots) { try { ensureBotDirs(b.id); } catch (e) { console.error('workspace folders', b.id, e.message); } }
+if (repaired) save();

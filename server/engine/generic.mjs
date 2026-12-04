@@ -40,6 +40,7 @@ function mend(messages) {
 
 const SUMMARY_SYS = 'You compress the earlier part of a conversation between a user and an AI agent so the agent can continue it. Write a faithful summary: what the user asked for, decisions and facts established, what was done (files, commands, results that still matter), what is still open. Plain text, at most 400 words. No preamble.';
 const NOTE = '[Summary of the earlier part of this conversation — it was compressed to save space]\n';
+const STEPS = '[What you already did in this turn, summarised to save space:\n';
 
 export function run(spec) {
   const t = { quirks: {}, ...spec.target }, caps = spec.caps || {}, ctxWindow = caps.ctxWindow || 128000;
@@ -65,29 +66,84 @@ export function run(spec) {
     for await (const e of stream({ target: t, caps, system: SUMMARY_SYS, tools: [], messages: [{ role: 'user', content: [{ type: 'text', text }] }], effortFields: {}, signal: live() })) if (e.type === 'done') { out = textOf(e.content); add(total, e.usage); }
     return out;
   }
-  // Keep the request inside the model's window: first shorten old tool output (free), then replace the older part of
-  // the conversation with a summary. `force` = the provider itself said the request is too long.
+  // ---- keeping every request inside the model's window ------------------------------------------------------------
+  // Three layers, each cheaper than the next is drastic:
+  //  1. one tool result is never larger than a quarter of the window (capResult, when it is stored);
+  //  2. compact(), before every step — also in the middle of a turn: old tool output and old big tool arguments become
+  //     short stubs (the newest results stay whole while they fit a third of the window); if that is not enough the
+  //     older part is replaced by a summary — the earlier conversation, or, in one long turn, the turn's own earlier
+  //     steps (the user's request itself always stays as it was written);
+  //  3. bounded(), on the copy that is sent: whatever happened above (a summary that failed, one enormous message),
+  //     the request is cut to fit. A request larger than the window is never sent.
+  const STUB = '\n… [older tool output removed to save space; call the tool again if you need it]';
+  const resultCap = Math.max(4000, Math.min(60000, Math.floor(ctxWindow * 3.6 * 0.25)));
+  function capResult(content) {
+    let left = resultCap; const out = [];
+    for (const p of content) {
+      if (p.type !== 'text') { out.push(p); continue; }
+      if (p.text.length <= left) { out.push(p); left -= p.text.length; continue; }
+      out.push({ type: 'text', text: p.text.slice(0, Math.max(0, left)) + `\n… [truncated: this result was ${p.text.length} characters, more than this model can take at once. Ask for less: a narrower search, offset/limit, a selector]` }); left = 0;
+    }
+    return out;
+  }
+  const shrinkTools = (list, keepTokens) => { // → true when something was shortened
+    let changed = false, kept = 0;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const m = list[i];
+      if (m.role === 'tool') { const sz = sizeOf(m); if (kept + sz <= keepTokens || sz < 220) { kept += sz; continue; } m.content = [{ type: 'text', text: textOf(m.content).slice(0, 300) + STUB }]; changed = true; }
+      else if (m.role === 'assistant' && kept > keepTokens) for (const p of m.content) if (p.type === 'tool_use' && JSON.stringify(p.input || {}).length > 1500) { p.input = Object.fromEntries(Object.entries(p.input).map(([k, v]) => [k, typeof v === 'string' && v.length > 400 ? v.slice(0, 400) + '… [cut]' : v])); delete p.raw; changed = true; }
+    }
+    return changed;
+  };
   async function* compact(force) {
     const limit = Math.floor(ctxWindow * (force ? 0.5 : 0.75)), size = () => Math.max(force ? 0 : lastCtx, estimate(spec.system, toolDefs, messages));
     if (size() <= limit) return;
-    const keepFrom = messages.map((m, i) => (m.role === 'tool' ? i : -1)).filter((i) => i >= 0).slice(-4)[0] ?? messages.length;
-    let changed = false;
-    messages.forEach((m, i) => { if (m.role !== 'tool' || i >= keepFrom) return; const before = sizeOf(m); if (before < 220) return; m.content = [{ type: 'text', text: textOf(m.content).slice(0, 300) + '\n… [older tool output shortened]' }]; changed = true; });
+    let changed = shrinkTools(messages, Math.floor(ctxWindow * (force ? 0.15 : 0.3)));
     lastCtx = 0;
     if (size() > Math.floor(ctxWindow * 0.6)) {
       // the tail that stays as it is: from the start of a user message, at most about a third of the window
       let cut = messages.length, kept = 0;
       for (let i = messages.length - 1; i > 0; i--) { kept += sizeOf(messages[i]); if (kept > ctxWindow * 0.3) break; if (messages[i].role === 'user') cut = i; }
       if (cut === messages.length) cut = Math.max(0, messages.map((m) => m.role).lastIndexOf('user'));
+      const flatten = (list) => list.map((m) => (m.role === 'user' ? 'USER: ' + textOf(m.content) : m.role === 'tool' ? `TOOL RESULT (${m.name}): ` + textOf(m.content).slice(0, 600) : 'AGENT: ' + m.content.map((p) => (p.type === 'text' ? p.text : p.type === 'tool_use' ? `[called ${p.name} ${JSON.stringify(p.input).slice(0, 300)}]` : '')).filter(Boolean).join(' '))).join('\n').slice(-Math.floor(ctxWindow * 1.5));
       const head = messages.slice(0, cut);
       if (head.length) {
-        const flat = head.map((m) => (m.role === 'user' ? 'USER: ' + textOf(m.content) : m.role === 'tool' ? `TOOL RESULT (${m.name}): ` + textOf(m.content).slice(0, 600) : 'AGENT: ' + m.content.map((p) => (p.type === 'text' ? p.text : p.type === 'tool_use' ? `[called ${p.name} ${JSON.stringify(p.input).slice(0, 300)}]` : '')).filter(Boolean).join(' '))).join('\n').slice(-Math.floor(ctxWindow * 1.5));
+        const flat = flatten(head);
         let sum = ''; try { sum = String(await racing(summarize(flat)) || '').trim(); } catch (e) { if (live().aborted) throw e; }
         messages = [{ role: 'user', content: [{ type: 'text', text: NOTE + (sum || flat.slice(-2000)) }] }, ...(messages[cut]?.role === 'user' ? [{ role: 'assistant', model: t.model, content: [{ type: 'text', text: 'Understood. Continuing from there.' }] }] : []), ...messages.slice(cut)];
         changed = true;
       }
+      // One long turn: nothing before the user's message is left to summarise, the turn's own steps are. The request
+      // stays word for word; the steps between it and the recent ones become a summary attached to it.
+      if (size() > Math.floor(ctxWindow * 0.6)) {
+        const u = messages.map((m) => m.role).lastIndexOf('user'); let from = messages.length, keptT = 0;
+        for (let i = messages.length - 1; i > u; i--) { keptT += sizeOf(messages[i]); if (keptT > ctxWindow * 0.25) break; if (messages[i].role === 'assistant') from = i; }
+        const mid = u >= 0 ? messages.slice(u + 1, from) : [];
+        if (mid.length >= 2) {
+          const flat = flatten(mid);
+          let sum = ''; try { sum = String(await racing(summarize('The user asked:\n' + textOf(messages[u].content).slice(0, 4000) + '\n\nThe agent\'s steps so far in answering it:\n' + flat)) || '').trim(); } catch (e) { if (live().aborted) throw e; }
+          const base = messages[u].content.filter((p) => !(p.type === 'text' && p.text.startsWith(STEPS)));
+          messages = [...messages.slice(0, u), { role: 'user', content: [...base, { type: 'text', text: STEPS + (sum || flat.slice(-3000)) + '\nContinue from there; do not repeat these steps.]' }] }, ...messages.slice(from)];
+          changed = true;
+        }
+      }
     }
     if (changed) { rewrite(); yield { type: 'compact', tokens: estimate(spec.system, toolDefs, messages) }; }
+  }
+  // The last line of defence, on a copy of what is about to be sent (the stored session is not touched).
+  function bounded(list) {
+    const max = Math.floor(ctxWindow * 0.92), fixed = estimate(spec.system, toolDefs, []), est = (l) => fixed + l.reduce((n, m) => n + sizeOf(m), 0);
+    if (est(list) <= max) return list;
+    const copy = list.map((m) => ({ ...m, content: m.content.map((p) => ({ ...p })) }));
+    shrinkTools(copy, Math.floor(ctxWindow * 0.1));
+    for (let guard = 0; est(copy) > max && guard < 400; guard++) {
+      // cut the largest piece of text in half (keeping its start and its end) until the whole fits
+      let big = null; for (const m of copy) for (const p of m.content) { const len = p.type === 'text' ? p.text.length : p.type === 'tool_use' ? JSON.stringify(p.input || {}).length : 0; if (len > 400 && (!big || len > big.len)) big = { p, len }; }
+      if (!big) { const i = copy.findIndex((m, k) => k > 0 && m.role !== 'user'); if (i < 0) break; copy.splice(i, 1); continue; } // nothing left to cut: the oldest step goes
+      if (big.p.type === 'text') big.p.text = big.p.text.slice(0, Math.floor(big.len * 0.3)) + '\n… [cut to fit this model\'s context window] …\n' + big.p.text.slice(-Math.floor(big.len * 0.2));
+      else { big.p.input = { note: 'arguments removed to fit the context window' }; delete big.p.raw; }
+    }
+    return mend(copy);
   }
 
   // One model step, with what belongs to a single request: short retries for passing faults, one compaction when the
@@ -95,16 +151,23 @@ export function run(spec) {
   async function* step(extra) {
     for (let attempt = 0, squeezed = false; ; attempt++) {
       let shown = false;
+      // a model that takes its time is said so (the chat shows "waiting for <provider>…") instead of looking stuck
+      const slow = spec.notify ? setTimeout(() => spec.notify({ type: 'waiting', provider: t.label || t.model }), 8000) : null, heard = () => { if (slow) clearTimeout(slow); spec.notify?.({ type: 'answering' }); };
       try {
-        for await (const e of stream({ target: t, caps, system: spec.system, tools: toolDefs, messages: extra ? [...messages, extra] : messages, effortFields, search, sessionId, signal: live() })) {
+        for await (const e of stream({ target: t, caps, system: spec.system, tools: toolDefs, messages: bounded(extra ? [...messages, extra] : messages), effortFields, search, sessionId, signal: live() })) {
+          if (!shown) heard();
           if (e.type === 'done') return e;
           shown = true; if (spec.partial || e.type === 'thinking') yield e;
         }
         throw new ProviderError('the model ended its answer without finishing it', { kind: 'server_error', provider: t.label });
       } catch (e) {
+        if (slow) clearTimeout(slow);
         if (live().aborted || e.name === 'AbortError') throw abortErr();
         const kind = classify(e);
         if (kind === 'context_overflow' && !squeezed && !shown) { squeezed = true; yield* compact(true); continue; }
+        // A provider that said nothing at all: asking it again blindly only doubles the wait. With a fallback model
+        // waiting, the turn goes there at once; without one it is asked one more time and no more.
+        if (e.firstByte && (spec.hasFallback?.() || attempt >= 1)) throw e;
         if (!shown && attempt < 2 && (transient(kind) || kind === 'rate_limit' && e.retryAfterMs > 0 && e.retryAfterMs <= 8000) && !t.noRetry) { await sleep(e.retryAfterMs || 700 * (attempt + 1), live()); if (live().aborted) throw abortErr(); continue; }
         throw e instanceof ProviderError ? e : new ProviderError(e.message || String(e), { kind, provider: t.label });
       }
@@ -113,7 +176,7 @@ export function run(spec) {
 
   async function* callTool(c) {
     yield { type: 'tool_use', id: c.id, name: c.name, input: c.input };
-    const out = await call(c.name, c.input, { racing, bad: c.bad }), content = out.content;
+    const out = await call(c.name, c.input, { racing, bad: c.bad }), content = capResult(out.content);
     record({ role: 'tool', id: c.id, name: c.name, isError: out.isError, content });
     yield { type: 'tool_result', id: c.id, isError: out.isError, text: out.text, hasImage: out.hasImage };
   }

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { DATA, state, save, emit, uid } from '../store.mjs';
 import { seal, open } from '../vault.mjs';
 import { CATALOG, provider as catalogOf, publicCatalog, readListed, knownCtx, knownPrice, priceClass, prettyName, sees, effortOf, isLocalUrl } from './registry.mjs';
-import { ProviderError, classify, explain } from '../engine/errors.mjs';
+import { ProviderError, classify, explain, noteSecret } from '../engine/errors.mjs';
 import { adapter } from '../engine/cli/index.mjs';
 import { installed as cliInstalled, older } from '../engine/cli/common.mjs';
 import { status as cliSandbox } from '../engine/cli/sandbox.mjs';
@@ -33,7 +33,7 @@ function persist() {
 const changed = () => { persist(); emit('providers'); };
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 const en = () => state.settings.language === 'en';
-const keyOf = (c) => { if (!c.key) return ''; try { return open(c.key); } catch { return ''; } };
+const keyOf = (c) => { if (!c.key) return ''; try { const k = open(c.key); noteSecret(k); return k; } catch { return ''; } };
 const trimUrl = (u) => String(u || '').trim().replace(/\/+$/, '');
 const rootOf = (c) => trimUrl(c.baseUrl).replace(/\/v1$/, '');
 const localKind = (c) => catalogOf(c.provider)?.quirks.local || (c.kind === 'local' ? (/:1234\b/.test(c.baseUrl) ? 'lmstudio' : 'ollama') : null);
@@ -62,11 +62,11 @@ export function target(r) {
   const { conn: c, model: m } = r, p = catalogOf(c.provider) || catalogOf('custom'), local = c.kind === 'local' || isLocalUrl(c.baseUrl);
   const eff = effortOf(c.provider, c.apiMode, m.id), tier = toolTier(m);
   return {
-    target: { apiMode: c.apiMode, baseUrl: c.baseUrl, apiKey: keyOf(c), model: m.id, provider: c.provider, quirks: p.quirks, label: c.label, price: m.price || null, local, ...(local ? { firstByteMs: 30 * 60000, idleMs: 10 * 60000 } : {}) },
+    target: { apiMode: c.apiMode, baseUrl: c.baseUrl, apiKey: keyOf(c), model: m.id, provider: c.provider, quirks: p.quirks, label: c.label, price: m.price || null, local, ...(local ? { firstByteMs: 30 * 60000, idleMs: 10 * 60000 } : {}), ...(c.firstByteSec ? { firstByteMs: c.firstByteSec * 1000 } : {}) }, // a local server may load the model first; firstByteSec: the owner's own patience for this connection
     caps: { connectors: false, thinking: eff.efforts.length > 0, efforts: eff.efforts, cache: c.apiMode !== 'chat' || !local, images: m.images ?? sees(c.provider, m.id), toolTier: tier === 'unknown' ? 'full' : tier, ctxWindow: ctxOf(m) },
   };
 }
-const pubConn = (c) => ({ id: c.id, provider: c.provider, label: c.label, kind: c.kind, baseUrl: c.baseUrl, apiMode: c.apiMode, hasKey: !!c.key, status: c.status, error: c.error || null, addedAt: c.addedAt, checkedAt: c.checkedAt || 0, ...(c.kind === 'subscription' ? { cli: c.cli, account: c.account || null, sandboxed: cliSandbox().sandboxed } : {}),
+const pubConn = (c) => ({ id: c.id, provider: c.provider, label: c.label, kind: c.kind, baseUrl: c.baseUrl, apiMode: c.apiMode, hasKey: !!c.key, status: c.status, error: c.error || null, addedAt: c.addedAt, checkedAt: c.checkedAt || 0, firstByteSec: c.firstByteSec || null, ...(c.kind === 'subscription' ? { cli: c.cli, account: c.account || null, sandboxed: cliSandbox().sandboxed } : {}),
   models: c.models.map((m) => ({ id: m.id, name: m.name, ctx: m.ctx || null, enabled: !!m.enabled, tier: toolTier(m), probedAt: m.probedAt || 0, price: m.price || null })), auxModel: c.auxModel || '' });
 // What is known right now about each subscription provider's program: { cli, app, installed, version, minVersion,
 // tooOld, installHint: { command, url }, login: device | link | paste, experimental? }.
@@ -117,7 +117,8 @@ export async function listModels(c, key = keyOf(c)) {
   const headers = anth ? { 'anthropic-version': '2023-06-01', ...(key ? { 'x-api-key': key } : {}), ...(/anthropic\.com$/.test(new URL(base).hostname) ? {} : bearer) } : { ...bearer, ...catalogOf(c.provider)?.quirks.headers };
   const j = await getJson(anth ? root + '/v1/models?limit=1000' : base + '/models', headers);
   const rows = j.data || j.models || (Array.isArray(j) ? j : []);
-  return rows.map(readListed).filter(Boolean);
+  const seen = new Set(); // odd lists happen: holes, the same id twice, ids that are not text
+  return (Array.isArray(rows) ? rows : []).map(readListed).filter((m) => m && typeof m.id === 'string' && m.id && m.id.length <= 200 && !seen.has(m.id) && seen.add(m.id));
 }
 // Merge a fresh listing into what is stored: the user's choices (enabled, a context size they set) and probe results stay.
 function mergeModels(c, listed) {
@@ -130,6 +131,8 @@ function mergeModels(c, listed) {
     return { id: m.id, name: o?.name || m.name || prettyName(m.id), ctx: ctx || null, ...(o?.ctxSet ? { ctxSet: true } : {}), enabled: o ? !!o.enabled : first ? (anyCurated ? curated.has(m.id) : c.kind !== 'apikey' ? chatModels.length <= 20 || i < 6 : i < 4) : false,
       tier: o?.tier || 'unknown', probedAt: o?.probedAt || 0, price: m.price || o?.price || knownPrice(c.provider, m.id), ...(m.images != null ? { images: m.images } : o?.images != null ? { images: o.images } : {}) };
   });
+  const names = new Map(); for (const m of c.models) names.set(m.name, (names.get(m.name) || 0) + 1);
+  for (const m of c.models) if (names.get(m.name) > 1) m.name = m.id; // two models never carry the same display name
   if (!c.auxModel || !c.models.some((m) => m.id === c.auxModel)) c.auxModel = c.models.find((m) => m.id === p?.auxModel)?.id || '';
 }
 const curatedRows = (c) => (catalogOf(c.provider)?.models || []).map((id) => ({ id, name: prettyName(id), ctx: knownCtx(id), price: null, chat: true }));
@@ -178,7 +181,16 @@ export async function patch(id, b = {}) {
   let recheck = false;
   const sub = c.kind === 'subscription';
   if (!sub && typeof b.apiKey === 'string' && b.apiKey.trim()) { c.key = seal(b.apiKey.trim()); recheck = true; }
-  if (!sub && typeof b.baseUrl === 'string' && trimUrl(b.baseUrl) && trimUrl(b.baseUrl) !== c.baseUrl) { try { if (!/^https?:$/.test(new URL(trimUrl(b.baseUrl)).protocol)) throw 0; } catch { throw fail(en() ? 'The address is not a valid http(s) URL.' : 'הכתובת אינה כתובת http(s) תקינה.'); } c.baseUrl = trimUrl(b.baseUrl); recheck = true; }
+  if (!sub && typeof b.baseUrl === 'string' && trimUrl(b.baseUrl) && trimUrl(b.baseUrl) !== c.baseUrl) {
+    try { if (!/^https?:$/.test(new URL(trimUrl(b.baseUrl)).protocol)) throw 0; } catch { throw fail(en() ? 'The address is not a valid http(s) URL.' : 'הכתובת אינה כתובת http(s) תקינה.'); }
+    // a changed address is checked like a new connection, on a copy: when the server there does not answer as a model
+    // provider the change is refused and the connection keeps working as it was (F17)
+    const trial = { ...c, baseUrl: trimUrl(b.baseUrl), models: c.models.map((m) => ({ ...m })) };
+    await check(trial, keyOf(c), { strict: true });
+    if (trial.status !== 'ok') throw fail(en() ? 'No model list was found at that address. Check that it is the API base URL (it usually ends with /v1).' : 'לא נמצאה רשימת מודלים בכתובת הזאת. בודקים שזו כתובת הבסיס של ה-API (בדרך כלל מסתיימת ב-/v1).');
+    Object.assign(c, { baseUrl: trial.baseUrl, models: trial.models, status: trial.status, error: null, checkedAt: trial.checkedAt, auxModel: trial.auxModel });
+  }
+  if ('firstByteSec' in b) { const n = Number(b.firstByteSec); if (b.firstByteSec == null || b.firstByteSec === '') delete c.firstByteSec; else if (Number.isFinite(n) && n >= 5 && n <= 3600) c.firstByteSec = Math.round(n); else throw fail(en() ? 'firstByteSec must be a number of seconds, 5 to 3600.' : 'firstByteSec חייב להיות מספר שניות, 5 עד 3600.'); }
   if (typeof b.auxModel === 'string') c.auxModel = c.models.some((m) => m.id === b.auxModel) ? b.auxModel : '';
   for (const [mid, v] of Object.entries(b.models && typeof b.models === 'object' ? b.models : {})) {
     let m = c.models.find((x) => x.id === mid); if (!v) continue;
@@ -194,8 +206,17 @@ export async function patch(id, b = {}) {
 }
 export function remove(id) {
   const c = connection(id); if (!c) throw fail('no such connection', 404);
-  const mine = (mid) => resolve(mid)?.conn.id === id, usedBy = [];
-  for (const b of state.bots) { let hit = false; if (mine(b.model)) { b.model = 'claude-sonnet-5-5'; hit = true; } if (mine(b.fallbackModel)) { delete b.fallbackModel; hit = true; } if (hit) { b.sessionId = null; usedBy.push(b.id); } }
+  const mine = (mid) => resolve(mid)?.conn.id === id, usedBy = [], moved = [];
+  // A bot that ran on this connection never lands on another kind of model by itself — least of all on the Claude
+  // subscription, with other billing and the connectors of the Claude account. It moves to the first enabled model of
+  // another connection OF THE SAME KIND (API key, local, subscription…) that can run a bot; when there is none it is left without a model, and says so on its next turn.
+  const next = db.connections.filter((x) => x.id !== id && x.kind === c.kind && x.status !== 'error').flatMap((x) => x.models.filter((m) => m.enabled && toolTier(m) !== 'chat' && ctxOf(m) >= MIN_CTX).map((m) => ({ id: modelId(x, m), name: m.name, kind: x.kind })))[0] || null; // same kind only: the same way of paying
+  for (const b of state.bots) {
+    let hit = false; const was = b.model, e = { id: b.id, name: b.name, action: 'kept', model: b.model || null, modelName: null, fallbackCleared: false };
+    if (mine(b.model)) { hit = true; if (next) { b.model = next.id; delete b.noModel; Object.assign(e, { action: 'moved', model: next.id, modelName: next.name }); } else { b.model = ''; b.noModel = { at: Date.now(), was, connection: c.label }; Object.assign(e, { action: 'none', model: null }); } }
+    if (mine(b.fallbackModel)) { delete b.fallbackModel; hit = true; e.fallbackCleared = true; }
+    if (hit) { b.sessionId = null; usedBy.push(b.id); moved.push(e); }
+  }
   for (const r of state.routines) if (mine(r.model)) r.model = null;
   state.settings.autoModels = (state.settings.autoModels || []).filter((x) => !mine(x));
   if (mine(state.settings.builderModel)) delete state.settings.builderModel;
@@ -205,7 +226,7 @@ export function remove(id) {
   if (c.kind === 'subscription') { logins.get(id)?.handle?.cancel(); logins.delete(id); Promise.resolve().then(() => adapter(c.cli)?.logout()).catch(() => {}); } // the sign-in goes with the connection
   db.connections = db.connections.filter((x) => x.id !== id);
   save(); changed(); if (usedBy.length) emit('bots');
-  return { ok: true, usedBy };
+  return { ok: true, usedBy, bots: moved }; // bots: [{ id, name, action: moved | none | kept, model, modelName, fallbackCleared }] — what was done to each bot that used it
 }
 export async function refresh(id) { const c = connection(id); if (!c) throw fail('no such connection', 404); if (c.kind === 'subscription') { await syncSub(c); changed(); return pubConn(c); } await check(c, keyOf(c), { strict: false }); changed(); return pubConn(c); }
 

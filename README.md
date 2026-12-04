@@ -26,12 +26,14 @@ Claude Code — one of the most capable agent engines available — which lives 
 
 **WitBox puts the first on top of the second.** It is a self-hosted home for a *team* of personal AI bots: you talk to
 them like in a messaging app, they work on real computers, run on schedules, learn how you like things done, and show
-you what matters on a dashboard. Under the hood every bot is a Claude Code agent (through the official Claude Agent
-SDK), running on **your own Claude subscription** — no API keys, no extra billing.
+you what matters on a dashboard. Under the hood every bot is an agent running on **a model provider you connect
+yourself**: a subscription you already have (Claude through the official Claude Agent SDK; ChatGPT, Grok or Google
+through each vendor's own command-line app), an API key of any provider (billed per use by that provider), or a
+local model on your own machine. Claude is one option, not a requirement. WitBox itself is free and bills nothing.
 
 - **Not another chatbot — a team.** A main bot that delegates, and specialists for mail, research, code, money… as many as you want.
 - **Your server, your data.** Chats, files, memory and passwords stay on your machine. There is no WitBox cloud.
-- **Private by design.** The server has no open port. It is reachable **only over your own [Tailscale](https://tailscale.com) network**.
+- **Private by design.** The server opens no port to your local network or to the internet. It is reachable **only over your own [Tailscale](https://tailscale.com) network**.
 
 > **WitBox is built to be installed on a Tailscale network.** Tailscale (free for personal use) connects your own
 > devices into a private network. WitBox publishes itself only inside that network and only to *your* identity — it is
@@ -48,10 +50,13 @@ dashboard — *"Your car insurance ends this month. Compare insurers?"* — one 
 ![Chat with the main bot](docs/screenshots/en/chat.jpg)
 
 ### A personal computer for every bot
-Every bot gets its own Linux user and its own desktop (Ubuntu + XFCE, with Chrome, Firefox, LibreOffice and a terminal)
-inside a virtual machine on your server. Bots browse, click, type, run code and handle files like a person would — all
-in parallel. You can watch any desktop live, **take over** the mouse and keyboard for a login or a CAPTCHA, or
-**teach a task** by demonstrating it once.
+Every bot gets its own desktop (Ubuntu + XFCE, with Chrome, Firefox, LibreOffice and a terminal) on your server. Where
+the machine can run a virtual machine, all bots share one, each with its own Linux user; where it cannot (most cloud
+VPS plans), each bot gets a small container of its own instead (experimental; weaker isolation than a virtual
+machine). A server can also run with no computer at all: the bots then chat, remember, run routines and use
+connectors, but do not browse or run programs. Bots browse, click, type, run code and handle files like a person
+would — all in parallel. You can watch any desktop live, **take over** the mouse and keyboard for a login or a
+CAPTCHA, or **teach a task** by demonstrating it once.
 
 ![A bot's own computer, live](docs/screenshots/en/computer.jpg)
 
@@ -80,8 +85,9 @@ it, edit it, sync it. Every bot gets better the more you use the team.
 Each bot also has a **live memory**. With every message a small, fast memory bot works out what the message is about,
 looks it up in the Brain and hands the bot what is relevant right now — before it answers, or while it works. What the
 Brain does not hold it looks for in the history of past conversations, loads it into the bot's memory on the spot, and
-files it in the Brain so it is never missing again. A 🧠 chip under an answer shows what was remembered. It all runs on
-your own subscription: no outside memory service, no database, no embeddings to host.
+files it in the Brain so it is never missing again. A 🧠 chip under an answer shows what was remembered. It runs on
+the models you connected (you choose which one does the memory work): no outside memory service, no database, no
+embeddings to host.
 
 ![The shared Brain](docs/screenshots/en/brain.jpg)
 
@@ -118,8 +124,10 @@ watches get an app of their own.
 - **A widget from a bot** — any widget a bot built on the dashboard can also sit on the home screen. Ask in words —
   *"put today's tasks on my phone's home screen"* — and the bot builds it and keeps it up to date.
 - **Smartwatch (Wear OS)** — open WitBox on the watch, pick a bot, tap the microphone and speak. The answer is shown
-  on the watch and read aloud, and a bot that has permission can act on the phone meanwhile. The watch talks only
-  to the app on the phone, which is what reaches your server over Tailscale.
+  on the watch and read aloud, and a bot that has permission can act on the phone meanwhile. The watch normally talks
+  only to the app on the phone, which is what reaches your server. It can also reach the server by itself when the
+  phone is away (Wi-Fi or LTE): that is off by default and is switched on from the phone's server screen ("Watch:
+  connect by itself when this phone is away"); the watch then signs in to your Tailscale network as a device of its own.
 
 Add a widget from inside the app (on the dashboard: the pin button; in the menu of a bot or of a widget), or
 long-press the home screen → Widgets → WitBox.
@@ -130,14 +138,17 @@ long-press the home screen → Widgets → WitBox.
 
 ### The right model for every bot — or automatic
 Pin a model and thinking effort to each bot (a fast one for mail triage, the strongest for code), or leave it on
-**Auto**: WitBox picks the cheapest model that is good enough for each task, from the list you allow. Local models with
-an Anthropic-compatible API can be connected too.
+**Auto**: WitBox picks the cheapest model that is good enough for each task. Auto chooses only among the models you
+tick under Settings → Models ("Models allowed in auto mode"): the Claude models, and models of other providers that
+have full tool support. The first-run wizard offers Auto only when a Claude subscription is signed in.
 
 **Not locked to one provider.** In **Settings → Providers** you connect any model provider with an API key (OpenAI,
 Anthropic, xAI, Google Gemini, OpenRouter, DeepSeek, Mistral, Groq and more), a local model running on your own
 machine (Ollama, LM Studio, or any OpenAI-compatible server), or the Claude subscription as always. Each bot gets its
-own provider and model, and a fallback model can take over when a provider is overloaded or out of quota. Keys are
-stored encrypted on your server and never shown again. Approvals, live memory, visual answers and the "only on the
+own provider and model, and a fallback model (per bot, or a general list) can take over when a provider is
+overloaded or out of quota. The small background jobs — memory, learning, quick classification, drafts, routine
+checks — run on helper models you can choose in the same screen. Keys are stored encrypted on your server and never
+shown again. An API key is billed per use by its provider; a subscription is used within its own limits. Approvals, live memory, visual answers and the "only on the
 bot's own computer" rule work the same on every provider. The connectors of the Claude account are available only to
 bots running on a Claude model, and WitBox warns before a switch to another model.
 
@@ -146,9 +157,12 @@ bots running on a Claude model, and WitBox warns before a switch to another mode
 **By subscription too, not only by API key (experimental).** A ChatGPT plan (Plus/Pro), an xAI plan (SuperGrok /
 X Premium+) and a Google plan (AI Pro/Ultra) connect through each vendor's own official app: Codex CLI, Grok Build and
 Antigravity CLI. WitBox runs the official app, switches its built-in tools off and gives it WitBox's tools, and you
-sign in directly with the vendor using a link and a code. WitBox never sees or stores the account's credentials. The
-Google route carries a risk: Google has suspended accounts for this kind of use in the past, and the safe route is a
-Gemini API key.
+sign in directly with the vendor using a link and a code. WitBox never sees or stores the account's credentials. You
+install the vendor's app on the server yourself (the screen shows the command). It runs in a sandbox, without access
+to your files or WitBox's data, on servers where bubblewrap works; where it does not, the app runs with the server
+user's permissions and the Providers screen says so ([details](docs/INSTALL.md#what-gets-installed-by-distribution)).
+The Google route carries a risk: Google has suspended accounts for this kind of use in the past, and the safe route
+is a Gemini API key.
 
 ![Subscription sign-in](docs/screenshots/en/subscription.jpg)
 
@@ -159,7 +173,9 @@ Gemini API key.
 
 ### One server, every device
 The brain of the system runs on one machine. You reach it from native apps for **Android, Windows and Linux** (or any
-browser on your tailnet). Start a task at your desk, follow it from your phone, and the team keeps working.
+browser on your tailnet). Start a task at your desk, follow it from your phone, and the team keeps working. The Android
+app and the desktop apps carry a built-in Tailscale connection that they use only when the device has no Tailscale of
+its own, so a phone without the Tailscale app can still reach the server (this is why the phone APK is about 16 MB).
 
 <p>
   <img src="docs/screenshots/en/m-dashboard.jpg" width="24%" alt="Dashboard on a phone">
@@ -176,6 +192,10 @@ serves, and the watch app is sent from the phone over Bluetooth. Nothing is down
 apps still talk to nothing but your own server. **Settings → Updates** shows the installed and newest versions and
 what is new, and has a "Check now" button.
 
+The button updates WitBox's own files. It does not install system packages or touch the system service; when a
+release needs that (and once on any server first installed before 1.18), run `witbox update` on the server — it runs
+the installer over your install. See [docs/INSTALL.md](docs/INSTALL.md#2-the-linux-installer).
+
 ![Updates](docs/screenshots/en/update.jpg)
 
 ### Connecting to services without depending on Claude
@@ -186,27 +206,32 @@ Google, for example) and the bot keeps working in that account.
 - **"Open and continue there":** the bot reaches the sign-in page and shows a card with the site's name. You tap,
   sign in on the bot's computer screen, and tap "I'm done". While you are in control the bot cannot see the screen.
 - **A secure form in the chat:** the bot asks for the fields the page needs, and the values are typed straight into
-  the page. The bot never sees them and they are not kept in the conversation. "Continue and save to vault" stores
-  them for that bot only.
+  the page. WitBox does not send them to the model and does not keep them in the conversation. "Continue and save to
+  vault" stores them for that bot only. (The limit of this protection is described in the
+  [security model](docs/SECURITY.md).)
 - **The vault checks the address:** before a saved password is typed, the server itself reads the address of the open
   page. A look-alike site that is not the saved one is refused.
 - **Connectors the bots build:** after signing in to a service, a bot can write a small command-line tool for it and
   use that from then on instead of browsing each time. The code is shared by all bots, but each bot keeps its own
   sign-in, and the access levels (none / read / read and write, with approval) are the same as for ordinary connectors.
+  They work with every model provider. One comes with WitBox, ready to install from Settings → Connectors: **Google
+  Workspace** (Gmail, Calendar, Drive through Google's own command-line tool). It was written from Google's
+  documentation and has not yet been tested against a real account; it needs an OAuth client of your own from Google
+  Cloud (a two-minute step in Google's "Personal mode").
 
 ![Secure form](docs/screenshots/en/secure-form.jpg)
 
 ### And also
 - **Voice chat** that answers like a phone call (with a natural, fully local Hebrew voice as an option).
-- **Connectors** — Gmail, Calendar, Drive and everything else connected to your Claude account, available to the bots.
+- **Connectors** — two kinds. The connectors of your Claude account (Gmail, Calendar, Drive and whatever else is connected at claude.ai) reach bots that run on a Claude model, when Claude is connected with a regular claude.ai sign-in. Connectors the bots build themselves (above) work with every provider.
 - **Permissions you control** — per connector: no access / read only / read, write and delete; per device: always / ask me / never; plus plain-language rules. One approval card per task, in plain words (who sent the email and its subject — never ids or raw data).
-- **Vault** — saved logins are encrypted on your server and typed for the bot; the model never sees a password.
+- **Vault** — saved logins are encrypted on your server and typed for the bot, only into the site they were saved for; WitBox never sends a password to the model.
 - **Artifacts** — boards, sheets, documents and diagrams open in a panel next to the chat.
 - **Device control** — optionally let a bot operate the phone or PC you are holding; approved on that device only.
 - **Phone tools (Android, full edition)** — SMS, calls, contacts, calendar, location and incoming messages of any app as text instead of screenshots; one switch per tool on the phone, verification codes hidden, and every outgoing SMS, call or reply is approved in a chat card first.
 - **Bots that get cheaper and faster over time** — repeated work turns into code the bot writes for itself: a strong model builds and tests a small program, and from then on it runs alone and returns only the results. A routine with a coded pre-check wakes a model only when something is new, and each bot's memory is rewritten in order instead of piling up.
 - **A desktop you can work on together** — every bot's computer has a modern desktop (taskbar, start menu, pinned apps). A chat sidebar on the right edge of the desktop opens and closes with one click; share mouse and keyboard with the bot while it works, write to it from there and talk to it by voice.
-- **Add-ons** — packages that add capabilities to the server, off until switched on in Settings → Add-ons. The first one: **OpenAI** — bots on GPT models, image generation, speech and transcription (with an API key), and consulting GPT (also with a ChatGPT subscription). Package format: [docs/ADDONS.md](docs/ADDONS.md).
+- **Add-ons** — packages that add capabilities to the server, off until switched on in Settings → Add-ons. The first one: **OpenAI** — tools for every bot: image generation, speech and transcription (with an API key), and consulting GPT (also with a ChatGPT subscription). Bots that *run* on GPT models are set up in Settings → Providers, with an API key or a ChatGPT subscription. Package format: [docs/ADDONS.md](docs/ADDONS.md).
 - Hebrew and English interface, light and dark themes.
 
 ## How WitBox compares
@@ -215,15 +240,15 @@ Google, for example) and the bot keeps working in that account.
 |---|---|---|---|---|---|
 | Where your data lives | **Your own machine** | The vendor's cloud | Your machine | Your machine | Your machine |
 | Interface | **Chat apps (Android / Windows / Linux / web) + dashboard** | Chat apps + dashboard | Terminal and messaging apps | Messaging apps | Terminal / IDE |
-| Engine | **Claude Code (your Claude subscription)** | Grok | Many models (API keys) | Many models (API keys) | Claude Code |
+| Engine | **Your choice per bot: Claude Code (Claude subscription), other vendors' subscriptions (experimental), any provider's API key, or a local model** | Grok | Many models (API keys) | Many models (API keys) | Claude Code |
 | A team of named bots | **Yes, with a main bot that delegates** | Yes | Sub-agents | Multiple agents | Sub-agents |
-| A computer for the bots | **Private VM on your server; own desktop and user per bot** | One cloud computer per account | Terminal back-ends | Your own machine | Your own machine |
+| A computer for the bots | **On your server: a private VM with a desktop and user per bot, or a container per bot (experimental)** | One cloud computer per account | Terminal back-ends | Your own machine | Your own machine |
 | Continuous learning | **Yes — shared Brain + self-written skills** | — | Yes — built-in learning loop | File-based memory | Project memory files |
 | Proactive routines and suggestions | **Yes** | Yes | Scheduler | Scheduler | — |
 | Widget dashboard built by the bots | **Yes** | Yes | — | — | — |
 | Model per bot / automatic routing | **Both** | — | Per configuration | Per configuration | Manual |
 | Network exposure | **None — your tailnet only** | Public cloud service | You decide | You decide | Local |
-| Price | **Free and open source** (+ your Claude plan) | Subscription | Free (+ model costs) | Free (+ model costs) | Claude plan |
+| Price | **Free and open source** (+ what your model provider charges: a subscription you already have, API use, or nothing for a local model) | Subscription | Free (+ model costs) | Free (+ model costs) | Claude plan |
 
 <sub>Based on each product's public documentation in November 2026; products change, so check their sites. "—" means the
 feature is not a headline capability of that product as far as its documentation shows. All product names are trademarks
@@ -234,20 +259,30 @@ Nous Research, OpenClaw or Tailscale.</sub>
 
 ```
  your phone / laptop ──(Tailscale, HTTPS)──►  your server
-   WitBox app or browser                       ├─ WitBox server (Node.js, private unix socket — no open port)
-                                               │    └─ one Claude Code agent per bot (Claude Agent SDK, your subscription)
-                                               ├─ shared computer: Ubuntu VM (QEMU/KVM), a desktop + Linux user per bot
-                                               └─ data/: chats, files, the Brain (Markdown), encrypted vault
+   WitBox app or browser                       ├─ network: the machine's Tailscale (tailscale serve), or WitBox's own
+                                               │    tailnet device (witbox-net, experimental)
+                                               ├─ WitBox server (Node.js, private unix socket; no port open to the network,
+                                               │    only a few loopback-only helper ports on the server itself)
+                                               │    └─ one agent per bot, on the engine of its model:
+                                               │         Claude Code (Claude Agent SDK, your Claude subscription)
+                                               │         WitBox's own engine (any API key, local models)
+                                               │         a vendor's CLI (ChatGPT / Grok / Google subscription, experimental)
+                                               ├─ the bots' computer: one Ubuntu VM (QEMU/KVM) with a desktop + Linux user
+                                               │    per bot, or a podman container per bot (experimental), or none
+                                               └─ data/: chats, files, the Brain (Markdown), encrypted vault and keys
 ```
+
+Whatever the engine, the bot gets the same WitBox tools, approvals, memory and visual answers. What a bot's
+conversation contains is sent to the provider of the model that bot runs on, and to no one else.
 
 ## Requirements
 
 | | |
 |---|---|
-| Server | A 64-bit (x86_64) Linux machine that stays on: a home server, mini-PC, workstation or VPS. Debian / Ubuntu / Kali / Mint, Fedora, Arch / Manjaro and openSUSE are handled by the installer. On Windows the server runs inside WSL2. |
+| Server | A 64-bit (x86_64) Linux machine that stays on: a home server, mini-PC, workstation or VPS. Debian / Ubuntu / Kali / Mint, Fedora, Arch / Manjaro and openSUSE are handled by the installer. On Windows the server runs inside WSL2 (experimental: not yet run end to end on a real Windows machine). |
 | Memory / disk | 8 GB RAM recommended (16 GB+ with the virtual machine), about 15 GB of free disk. |
-| The bots' computer | One shared virtual machine where the machine has hardware virtualization (`/dev/kvm`) and 7 GB of RAM; a small container per bot (podman) where it has not, as on most cloud VPS plans; or none. |
-| A model provider | At least one: a Claude, ChatGPT or Grok subscription, an API key of any provider, or a local model. Connected in the setup wizard, after the install. Your use must follow each provider's terms. |
+| The bots' computer | One shared virtual machine where the machine has hardware virtualization (`/dev/kvm`) and 7 GB of RAM; a small container per bot (podman; experimental) where it has not, as on most cloud VPS plans; or none. |
+| A model provider | At least one: a Claude, ChatGPT or Grok subscription, an API key of any provider (billed per use by that provider), or a local model. Connected in the setup wizard, after the install. Your use must follow each provider's terms. |
 | Network | A [Tailscale](https://tailscale.com) account (free). The only things you do there yourself: approve the new machine by signing in once, and switch on **HTTPS certificates** (DNS page) once. |
 
 ## Install
@@ -261,7 +296,7 @@ or both, and the folder. Details, prerequisites per distribution and troubleshoo
 **1. Graphical.** Download the WitBox app from the [latest release](https://github.com/avitwil/WitBox/releases/latest)
 (Windows: `WitBox-Setup.exe`; Linux: `witbox-app_<version>_amd64.deb`, `witbox-app-<version>-1.x86_64.rpm` or the plain
 `witbox-linux-x86_64`), open it and choose to set up a server on this computer. Its setup window runs the installer
-below and shows the progress.
+below and shows the progress. (To open the setup window directly on Linux: `witbox-app --setup`.)
 
 **2. One line, in a terminal.**
 
@@ -271,12 +306,18 @@ curl -fsSL https://witbox.avitwil.io/install.sh -o install.sh && bash install.sh
 ```
 
 ```powershell
-# Windows (PowerShell) — the app, the server inside WSL2, or both
+# Windows (PowerShell) — the app, the server inside WSL2 (experimental), or both
 irm https://witbox.avitwil.io/install.ps1 | iex
 ```
 
+`install.ps1` takes its answers as environment variables or PowerShell parameters (`-Mode -Dir -Net -Pc -Lang`), not
+as `--flags`; see [docs/INSTALL.md](docs/INSTALL.md#6-windows).
+
 **3. Manual.** Download `install.sh` and `witbox-linux-x86_64.tar.gz` from the release page into one folder and run
-`./install.sh` there; nothing else is downloaded from GitHub. `./install.sh --help` lists every option, for example:
+`./install.sh` there. WitBox itself is then not downloaded, but the installer still needs the internet: system
+packages, Node.js, the server's npm modules, noVNC (from GitHub) and, depending on your choices, Tailscale, the voice
+models and the bots' computer image ([the full list](docs/INSTALL.md#manual)). `./install.sh --help` lists every
+option, for example:
 
 ```bash
 ./install.sh --server-only --net builtin --pc containers --yes     # a server, no questions
@@ -291,13 +332,14 @@ data and your choices.
 
 | | |
 |---|---|
-| `--net builtin` \| `system` | **builtin**: WitBox joins your Tailscale network by itself, as its own device; nothing else is installed. **system**: through the Tailscale app of the machine (installed if missing). |
-| `--pc vm` \| `containers` \| `none` | The bots' computer: one shared Ubuntu **virtual machine** (20–40 minutes to build, in the background), a small **container** per bot, or **none**. |
+| `--net builtin` \| `system` | **builtin** (experimental, new in 1.18): WitBox joins your Tailscale network by itself, as its own device; nothing else is installed. **system**: through the Tailscale app of the machine (installed if missing). |
+| `--pc vm` \| `containers` \| `none` | The bots' computer: one shared Ubuntu **virtual machine** (20–40 minutes to build, in the background), a small **container** per bot (experimental; shares the server's kernel, so its isolation is weaker than a virtual machine's), or **none**. |
 
 **Then: the setup wizard.** A new server ends its install by printing a link to a setup wizard that opens in a
 browser on the server machine: language and your name, the network sign-in (link and QR code), your model providers
 (subscription, API key or local model), the bots' computer and the apps. The same wizard in the terminal:
-`witbox setup` (or one section: `witbox setup model`). Both can be opened again at any time.
+`witbox setup` (or one section: `witbox setup model`; the terminal wizard and the installer's questions are in
+English only). Both can be opened again at any time; in the app it is under Settings → General → Setup wizard.
 
 Manage the server with the `witbox` command:
 
@@ -305,18 +347,23 @@ Manage the server with the `witbox` command:
 witbox status | setup | start | stop | restart | logs | url | net | login | build-vm | update | uninstall
 ```
 
+`build-vm` builds the virtual machine only (for containers: `witbox setup computer`). `update` runs the installer
+again over your install, including its root step.
+
 ## The apps
 
-The installed server serves the apps itself — open **Settings → Updates** in WitBox, or download from the release page:
-After the first install the apps update themselves from the blue **Update** button (Android and the watch ask once for permission to install updates).
+The installed server serves the apps itself: open **Settings → Updates** in WitBox and download the file for your
+device. The same files are on the [release page](https://github.com/avitwil/WitBox/releases/latest). After the first
+install the apps update themselves from the blue **Update** button (Android and the watch ask once for permission to
+install updates).
 
 | Device | File | Notes |
 |---|---|---|
-| Android | `WitBox.apk` | Allow installing from this source, open, enter the server address, allow notifications. |
-| Android (full) | `WitBox-full.apk` | Adds device control through an accessibility service, and direct device tools: SMS, call log, dialling, contacts, calendar, location and the notifications of other apps (as text, no screenshots). Each tool is a switch on the device, off by default. Play Protect blocks such apps from the browser and Android restricts their permissions when sideloaded — install with `adb` (`apps/android/install-full.sh`). |
-| Wear OS watch | `WitBox-wear.apk` | The watch app: pick a bot and talk to it. It works through the WitBox app on the paired phone (same version, from this page), so the phone has to be in reach and connected. Install with `adb` over the watch's wireless debugging. |
+| Android | `WitBox.apk` | Allow installing from this source, open, enter the server address, allow notifications. About 16 MB: it includes the built-in Tailscale connection, used only when the phone has no Tailscale of its own (choose on the app's server screen: Automatic, This phone's Tailscale or Built-in connection). |
+| Android (full) | `WitBox-full.apk` | Adds device control through an accessibility service, and direct device tools: SMS, call log, dialling, contacts, calendar, location and the notifications of other apps (as text, no screenshots). Each tool is a switch on the device, off by default. Play Protect blocks such apps from the browser and Android restricts their permissions when sideloaded — install it with `adb` from a computer: `adb install -r WitBox-full.apk`, over USB or wireless debugging. (The source repository has a helper script for this, `apps/android/install-full.sh`; an installed server does not carry it.) |
+| Wear OS watch | `WitBox-wear.apk` | The watch app: pick a bot and talk to it. It works through the WitBox app on the paired phone (same version, from this page), so the phone normally has to be in reach and connected; it can reach the server by itself when the phone is away, if you switch that on from the phone's server screen (off by default; first use needs the phone nearby to approve the watch's sign-in link). About 19 MB (the built-in connection is in it). Install with `adb` over the watch's wireless debugging. |
 | Windows | `WitBox-Setup.exe` or the portable `WitBox-windows-x64.exe` | Lives in the system tray, shows notifications. |
-| Linux | `witbox-app_<version>_amd64.deb`, `witbox-app-<version>-1.x86_64.rpm`, or `./install.sh --app-only` | Menu entry and the `witbox-app` command. The plain `witbox-linux-x86_64` also runs by itself (needs WebKitGTK 4.1). |
+| Linux | `witbox-app_<version>_amd64.deb`, `witbox-app-<version>-1.x86_64.rpm` (Fedora package names; built only where `rpmbuild` exists, so a release may come without one), or `./install.sh --app-only` | Menu entry and the `witbox-app` command. The plain `witbox-linux-x86_64` also runs by itself (needs WebKitGTK 4.1). |
 | Any browser | your server address | Works on every device signed in to your tailnet. |
 
 Every device must have Tailscale installed and signed in to **your** account. On first start each app asks for the
@@ -327,7 +374,7 @@ server address (`witbox url` on the server prints it).
 1. Open WitBox — it starts on the dashboard. Press **Go to chat**, then **+** to create your first bot: describe in
    plain words what it should do and WitBox drafts the name, role and instructions.
 2. Right-click (or long-press) a bot → **Set as main bot**. The main bot handles everyday requests and delegates. It also builds the team for you: ask it "create a bot that…" and it creates the bot with a full profile.
-3. Connect your services at [claude.ai → Settings → Connectors](https://claude.ai/settings/connectors); they appear in WitBox automatically.
+3. Connect your services. With a Claude subscription (a regular claude.ai sign-in): connect them at [claude.ai → Settings → Connectors](https://claude.ai/settings/connectors) and they appear in WitBox for bots that run on a Claude model. With any provider: sign in to the service once in the bot's own Chrome and let the bot build a connector for it, or install the Google Workspace connector from Settings → Connectors.
 4. Ask for a widget: *"Put the weather for my city on the dashboard."*
 5. Make a bot proactive in its settings and give it a routine.
 
@@ -335,16 +382,36 @@ A fuller guide (Hebrew) is in [docs/GUIDE.he.md](docs/GUIDE.he.md).
 
 ## Security model
 
-- The server listens on a private unix socket (mode 600) — there is **no TCP port**. The only way in is
-  `tailscale serve` (HTTPS inside your tailnet; Funnel is not enabled).
-- Requests must carry the Tailscale identity of the owner (detected on first start, shown in Settings → General). Anyone else gets 403.
-- Bots work on their own desktop with their own unprivileged Linux user. They cannot run commands on the host unless
-  you switch that on for a specific bot. File tools are confined to the bot's workspace and the Brain.
-- Connector *write* actions (send mail, delete…) ask for approval by default: one card per task, with "allow all for this action", "always allow" and "deny". Text in chat is never treated as approval.
-- Bots cannot run commands on the server at all; every command runs on the bot's own computer.
-- Each bot has one folder shared with its own desktop only — **User files** (what you upload in chat), **Projects** (code it builds) and **Claude Code sessions** (read-only there). On the server the bot may write only there, in the Brain and in its small notes; links planted in the shared folder cannot lead it to other files.
-- Controlling one of your own devices is approved on that device.
-- Vault passwords are encrypted at rest (AES-256-GCM) and are typed into the bot's desktop without ever being sent to the model.
+The short version; the full description, with what each protection does not cover, is in
+**[docs/SECURITY.md](docs/SECURITY.md)**.
+
+- **Who can reach the server.** It listens on a private unix socket (mode 600) and opens no port to the network.
+  Your tailnet's HTTPS reaches it through `tailscale serve`, or through WitBox's own tailnet device with the built-in
+  network (experimental); Funnel is never enabled. A request must carry the Tailscale identity of the owner (detected
+  on first start, shown in Settings → General); anyone else gets 403. A few helper listeners exist on the loopback
+  address only (the chat sidebar of the bots' desktops, the first-run wizard, the virtual machine's forwards).
+  Programs running on the server machine as your own user are trusted by design.
+- **Bots cannot run commands on the server at all.** Every command runs on the bot's own computer, as an
+  unprivileged user. The only related switch, per bot, gives it administrator rights (sudo) on *its own* computer.
+  On the server a bot's file tools are confined to its workspace and the Brain.
+- **Approvals.** Connector *write* actions (send mail, delete…) ask for approval by default: one card per task, with
+  "allow all for this action", "always allow" and "deny". Text in chat is never treated as approval. Controlling one
+  of your own devices is approved on that device.
+- **Each bot has one folder shared with its own desktop only** — **User files** (what you upload in chat),
+  **Projects** (code it builds) and **Claude Code sessions** (read-only there). Links planted in the shared folder
+  cannot lead it to other files.
+- **Secrets.** Vault passwords and provider keys are encrypted at rest (AES-256-GCM). A vault password or a value
+  typed in the secure form is typed into the bot's browser by the server, only on the site address it belongs to; WitBox
+  does not send it to the model and does not store it in the chat. Every use of the vault asks for your approval by
+  default, and the server submits the form itself right after typing (or empties the fields) while the page is held
+  back from the bot's browser tool.
+    The limit: a bot controls its own computer. One that sets out to attack its own browser between the typing and the
+  submit, or a malicious page (its own scripts see their own form), cannot be fully prevented from getting the value.
+  Keep vault approval on "ask", give a bot only the logins it needs, and use the hand-off card for accounts that matter.
+- **What bots produce.** Files a bot writes are not run as part of the app: they are downloaded or shown in an
+  isolated viewer. External images in a chat load only after you click, and links open in a new tab.
+- **Other vendors' command-line apps** run in a sandbox where bubblewrap works; the Providers screen shows it.
+- **Containers** (experimental) isolate bots less than the virtual machine does: they share the server's kernel.
 
 AI agents make mistakes. Review what your bots do, keep approvals on for anything that matters, and read the
 [terms of use](https://witbox.avitwil.io/terms.html).
@@ -372,8 +439,8 @@ witbox uninstall        # asks before deleting your data
 
 WitBox is free, open-source software provided **"as is", without warranty of any kind**. It runs autonomous AI agents
 that can browse, send messages, change files and operate accounts you connect. **You alone are responsible for how you
-use it, for what your bots do, and for complying with the terms of the services you connect (including Anthropic's and
-Tailscale's).** See the [full terms of use](https://witbox.avitwil.io/terms.html) and the [MIT licence](LICENSE).
+use it, for what your bots do, and for complying with the terms of the services you connect (including those of your
+model providers and Tailscale's).** See the [full terms of use](https://witbox.avitwil.io/terms.html) and the [MIT licence](LICENSE).
 
 The optional Hebrew voice uses the Phonikud and Piper "shaul" models, which are licensed for non-commercial use.
 

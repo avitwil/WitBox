@@ -14,6 +14,7 @@ import path from 'node:path';
 import { state, save, emit, getBot, ROOT, DATA, SKILLS_DIR } from './store.mjs';
 import * as skills from './skills.mjs';
 import * as vm from './pc.mjs';
+import { guard } from './safe.mjs';
 import { notify } from './devices.mjs';
 
 export const keyOf = (service) => 'own_' + service;
@@ -95,7 +96,7 @@ export async function daily() {
     }
   } finally { busy = false; }
 }
-export function startDaily() { setTimeout(daily, 10 * 60000); setInterval(daily, 3600e3); }
+export function startDaily() { const d = guard('connectors daily self-test', daily); setTimeout(d, 10 * 60000); setInterval(d, 3600e3); }
 
 export function remove(name) {
   const c = find(name); if (!c) return false;

@@ -1,6 +1,6 @@
 :root{
   --bg:#0b0b0c; --bg2:#111113; --bg3:#18181b; --bg4:#222226; --line:#232327; --line2:#2f2f35;
-  --tx:#f2f2f3; --tx2:#a3a3ab; --tx3:#6d6d76; --acc:#d97757; --acc2:#e8906f; --ok:#4cc38a; --warn:#e5b454; --bad:#ef6b6b; --blue:#6c8eef;
+  --tx:#f2f2f3; --tx2:#a3a3ab; --tx3:#8a8a94; --acc:#d97757; --acc2:#e8906f; --ok:#4cc38a; --warn:#e5b454; --bad:#ef6b6b; --blue:#6c8eef;
   --r:18px; --sat:env(safe-area-inset-top,0px); --sab:env(safe-area-inset-bottom,0px);
   font-family: system-ui,-apple-system,"Segoe UI","Rubik","Heebo","Noto Sans Hebrew",Roboto,Arial,sans-serif;
 }
@@ -74,7 +74,7 @@ a{color:var(--acc2);text-decoration:none} a:hover{text-decoration:underline}
 .md>:first-child{margin-top:0} .md>:last-child{margin-bottom:0}
 .md p{margin:.5em 0} .md ul,.md ol{margin:.4em 0;padding-inline-start:1.4em} .md li{margin:.15em 0}
 .md h1,.md h2,.md h3,.md h4{margin:.9em 0 .35em;line-height:1.3} .md h1{font-size:1.35em} .md h2{font-size:1.2em} .md h3{font-size:1.07em}
-.md code{background:var(--bg3);border-radius:6px;padding:1px 6px;font-size:.88em;font-family:ui-monospace,Consolas,monospace;direction:ltr;unicode-bidi:embed}
+.md code{background:var(--bg3);border-radius:6px;padding:1px 6px;font-size:.88em;font-family:ui-monospace,Consolas,monospace;direction:ltr;unicode-bidi:isolate}
 .md pre{background:#0f0f11;border:1px solid var(--line);border-radius:14px;padding:12px 14px;overflow:auto;direction:ltr;text-align:left;position:relative}
 .md pre code{background:none;padding:0;font-size:.85em;white-space:pre}
 .md blockquote{border-inline-start:3px solid var(--line2);margin:.5em 0;padding:.1em .9em;color:var(--tx2)}
@@ -329,7 +329,7 @@ a.dcard:hover,button.dcard:hover{border-color:var(--line2);background:var(--bg3)
   .snav{border:0} .snav button{padding:14px 12px;font-size:16px}
 }
 /* ---- light theme ---- */
-:root[data-theme=light]{--bg:#f6f6f7;--bg2:#ffffff;--bg3:#ececef;--bg4:#e2e2e7;--line:#e3e3e8;--line2:#d2d2d9;--tx:#17171a;--tx2:#5c5c68;--tx3:#8c8c98;color-scheme:light}
+:root[data-theme=light]{--bg:#f6f6f7;--bg2:#ffffff;--bg3:#ececef;--bg4:#e2e2e7;--line:#e3e3e8;--line2:#d2d2d9;--tx:#17171a;--tx2:#5c5c68;--tx3:#666672;color-scheme:light}
 :root[data-theme=light] .btn.primary,:root[data-theme=light] .send{color:#fff!important}
 :root[data-theme=light] .btn:hover{background:var(--bg3)} :root[data-theme=light] .btn.primary:hover{background:#000}
 :root[data-theme=light] .md pre{background:#f0f0f3} :root[data-theme=light] .popmenu,:root[data-theme=light] .sheet{box-shadow:0 12px 40px #0002}
@@ -468,3 +468,31 @@ a.dcard:hover,button.dcard:hover{border-color:var(--line2);background:var(--bg3)
 .ask.warnblk{border-color:var(--bad);background:color-mix(in srgb,var(--bad) 7%,var(--bg2))}
 .connrow{padding:10px 0;border-top:1px solid var(--line)} .connrow:first-of-type{border-top:0}
 .conncmds{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px} .conncmds .tag{font-size:12px} .conncmds .tag.w{box-shadow:inset 0 0 0 1px var(--warn)}
+
+/* ---- 1.20: text direction, links and notices in the chat */
+.md .bi,.md a,.md bdi,.bubble bdi{unicode-bidi:isolate} .md p[dir],.md h1[dir],.md h2[dir],.md h3[dir],.md h4[dir]{text-align:start}
+.msg.user .bubble{white-space:normal} .bubble .ln{white-space:pre-wrap;text-align:start;min-height:1em}
+a.ilink{color:var(--acc2);cursor:pointer;text-decoration:underline;text-underline-offset:2px} a.ilink:focus-visible,.imgbtn:focus-visible,.cutchip:focus-visible{outline:2px solid var(--acc);outline-offset:2px;border-radius:6px}
+.imgbtn{display:block;padding:0;border:0;background:none;cursor:zoom-in;max-width:100%;text-align:start}
+.cutchip{display:inline-flex;align-items:center;gap:6px;align-self:flex-start;background:#e5b45418;border:1px solid #e5b45455;color:var(--warn);border-radius:999px;padding:4px 11px;font-size:12.5px;margin:2px 4px}
+.cutchip svg{width:14px;height:14px} :root[data-theme=light] .cutchip{color:#8a5a00}
+.emptyans{background:var(--bg2);border:1px dashed var(--line2);border-radius:16px;padding:10px 14px;max-width:520px;font-size:14px} .emptyans b{font-weight:600} .emptyans .tiny{margin-top:2px}
+.fileimg{display:grid;place-items:center} .fileimg img{max-width:100%;max-height:100%;border-radius:10px}
+.filetext pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:12.5px/1.55 ui-monospace,Consolas,monospace;text-align:start}
+.sheet:focus{outline:none} .sw:focus-visible,.seg button:focus-visible,.menurow:focus-visible,.srow.vitem:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.hint{display:inline-grid;place-items:center;width:17px;height:17px;border-radius:50%;border:1px solid var(--line2);font-size:11px;font-weight:700;color:var(--tx2);cursor:help;flex:none;vertical-align:middle;margin-inline-start:5px;background:none;padding:0;line-height:1}
+.hint:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+
+/* ---- the splash screen (index.html) */
+#splash{position:fixed;inset:0;z-index:999;background:#000;overflow:hidden;transition:opacity .6s ease,visibility .6s}
+#splash.out{opacity:0;visibility:hidden}
+#splash video{position:absolute;top:50%;left:50%;width:min(62vw,110vh);height:auto;transform:translate(-50%,-53%);
+  -webkit-mask-image:linear-gradient(to right,transparent,#000 7%,#000 93%,transparent),linear-gradient(to bottom,transparent,#000 13%,#000 93%,transparent);-webkit-mask-composite:source-in;
+  mask-image:linear-gradient(to right,transparent,#000 7%,#000 93%,transparent),linear-gradient(to bottom,transparent,#000 13%,#000 93%,transparent);mask-composite:intersect}
+@media (max-aspect-ratio:1/1){#splash video{width:112vw}}
+#splash img{display:none;position:absolute;top:50%;left:50%;width:min(330px,66vw);height:auto;margin:0;translate:-50% -50%;animation:splashUp 4.15s cubic-bezier(.16,.84,.3,1) both;
+  -webkit-mask-image:linear-gradient(to right,transparent,#000 14%,#000 86%,transparent),linear-gradient(to bottom,transparent,#000 12%,#000 90%,transparent);-webkit-mask-composite:source-in;
+  mask-image:linear-gradient(to right,transparent,#000 14%,#000 86%,transparent),linear-gradient(to bottom,transparent,#000 12%,#000 90%,transparent);mask-composite:intersect}
+#splash.still video{display:none}#splash.still img{display:block}
+@keyframes splashUp{from{opacity:0;transform:translateY(46px) scale(.9);filter:blur(6px)}to{opacity:1;transform:none;filter:none}}
+@media (prefers-reduced-motion:reduce){#splash img{animation:none}}

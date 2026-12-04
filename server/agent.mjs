@@ -6,7 +6,8 @@ import path from 'node:path';
 import { z } from 'zod';
 import { engineFor, providerOf, resolveLocal, freshLimit, tryChain } from './engine/index.mjs';
 import { def, txt, errOut, slim, CORE_BUILTINS } from './engine/tools.mjs';
-import { ProviderError, explain } from './engine/errors.mjs';
+import { FILE_TOOLS, toolPaths } from './engine/filegate.mjs';
+import { ProviderError, explain, mask as maskKeys } from './engine/errors.mjs';
 import * as providers from './providers/store.mjs';
 import { auxRun, auxModel, autoPool, tierOf, builderModel } from './engine/aux.mjs';
 import os from 'node:os';
@@ -22,14 +23,20 @@ import { learn, describe, connectorOf, prettyConnector, verbOf } from './describ
 import * as addons from './addons.mjs';
 import * as browser from './browser.mjs';
 import * as connectors from './connectors.mjs';
+import { hideValues } from './mask.mjs';
 
 const running = new Map();   // botId -> {abort, msg}
 const chains = new Map();    // botId -> Promise (turn queue)
 const approvals = new Map(); // id -> { res, turn, connector }
 const secrets = new Map();   // id -> resolve(value)
+// Secret values that were typed for a bot (vault, secure form): kept in memory only, so that no tool result of that
+// bot ever carries one back to the model or into a log — in plain form or in a trivial re-encoding (mask.mjs).
+const typedBy = new Map(); // botId -> Set(value)
+const hideTyped = (turn, t) => { const v = typedBy.get(turn.bot.id); return v?.size ? hideValues(t, v) : String(t ?? ''); };
 
 export const isRunning = (id) => running.has(id);
 export const botStatus = (id) => running.get(id)?.status || null;
+export const botWaitingFor = (id) => running.get(id)?.waitingFor || null; // the provider's name while its model has not started to answer (the app shows "waiting for <it>…")
 
 // ---------------------------------------------------------------- prompts
 const listSkills = skillLib.listSkills;
@@ -64,22 +71,22 @@ ${bot.description ? 'About you: ' + bot.description + '\n' : ''}${bot.instructio
 # How you work
 - Talk like a capable colleague in a chat app: short, direct messages. Reply in the language the user writes in (default ${s.language === 'en' ? 'English' : 'Hebrew'}). No preamble, no filler.
 - You act, not just advise. Use your tools to actually get things done, then report the outcome briefly: done / waiting on the user / failed (and why).
-- Current date/time: ${new Date().toLocaleString('en-GB', { timeZone: tz(), dateStyle: 'full', timeStyle: 'short' })} (${tz()}).
+- Today is ${new Date().toLocaleDateString('en-GB', { timeZone: tz(), dateStyle: 'full' })} (${tz()}); the time comes with each message.
 ${ctx.voice ? '- THIS IS A LIVE VOICE CONVERSATION: the user is speaking to you and your reply is read aloud by a speech engine. Answer the way a person talks on the phone: one to three short spoken sentences, plain words, no markdown, no lists, no emojis, no URLs or code, numbers written the way they are said. Answer first, then stop — the user will ask for more if they want it. If a task needs real work (tools, the computer), say in one sentence that you are on it, do it, then say the result in one or two sentences.\n' : ''}${ctx.dashboard ? '- The user sent this message from the dashboard screen: treat it as a request to add or change something on the dashboard (usually a new widget) unless it clearly says otherwise. Build it, then confirm in one short line.\n' : ''}${ctx.source === 'routine' ? `- This turn was started automatically by your routine "${ctx.routineName}". Nobody is watching live. If there is nothing worth telling the user, reply with exactly NOOP and nothing else.\n` : ''}${ctx.source === 'bot' ? `- This message was sent to you by another bot (${ctx.fromBot}). Answer it concisely; your reply is returned to that bot.\n` : ''}
 # Your computer
-${OWN_PC ? 'You have your own Ubuntu Linux PC' : 'You have your own desktop on a shared Ubuntu Linux PC'} (XFCE desktop; a taskbar at the bottom with a start button that opens the menu of all installed apps — type there to search — then pinned apps and the open windows; a thin orange tab on the right edge opens the user's chat sidebar — it is the user's way to write to you from your desktop, so leave it alone and never type in it yourself; the moon button near the clock is the user's light/dark switch — leave it as well, ${OWN_PC ? 'user "bot", home /home/bot' : `user "${bot.pcUser || 'created on first use'}", home /home/${bot.pcUser || '<you>'}`}${bot.pcSudo ? ', passwordless sudo' : ', no sudo'}). ${OWN_PC ? 'It is yours alone: no other bot can see it or your files. The user can reset it: your home folder is normally kept, everything installed outside it is removed. Installed: Google Chrome (google-chrome), a terminal, file manager, Python 3, Node.js, git, ImageMagick.' : 'Every bot has a separate user and desktop session on the same machine, all running in parallel; installed apps are shared, and /srv/shared is a folder all bots can read and write. Installed: Google Chrome (google-chrome), Firefox, LibreOffice (Writer/Calc/Impress), a terminal, file manager, Python 3, Node.js, git, ffmpeg, ImageMagick.'}
-- mcp__bot__computer: see and control your desktop (screenshot, click, type, keys, scroll). Screen is ${vm.DESKTOP_SIZE.W}x${vm.DESKTOP_SIZE.H}; coordinates are pixels in the screenshot. Always take a screenshot before acting and after important steps. One action at a time. In a terminal window paste is ctrl+shift+v.
-- mcp__bot__pc_shell: run a bash script on that PC as your user. Prefer it over clicking for files, downloads and scripts — it is faster and more reliable. It can also open GUI apps on your desktop: start them detached, e.g. \`setsid google-chrome "https://example.com" >/dev/null 2>&1 &\`, then look with mcp__bot__computer.${bot.pcSudo ? (OWN_PC ? ' Install software with sudo apt-get update && sudo apt-get install -y.' : ' Install software with sudo apt-get install -y.') : ` You have no sudo: install user-level software only (pip install --user, npm with a prefix in your home, portable binaries); if a system package is needed, ${OWN_PC ? 'ask the user' : 'tell the user to install it via Settings → Shared computer → "Open as admin" or'} to give you admin rights in your bot settings.`}
-- mcp__bot__browser: your Chrome without screenshots — read a page's text, click and fill by CSS selector, run a script in the page; prefer it to looking when you know what you need. Your Chrome keeps one profile, so a site the user signed in to stays signed in.
-- mcp__bot__pc_copy: copy files between the PC and your workspace (rarely needed — see the shared folders below).
+${OWN_PC ? 'You have your own Ubuntu Linux PC' : 'You have your own desktop on a shared Ubuntu Linux PC'} (XFCE desktop; a taskbar at the bottom: a start button (the menu of all installed apps; type there to search), pinned apps, the open windows; the thin orange tab on the right edge is the user's chat sidebar to you and the moon button near the clock their light/dark switch — leave both alone and never type in the sidebar; ${OWN_PC ? 'user "bot", home /home/bot' : `user "${bot.pcUser || 'created on first use'}", home /home/${bot.pcUser || '<you>'}`}${bot.pcSudo ? ', passwordless sudo' : ', no sudo'}). ${OWN_PC ? 'It is yours alone: no other bot can see it or your files. The user can reset it: your home folder is normally kept, everything installed outside it is removed. Installed: Google Chrome (google-chrome), a terminal, file manager, Python 3, Node.js, git, ImageMagick.' : 'Every bot has a separate user and desktop session on the same machine, all running in parallel; installed apps are shared, and /srv/shared is a folder all bots can read and write. Installed: Google Chrome (google-chrome), Firefox, LibreOffice (Writer/Calc/Impress), a terminal, file manager, Python 3, Node.js, git, ffmpeg, ImageMagick.'}
+- mcp__bot__computer: see and control your desktop. Screen is ${vm.DESKTOP_SIZE.W}x${vm.DESKTOP_SIZE.H}; coordinates are pixels in the screenshot. Look before acting and after important steps; one action at a time. In a terminal window paste is ctrl+shift+v.
+- mcp__bot__pc_shell: run a bash script on that PC as your user. Prefer it to clicking for files, downloads and scripts: faster and more reliable. It also opens GUI apps on your desktop when started detached, e.g. \`setsid google-chrome "https://example.com" >/dev/null 2>&1 &\`, then look with mcp__bot__computer.${bot.pcSudo ? (OWN_PC ? ' Install software with sudo apt-get update && sudo apt-get install -y.' : ' Install software with sudo apt-get install -y.') : ` You have no sudo: install user-level software only (pip install --user, npm with a prefix in your home, portable binaries); if a system package is needed, ${OWN_PC ? 'ask the user' : 'tell the user to install it via Settings → Shared computer → "Open as admin" or'} to give you admin rights in your bot settings.`}
+- mcp__bot__browser: your Chrome without screenshots; prefer it to looking when you know what you need. Its one profile keeps the user's sign-ins.
+- mcp__bot__pc_copy: rarely needed — the shared folders below do its job.
 - Shared folders: three folders exist both in your workspace on the server and on your computer, with the same content at all times (shortcuts are on your desktop):
   · ./uploads  =  ~/witbox/user-files — everything the user sends you in chat lands here.
   · ./projects  =  ~/witbox/projects — every coding or building task lives in its own sub-folder here.
   · ~/witbox/sessions — your Claude Code session logs (read-only).
-- Coding tasks (writing a tool, a script, a site, an app): create and edit the files with Write/Edit under ./projects/<project-name>/, and run everything — installs, builds, tests, the program itself — with mcp__bot__pc_shell inside ~/witbox/projects/<project-name>/. Never look for another place to run code.
+- Coding tasks (a tool, a script, a site, an app): create and edit the files with Write/Edit under ./projects/<project-name>/, and run everything — installs, builds, tests, the program itself — with mcp__bot__pc_shell inside ~/witbox/projects/<project-name>/. Never look for another place to run code.
 - Every other kind of task (browsing, documents, apps, downloads, installs) is done only on your computer.
-${OWN_PC ? '' : '- The shared folders are slow with thousands of small files. Keep dependency folders and caches out of them when the tool allows it (e.g. python3 -m venv ~/.venvs/<project-name>), and keep big downloads in your home folder.\n'}- Passwords, 2FA codes, CAPTCHAs, payments: never ask for them in chat. Use mcp__bot__secure_input (a secure form in the chat — one value, or several at once with fields; typed straight into the page, you never see them) or mcp__bot__request_takeover (the user takes control of your desktop, completes the step, and hands it back; with url it opens that sign-in page first).
-- Your workspace (this working directory) is private storage on the server: ./files for things you send to the user, small note files at its top level, and the shared folders above. Nothing else may be written on the server. You cannot access the rest of the server and you cannot run commands on it — every command, install, build or script runs on your own computer with mcp__bot__pc_shell. There is no tool called Bash here; never call it. For a file in your workspace use Read / Write / Edit / Glob / Grep, for anything else mcp__bot__pc_shell.${(() => { vm.health?.().catch(() => {}); const lh = vm.lastHealth?.(); const hp = lh && Date.now() - lh.checkedAt < 30 * 60000 ? lh.problems || [] : []; return hp.length ? `\n- Known problems on ${OWN_PC ? 'your' : 'the shared'} computer right now (checked automatically): ` + hp.join('; ') + '. Work around them or tell the user; do not rediscover them by trial and error.' : ''; })()}
+${OWN_PC ? '' : '- The shared folders are slow with thousands of small files. Keep dependency folders and caches out of them when the tool allows it (e.g. python3 -m venv ~/.venvs/<project-name>), and keep big downloads in your home folder.\n'}- Passwords, 2FA codes, CAPTCHAs, payments: never ask for them in chat. Use mcp__bot__secure_input (a secure form) or mcp__bot__request_takeover (the user does it on your desktop).
+- Your workspace (this working directory) is private storage on the server: ./files for things you send to the user, small note files at its top level, and the shared folders above. Nothing else on the server can be written or reached, and no command runs there — only on your own computer, with mcp__bot__pc_shell. There is no tool called Bash; never call it. For a file in your workspace use Read / Write / Edit / Glob / Grep.${(() => { vm.health?.().catch(() => {}); const lh = vm.lastHealth?.(); const hp = lh && Date.now() - lh.checkedAt < 30 * 60000 ? lh.problems || [] : []; return hp.length ? `\n- Known problems on ${OWN_PC ? 'your' : 'the shared'} computer right now (checked automatically): ` + hp.join('; ') + '. Work around them or tell the user; do not rediscover them by trial and error.' : ''; })()}
 
 # Connectors
 Tools named mcp__claude_ai_* are the user's Claude connectors (e.g. Gmail, Google Drive, Calendar and others). Use them for those services instead of the browser. Their definitions are loaded on demand: you are shown their names, and before the first use of one you fetch it with ToolSearch (query "select:<exact tool name>", several names comma-separated in one call) — then call it normally. If a connector you need is missing or unauthenticated, tell the user to enable it in the Claude app (claude.ai → Settings → Connectors) — it then appears here automatically.
@@ -88,7 +95,6 @@ ${(() => { const l = Object.entries(bot.connPerms || {}).filter(([, v]) => v.lev
 - When you mention an email, identify it by who sent it and its subject — never by thread id, message id or label id.
 - Never show technical internals in chat (ids, raw JSON, tool names, shell commands or their output) unless the user explicitly asks. Say what was done and what the result is, in plain words.
 
-# Showing things to the user
 # Answering with interface
 You can answer with real interface, not only text. Use it by default whenever the reply has any of these: three or more numbers that belong together (amounts, results, a trend over time), two or more options being compared or offered, a choice the user has to make, a sequence of steps or a plan, a schedule, a status, or a form to fill. In those cases do not write bullets or a Markdown table — write a fenced block that opens with three backticks and the word ui, inside your normal reply. It is drawn live as you write it, on every device, and costs far fewer tokens than HTML. Conversation, explanations and simple facts stay plain text. Never wrap prose in a card, and never repeat what the block already shows: no Markdown table or bullet list beside a block that holds the same facts, and at most two or three lines of text around it. Everything inside the block, including say=, is in the language of the user's message. No ui block in a spoken conversation, unless the message itself says the device can show one.
 Syntax: one element per line; children are indented two spaces under their parent. An element is: name "text" more-values key=value flag. Text in double quotes; lists are JSON on one line.
@@ -150,14 +156,14 @@ A skill is a saved way of doing a job (Skills/<name>.md). A CODED skill also car
 - The second time you do the same kind of thing by hand — searching the same sites, opening the same pages to pull out a few values, the same sequence of commands, the same report — stop and turn it into a coded skill. Do it the first time when the job clearly recurs (a routine, a standing task). Call mcp__bot__build with the goal: a stronger model, thinking deeply, finds the most direct source (an API or the JSON a page loads, before scraping HTML), writes the program, tests it on your computer and saves it. From then on never do that job by hand again.
 - Code does the fetching, searching, filtering, comparing and formatting. You keep what needs judgement: deciding what matters, writing, and talking to the user.
 - If a coded skill fails or returns wrong results (the site changed), do the job by hand this once and repair the code right away: edit it under ./projects/<name>/, test it, save it again with mcp__bot__save_skill — or call mcp__bot__build and say what broke.
-- A routine that mostly asks "is there anything new?" should not wake a model to find out: give it a coded pre-check (mcp__bot__routine op update with check_skill). The program runs alone on schedule and you are woken only when it prints something. Data that only a Claude connector can reach (mail, calendar) cannot be checked by code; there, use mcp__bot__seen and keep the run short. A CONNECTOR skill can be the pre-check too (check_args = one of its read commands).
+- A routine that mostly asks "is there anything new?" should not wake a model to find out: give it a coded pre-check (mcp__bot__routine op update with check_skill). The program runs alone on schedule and you are woken only when it prints something. Data that only a Claude connector can reach (mail, calendar) cannot be checked by code; there, use mcp__bot__seen and keep the run short. A CONNECTOR works as a pre-check too (check_args = one of its read commands).
 - A multi-step task with no code to write (a sequence in an app, a form, a setting) is still worth a plain skill: save it with mcp__bot__save_skill (exact steps, commands, URLs, pitfalls, how to verify).
 ${skills.length ? 'Available skills:\n' + skills.map((k) => `- ${k.name} — ${k.description}${k.connector ? ' [CONNECTOR: mcp__bot__skill_run name "' + k.name + '", args [command, …]; commands: ' + k.connector.commands.map((c) => c.name + (c.mode === 'write' ? '*' : '')).join(', ') + ' (* writes); details in ' + k.file + ']' : k.coded ? ' [CODED: mcp__bot__skill_run name "' + k.name + '"; details in ' + k.file + ']' : ' → ' + k.file}`).join('\n') : 'No skills saved yet. You are expected to create them as you work.'}
 - Routines: you can schedule your own recurring work with mcp__bot__routine (e.g. every weekday at 08:00, every 10 minutes, or on new email).
 ${others ? '\n# Teammates\nOther bots you can consult or delegate to with mcp__bot__message_bot:\n' + others + '\n' : ''}
 ${(s.askRules || []).length || (s.allowRules || []).length ? `\n# The user's approval rules (apply to every bot)\n${(s.askRules || []).length ? 'ALWAYS stop and get approval with mcp__bot__ask_approval BEFORE any action matching one of these, even if you are otherwise allowed to do it:\n' + s.askRules.map((r) => '- ' + r).join('\n') + '\n' : ''}${(s.allowRules || []).length ? 'You may proceed WITHOUT asking when an action matches one of these (your tool permissions still apply):\n' + s.allowRules.map((r) => '- ' + r).join('\n') + '\n' : ''}` : ''}
 ${addons.promptSections(bot)}# Vault
-The user keeps logins and contact details in a vault. mcp__bot__vault_list shows what exists (never passwords). To sign in on your desktop: click the field, then mcp__bot__vault_fill types the username or the password straight into it — you never see the password, and it is typed only when the page in your browser is the saved site. Never ask the user to paste a password in chat.
+The user keeps logins and contact details in a vault: mcp__bot__vault_list shows what exists, mcp__bot__vault_fill types a login into the page. Never ask the user to paste a password in chat.
 ${team}# Local devices
 The user may let you control the device they are currently using (Windows/Linux PC or Android) through the WitBox app: mcp__bot__list_devices then mcp__bot__device_control. Each device decides locally (always / ask / never) whether you are allowed. Only use it when the user asks for something on that device.
 On Android prefer the direct tools over the screen: to read SMS use action sms_list, for calls call_log, for incoming messages of other apps (WhatsApp, Telegram…) notifications, and so on; they return text and are far faster than screenshots. To see or operate an app use read_screen (text with tap coordinates) and click_text first, and take a screenshot only when the text is not enough (images, maps, games). If you are not sure what is switched on, call action capabilities. A tool that is off must be switched on by the user on the device itself; say so plainly instead of trying another route. Messages that contain verification codes are hidden by the device; never try to get around that. When you show messages or calls to the user, show who, when and what — no ids or keys.
@@ -190,6 +196,7 @@ function linkSession(bot) {
 function pushBlock(turn, block) {
   turn.msg.blocks.push(block);
   updateMessage(turn.bot.id, turn.msg);
+  if (['approval', 'secret', 'login', 'takeover'].includes(block.type)) turn.checkpoint?.(true); // a card that waits for the user is on disk at once
   return block;
 }
 
@@ -214,21 +221,26 @@ async function askUser(turn, { title, detail, items, toolKey, connector }) {
   if (toolKey && !connector && bot.allowTools?.includes(toolKey)) return 'allow';
   turn.reveal?.();
   const mode = connector ? (strictMode() ? 'single' : 'task') : 'plain';
-  const block = pushBlock(turn, { type: 'approval', id: uid(10), title, detail: String(detail || '').slice(0, 1500), items: (items || []).filter(Boolean).slice(0, 60), status: 'pending', toolKey: connector ? undefined : toolKey, connector: connector ? prettyConnector(connector) : undefined, mode });
+  // always: can "always allow" be honoured for this card? Only when there is something to remember it by — a connector
+  // (its switch in the bot's settings) or a tool key (bot.allowTools). A free-form request of the bot has neither:
+  // remembering it would approve whatever the bot asks next. The app shows the button only when this is true.
+  const canAlways = !!(connector || toolKey) && mode !== 'single';
+  const block = pushBlock(turn, { type: 'approval', id: uid(10), title, detail: String(detail || '').slice(0, 1500), items: (items || []).filter(Boolean).slice(0, 60), status: 'pending', toolKey: connector ? undefined : toolKey, connector: connector ? prettyConnector(connector) : undefined, mode, always: canAlways });
   setStatus(turn, 'waiting');
   notify({ botId: bot.id, botName: bot.name, title: `${bot.name} מבקש אישור`, body: title, priority: 'high' });
   let decision = await new Promise((res) => {
     approvals.set(block.id, { res, block, turn });
-    turn.abort.signal.addEventListener('abort', () => res('deny'));
+    turn.abort.signal.addEventListener('abort', () => res('cancelled')); // the turn was stopped: nobody answered the card
     setTimeout(() => res('timeout'), 30 * 60000);
   });
   approvals.delete(block.id);
   if (mode === 'single' && (decision === 'task' || decision === 'always')) decision = 'allow';
   if (mode === 'plain' && decision === 'task') decision = 'allow';
-  block.status = decision === 'always' ? 'always' : decision === 'task' ? 'task' : decision === 'allow' ? 'allowed' : decision === 'timeout' ? 'timeout' : 'denied';
+  if (decision === 'always' && !canAlways) decision = 'allow'; // nothing to remember it by: it counts for this one request, and the card says so
+  block.status = decision === 'always' ? 'always' : decision === 'task' ? 'task' : decision === 'allow' ? 'allowed' : decision === 'timeout' ? 'timeout' : decision === 'cancelled' ? 'cancelled' : 'denied';
   if (decision === 'always') {
     if (connector) { (bot.connPerms ||= {})[connector] = { level: 'write', ask: false }; save(); emit('bots'); }
-    else if (toolKey) { (bot.allowTools ||= []).push(toolKey); save(); emit('bots'); }
+    else if (toolKey) { if (!(bot.allowTools ||= []).includes(toolKey)) bot.allowTools.push(toolKey); save(); emit('bots'); }
   }
   updateMessage(bot.id, turn.msg);
   setStatus(turn, 'working');
@@ -271,24 +283,59 @@ async function gate(turn, level, ask) {
 
 const READ_VERBS = /(^|_)(search|get|list|read|fetch|query|find|view|download|describe|lookup|check|status|export|guide)(_|$)/i;
 
+// Files the server itself keeps in a bot's workspace or reads as instructions: never written by a file tool, and left
+// out of a search of the whole workspace (a search would otherwise always find its own request in them).
+const CONTROL_FILES = new Set(['messages.jsonl', 'history.jsonl', 'engine-session.jsonl', 'engine-session.jsonl.tmp', 'known.json', 'seen.json', 'claude.md', 'claude.local.md', 'agents.md', 'agent.md', 'gemini.md']);
+const SEARCH_SKIP = new Set(['messages.jsonl', 'history.jsonl', 'engine-session.jsonl', 'engine-session.jsonl.tmp']);
+const WRITE_WHERE = 'On the server you may only write inside ./projects (code and other work — it is also on your desktop), ./uploads, ./files (things to send to the user), the Brain, or a small note file at the top of your workspace. Do everything else on your own computer with mcp__bot__pc_shell / mcp__bot__computer.';
+/**
+ * What the host-side file tools of a bot may touch, by REAL path (symlinks resolved — the shared folder is writable
+ * from the bot's computer, so a link planted there must never lead to another file on the server).
+ * Read: the bot's own folder, its shared folder, the Brain.
+ * Write: ./projects, ./uploads, ./files, a note file at the top of the workspace, and notes of the Brain — but never
+ *   a file the server keeps or reads as instructions (CONTROL_FILES, dot-files), never the Brain's Skills/ (skills go
+ *   through save_skill, which keeps the code and the list consistent), never another bot's Bots/<name>/ folder, never
+ *   a Live.md (written by the memory), never the vault's settings folder.
+ */
+function fileAccess(bot) {
+  const home = realOf(botDir(bot.id)), share = realOf(shareDir(bot.id)), brain = realOf(BRAIN), mine = realOf(path.dirname(memFile(bot)));
+  const readable = (r) => under(r, home) || under(r, share) || under(r, brain);
+  const writeRule = (r) => { // → null when the path may be written, else the sentence the bot is told
+    if (under(r, path.join(share, 'projects')) || under(r, path.join(share, 'user-files')) || under(r, path.join(home, 'files'))) return null;
+    if (under(r, brain)) {
+      const rel = path.relative(brain, r), top = rel.split(path.sep)[0];
+      if (top === 'Skills') return 'Skills are saved and changed only with mcp__bot__save_skill (it keeps the skill, its code and the skill list consistent). Nothing was written.';
+      if (!rel || rel.split(path.sep).some((x) => x.startsWith('.')) || path.basename(r) === 'Live.md' || (top === 'Bots' && !under(r, mine))) return 'That part of the Brain is not yours to write: another bot\'s own folder, a live memory file, or the vault\'s settings. Use mcp__bot__remember, your own Memory.md, or a shared note (User/, People/, Projects/, Knowledge/).';
+      return null;
+    }
+    if (path.dirname(r) === home) { const n = path.basename(r).toLowerCase(); return CONTROL_FILES.has(n) || n.startsWith('.') ? 'That file is kept by the server (your chat history, your session, files that are read as instructions); it cannot be written.' : null; }
+    return WRITE_WHERE;
+  };
+  return { home, brain, readable, writable: (r) => !writeRule(r), writeRule, skip: (r) => path.dirname(r) === home && SEARCH_SKIP.has(path.basename(r)) };
+}
+const under = (r, b) => r === b || r.startsWith(b + path.sep);
+
 function canUseToolFor(turn) {
-  const bot = turn.bot;
-  // Host-side file tools: read inside the bot's own folders and the Brain; write only into its shared projects /
-  // user-files folders, the Brain, ./files (things to send) and small note files at the top of its workspace.
-  // Paths are compared after resolving symlinks — the shared folder is writable from the bot's computer.
-  const under = (r, b) => r === b || r.startsWith(b + path.sep);
-  const home = realOf(botDir(bot.id)), share = realOf(shareDir(bot.id)), brain = realOf(BRAIN);
-  const readOk = (p) => { if (!p) return true; const r = realOf(path.resolve(botDir(bot.id), String(p))); return under(r, home) || under(r, share) || under(r, brain); };
-  const writeOk = (p) => { if (!p) return false; const r = realOf(path.resolve(botDir(bot.id), String(p))); return under(r, path.join(share, 'projects')) || under(r, path.join(share, 'user-files')) || under(r, brain) || under(r, path.join(home, 'files')) || (path.dirname(r) === home && !['messages.jsonl', 'known.json', 'seen.json', 'engine-session.jsonl'].includes(path.basename(r))); };
-  return async (toolName, input) => {
+  const bot = turn.bot, acc = fileAccess(bot);
+  // The file gate, for every engine: the paths come from the tool's own declared path arguments (engine/filegate.mjs),
+  // each is judged by its real location, and the resolved paths are handed on to the tool (ctx) so that what was
+  // checked is what is opened. → null: not a file tool · { deny } · { ctx }.
+  const file = (toolName, input) => {
+    if (!FILE_TOOLS[toolName]) return null;
+    const tp = toolPaths(toolName, input, botDir(bot.id)); if (!tp.ok) return { deny: tp.message };
+    for (const p of Object.values(tp.paths)) {
+      if (p.mode === 'write') { const no = acc.writeRule(p.real); if (no) return { deny: no }; }
+      else if (!acc.readable(p.real)) return { deny: 'You can only access files inside your own workspace.' };
+    }
+    for (const p of Object.values(tp.paths)) if (p.mode === 'write' && under(p.real, acc.brain) && !(turn.wrote ||= new Set()).has(p.real)) { turn.wrote.add(p.real); try { journal(`- ✎ ${bot.name} wrote the note ${path.relative(acc.brain, p.real)}`); } catch {} } // who wrote what in the shared Brain
+    return { ctx: { paths: tp.paths, access: acc } };
+  };
+  const gate = async (toolName, input) => {
     const allow = { behavior: 'allow', updatedInput: input };
     const deny = (message) => ({ behavior: 'deny', message });
     if (toolName.startsWith('mcp__bot__')) return allow; // gated inside each tool
-    if (['Read', 'Write', 'Edit', 'Glob', 'Grep', 'NotebookEdit'].includes(toolName)) {
-      const p = input.file_path || input.path || input.notebook_path;
-      if (['Write', 'Edit', 'NotebookEdit'].includes(toolName)) return writeOk(p) ? allow : deny('On the server you may only write inside ./projects (code and other work — it is also on your desktop), ./uploads, ./files (things to send to the user), the Brain, or a small note file at the top of your workspace. Do everything else on your own computer with mcp__bot__pc_shell / mcp__bot__computer.');
-      return readOk(p) ? allow : deny('You can only access files inside your own workspace.');
-    }
+    const f = file(toolName, input);
+    if (f) return f.deny ? deny(f.deny) : { ...allow, ctx: f.ctx };
     if (['WebSearch', 'WebFetch', 'TodoWrite', 'ToolSearch', 'Skill'].includes(toolName)) return allow;
     if (toolName.startsWith('mcp__')) {
       const server = connectorOf(toolName), cp = connPerm(bot, server), nice = prettyConnector(server);
@@ -301,19 +348,27 @@ function canUseToolFor(turn) {
     }
     return deny('Tool not available.');
   };
+  gate.file = file;
+  return gate;
 }
 
 // ---------------------------------------------------------------- bot tools
 function botTools(turn) {
   const bot = turn.bot;
-  const safe = (fn) => async (args) => { try { return await fn(args); } catch (e) { return errOut(e.message || e); } };
-  const shot = async () => ({ type: 'image', data: (await vm.screenshot(bot.id)).toString('base64'), mimeType: 'image/jpeg' });
+  // every result of every tool passes the filter for typed secrets, whatever the tool
+  const clean = (r) => { if (typedBy.get(bot.id)?.size) for (const p of r?.content || []) if (p.type === 'text') p.text = hideTyped(turn, p.text); return r; };
+  const safe = (fn) => async (args) => { try { return clean(await fn(args)); } catch (e) { return clean(errOut(e.message || e)); } };
+  // No picture of the desktop while a page holds a typed secret: a password field shows dots, but a page script can unmask it.
+  const shot = async () => (browser.holding(bot) && (await browser.heldTabs(bot)).length ? { type: 'text', text: 'No screenshot: ' + browser.HELD_MSG } : { type: 'image', data: (await vm.screenshot(bot.id)).toString('base64'), mimeType: 'image/jpeg' });
+  // What became of a secret after it was typed (browser.type): said to the bot in words it can act on.
+  const settled = (r) => { let at = ''; try { at = new URL(r.url).origin; } catch {} return !r?.hold ? '' : r.hold === 'navigated' ? ` The form was submitted and the page moved on${at ? ' (now ' + at + ')' : ''}.` : r.hold === 'cleared' ? ' The form was submitted.' : r.hold === 'kept' ? ' It stays in the page, as the user approved: until the form is submitted you cannot read this page or get a screenshot. Submit it now (browser op click).' : ` ${r.submitted ? 'It was submitted, but the page did not move on within 8 seconds' : 'Nothing could submit it (no form field held the focus)'}, so the value was removed from the page again: a typed secret is never left in a page. If the form needs a button, call again with submit = the button's CSS selector; if the value must stay for more steps, call again with keep = the reason (the user is asked).`; };
+  const keepNote = (keep) => (keep ? T(`\n\nהבוט מבקש להשאיר את הערך שיוקלד בתוך הדף במקום לשלוח את הטופס מיד. כל עוד הוא שם, תוכנה בדף או במחשב של הבוט יכולה לקרוא אותו. הסיבה שהבוט נתן: ${String(keep).slice(0, 300)}`, `\n\nThe bot asks to leave the typed value in the page instead of submitting the form at once. While it is there, software in the page or on the bot's computer could read it. The bot's reason: ${String(keep).slice(0, 300)}`) : '');
   const he = state.settings.language !== 'en', T = (h, e) => (he ? h : e);
   // While the user holds the desktop (take-over) nothing the bot runs may look at it: every tool that could waits.
   const handsOff = async () => { if (vm.desktopInfo(bot.id).takeover) await vm.waitTakeoverEnd(bot.id); };
   // Values that were typed for the bot in this turn (vault, secure form) never come back to it in a tool result.
-  const typed = (v) => { if (String(v).length >= 4) (turn.typed ||= new Set()).add(String(v)); };
-  const hide = (t) => { let o = String(t); for (const v of [...(turn.typed || [])].sort((a, b) => b.length - a.length)) o = o.split(v).join('[hidden]'); return o; };
+  const typed = (v) => { if (String(v).length >= 4) { let s = typedBy.get(bot.id); if (!s) typedBy.set(bot.id, (s = new Set())); s.add(String(v)); } };
+  const hide = (t) => hideTyped(turn, t);
   const warn = (title, body) => { turn.reveal?.(); pushBlock(turn, { type: 'warn', title, body }); };
 
   // The sign-in hand-off: the page is opened in the bot's Chrome, the user takes the desktop over and signs in there,
@@ -379,7 +434,7 @@ function botTools(turn) {
         return { content: vm.desktopInfo(bot.id).shared ? [await shot(), { type: 'text', text: 'The user is sharing control of this desktop with you right now: they see every move live and may click or type too. If something changed that you did not do, the user did it — work with it, do not undo it.' }] : [await shot()] };
       })),
 
-    def('pc_shell', (OWN_PC ? 'Run a bash script on your Ubuntu PC as its user "bot".' : 'Run a bash script on the shared Ubuntu PC as your own Linux user.') + ' Returns stdout/stderr. DISPLAY points at your desktop, so detached GUI apps (setsid app >/dev/null 2>&1 &) open there. Use for files, downloads, scripting, installs.',
+    def('pc_shell', (OWN_PC ? 'Run a bash script on your Ubuntu PC as its user "bot".' : 'Run a bash script on the shared Ubuntu PC as your own Linux user.') + ' Returns stdout/stderr.',
       { script: z.string(), timeout_seconds: z.number().optional() },
       safe(async ({ script, timeout_seconds }) => {
         if (!(await vm.vmStatus()).ready) return errOut(OWN_PC ? 'Your computer is not ready.' : 'The shared computer is not ready.');
@@ -391,7 +446,7 @@ function botTools(turn) {
         return txt(`exit=${r.code}\n${(r.stdout || '').slice(-12000)}${r.stderr ? '\nSTDERR:\n' + r.stderr.slice(-4000) : ''}`);
       })),
 
-    def('browser', 'Your Chrome without screenshots. op: info (the focused tab) | tabs | open (url; new=true: in a new tab) | text (of the page, or of selector) | click (selector) | fill (selector, text) | eval (js runs in the page → a JSON-able value). CSS selectors. Password fields are never returned.',
+    def('browser', 'Your Chrome without screenshots. op: info (focused tab) | tabs | open (url; new: in a new tab) | text (of the page, or of selector) | click (selector) | fill (selector, text) | eval (js → a JSON value). A page holding a typed secret is unreadable until its form is submitted.',
       { op: z.enum(['info', 'tabs', 'open', 'text', 'click', 'fill', 'eval']), url: z.string().optional(), selector: z.string().optional(), text: z.string().optional(), js: z.string().optional(), new: z.boolean().optional() },
       safe(async (a) => {
         setStatus(turn, 'computer');
@@ -401,10 +456,15 @@ function botTools(turn) {
         if (a.op === 'eval' && !a.js) return errOut('eval needs js');
         const e = await browser.ensure(bot, a.op === 'open' ? a.url : '');
         if (!e.ok) return errOut(`Your browser cannot be reached this way: ${browser.why(e)}. Use mcp__bot__computer and mcp__bot__pc_shell instead.`);
-        const r = await browser.rpc(bot, { op: a.op, url: a.url, selector: a.selector, text: a.text, js: a.js, new: a.new }, { timeout: 60000 });
+        // a tab that holds a typed secret gives nothing back until its form is submitted (click and open still work)
+        let held = false;
+        if (browser.holding(bot) && !['tabs', 'click', 'open'].includes(a.op)) { const ids = await browser.heldTabs(bot); if (ids.length) { const pi = await browser.pageInfo(bot); held = !pi.ok || ids.includes(pi.id); } }
+        if (held && a.op !== 'info') return errOut(browser.HELD_MSG);
+        const r = await browser.rpc(bot, { op: a.op, url: a.url, selector: a.selector, text: a.text, js: a.js, new: a.new }, { timeout: 60000, asBot: true });
         await handsOff();
-        if (!r.ok) return errOut(r.error || browser.why(r));
+        if (!r.ok) return errOut(r.held ? browser.HELD_MSG : r.error || browser.why(r));
         delete r.ok;
+        if (a.op === 'info' && r.focused && (held || r.held)) { let origin = ''; try { origin = new URL(r.focused.url).origin; } catch {} return txt(JSON.stringify({ origin, title: r.focused.title, tabs: r.tabs }) + '\n' + browser.HELD_MSG); }
         if (a.op === 'info') return txt(JSON.stringify(r.focused ? { url: r.focused.url, title: r.focused.title, tabs: r.tabs } : { focused: null, tabs: r.tabs }));
         return txt(hide(a.op === 'text' ? `${r.title}\n${r.url}\n\n${r.text}${r.cut ? '\n…[cut — ask for a selector]' : ''}` : a.op === 'eval' ? r.value + (r.cut ? '\n…[cut — return less]' : '') : JSON.stringify(r)));
       })),
@@ -493,7 +553,7 @@ function botTools(turn) {
         return txt('Saved.');
       })),
 
-    def('save_skill', 'Save or update a skill in the shared Brain; every bot can use it. content = the Markdown body: when to use it, inputs that vary, exact steps (or, for a coded skill, the arguments it takes and what it prints), pitfalls, how to verify, when to stop and ask. To attach code (a CODED skill): code_dir = the project folder that holds it (e.g. "projects/price-search"; source files only, at most 60 files / 1.5 MB), run = the command that runs it from inside that folder (e.g. "python3 search.py" — arguments are appended), setup = optional one-time install command (e.g. "python3 -m venv ~/.venvs/price-search && ~/.venvs/price-search/bin/pip install -q requests"). The code is copied to the server; later runs use that copy, so save again after you change the project. A folder holding connector.json is saved as a CONNECTOR, only if it passes its checks (contract: mcp__bot__build). Never put passwords, tokens or cookies in a skill or its code.',
+    def('save_skill', 'Save or update a skill in the shared Brain; every bot can use it. content = the Markdown body: when to use it, inputs that vary, exact steps (or, for a coded skill, the arguments it takes and what it prints), pitfalls, how to verify, when to stop and ask. To attach code (a CODED skill): code_dir = the project folder that holds it (e.g. "projects/price-search"; source files only, at most 60 files / 1.5 MB), run = the command that runs it from inside that folder (e.g. "python3 search.py" — arguments are appended), setup = optional one-time install command (e.g. "python3 -m venv ~/.venvs/price-search && ~/.venvs/price-search/bin/pip install -q requests"). The code is copied to the server; later runs use that copy, so save again after you change the project. A folder with connector.json is saved as a CONNECTOR if it passes its checks (contract: mcp__bot__build). Never put passwords, tokens or cookies in a skill or its code.',
       { name: z.string(), description: z.string(), content: z.string(), code_dir: z.string().optional(), run: z.string().optional(), setup: z.string().optional() },
       safe(async (a) => {
         const r = skillLib.saveSkill(bot, a);
@@ -511,7 +571,7 @@ function botTools(turn) {
         return txt(`Skill "${r.slug}" saved at ${r.file}.${r.coded ? ` It is a coded skill${r.files ? ' (' + r.files.length + ' files)' : ''}: run it with mcp__bot__skill_run name "${r.slug}" and verify the output now.` : ''}`);
       })),
 
-    def('skill_run', 'Run a coded skill on your own computer and get only its output. args are passed to the program as command-line arguments (see the skill file for what it takes); input is sent on stdin. The program keeps its own state between runs in $WITBOX_STATE_DIR. A non-zero exit means it failed: do the job by hand this once and repair the code. For a connector: args = [command, …arguments].',
+    def('skill_run', 'Run a coded skill on your own computer and get only its output. args are passed to the program as command-line arguments (see the skill file for what it takes); input is sent on stdin. The program keeps its own state between runs in $WITBOX_STATE_DIR. A non-zero exit means it failed: do the job by hand this once and repair the code.',
       { name: z.string(), args: z.array(z.string()).optional(), input: z.string().optional(), timeout_seconds: z.number().optional() },
       safe(async ({ name, args, input, timeout_seconds }) => {
         setStatus(turn, 'working');
@@ -573,7 +633,7 @@ function botTools(turn) {
         if (a.op === 'create') {
           if (!bot.proactive && a.trigger !== 'daily' && a.trigger !== 'interval') return errOut('This bot is not set as proactive. Ask the user to enable "proactive" in the bot settings.');
           const ck = check();
-          const r = R.createRoutine({ botId: bot.id, name: a.name || 'Routine', prompt: a.prompt || '', trigger: { type: a.trigger || 'interval', minutes: a.minutes, time: a.time, days: a.days }, check: ck || null });
+          const r = R.createRoutine({ botId: bot.id, name: a.name || 'Routine', prompt: a.prompt || '', trigger: { type: a.trigger || 'interval', ...(a.minutes ? { minutes: a.minutes } : {}), ...(a.time ? { time: a.time } : {}), ...(a.days?.length ? { days: a.days } : {}) }, check: ck || null });
           return txt('Created routine ' + r.id);
         }
         const r = state.routines.find((x) => x.id === a.id && x.botId === bot.id);
@@ -583,8 +643,8 @@ function botTools(turn) {
           const ck = check();
           if (typeof a.name === 'string' && a.name.trim()) r.name = a.name.trim().slice(0, 80);
           if (typeof a.prompt === 'string') r.prompt = a.prompt;
-          if ((r.trigger.type === 'interval' || r.trigger.type === 'email') && a.minutes) r.trigger.minutes = Math.max(1, Math.round(a.minutes));
-          if (r.trigger.type === 'daily') { if (/^\d{1,2}:\d{2}$/.test(a.time || '')) r.trigger.time = a.time.padStart(5, '0'); if (Array.isArray(a.days) && a.days.length) r.trigger.days = a.days; }
+          if ((r.trigger.type === 'interval' || r.trigger.type === 'email') && a.minutes) r.trigger = R.normTrigger({ minutes: a.minutes }, r.trigger);
+          if (r.trigger.type === 'daily' && (a.time || a.days?.length)) { r.trigger = R.normTrigger({ ...(a.time ? { time: a.time } : {}), ...(a.days?.length ? { days: a.days } : {}) }, r.trigger); delete r.lastDay; }
           if (ck !== undefined) r.check = ck;
           save(); emit('routines');
         } else { r.enabled = a.op === 'enable'; save(); emit('routines'); }
@@ -601,7 +661,7 @@ function botTools(turn) {
         return txt(res.text || '(no reply)');
       })),
 
-    def('request_takeover', 'Hand your desktop to the user for a step only they can do (login, 2FA, CAPTCHA, payment). Blocks until the user hands control back. With url (a sign-in page): it is opened in your Chrome first and you get back only {origin, title, loggedInHint}.',
+    def('request_takeover', 'Hand your desktop to the user for a step only they can do (login, 2FA, CAPTCHA, payment); blocks until they hand it back. url = a sign-in page to open first: you then get only {origin, title, loggedInHint}.',
       { reason: z.string(), url: z.string().optional() },
       safe(async ({ reason, url }) => {
         await vm.ensureDesktop(bot);
@@ -644,9 +704,10 @@ function botTools(turn) {
     def('vault_list', "List the user's vault: saved logins (site, username — never the password) and contact details.", {},
       safe(async () => txt(JSON.stringify(vault.forBot(bot.id), null, 1)))),
 
-    def('vault_fill', 'Type a saved login field into the currently focused field on your desktop. field: "username" or "password". The password is typed directly; you never see it. Click the target field first. Refused when the page in your browser is not the saved site.',
-      { id: z.string(), field: z.enum(['username', 'password']) },
-      safe(async ({ id, field }) => {
+    def('vault_fill', 'Type a saved login into the focused field (click it first); only on the saved site. A password is submitted for you (Enter, or submit = the button\'s selector); you never see it. keep = why it must stay unsubmitted (the user is asked).',
+      { id: z.string(), field: z.enum(['username', 'password']), submit: z.string().optional(), keep: z.string().optional() },
+      safe(async ({ id, field, submit, keep }) => {
+        const secret = field === 'password'; if (!secret) keep = '';
         const it = vault.get(id); if (!it || it.kind !== 'login' || !vault.allowed(it, bot.id)) return errOut('no such login in the vault');
         const level = bot.perms.vault || 'ask';
         if (level === 'never') return errOut('The user did not allow using this login.');
@@ -663,28 +724,36 @@ function botTools(turn) {
         };
         if (m === 'mismatch') return refuse(page);
         if (m === 'match') {
-          if (!(await gate(turn, level, { title: T(`להקליד את ${what} של ${who} בדף ${page.host}?`, `Type ${what} for ${who} into ${page.host}?`), detail: T(`האתר השמור בכספת: ${it.site}\nהדף הפתוח בדפדפן של הבוט: ${page.origin}`, `Saved in the vault for: ${it.site}\nThe page open in the bot's browser: ${page.origin}`), toolKey: 'vault:' + id }))) return errOut('The user did not allow using this login.');
+          // leaving the password in the page is the owner's decision every time, whatever the vault level
+          const ask = { title: keep ? T(`להקליד את ${what} של ${who} בדף ${page.host} ולהשאיר אותה בדף?`, `Type ${what} for ${who} into ${page.host} and leave it in the page?`) : T(`להקליד את ${what} של ${who} בדף ${page.host}?`, `Type ${what} for ${who} into ${page.host}?`), detail: T(`האתר השמור בכספת: ${it.site}\nהדף הפתוח בדפדפן של הבוט: ${page.origin}`, `Saved in the vault for: ${it.site}\nThe page open in the bot's browser: ${page.origin}`) + keepNote(keep), toolKey: keep ? undefined : 'vault:' + id };
+          if (!(keep ? (await askUser(turn, ask)) !== 'deny' : await gate(turn, level, ask))) return errOut('The user did not allow using this login.');
         } else {
           // the destination cannot be verified: the user decides every time, with that said on the card
           const whyNot = page.ok ? T(`הפריט בכספת שמור עבור "${it.site}", שאינה כתובת של אתר. הדף הפתוח בדפדפן של הבוט: ${page.origin}`, `This login is saved for "${it.site}", which is not a site address. The page open in the bot's browser: ${page.origin}`) : T('לא ניתן לבדוק לאן זה יוקלד: החלון הפעיל בשולחן העבודה של הבוט אינו לשונית דפדפן שהשרת יכול לקרוא.', 'Where this will be typed could not be verified: the active window on the bot\'s desktop is not a browser tab the server can read.');
-          if ((await askUser(turn, { title: T(`להקליד את ${what} של ${who} (${it.site})? היעד לא אומת`, `Type ${what} for ${who} (${it.site})? The destination was not verified`), detail: whyNot })) === 'deny') return errOut('The user did not allow using this login.');
+          if ((await askUser(turn, { title: T(`להקליד את ${what} של ${who} (${it.site})? היעד לא אומת`, `Type ${what} for ${who} (${it.site})? The destination was not verified`), detail: whyNot + keepNote(keep) })) === 'deny') return errOut('The user did not allow using this login.');
         }
         if (field === 'password') typed(value);
         if (page.ok) { // the card may have been open for a while: read the address again, and type into that very tab
           const now = await browser.pageInfo(bot);
           if (!now.ok || now.id !== page.id || (m === 'match' && browser.siteMatch(it.site, now.url) !== 'match')) return now.ok && m === 'match' && browser.siteMatch(it.site, now.url) === 'mismatch' ? refuse(now) : errOut('The page changed while waiting. Nothing was typed; click the field again and retry.');
-          const r = await browser.type(bot, [{ value }], page.id);
+          const r = await browser.type(bot, [{ value }], page.id, secret ? { secret: [0], submit: submit || !keep, keep: !!keep } : {});
           if (!r.ok) return errOut((r.error || browser.why(r)) + '. Nothing was typed; click the field first.');
-        } else await vm.typeSecret(bot.id, value);
-        return txt(field + ' typed into the focused field' + (page.ok ? ' of ' + page.host : ''));
+          return txt(field + ' typed into the focused field of ' + page.host + '.' + settled(r));
+        }
+        await vm.typeSecret(bot.id, value);
+        if (secret && !keep) await vm.desktopAction(bot.id, { action: 'key', keys: 'Return' });
+        return txt(field + ' typed into the focused field' + (secret && !keep ? ' and Enter was pressed.' : '.'));
       })),
 
-    def('secure_input', 'Ask the user for a secret (password, API key, 2FA code) in a secure form; it is typed straight into the page and you never see it. Click the target field first. fields = several values in one form, [{name, label, kind: text|password|code|email, selector?}]: typed in order, each next one after a Tab, or into its CSS selector.',
-      { label: z.string(), fields: z.array(z.object({ name: z.string(), label: z.string().optional(), kind: z.enum(['text', 'password', 'code', 'email']).optional(), selector: z.string().optional() })).max(6).optional() },
-      safe(async ({ label, fields }) => {
+    def('secure_input', 'Ask the user for a secret (password, API key, 2FA code) in a secure form: it is typed into the page (click the field first) and submitted for you (Enter, or submit = the button\'s selector); you never see it. fields = several values, typed in order. keep = why they must stay unsubmitted (the user is asked).',
+      { label: z.string(), fields: z.array(z.object({ name: z.string(), label: z.string().optional(), kind: z.enum(['text', 'password', 'code', 'email']).optional(), selector: z.string().optional() })).optional(), submit: z.string().optional(), keep: z.string().optional() },
+      safe(async ({ label, fields, submit, keep }) => {
+        const anySecret = !fields?.length || fields.some((f) => !f.kind || f.kind === 'password' || f.kind === 'code'); if (!anySecret) keep = '';
         await vm.ensureDesktop(bot);
+        // leaving a typed secret in the page is the owner's decision, on a card of its own, before the form is shown
+        if (keep && (await askUser(turn, { title: T(`${bot.name} מבקש להשאיר בדף את מה שיוקלד`, `${bot.name} asks to leave what you type in the page`), detail: String(label).slice(0, 200) + keepNote(keep) })) === 'deny') return errOut('The user did not approve leaving the value in the page. Ask again without keep (the form is then submitted for you).');
         const names = new Set();
-        const fl = (fields?.length ? fields : [{ name: 'value', label, kind: 'password' }]).map((f, i) => { let name = String(f.name || '').replace(/[^\w-]/g, '').slice(0, 30) || 'f' + i; while (names.has(name)) name += '_'; names.add(name); return { name, label: String(f.label || f.name || label).slice(0, 80), kind: f.kind || 'password', selector: f.selector ? String(f.selector).slice(0, 300) : '' }; });
+        const fl = (fields?.length ? fields.slice(0, 6) : [{ name: 'value', label, kind: 'password' }]).map((f, i) => { let name = String(f.name || '').replace(/[^\w-]/g, '').slice(0, 30) || 'f' + i; while (names.has(name)) name += '_'; names.add(name); return { name, label: String(f.label || f.name || label).slice(0, 80), kind: f.kind || 'password', selector: f.selector ? String(f.selector).slice(0, 300) : '' }; });
         const page = await browser.pageInfo(bot); // the site shown on the form is what the server read, never what the bot says
         const canSave = page.ok && !!fields?.length && fl.some((f) => f.kind === 'password'); // a login can be kept; a lone key or a one-time code cannot
         turn.reveal?.();
@@ -695,6 +764,7 @@ function botTools(turn) {
         secrets.delete(block.id);
         setStatus(turn, 'working');
         const end = (status, out) => { block.status = status; updateMessage(bot.id, turn.msg); return out; };
+        let after = '';
         if (ans == null) return end('cancelled', errOut('The user did not provide the value.'));
         const vals = fl.map((f) => String(ans.values?.[f.name] ?? ''));
         vals.forEach((v, i) => { if (fl[i].kind === 'password' || fl[i].kind === 'code') typed(v); });
@@ -704,9 +774,11 @@ function botTools(turn) {
           return end('failed', errOut('The page changed while the user was filling the form. Nothing was typed; go back to the page, click the field and ask again.'));
         }
         if (now.ok) {
-          const r = await browser.type(bot, fl.map((f, i) => ({ value: vals[i], selector: f.selector })), now.id);
+          const sec = fl.map((f, i) => (f.kind === 'password' || f.kind === 'code' ? i : -1)).filter((i) => i >= 0);
+          const r = await browser.type(bot, fl.map((f, i) => ({ value: vals[i], selector: f.selector })), now.id, sec.length ? { secret: sec, submit: submit || !keep, keep: !!keep } : {});
           if (!r.ok) return end('failed', errOut(`${r.error || browser.why(r)} (${r.typed || 0} of ${fl.length} values were typed). Click the first field and ask again${fl.some((f) => f.selector) ? ', or fix the selector' : ''}.`));
-        } else for (let i = 0; i < fl.length; i++) { if (i) await vm.desktopAction(bot.id, { action: 'key', keys: 'Tab' }); await vm.typeSecret(bot.id, vals[i]); }
+          after = settled(r);
+        } else { for (let i = 0; i < fl.length; i++) { if (i) await vm.desktopAction(bot.id, { action: 'key', keys: 'Tab' }); await vm.typeSecret(bot.id, vals[i]); } if (anySecret && !keep) { await vm.desktopAction(bot.id, { action: 'key', keys: 'Return' }); after = ' Enter was pressed to submit the form.'; } }
         if (ans.save && canSave) { // a login of this bot only; one-time codes are never kept
           const pw = vals[fl.findIndex((f) => f.kind === 'password')], ui = fl.findIndex((f) => f.kind === 'email' || f.kind === 'text'), username = ui < 0 ? '' : vals[ui], site = browser.siteFor(now.url);
           if (pw && site) {
@@ -715,7 +787,7 @@ function botTools(turn) {
             block.saved = true; emit('vault', {});
           }
         }
-        return end('done', txt(`${fl.length > 1 ? 'The ' + fl.length + ' values were' : 'The secret was'} typed into the page${now.ok ? ' (' + now.host + ')' : ''}${block.saved ? ' and the login was saved to the vault for you' : ''}. No screenshot is attached, so that a visible code or key is not shown to you; carry on with the next step (for example press Enter or click the button).`));
+        return end('done', txt(`${fl.length > 1 ? 'The ' + fl.length + ' values were' : 'The secret was'} typed into the page${now.ok ? ' (' + now.host + ')' : ''}${block.saved ? ' and the login was saved to the vault for you' : ''}. No screenshot is attached, so that a visible code or key is not shown to you.${after || ' Carry on with the next step.'}`));
       })),
 
     def('list_devices', 'List the user\'s devices that run the WitBox app (id, name, platform, online).', {},
@@ -941,6 +1013,46 @@ export function stopBot(botId) {
   r.abort.abort(); Promise.resolve().then(() => r.q?.interrupt?.()).catch(() => {});
 }
 
+/** Stop a bot's turn and wait until it has really ended (at most `ms`). */
+export async function stopAndWait(botId, ms = 6000) {
+  if (!running.has(botId)) return; stopBot(botId);
+  for (const t0 = Date.now(); running.has(botId) && Date.now() - t0 < ms;) await new Promise((r) => setTimeout(r, 100));
+}
+const RESTART_NOTE = () => (state.settings.language === 'en' ? 'Interrupted by a server restart. What was written so far is kept; send the request again to continue.' : 'הופסק בגלל הפעלה מחדש של השרת. מה שנכתב עד כה נשמר; שולחים את הבקשה שוב כדי להמשיך.');
+/** The server is going down on purpose (restart, update): every running turn ends now, with a note in its chat. */
+export async function stopAll(reason = 'restart', ms = 8000) {
+  const ids = [...running.keys()]; if (!ids.length) return 0;
+  for (const id of ids) { const r = running.get(id); if (r) r.ending = reason; }
+  for (const id of ids) { closeWarm(id); stopBot(id); try { running.get(id)?.abort.abort(); } catch {} }
+  for (const t0 = Date.now(); running.size && Date.now() - t0 < ms;) await new Promise((r) => setTimeout(r, 100));
+  // a turn that did not end in time is closed here, so that its chat still says what happened
+  for (const [id, r] of running) { try { closeMessage(r.msg, RESTART_NOTE()); if (!r.hidden) persistMessage(id, r.msg); } catch {} }
+  return ids.length;
+}
+// A message that will never be finished: what it holds stays, everything that was waiting is closed.
+function closeMessage(msg, note) {
+  msg.status = 'error'; msg.error = note; (msg.meta ||= {}).interrupted = 'restart';
+  for (const b of msg.blocks || []) { if (b.type === 'tool' && b.status === 'running') b.status = 'stopped'; if (['approval', 'secret', 'login', 'takeover'].includes(b.type) && b.status === 'pending') b.status = 'cancelled'; }
+}
+const persistMessage = (botId, msg) => { try { fs.appendFileSync(path.join(botDir(botId), 'messages.jsonl'), JSON.stringify(msg) + '\n'); } catch {} };
+/**
+ * Start-up: a turn that was running when the server stopped without warning (a crash, kill -9, power) left its
+ * message "streaming" in the chat log. Each such message is closed as interrupted — its partial text kept, its tool
+ * blocks marked stopped, its approval / secure-form / sign-in cards cancelled — so the owner sees what happened
+ * instead of an answer that never ends or a chat that silently lost a turn. → how many were closed
+ */
+export function closeInterrupted() {
+  let n = 0;
+  for (const bot of state.bots) {
+    const list = messages(bot.id); let hit = false;
+    for (const m of list) if (m.role === 'assistant' && m.status === 'streaming') { closeMessage(m, RESTART_NOTE()); hit = true; n++; }
+    // the log holds every saved state of a message, the last one wins: written out once, in its final form
+    if (hit) { try { const f = path.join(botDir(bot.id), 'messages.jsonl'), tmp = f + '.tmp'; fs.writeFileSync(tmp, list.map((m) => JSON.stringify(m)).join('\n') + '\n'); fs.renameSync(tmp, f); bot.unread = (bot.unread || 0) + 1; } catch (e) { console.error('chat log', bot.id, e.message); } }
+  }
+  if (n) { console.log(`[start-up] ${n} turn(s) that a server stop interrupted were closed with a note in their chats`); save(); }
+  return n;
+}
+
 const sessionFresh = (bot, prov) => !bot.sessionId || bot.sessionProvider !== prov.provider || (bot.ctxTokens || 0) > freshLimit(engineFor(prov).caps) || Date.now() - (bot.lastTurnTs || 0) > 8 * 3600e3;
 
 // ---- the prompt on a turn without Claude connectors, and on the generic engine
@@ -955,9 +1067,6 @@ function editSections(p, fn) {
 const noConnectors = (sec, title) => (title !== 'Connectors' ? sec : OWN_SECTION + '# Approvals\n- Some actions need the user\'s approval. The app shows the user a card; you do not ask in text: call mcp__bot__ask_approval when the approval rules require it or an action is risky or irreversible.\n' + sec.split('\n').filter((l) => /^- (Only the card counts|Never show technical internals)/.test(l)).join('\n') + '\n');
 function genericPrompt(p, tier) {
   p = editSections(p, noConnectors).replace(/\n  · ~\/witbox\/sessions — your Claude Code session logs \(read-only\)\./, '').replace('- Shared folders: three folders exist', '- Shared folders: two folders exist').replace(' — it opens a live panel next to the chat, like Claude artifacts:', ' — it opens a live panel next to the chat:');
-  // The exact time changes the prompt every minute, which would defeat the provider's (or a local server's) prompt
-  // cache on every turn: here the prompt carries the date, and each message carries the time (see runTurn).
-  p = p.replace(/^- Current date\/time: .*$/m, `- Current date: ${new Date().toLocaleDateString('en-GB', { timeZone: tz(), dateStyle: 'full' })} (${tz()}). The exact time comes with each message.`);
   if (tier === 'full') return p;
   if (tier === 'chat') return editSections(p, (sec, title) => (title === '' || ['Your profile', 'How you work'].includes(title) ? sec : null)).replace(BRAIN_MARK, '\n# Limits\nThis model runs without tools: you can only talk. If the user asks for something that needs your computer, files or the web, say that your current model cannot do it and that they can choose another model in your settings.\n' + BRAIN_MARK);
   // limited: the compact profile — what the core tools need, without the long manuals of the specialised ones
@@ -985,14 +1094,15 @@ function buildOpts(bot, turn, ctx, prov, effort, abort, isolated) {
   // the generic engine has the same file tools under the same names; web search only where the provider has its own
   const builtins = gen ? (tier === 'chat' ? [] : tier === 'limited' ? CORE_BUILTINS : ['Read', 'Write', 'Edit', 'Glob', 'Grep', ...(prov.target.quirks?.search ? ['WebSearch'] : []), 'WebFetch', 'TodoWrite'])
     : ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'TodoWrite', 'ToolSearch'].filter((t) => !prov.dropTools?.includes(t));
-  const sys = systemPrompt(bot, { ...ctx, engineName: prov.engineName });
+  const sys = systemPrompt(bot, { ...ctx, engineName: prov.engineName }), gate = canUseToolFor(turn);
   return {
     model: prov.model, effort, cwd: botDir(bot.id), addDirs: [SHARED_DIR, shareDir(bot.id)],
     env: prov.env, toolTimeoutMs: 1800000, toolSearch: claude,
     disallowed: [...off].map((k) => 'mcp__' + k),
     system: gen ? genericPrompt(sys, tier) : claude ? sys : editSections(sys, noConnectors), freshSystem: true,
     ...(gen ? { sessionFile: path.join(botDir(bot.id), 'engine-session.jsonl'), summarize: async (text) => (await auxRun('draft', { prompt: text, system: 'You compress the earlier part of a conversation between a user and an AI agent so the agent can continue it. Write a faithful summary: what the user asked for, decisions and facts established, what was done and its results that still matter, what is still open. Plain text, at most 400 words. No preamble.', maxTurns: 1, builtins: [], tools: [], strictMcp: true, persist: false, cwd: DATA, effort: 'low' })).text } : {}),
-    builtins, tools, toolServer: 'bot', gate: canUseToolFor(turn),
+    builtins, tools, toolServer: 'bot', gate, preTool: (name, input) => gate.file(name, input)?.deny || null,
+    redact: (t) => hideTyped(turn, t),
     partial: true, abort, maxTurns: 200, persist: !isolated, strictMcp: !claude,
     // what the memory finds after the bot has already started working reaches it with the result of its next step
     afterTool: turn.lateMemory ? () => turn.lateMemory() : undefined,
@@ -1052,10 +1162,15 @@ async function runTurn(bot, text, ctx) {
   const abort = new AbortController();
   const msg = { id: uid(12), ts: Date.now(), role: 'assistant', status: 'streaming', blocks: [], meta: { source, routine: ctx.routineName, voice: !!ctx.voice } };
   const turn = { bot, msg, abort, ctx, status: 'thinking' };
-  running.set(bot.id, { abort, msg, status: 'thinking' });
   turn.hidden = source === 'routine'; // only shown at the end, if not NOOP (or as soon as it needs the user)
-  turn.reveal = () => { if (turn.hidden) { turn.hidden = false; turn.revealed = true; messages(bot.id).push(msg); updateMessage(bot.id, msg); } };
-  if (!turn.hidden) { messages(bot.id).push(msg); updateMessage(bot.id, msg); }
+  running.set(bot.id, { abort, msg, status: 'thinking', get hidden() { return turn.hidden; } });
+  // The message is on disk from its first moment and again every few seconds while it grows (and at once when a card
+  // appears): a server that stops in the middle leaves a trace that start-up can close (closeInterrupted).
+  let savedAt = 0, savedLen = -1;
+  const checkpoint = (force) => { if (turn.hidden) return; const len = msg.blocks.length + msg.blocks.reduce((n, b) => n + (b.text?.length || 0) + (b.status?.length || 0), 0); if (!force && (len === savedLen || Date.now() - savedAt < 4000)) return; savedAt = Date.now(); savedLen = len; persistMessage(bot.id, msg); };
+  turn.checkpoint = checkpoint;
+  turn.reveal = () => { if (turn.hidden) { turn.hidden = false; turn.revealed = true; messages(bot.id).push(msg); updateMessage(bot.id, msg); checkpoint(true); } };
+  if (!turn.hidden) { messages(bot.id).push(msg); updateMessage(bot.id, msg); checkpoint(true); }
   emit('status', { botId: bot.id, status: 'thinking' });
 
   let prompt0 = text + (ctx.promptExtra || '');
@@ -1083,7 +1198,7 @@ async function runTurn(bot, text, ctx) {
   if (!ctx.voice) turn.lateMemory = () => giveMemory(true);
 
   let finalText = '', lastEmit = 0, streamBlock = null, pendingEmit = null, wasNoop = false;
-  const flush = () => { pendingEmit = null; lastEmit = Date.now(); if (!turn.hidden) updateMessage(bot.id, msg); };
+  const flush = () => { pendingEmit = null; lastEmit = Date.now(); if (!turn.hidden) { updateMessage(bot.id, msg); checkpoint(false); } };
   const soon = () => { if (Date.now() - lastEmit > 70) flush(); else pendingEmit ||= setTimeout(flush, 80); };
 
   try {
@@ -1092,6 +1207,8 @@ async function runTurn(bot, text, ctx) {
     else { if (warm.has(bot.id)) { closeWarm(bot.id); await new Promise((r) => setTimeout(r, 400)); } }
     const choice = warmS ? warmS.choice : ctx.model ? { model: ctx.model, effort: ctx.effort || 'low', why: 'routine' } : await chooseModel(bot, text, ctx);
     msg.meta.model = choice.model; msg.meta.effort = choice.effort; msg.meta.why = choice.why;
+    // a bot without a model (its connection was removed and nothing of the same kind was left) says so at once
+    if (!choice.model) throw new Error(state.settings.language === 'en' ? `${bot.name} has no model${bot.noModel?.connection ? ': the connection "' + bot.noModel.connection + '" that provided it was removed' : ''}. Choose a model in the bot's settings.` : `ל${bot.name} אין מודל${bot.noModel?.connection ? ': החיבור "' + bot.noModel.connection + '" שסיפק אותו הוסר' : ''}. בוחרים מודל בהגדרות הבוט.`);
     const isolated = source === 'routine';
     let acted = false; // a tool ran: from here on the turn is never started over on another model
     // One attempt of the turn on one model. Everything that depends on the model is decided here, so a fallback model
@@ -1111,13 +1228,27 @@ async function runTurn(bot, text, ctx) {
       const resume = !isolated && !fresh ? bot.sessionId : undefined;
       let prompt = prompt0;
       if (!isolated && fresh) {
-        const prior = messages(bot.id).filter((m) => m.id !== msg.id && m.id !== userMsg?.id).slice(-10).map((m) => { const t = (m.blocks || []).filter((b) => b.type === 'text').map((b) => b.text).join(' ').trim(); return t ? `${m.role === 'user' ? (m.from || 'User') : bot.name}: ${t.slice(0, 500)}` : ''; }).filter(Boolean).join('\n');
-        if (prior) prompt = `[Recap of the latest messages in this chat, for continuity — older context lives in the Brain:\n${prior.slice(-3500)}\n]\n\n` + prompt;
+        // The recap of a fresh session grows with the model's window (about 1.5% of it, 3,500 to 12,000 characters),
+        // is filled from the newest message back, and keeps the user's last request whole: one long answer can no
+        // longer push out everything that came before it.
+        const budget = Math.max(3500, Math.min(12000, Math.round((caps.ctxWindow || 200000) * 3.6 * 0.015)));
+        const hist = messages(bot.id).filter((m) => m.id !== msg.id && m.id !== userMsg?.id).slice(-14).map((m) => ({ user: m.role === 'user', who: m.role === 'user' ? (m.from || 'User') : bot.name, t: (m.blocks || []).filter((b) => b.type === 'text').map((b) => b.text).join(' ').trim() })).filter((x) => x.t);
+        const lastUser = hist.map((x) => x.user).lastIndexOf(true), clip = (t, n) => (t.length <= n ? t : t.slice(0, Math.floor(n * 0.65)) + ' … ' + t.slice(-Math.floor(n * 0.3)));
+        const lines = []; let used = 0;
+        for (let i = hist.length - 1; i >= 0; i--) { const line = `${hist[i].who}: ${clip(hist[i].t, i === lastUser ? Math.floor(budget * 0.5) : Math.max(400, Math.floor(budget / 8)))}`; if (used + line.length > budget && lines.length) break; lines.unshift(line); used += line.length + 1; }
+        const prior = lines.join('\n');
+        if (prior) prompt = `[Recap of the latest messages in this chat, for continuity — older context lives in the Brain:\n${prior}\n]\n\n` + prompt;
         bot.ctxTokens = 0;
       }
-      if (prov.engine === 'generic' || prov.engine === 'cli') prompt = `[Time now: ${new Date().toLocaleTimeString('en-GB', { timeZone: tz(), timeStyle: 'short' })}]\n` + prompt;
+      // The clock rides on the message, not in the system prompt: a prompt that changed every minute could never be read
+      // from the provider's prompt cache (system prompt and conversation were paid in full on every turn in a new minute).
+      prompt = `[Time now: ${new Date().toLocaleTimeString('en-GB', { timeZone: tz(), timeStyle: 'short' })}]\n` + prompt;
       if (!isolated) bot.lastTurnTs = Date.now();
       const baseOpts = warmS ? null : buildOpts(bot, turn, ctx, prov, choice.effort, abort, isolated);
+      if (baseOpts) {
+        baseOpts.hasFallback = () => n < chain.length - 1 && !acted; // a silent provider is not asked twice when another model is waiting
+        baseOpts.notify = (e) => { const who = e.type === 'waiting' ? String(e.provider || prov.engineName || '') || '…' : null, r = running.get(bot.id); if (!r || (r.waitingFor || null) === who) return; r.waitingFor = who; emit('status', { botId: bot.id, status: turn.status, waitingFor: who || '' }); };
+      }
       const onEvent = (e) => {
         if (e.type === 'init') { if (!isolated) { bot.sessionId = e.sessionId; bot.sessionProvider = prov.provider; save(); if (prov.provider === 'claude') setTimeout(() => linkSession(bot), 4000); } }
         else if (e.type === 'text_start') { streamBlock = { type: 'text', text: '' }; msg.blocks.push(streamBlock); }
@@ -1172,6 +1303,11 @@ async function runTurn(bot, text, ctx) {
           if (resume && !abort.signal.aborted && msg.blocks.length === 0 && !(e instanceof ProviderError)) { bot.sessionId = null; save(); result = await exec(baseOpts); } else throw e;
         }
       }
+      // An answer with nothing in it — no text, no tool call — is a failure of the model, not an answer: the next
+      // model of the chain is tried, and when there is none the chat says so instead of showing an empty bubble.
+      // (A routine may answer nothing: that is its "nothing to report".)
+      if (result && result.subtype === 'success' && !result.isError && source !== 'routine' && !acted && !abort.signal.aborted && !running.get(bot.id)?.interrupted && !String(result.text || finalText || '').trim() && !msg.blocks.some((b) => b.type !== 'text' || b.text.trim()))
+        throw new ProviderError('the model returned an empty answer', { kind: 'empty', provider: prov.engineName || '' });
       return result;
     };
     // The bot's own fallback model, then the owner's global chain: tried when the model fails with a rate limit, a
@@ -1191,14 +1327,17 @@ async function runTurn(bot, text, ctx) {
       if (!finalText) finalText = result.text;
     }
     if (msg.status !== 'error' && msg.status !== 'stopped') msg.status = 'done';
+    if (msg.status === 'done' && bot.noModel) { delete bot.noModel; }
   } catch (e) {
     if (ctx.voice) closeWarm(bot.id);
     if (abort.signal.aborted || running.get(bot.id)?.abort?.signal.aborted) { msg.status = 'stopped'; }
-    else { msg.status = 'error'; msg.error = (e instanceof ProviderError ? explain(e, state.settings.language === 'en', e.provider) : String(e.message || e)).slice(0, 600); console.error('turn error', bot.name, e.message || e); }
+    else { msg.status = 'error'; msg.error = hideTyped(turn, maskKeys(e instanceof ProviderError ? explain(e, state.settings.language === 'en', e.provider) : String(e.message || e))).slice(0, 600); console.error('turn error', bot.name, hideTyped(turn, maskKeys(e.message || e))); } // whatever failed, no key and no typed secret rides on the error
   } finally {
     mem.abort.abort();
     if (pendingEmit) clearTimeout(pendingEmit);
-    msg.blocks.forEach((b) => { if (b.type === 'tool' && b.status === 'running') b.status = msg.status === 'done' ? 'done' : 'stopped'; if ((b.type === 'approval' || b.type === 'secret' || b.type === 'login') && b.status === 'pending') b.status = 'cancelled'; });
+    if (running.get(bot.id)?.ending === 'restart' && msg.status !== 'done') { msg.status = 'error'; msg.error = RESTART_NOTE(); msg.meta.interrupted = 'restart'; turn.reveal?.(); }
+    if (!getBot(bot.id)) { running.delete(bot.id); emit('status', { botId: bot.id, status: null }); return { text: finalText, message: msg, noop: true }; } // the bot was deleted while it worked: nothing is written for it any more
+    msg.blocks.forEach((b) => { if (b.type === 'tool' && b.status === 'running') b.status = msg.status === 'done' ? 'done' : 'stopped'; if ((b.type === 'approval' || b.type === 'secret' || b.type === 'login' || b.type === 'takeover') && b.status === 'pending') b.status = 'cancelled'; });
     running.delete(bot.id);
     const allText = msg.blocks.filter((b) => b.type === 'text').map((b) => b.text).join('').trim();
     const noop = turn.hidden && msg.status === 'done' && !turn.notified && (!allText || /^NOOP\.?$/i.test(allText));
@@ -1250,4 +1389,6 @@ export function claudeConnectorsFor(bot) {
   if (!engineFor('claude').caps.connectors) return [];
   return (connCache.v || []).filter((c) => c.status === 'connected' && connPerm(bot, c.key).level !== 'none').map((c) => c.name);
 }
-export const _test = { connectorGate, askUser, canUseToolFor, buildOpts, genericPrompt, connectorNeed };
+/** The connectors of the Claude account this bot would reach on a Claude model (whatever model it is on now). */
+export const claudeConnectorNames = (bot) => (connCache.v || []).filter((c) => c.status === 'connected' && connPerm(bot, c.key).level !== 'none').map((c) => c.name);
+export const _test = { connectorGate, askUser, canUseToolFor, buildOpts, genericPrompt, connectorNeed, systemPrompt, botTools, fileAccess };

@@ -1,7 +1,7 @@
 // WitBox web UI — shell, sidebar, chat.
-import { S, T, h, icon, ibtn, api, post, patch, del, toast, modal, confirmDlg, promptDlg, popMenu, onMenu, fmtTime, fmtSize, avatar, mdEl, native, esc, statusText, applyPrefs, canPinWidgets, pinWidget } from './ui.js';
+import { S, T, h, icon, ibtn, api, post, patch, del, toast, modal, confirmDlg, promptDlg, popMenu, onMenu, fmtTime, fmtSize, avatar, mdEl, plainEl, native, esc, statusText, applyPrefs, canPinWidgets, pinWidget } from './ui.js';
 import { syncDetails, toggleDetails, detailsShown } from './details.js';
-import { openComputer, openArtifact, closePanel, panelState, onDesktopEvent } from './panel.js';
+import { openComputer, openArtifact, openFile, closePanel, panelState, onDesktopEvent } from './panel.js';
 import * as V from './views.js';
 import * as Dash from './dashboard.js';
 import * as Upd from './update.js';
@@ -59,7 +59,7 @@ function onEvent(e) {
     case 'providers': Prov.loadProviders(); provSync(); break;
     case 'update': S.update = e.update; window.dispatchEvent(new CustomEvent('cb-update')); break;
     case 'net': window.dispatchEvent(new CustomEvent('cb-net', { detail: e.net })); break; // the built-in network changed state (web/net.js)
-    case 'status': { const b = botById(e.botId); if (b) { const was = b.status; b.status = e.status; if (was && !e.status) { b._doneAt = Date.now(); setTimeout(() => { renderSidebar(); if (route.name === 'bot' && route.id === b.id) renderChatHead(); }, 2700); } renderSidebarSoon(); if (route.name === 'dashboard') Dash.update(); if (route.name === 'bot' && route.id === e.botId) { renderStatus(); if (was !== e.status) renderChatHead(); } } break; }
+    case 'status': { const b = botById(e.botId); if (b) { const was = b.status; b.status = e.status; b.statusText = e.statusText || e.detail || ''; b.waitingFor = e.waitingFor || e.provider || ''; if (e.status !== was) b._since = Date.now(); if (was && !e.status) { b._doneAt = Date.now(); setTimeout(() => { renderSidebar(); if (route.name === 'bot' && route.id === b.id) renderChatHead(); }, 2700); } renderSidebarSoon(); if (route.name === 'dashboard') Dash.update(); if (route.name === 'bot' && route.id === e.botId) { renderStatus(); if (was !== e.status) renderChatHead(); } } break; }
     case 'cleared': msgs.set(e.botId, []); if (route.name === 'bot' && route.id === e.botId) renderChat(); break;
     case 'desktop': { const b = botById(e.botId); if (b) b.desktop = e.desktop; else if (e.botId === 'admin') S.adminDesktop = e.desktop; onDesktopEvent(e.botId, e.desktop); if (route.name === 'bot' && route.id === e.botId) syncDetails(botById(route.id)); break; }
     case 'notification': S.inbox.unshift(e.notification); renderSidebarSoon(); webNotify(e.notification); if (route.name === 'inbox') renderMain(); break;
@@ -131,7 +131,7 @@ function botMenu(b, x, y) {
     { icon: 'unread', label: T('סימון כלא נקרא', 'Mark as unread'), onclick: () => saveBot(b, { unread: Math.max(1, b.unread || 0) }) },
     null,
     { icon: 'gear', label: T('הגדרות הבוט', 'Bot settings'), onclick: () => V.botSettings(b) },
-    canPinWidgets() ? { icon: 'pin', label: T('ווידג׳ט שיחה במסך הבית', 'Talk widget on the home screen'), onclick: () => pinWidget({ kind: 'talk', botId: b.id }) } : false,
+    canPinWidgets() ? { icon: 'pin', label: T('וידג׳ט שיחה במסך הבית', 'Talk widget on the home screen'), onclick: () => pinWidget({ kind: 'talk', botId: b.id }) } : false,
     { icon: b.hidden ? 'eye' : 'eyeoff', label: b.hidden ? T('החזר לסרגל הצד', 'Show in sidebar') : T('הסתרה מסרגל הצד', 'Hide from sidebar'), onclick: () => saveBot(b, { hidden: !b.hidden }) },
     { icon: 'trash', label: T('מחיקה', 'Delete'), danger: true, onclick: async () => { if (await confirmDlg(T(`למחוק את ${b.name} לצמיתות?`, `Delete ${b.name} permanently?`), T('מחק', 'Delete'), true)) { await del('/bots/' + b.id); if (route.name === 'bot' && route.id === b.id) go('#/'); } } },
   ].filter((x) => x !== false));
@@ -260,8 +260,24 @@ function emptyState(b, fill) {
 function renderStatus() {
   if (!$status || route.name !== 'bot') return;
   const b = botById(route.id); const s = b?.status;
-  $status.replaceChildren(...(s ? [h('i', { class: 'sp' }), statusText(s)] : b?._learning ? ['🧠 ', T('לומד מהשיחה…', 'Learning from the conversation…')] : []));
+  clearTimeout(renderStatus.t);
+  $status.replaceChildren(...(s ? [h('i', { class: 'sp' }), h('span', { dir: 'auto' }, waitText(b) || statusText(s) || T('עובד…', 'Working…'))] : b?._learning ? ['🧠 ', T('לומד מהשיחה…', 'Learning from the conversation…')] : []));
+  if (s && !waitText(b) && ['thinking', 'working'].includes(s)) renderStatus.t = setTimeout(renderStatus, 4000); // "waiting for <provider>" appears by itself when the model is slow to start
   $main._updSend?.();
+}
+// While the model has not started answering: "Waiting for <provider>…". The server's own words are used when it sends
+// them with the status (statusText, or waitingFor = the provider's name); otherwise, after ten quiet seconds, the
+// provider of the model that is answering is named.
+function waitText(b) {
+  if (!b?.status) return '';
+  if (b.statusText) return b.statusText;
+  if (b.waitingFor) return T(`ממתין ל-${b.waitingFor}…`, `Waiting for ${b.waitingFor}…`);
+  if (!['thinking', 'working'].includes(b.status)) return '';
+  const last = (msgs.get(b.id) || []).at(-1);
+  if (!last || last.role !== 'assistant' || last.status !== 'streaming' || (last.blocks || []).some((x) => (x.type === 'text' && x.text) || x.type === 'tool')) return '';
+  const quiet = Date.now() - Math.max(last.ts || 0, b._since || 0); if (quiet < 10000) return '';
+  const id = last.meta?.model || (b.modelMode === 'manual' ? b.model : ''), info = id ? Prov.modelInfo(id) : null, who = info ? info.group || info.name : '';
+  return who ? T(`ממתין ל-${who}…`, `Waiting for ${who}…`) : T('ממתין לספק המודל…', 'Waiting for the model provider…');
 }
 function upsertMsg(m, isNew) {
   if (!$inner) return;
@@ -324,9 +340,13 @@ function msgEl(m, openKeys = []) {
   if (m.meta?.routine) el.append(h('div', { class: 'from' }, '⚡ ' + T('שגרה', 'Routine') + ': ' + m.meta.routine));
   let group = null;
   const blocks = m.blocks || [];
-  blocks.forEach((b, idx) => {
+  // a turn cut off by a server restart: the server marks the message (status "interrupted", or meta.interrupted); nothing in it is still waiting for an answer
+  const cut = m.status === 'interrupted' || !!m.meta?.interrupted;
+  const shownFrom = el.childNodes.length;
+  blocks.forEach((b0, idx) => {
+    const b = cut && b0.status === 'pending' ? { ...b0, status: 'cancelled' } : b0;
     if (b.type !== 'tool') group = null;
-    if (b.type === 'text') { if (!b.text?.trim()) return; el.append(m.role === 'user' ? h('div', { class: 'bubble', dir: 'auto' }, b.text) : h('div', { class: 'bubble' + (/```ui/.test(b.text) ? ' hasui' : '') }, mdEl(b.text, { key: m.id + ':' + idx, streaming: m.status === 'streaming', onAction: uiAction }))); }
+    if (b.type === 'text') { if (!b.text?.trim()) return; el.append(m.role === 'user' ? plainEl(b.text, 'bubble') : h('div', { class: 'bubble' + (/```ui/.test(b.text) ? ' hasui' : '') }, mdEl(b.text, { key: m.id + ':' + idx, streaming: m.status === 'streaming', onAction: uiAction }))); }
     else if (b.type === 'tool') {
       if (['mcp__bot__show_artifact', 'mcp__bot__send_file', 'mcp__bot__notify', 'mcp__bot__request_takeover', 'mcp__bot__secure_input', 'TodoWrite', 'ToolSearch'].includes(b.name) && b.status !== 'error') return;
       if (!group) { group = h('div', { class: 'toolgroup' }); el.append(group); }
@@ -351,7 +371,7 @@ function msgEl(m, openKeys = []) {
     else if (b.type === 'dash') el.append(h('button', { class: 'artcard', onclick: () => go('#/dashboard') }, h('span', { class: 'fi' }, icon('grid')), h('span', {}, h('b', { dir: 'auto' }, b.title), h('small', {}, T('נוסף לדשבורד · לחץ לפתיחה', 'On the dashboard · tap to open')))));
     else if (b.type === 'file') {
       const url = `/api/bots/${route.id}/file?path=${encodeURIComponent(b.path)}`;
-      if (/\.(png|jpe?g|gif|webp)$/i.test(b.name)) el.append(h('a', { href: url + '&inline=1', target: '_blank' }, h('img', { src: url + '&inline=1', style: { maxWidth: 'min(320px,80%)', borderRadius: '16px', display: 'block' } })));
+      if (/\.(png|jpe?g|gif|webp)$/i.test(b.name)) el.append(h('button', { class: 'imgbtn', title: T('פתח את התמונה', 'Open the image'), 'aria-label': T('פתח את התמונה', 'Open the image') + ': ' + b.name, onclick: () => openFile(route.id, b.path) }, h('img', { src: url + '&inline=1', alt: b.caption || b.name, style: { maxWidth: 'min(320px,80%)', borderRadius: '16px', display: 'block' } })));
       else el.append(h('a', { class: 'attach', href: url, download: b.name }, h('span', { class: 'fi' }, icon('file')), h('span', {}, h('b', { dir: 'auto' }, b.name), h('small', {}, fmtSize(b.size || 0) + (b.caption ? ' · ' + b.caption : '')))));
     }
     else if (b.type === 'notice') el.append(h('div', { class: 'notice' }, '🔔', h('div', {}, h('b', { dir: 'auto' }, b.title), h('div', { class: 'small muted', dir: 'auto' }, b.body))));
@@ -362,10 +382,10 @@ function msgEl(m, openKeys = []) {
       el.append(h('div', { class: 'ask ' + (pend ? 'pending' : '') }, h('b', { dir: task ? (S.lang === 'he' ? 'rtl' : 'ltr') : 'auto' }, '🛡 ' + (task ? T('נדרש אישור: ', 'Approval needed: ') + b.title : b.title)),
         b.items?.length ? h('ul', { class: 'askitems' }, ...b.items.map((t) => h('li', { dir: 'auto' }, t))) : null,
         b.detail ? h('div', { class: 'askdetail', dir: 'auto' }, b.detail) : null,
-        task && pend ? h('div', { class: 'tiny', style: { margin: '0 0 10px' } }, T(`"אפשר תמיד" מבטל את השאלה לכל פעולות הכתיבה ב-${b.connector} של הבוט הזה. אפשר לשנות בהגדרות הבוט ← הרשאות.`, `"Always allow" stops asking for every write to ${b.connector} by this bot. Change it in bot settings → Permissions.`)) : null,
+        task && pend ? h('div', { class: 'tiny', style: { margin: '0 0 10px' } }, T(`"אפשר תמיד" מבטל את השאלה לכל פעולות הכתיבה ב-${b.connector} של הבוט הזה. אפשר לשנות בהגדרות הבוט › הרשאות.`, `"Always allow" stops asking for every write to ${b.connector} by this bot. Change it in bot settings → Permissions.`)) : null,
         pend ? h('div', { class: 'btns' },
             h('button', { class: 'btn primary sm', onclick: () => act(task ? 'task' : 'allow') }, task ? T('אפשר הכול לפעולה הזו', 'Allow all for this action') : T('אשר', 'Allow')),
-            task || b.toolKey ? h('button', { class: 'btn sm', onclick: () => act('always') }, T('אפשר תמיד', 'Always allow')) : null,
+            (b.always ?? b.canAlways ?? (task || !!b.toolKey)) ? h('button', { class: 'btn sm', onclick: () => act('always') }, T('אפשר תמיד', 'Always allow')) : null, // only where the server remembers it (block.always; older servers: a connector task or a tool key)
             h('button', { class: 'btn sm danger', onclick: () => act('deny') }, T('דחה', 'Deny')))
           : h('span', { class: 'pill ' + (['allowed', 'always', 'task'].includes(b.status) ? 'ok' : 'bad') }, ({ allowed: T('אושר', 'Allowed'), task: T('אושר לכל הפעולה', 'Allowed for this action'), always: T('אושר תמיד', 'Always allowed'), denied: T('נדחה', 'Denied'), timeout: T('פג תוקף', 'Timed out'), cancelled: T('בוטל', 'Cancelled') })[b.status] || b.status)));
     }
@@ -375,9 +395,9 @@ function msgEl(m, openKeys = []) {
       const pend = b.status === 'pending';
       const done = () => post(`/bots/${route.id}/desktop`, { action: 'release' }).catch((e) => toast(e.message));
       el.append(h('div', { class: 'ask ' + (pend ? 'pending' : '') }, h('b', {}, '🔑 ' + T('כניסה לחשבון במחשב של הבוט', "Sign in on the bot's computer")),
-        b.site ? h('div', { class: 'asksite' }, icon('shield', 14), h('bdi', { dir: 'ltr' }, b.site), b.verified ? null : h('span', { class: 'tiny' }, T('הכתובת שנפתחה', 'the address that was opened'))) : null,
+        b.site ? h('div', { class: 'asksite' }, icon('shield', 14), h('bdi', { dir: 'ltr' }, b.origin || b.site), b.verified ? null : h('span', { class: 'tiny' }, T('הכתובת שנפתחה', 'the address that was opened'))) : null,
         b.reason ? h('div', { class: 'small muted', dir: 'auto', style: { marginBottom: '8px' } }, b.reason) : null,
-        pend ? h('div', { class: 'tiny', style: { margin: '0 0 10px' } }, T('פותחים את המחשב של הבוט, נכנסים לחשבון שם, וחוזרים לכאן. הבוט לא רואה את המסך בזמן הזה.', "Open the bot's computer, sign in there, and come back. The bot does not see the screen meanwhile.")) : null,
+        pend ? h('div', { class: 'tiny', style: { margin: '0 0 10px' } }, T('פתח את המחשב של הבוט, היכנס לחשבון שם, וחזור לכאן. הבוט לא רואה את המסך בזמן הזה.', "Open the bot's computer, sign in there, and come back. The bot does not see the screen meanwhile.")) : null,
         pend ? h('div', { class: 'btns' }, h('button', { class: 'btn primary sm', onclick: () => openComputer(route.id, { takeover: true }) }, T('פתח והמשך שם', 'Open and continue there')), h('button', { class: 'btn sm', onclick: done }, T('סיימתי', "I'm done")))
           : h('span', { class: 'pill ' + (b.status === 'done' ? 'ok' : 'bad') }, b.status === 'done' ? T('הוחזר לבוט', 'Handed back') : T('בוטל', 'Cancelled'))));
     }
@@ -390,7 +410,7 @@ function msgEl(m, openKeys = []) {
         const send = (save) => post('/secrets/' + b.id, { values: Object.fromEntries(fields.map((f, i) => [f.name, ins[i].value])), save }).catch((e) => toast(e.message));
         ins.forEach((inp, i) => inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (ins[i + 1]) ins[i + 1].focus(); else send(false); } }));
         el.append(h('div', { class: 'ask pending' }, h('b', { dir: 'auto' }, '🔒 ' + b.label),
-          b.site ? h('div', { class: 'asksite' }, icon('shield', 14), h('bdi', { dir: 'ltr' }, b.site), h('span', { class: 'tiny' }, T('הדף הפתוח בדפדפן של הבוט', "the page open in the bot's browser")))
+          b.site ? h('div', { class: 'asksite' }, icon('shield', 14), h('bdi', { dir: 'ltr' }, b.origin || b.site), h('span', { class: 'tiny' }, T('הדף הפתוח בדפדפן של הבוט', "the page open in the bot's browser")))
             : b.fields ? h('div', { class: 'asksite unk' }, T('לא ניתן לזהות לאיזה אתר זה יוקלד', 'The site this will be typed into could not be identified')) : null,
           h('div', { class: 'tiny', style: { margin: '2px 0 8px' } }, T('הערכים מוקלדים ישירות בדף במחשב של הבוט. הבוט לא רואה אותם.', "The values are typed straight into the page on the bot's computer. The bot never sees them.")),
           ...fields.map((f, i) => (multi ? h('label', { class: 'askfield' }, h('span', { class: 'tiny', dir: 'auto' }, f.label), ins[i]) : ins[i])),
@@ -398,13 +418,16 @@ function msgEl(m, openKeys = []) {
             b.canSave ? h('button', { class: 'btn sm', title: T('הפרטים נשמרים בכספת לבוט הזה בלבד. קוד חד-פעמי לא נשמר.', 'Saved in the vault for this bot only. A one-time code is never saved.'), onclick: () => send(true) }, T('המשך ושמור בכספת', 'Continue and save to vault')) : null,
             h('button', { class: 'btn sm', onclick: () => post('/secrets/' + b.id, { cancel: true }) }, T('ביטול', 'Cancel')))));
       }
-      else el.append(h('div', { class: 'tool' }, '🔒 ', b.label, b.site ? ' · ' : '', b.site ? h('bdi', { dir: 'ltr' }, b.site) : null, ' — ', b.status === 'done' ? T('הוזן', 'entered') + (b.saved ? ' · ' + T('נשמר בכספת', 'saved to vault') : '') : b.status === 'failed' ? T('לא הוקלד', 'not typed') : T('בוטל', 'cancelled')));
+      else el.append(h('div', { class: 'tool' }, '🔒 ', b.label, b.site ? ' · ' : '', b.site ? h('bdi', { dir: 'ltr' }, b.origin || b.site) : null, ' — ', b.status === 'done' ? T('הוזן', 'entered') + (b.saved ? ' · ' + T('נשמר בכספת', 'saved to vault') : '') : b.status === 'failed' ? T('לא הוקלד', 'not typed') : T('בוטל', 'cancelled')));
     }
   });
   if (m.role === 'assistant') {
     if (m.status === 'streaming' && !blocks.some((b) => b.type === 'text' && b.text) && !blocks.some((b) => b.type === 'tool' && b.status === 'running')) el.append(h('div', { class: 'typing' }, h('i'), h('i'), h('i')));
-    if (m.status === 'error') el.append(h('div', { class: 'err', dir: 'auto' }, '⚠ ' + (m.error || T('שגיאה', 'Error'))));
+    if (m.status === 'error' && !cut) el.append(h('div', { class: 'err', dir: 'auto' }, '⚠ ' + (m.error || T('שגיאה', 'Error'))));
     if (m.status === 'stopped') el.append(h('div', { class: 'tiny', style: { padding: '0 6px' } }, T('נעצר', 'Stopped')));
+    if (cut) el.append(h('div', { class: 'cutchip', role: 'status' }, icon('refresh', 14), T('נקטע בהפעלה מחדש של השרת', 'Interrupted by a server restart')), h('div', { class: 'tiny', style: { padding: '0 6px' } }, T('מה שנכתב עד כה נשמר. כדי להמשיך שלח את הבקשה שוב.', 'What was written so far is kept. Send the request again to continue.')));
+    // a turn that ended with nothing to show (the model returned an empty answer): say so instead of an empty bubble
+    else if (el.childNodes.length === shownFrom && ['done', 'empty'].includes(m.status)) el.append(h('div', { class: 'emptyans', role: 'status' }, h('b', {}, T('הבוט לא החזיר תשובה', 'The bot returned no answer')), h('div', { class: 'tiny' }, T('המודל סיים בלי לכתוב דבר. אפשר לשלוח שוב את ההודעה או לנסח אותה אחרת.', 'The model finished without writing anything. Send the message again or word it differently.'))));
     if (m.meta?.memory?.text) { // what the bot's live memory loaded for this message
       const mm = m.meta.memory, n = mm.text.split('\n').filter((l) => l.trim()).length;
       const body = h('div', { class: 'memtext', dir: 'auto', style: { display: 'none' } }, mm.text, mm.saved ? h('div', { class: 'tiny', style: { marginTop: '6px' } }, T(`${mm.saved} מהם נמצאו רק בשיחות ישנות ונשמרו במוח.`, `${mm.saved} of these were found only in old conversations and were saved to the Brain.`)) : null);
@@ -432,5 +455,20 @@ const hideSplash = () => { const el = document.getElementById('splash'); if (!el
   onRoute();
   if (!native.available && window.Notification && Notification.permission === 'default') document.addEventListener('click', () => Notification.requestPermission(), { once: true });
   document.addEventListener('click', (e) => { const n = e.target.closest?.('.wl'); if (n) go('#/brain/' + encodeURIComponent(n.dataset.note)); });
+  // a link in a bot's text that points inside the app is never a navigation of this window (see openInternal)
+  const inner = (e) => { const a = e.target.closest?.('a.ilink'); if (!a || (e.type === 'keydown' && e.key !== 'Enter')) return; e.preventDefault(); openInternal(a.dataset.href || ''); };
+  document.addEventListener('click', inner); document.addEventListener('keydown', inner);
 })();
 function render() { renderSidebar(); }
+// Where a link that points inside the app leads. A bot's file opens in the side panel (as text, an image or a
+// download, never as a live page of the app); an artifact opens in its viewer; a screen of the app is just shown.
+function openInternal(href) {
+  let u; try { u = new URL(href, location.origin); } catch { return; }
+  if (u.origin !== location.origin) return;
+  const file = /^\/api\/bots\/([^/]+)\/file$/.exec(u.pathname), art = /^\/api\/bots\/([^/]+)\/artifacts\/([\w-]+)(?:\/raw)?$/.exec(u.pathname);
+  if (file && u.searchParams.get('path')) return openFile(decodeURIComponent(file[1]), u.searchParams.get('path'));
+  if (art) return openArtifact(decodeURIComponent(art[1]), art[2]);
+  if (u.pathname === '/' && /^#\//.test(u.hash)) return go(u.hash);
+  if (u.pathname.startsWith('/downloads/')) { const a = h('a', { href: u.pathname, download: u.pathname.split('/').pop() }); document.body.append(a); a.click(); a.remove(); return; }
+  toast(T('הקישור הזה לא נפתח מתוך שיחה.', 'This link cannot be opened from a conversation.'));
+}

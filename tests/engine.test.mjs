@@ -157,7 +157,7 @@ await test('compaction when the conversation nears the window', async () => {
   const ev = await collect(run(spec('chat', { prompt: 'The secret word is KIWI. Run big six times.', tools: [big], caps: { ctxWindow: 6000 }, persist: true, sessionFile: file, summarize: async (t) => { asked++; return 'The user said the secret word is KIWI and asked for six runs of big.'; } })));
   ok(types(ev).includes('compact'), 'compact event'); eq(result(ev).text, 'finished', 'the turn completed');
   const sizes = mock.requests.map((r) => JSON.stringify(r.body).length); ok(Math.max(...sizes) < 6000 * 4, 'no request outgrew the window: ' + sizes.join(','));
-  ok(/older tool output shortened/.test(JSON.stringify(mock.requests[mock.requests.length - 1].body)), 'old tool output was shortened first');
+  ok(/older tool output removed to save space|already did in this turn/.test(JSON.stringify(mock.requests[mock.requests.length - 1].body)), 'old tool output was shortened first');
   // a second, long conversation forces the summary path
   mock.requests.length = 0; mock.n = 0; mock.script = () => ({ text: 'ack ' + 'word '.repeat(700) });
   const id = ev[0].sessionId; let cur = id;
@@ -261,6 +261,12 @@ await test('connections: create, keys never returned, listing errors, patch, del
   mock.models = [{ id: 'mock-1', context_length: 128000, pricing: { prompt: '0.000001', completion: '0.000002' } }, { id: 'mock-mini', context_window: 32000 }, { id: 'text-embedding-3', context_length: 8000 }];
   const c = await providers.create({ provider: 'custom', kind: 'custom', baseUrl: mock.url + '/v1/', apiKey: 'sk-good-KEYKEYKEY', label: 'Mock' });
   eq([c.hasKey, c.status, c.apiMode, c.baseUrl, c.models.map((m) => [m.id, m.ctx, m.tier, m.enabled])], [true, 'ok', 'chat', mock.url + '/v1', [['mock-1', 128000, 'unknown', true], ['mock-mini', 32000, 'chat', true]]], 'connection');
+  // F17: a changed base URL is checked like a new connection; a wrong one is refused and the connection keeps working
+  for (const bad of ['http://127.0.0.1:1/v1', mock.url + '/not-an-api']) { err = null; try { await providers.patch(c.id, { baseUrl: bad }); } catch (e) { err = e; } ok(err?.status === 400, 'a wrong base URL is refused: ' + bad + ' → ' + err?.message); }
+  eq([providers.publicState({ loggedIn: true }).connections.find((x) => x.id === c.id).baseUrl, providers.publicState({ loggedIn: true }).connections.find((x) => x.id === c.id).status], [mock.url + '/v1', 'ok'], 'and the connection is as it was');
+  // F31: the CLI agents are told the real version of WitBox, not a number written into the code
+  { const { VERSION } = await import('../server/store.mjs'); ok(/^\d+\.\d+\.\d+$/.test(VERSION) && VERSION === fs.readFileSync(path.join(import.meta.dirname, '../VERSION'), 'utf8').trim(), 'VERSION comes from the VERSION file: ' + VERSION);
+    for (const f of ['engine/acp.mjs', 'engine/cli/codex.mjs']) ok(!/version: '\d+\.\d+\.\d+'/.test(fs.readFileSync(path.join(import.meta.dirname, '../server', f), 'utf8')), f + ' sends clientInfo.version = VERSION'); }
   eq(c.models[0].price, { in: 1, out: 2 }, 'price from the listing, per million');
   const raw = fs.readFileSync(providers._test.FILE, 'utf8'); ok(!raw.includes('KEYKEYKEY') && !JSON.stringify(providers.publicState({})).includes('KEYKEYKEY') && !('key' in c), 'the key is sealed on disk and absent from every view');
   ok((fs.statSync(providers._test.FILE).mode & 0o777) === 0o600 && !fs.existsSync(providers._test.FILE + '.lock'), 'file mode 600, lock released');
@@ -287,7 +293,17 @@ await test('connections: create, keys never returned, listing errors, patch, del
   mock.script = () => ({ status: 401, error: 'bad key' }); err = null; try { await providers.probe(c.id, 'mock-1'); } catch (e) { err = e; } ok(err?.status === 400, 'probe error is a readable 400');
   const r2 = await providers.refresh(c.id); ok(r2.models.find((m) => m.id === 'mock-mini').ctx === 70000 && !r2.models.find((m) => m.id === 'mock-mini').enabled, 'refresh keeps the user\'s choices');
   state.bots.push({ id: 'b1', model: id, fallbackModel: id, sessionId: 's' });
-  const del = providers.remove(c.id); eq([del, state.bots[0].model, state.bots[0].fallbackModel, providers.fallbackChain(), providers.auxChoice('memory')], [{ ok: true, usedBy: ['b1'] }, 'claude-sonnet-5-5', undefined, ['claude-haiku-5-5'], null], 'delete moves bots to the default model and cleans references');
+  // F8: deleting a connection never moves its bots onto another kind of model by itself (least of all onto Claude)
+  const c2 = await providers.create({ provider: 'custom', kind: 'custom', baseUrl: mock.url + '/v1', label: 'Second' }), id2 = `p:${c2.id}:mock-1`;
+  state.bots.push({ id: 'b2', name: 'Two', model: id, sessionId: 's' }, { id: 'b3', name: 'Three', model: 'claude-haiku-5-5', fallbackModel: id });
+  const del = providers.remove(c.id);
+  eq([del.ok, del.usedBy, state.bots[0].fallbackModel, providers.fallbackChain(), providers.auxChoice('memory')], [true, ['b1', 'b2', 'b3'], undefined, ['claude-haiku-5-5'], null], 'delete cleans references');
+  eq(del.bots.map((b) => [b.id, b.action, b.model, b.fallbackCleared]), [['b1', 'moved', id2, true], ['b2', 'moved', id2, false], ['b3', 'kept', 'claude-haiku-5-5', true]], 'bots move to a model of the same kind, and the answer says what was done to each');
+  ok(state.bots[0].model === id2 && state.bots[0].sessionId === null && state.bots[2].model === 'claude-haiku-5-5', 'moved within the same kind; a bot on Claude stays where it was');
+  const other = await providers.create({ provider: 'lmstudio', kind: 'local', baseUrl: mock.url + '/v1', label: 'Other kind' }); ok(other.kind === 'local' && other.models.some((m) => m.enabled), 'a working connection of ANOTHER kind exists: ' + other.kind);
+  const del2 = providers.remove(c2.id); eq(del2.bots.map((b) => [b.id, b.action, b.model]), [['b1', 'none', null], ['b2', 'none', null]], 'with no model of the same kind left the bots are left WITHOUT a model (not moved to another kind of connection)');
+  providers.remove(other.id);
+  ok(state.bots[0].model === '' && state.bots[0].noModel?.connection === 'Second' && !state.bots.some((b) => b.id !== 'b3' && /claude/.test(b.model)), 'never silently onto the Claude subscription');
   let gone = null; try { providerOf(id); } catch (e) { gone = e; } ok(gone, 'a removed connection gives a clear error');
   ok(ev >= 6, 'the "providers" event fired on every change: ' + ev); state.bots.length = 0;
 });
@@ -304,6 +320,48 @@ await test('migration: local models and the OpenAI add-on become connections; ol
   eq([res.text, mock.requests[0].wire, res.costUsd], ['local says hi', 'anthropic', null], 'a migrated local model answers; no price → cost null');
   state.settings.legacyTranslate = true; const old = providerOf('local:abc'); eq([old.engine, old.provider, old.env.ANTHROPIC_BASE_URL], [undefined, 'local:abc', mock.url], 'legacyTranslate brings the translating path back'); eq(engineFor(old).id, 'claude', 'on the Claude engine');
   state.settings.legacyTranslate = false;
+});
+
+await test('F6: one turn that reads a big file nine times stays inside a 64k window', async () => {
+  const dir = path.join(TMP, 'ws-big'); fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'big.txt'), Array.from({ length: 2400 }, (_, i) => `line ${i} ` + 'lorem ipsum dolor sit amet '.repeat(3)).join('\n')); // ~190 KB
+  const ask = 'Read big.txt nine times and tell me the marker PINEAPPLE-77 at the end.'; let asked = 0;
+  mock.script = (rq) => (rq.n <= 9 ? { calls: [{ name: 'Read', args: { file_path: 'big.txt', offset: 1 + (rq.n - 1) * 250 } }] } : { text: 'done reading' });
+  const ev = await collect(run(spec('chat', { prompt: ask, builtins: ['Read'], cwd: dir, caps: { ctxWindow: 64000 }, summarize: async () => { asked++; return 'Read big.txt several times; nothing notable yet.'; } })));
+  eq(result(ev).text, 'done reading', 'the turn completed');
+  const tok = mock.requests.map((r) => Math.ceil(JSON.stringify(r.body).length / 3.6)); ok(Math.max(...tok) < 64000, 'every request is under the window (tokens): ' + tok.join(','));
+  const one = ev.filter((e) => e.type === 'tool_result').map((e) => e.text.length); ok(Math.max(...one) <= 52000 && /truncated: lines 1-\d+ of 2400 shown\. Read the rest with offset=/.test(ev.find((e) => e.type === 'tool_result').text), 'one Read returns at most ~50 KB and says how to continue: ' + one.join(','));
+  ok(types(ev).includes('compact'), 'compaction ran inside the turn'); ok(mock.requests[mock.requests.length - 1].history.includes(ask), 'the user\'s request is still there, word for word');
+  // even with a summariser that fails and one enormous message, nothing larger than the window is sent
+  mock.requests.length = 0; mock.n = 0; mock.script = () => ({ text: 'ok' });
+  await collect(run(spec('chat', { prompt: 'x '.repeat(200000), caps: { ctxWindow: 64000 }, summarize: async () => { throw new Error('no summariser'); } })));
+  ok(Math.ceil(JSON.stringify(mock.requests[0].body).length / 3.6) < 64000, 'a message larger than the window is cut to fit');
+});
+
+await test('F12: a key the provider echoes back is hidden by value, whatever it looks like; F20: odd model lists', async () => {
+  const KEY = 'AIzaSyD-Unusual_Key.Without+AKnownPrefix/1234';
+  for (const echo of [KEY, Buffer.from(KEY).toString('base64'), encodeURIComponent(KEY), KEY.toUpperCase()]) {
+    mock.script = () => ({ status: 500, error: `API key not valid: ${echo}. Please pass a valid API key.` }); let err = null;
+    try { await collect(run(spec('chat', { prompt: 'hi', target: { apiKey: KEY, noRetry: true } }))); } catch (e) { err = e; }
+    ok(err && !err.message.includes(echo) && !explain(err, true, 'Mock').includes(echo) && /key hidden|…/.test(err.message), 'hidden in the error and in what the owner is told: ' + err?.message);
+  }
+  const saved = mock.models; mock.models = ['mock-1', null, 'mock-1', 'org/model:free', 'other/model:free', '../../etc/passwd'];
+  let c = null; try { c = await providers.create({ provider: 'custom', kind: 'custom', baseUrl: mock.url + '/v1', label: 'Odd' }); } finally { mock.models = saved; }
+  const names = c.models.map((m) => m.name); eq(c.models.map((m) => m.id), ['mock-1', 'org/model:free', 'other/model:free', '../../etc/passwd'], 'a hole and a duplicate are dropped, the connection is kept');
+  eq(new Set(names).size, names.length, 'no two models carry the same display name: ' + names.join(', ')); providers.remove(c.id);
+});
+
+await test('F9: a silent provider is given up on at the first-byte timeout; with a fallback waiting it is not asked twice', async () => {
+  mock.script = () => ({ hang: true }); const notes = [];
+  let t0 = Date.now(), err = null; try { await collect(run(spec('chat', { prompt: 'hi', target: { firstByteMs: 400 }, hasFallback: () => true, notify: (e) => notes.push(e.type) }))); } catch (e) { err = e; }
+  ok(err?.kind === 'timeout' && err.firstByte && mock.requests.length === 1 && Date.now() - t0 < 2500, `one request, then on to the fallback (${mock.requests.length} requests, ${Date.now() - t0} ms)`);
+  mock.requests.length = 0; t0 = Date.now(); err = null; try { await collect(run(spec('chat', { prompt: 'hi', target: { firstByteMs: 400 } }))); } catch (e) { err = e; }
+  ok(err?.kind === 'timeout' && mock.requests.length === 2 && Date.now() - t0 < 4000, `without a fallback: asked once more, then it ends (${mock.requests.length} requests)`);
+  const { FIRST_BYTE } = await import('../server/engine/wire.mjs'); eq(FIRST_BYTE, 45000, 'the default patience for the first byte is 45 s');
+  // through the chain: the fallback answers within the first-byte time, not after minutes
+  mock.requests.length = 0; mock.script = (rq) => (rq.body.model === 'mock-1' ? { hang: true } : { text: 'from the fallback' }); t0 = Date.now();
+  const ran = await tryChain(['mock-1', 'mock-mini'], async (m, i) => { let res = null; for await (const e of run(spec('chat', { prompt: 'hi', target: { model: m, firstByteMs: 400 }, hasFallback: () => i === 0 }))) if (e.type === 'result') res = e; return res; });
+  ok(ran.result.text === 'from the fallback' && ran.model === 'mock-mini' && Date.now() - t0 < 2500 && mock.requests.length === 2, 'failover after one silent request: ' + (Date.now() - t0) + ' ms');
 });
 
 await mock.close();

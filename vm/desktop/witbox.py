@@ -6,6 +6,12 @@ bot: with containers the loopback interface belongs to this bot's computer alone
 rule lets only this Linux user reach its port (see vm/pc-setup.sh), and this file refuses a port that another user
 listens on. Nothing here reads cookies or saved passwords out of the profile.
 
+A page into which the WitBox server typed a secret (a vault password, a value from the secure form) "holds" it until
+the form is submitted: the server leaves a marker in a private script world of that page, and while it is there this
+helper refuses every request that would return or script the page's content (text, eval, fill, raw DevTools calls)
+unless the request carries the server's own key for that marker. This stops a bot from reading the value back by
+accident or in passing; it is not a wall against a bot that sets out to attack its own browser.
+
 For connector programs (Python 3, standard library only):
 
     import witbox
@@ -33,7 +39,7 @@ Exit codes: 0 ok · 3 sign-in needed · 4 the site or API changed · anything el
 browser.fetch runs INSIDE the signed-in page of that site (the cookies never leave Chrome); keep tokens of an API in
 $WITBOX_STATE_DIR (witbox.state_dir()), never in the code.
 """
-import base64, json, os, socket, struct, subprocess, sys, time
+import base64, hashlib, json, os, socket, struct, subprocess, sys, time
 from urllib.parse import urlsplit
 
 EXIT_OK, EXIT_ERROR, EXIT_AUTH, EXIT_CHANGED = 0, 1, 3, 4
@@ -177,6 +183,46 @@ class CDP:
                     raise RuntimeError('%s: %s' % (method, r['error'].get('message', r['error'])))
                 return r.get('result', {})
 
+    def contexts(self, session):
+        """The JavaScript worlds that exist in a page right now (its own, and isolated ones such as the hold marker's)."""
+        self.n += 1
+        self.s.settimeout(self.timeout)
+        self._send(json.dumps({'id': self.n, 'method': 'Runtime.enable', 'params': {}, 'sessionId': session}).encode())
+        out = []
+        while True:
+            r = json.loads(self._recv())
+            if r.get('method') == 'Runtime.executionContextCreated' and r.get('sessionId') == session:
+                out.append(r['params']['context'])
+            if r.get('id') == self.n:
+                break
+        try:
+            self.call('Runtime.disable', session=session)
+        except Exception:
+            pass
+        return out
+
+    def hold(self, session):
+        """(context id, {'h', 'n'}) when this page holds a typed secret, else (None, None). A marker whose fields are gone or empty is removed."""
+        try:
+            for x in self.contexts(session):
+                if x.get('name') == HOLD_WORLD and (x.get('auxData') or {}).get('type') == 'isolated':
+                    try:
+                        v = self.evaluate(session, _JS_HOLD, x['id'], timeout=5)
+                    except Exception:
+                        continue
+                    if v and v.get('n'):
+                        return x['id'], v
+        except Exception:
+            pass
+        return None, None
+
+    def hold_world(self, session):
+        ctx, _ = self.hold(session)
+        if ctx:
+            return ctx
+        fid = self.call('Page.getFrameTree', session=session)['frameTree']['frame']['id']
+        return self.call('Page.createIsolatedWorld', {'frameId': fid, 'worldName': HOLD_WORLD}, session)['executionContextId']
+
     # ---- pages
     def pages(self):
         return [t for t in self.call('Target.getTargets')['targetInfos'] if t['type'] == 'page' and not t['url'].startswith(('devtools://', 'chrome-extension://'))]
@@ -245,6 +291,39 @@ _JS_FOCUS = '''(sel => { const e = sel ? document.querySelector(sel) : document.
 _JS_PW = '''[...document.querySelectorAll("input[type=password]")].map(e => e.value).filter(v => v && v.length >= 4)'''
 
 
+HOLD_WORLD = 'witbox-hold'
+HELD = 'this page holds a secret that was typed for you, so its content cannot be read or scripted until the form is submitted: submit it (click its button), or open another page'
+# the marker lives in a script world of its own: the page's scripts cannot see it, and it disappears with the page
+_JS_HOLD = '''(() => { const H = globalThis.__hold; if (!H) return null; H.els = H.els.filter(e => e && e.isConnected && String(("value" in e ? e.value : e.textContent) || "") !== ""); if (!H.els.length) { delete globalThis.__hold; return null; } return {h: H.h, n: H.els.length}; })()'''
+_JS_HOLD_ADD = '''(h => { const H = globalThis.__hold || (globalThis.__hold = {els: []}); H.h = h; const e = document.activeElement; if (e && e !== document.body && !H.els.includes(e)) H.els.push(e); return H.els.length; })(%s)'''
+_JS_HOLD_WIPE = '''(() => { const H = globalThis.__hold; if (!H) return 0; let n = 0; for (const e of H.els) { try { if ("value" in e) { const d = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e), "value"); if (d && d.set) d.set.call(e, ""); else e.value = ""; } else e.textContent = ""; e.dispatchEvent(new Event("input", {bubbles: true})); e.dispatchEvent(new Event("change", {bubbles: true})); n++; } catch (_) {} } delete globalThis.__hold; return n; })()'''
+_JS_CAN_ENTER = '''(() => { const e = document.activeElement; return !!e && e.tagName === "INPUT"; })()'''
+
+
+def _may(req, info):
+    """Is this request the server's own, for a page that holds a secret? (it carries the key whose hash the marker keeps)"""
+    a = req.get('auth')
+    return bool(a) and isinstance(a, str) and hashlib.sha256(a.encode()).hexdigest() == info.get('h')
+
+
+def held_page(c, req=None, only=None):
+    """The first open page that holds a typed secret and that this request has no key for -> its target id, else None."""
+    for t in c.pages():
+        if only and t['targetId'] != only:
+            continue
+        try:
+            s = c.attach(t['targetId'])
+            try:
+                _, info = c.hold(s)
+            finally:
+                c.call('Target.detachFromTarget', {'sessionId': s})
+        except Exception:
+            continue
+        if info and not (req is not None and _may(req, info)):
+            return t['targetId']
+    return None
+
+
 def _hide(text, secrets):
     for v in sorted(set(secrets), key=len, reverse=True):
         text = text.replace(v, '[hidden]')
@@ -256,11 +335,55 @@ def _key(c, s, key, code, vk):
         c.call('Input.dispatchKeyEvent', {'type': typ, 'key': key, 'code': code, 'windowsVirtualKeyCode': vk, 'nativeVirtualKeyCode': vk}, s)
 
 
+def _settle(c, s, tid, hctx, hold):
+    """After a secret was typed: submit the form if asked, wait for the page to move on, and otherwise take the value back.
+    -> {'hold': 'navigated' | 'cleared' | 'wiped' | 'kept', 'submitted': bool}"""
+    submit, sent = hold.get('submit'), False
+    url0 = next((p['url'] for p in c.pages() if p['targetId'] == tid), '')
+    try:
+        if isinstance(submit, str) and submit:
+            r = c.evaluate(s, _JS_EL % json.dumps(submit), c.world(s))
+            if r and r['w'] and r['h']:
+                for typ in ('mousePressed', 'mouseReleased'):
+                    c.call('Input.dispatchMouseEvent', {'type': typ, 'x': r['x'], 'y': r['y'], 'button': 'left', 'clickCount': 1}, s)
+                sent = True
+        elif submit and c.evaluate(s, _JS_CAN_ENTER, c.world(s), timeout=5):
+            for typ in ('keyDown', 'keyUp'):
+                c.call('Input.dispatchKeyEvent', {'type': typ, 'key': 'Enter', 'code': 'Enter', 'windowsVirtualKeyCode': 13, 'nativeVirtualKeyCode': 13, **({'text': '\r'} if typ == 'keyDown' else {})}, s)
+            sent = True
+    except Exception:
+        pass
+    end = time.time() + (float(hold.get('wait', 8)) if sent else 0)
+    while True:
+        gone = None
+        try:
+            if next((p['url'] for p in c.pages() if p['targetId'] == tid), None) != url0:
+                gone = 'navigated'
+            elif not c.evaluate(s, _JS_HOLD, hctx, timeout=5):
+                gone = 'cleared'
+        except Exception:
+            gone = 'navigated'                           # the marker's world went with the page
+        if gone:
+            return {'hold': gone, 'submitted': sent}
+        if time.time() >= end:
+            break
+        time.sleep(0.25)
+    if hold.get('keep'):
+        return {'hold': 'kept', 'submitted': sent}
+    try:
+        c.evaluate(s, _JS_HOLD_WIPE, hctx, timeout=5)
+    except Exception:
+        pass
+    return {'hold': 'wiped', 'submitted': sent}
+
+
 def rpc(req):
     """One request of the WitBox server or of the bot's browser tool -> a JSON-able answer."""
     op = req.get('op')
     with CDP(timeout=req.get('timeout', 30)) as c:
         if op == 'cdp':                                  # raw call, for the server
+            if held_page(c, req):
+                return {'error': HELD, 'held': True}
             s = c.attach(req['target']) if req.get('target') else None
             return {'result': c.call(req['method'], req.get('params'), s)}
         if op == 'tabs':
@@ -269,6 +392,8 @@ def rpc(req):
             st = c.state()
             f = [t for t in st if t['focused']]
             out = {'tabs': len(st), 'focused': f[0] if len(f) == 1 else None}
+            if out['focused']:
+                out['held'] = bool(held_page(c, None, f[0]['id']))
             if req.get('probe') and out['focused']:      # is a password field showing? (a sign-in page)
                 s = c.attach(f[0]['id'])
                 out['password_field'] = bool(c.evaluate(s, '!![...document.querySelectorAll("input[type=password]")].find(e => e.offsetParent !== null)', c.world(s), timeout=5))
@@ -308,10 +433,21 @@ def rpc(req):
         t = c.current(req.get('target'))
         s = c.attach(t['id'])
         w = c.world(s)
+        hctx, hinfo = c.hold(s)
+        mine = bool(hinfo) and _may(req, hinfo)
+        if op == 'held':                                 # does this tab still hold a typed secret?
+            return {'held': bool(hinfo), 'id': t['id'], 'url': t['url']}
+        if op == 'release':                              # the server takes back what it typed: the fields are emptied, the marker goes
+            if hinfo and not mine:
+                return {'error': HELD, 'held': True}
+            return {'released': 'wiped' if hinfo else 'none', 'fields': c.evaluate(s, _JS_HOLD_WIPE, hctx, timeout=5) if hinfo else 0}
         if op == 'type':                                 # the server types values the model never sees (vault, the secure form)
             if req.get('expect') and t['id'] != req['expect']:
                 return {'error': 'the tab changed'}
-            done = 0
+            hold = req.get('hold') or None               # {'h': sha256 of the server's key, 'secret': [field numbers], 'submit': true | selector, 'wait': seconds, 'keep': bool}
+            if hinfo and hold and not mine:
+                return {'error': 'the page already holds a typed value from before; reload the page and click the field again', 'held': True}
+            done, marked = 0, False
             for i, f in enumerate(req['fields']):
                 if f.get('selector'):
                     if not c.evaluate(s, _JS_FOCUS % json.dumps(f['selector']), w):
@@ -321,11 +457,21 @@ def rpc(req):
                     time.sleep(0.15)
                 elif not c.evaluate(s, _JS_FOCUS % 'null', w):
                     return {'error': 'no field is focused on the page', 'typed': done}
+                if hold and i in (hold.get('secret') or []):     # marked BEFORE the value is in the page
+                    hctx = hctx or c.hold_world(s)
+                    c.evaluate(s, _JS_HOLD_ADD % json.dumps(hold['h']), hctx, timeout=5)
+                    marked = True
                 c.call('Input.insertText', {'text': f['value']}, s)
                 done += 1
                 time.sleep(0.1)
+            out = {'typed': done, 'id': t['id']}
+            if marked:
+                out.update(_settle(c, s, t['id'], hctx, hold))
             now = next((p for p in c.pages() if p['targetId'] == t['id']), {})
-            return {'typed': done, 'id': t['id'], 'url': now.get('url', '')}
+            out['url'] = now.get('url', '')
+            return out
+        if hinfo and not mine and op in ('text', 'fill', 'eval'):
+            return {'error': HELD, 'held': True}
         secrets = c.evaluate(s, _JS_PW, w, timeout=5) or []
         if op == 'text':
             sel = req.get('selector')
@@ -436,6 +582,8 @@ class browser:
         browser.ensure()
         with CDP(timeout=timeout) as c:
             s, opened = browser._page(c, origin)
+            if c.hold(s)[1]:
+                fail(HELD)
             try:
                 return c.evaluate(s, js, None, timeout=timeout)
             finally:

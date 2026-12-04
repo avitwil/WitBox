@@ -47,13 +47,65 @@ export function toast(text, ms = 2600) {
   document.getElementById('toasts').append(t);
   setTimeout(() => t.remove(), ms);
 }
+// A sheet over the page. It is a dialog for assistive technology: named by its title, focus moves into it and stays in
+// it (Tab cycles), Esc closes it, and on close focus returns to the control that opened it.
+const openModals = [];
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type=hidden]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
+const focusables = (el) => [...el.querySelectorAll(FOCUSABLE)].filter((x) => x.offsetParent !== null || x === document.activeElement);
+let dlgN = 0;
 export function modal(content, { onclose } = {}) {
   const root = document.getElementById('modal-root');
+  const opener = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
   const m = h('div', { class: 'modal', onmousedown: (e) => { if (e.target === m) close(); } }, content);
-  const close = () => { m.remove(); onclose?.(); };
-  root.append(m);
+  let shut = false;
+  const close = () => { if (shut) return; shut = true; obs?.disconnect(); const i = openModals.indexOf(entry); if (i >= 0) openModals.splice(i, 1); m.remove(); onclose?.(); if (opener?.isConnected) try { opener.focus({ preventScroll: true }); } catch {} };
+  const entry = { m, close };
+  const name = () => { // the sheet's own title names the dialog; sheets redraw themselves, so this is redone on every redraw
+    const t = content.querySelector?.('.head .ttl b, .head b, h2, h3, .body > p, .body p');
+    if (t) { if (!t.id) t.id = 'dlg-t' + ++dlgN; content.setAttribute('aria-labelledby', t.id); } else content.removeAttribute?.('aria-labelledby');
+    if (openModals.at(-1) === entry && !m.contains(document.activeElement)) try { content.focus({ preventScroll: true }); } catch {}
+  };
+  let obs = null;
+  if (content.setAttribute) {
+    content.setAttribute('role', 'dialog'); content.setAttribute('aria-modal', 'true'); content.tabIndex = -1;
+    obs = new MutationObserver(name); obs.observe(content, { childList: true });
+  }
+  root.append(m); openModals.push(entry);
+  if (content.setAttribute) { name(); setTimeout(() => { if (!shut && !m.contains(document.activeElement)) name(); }, 60); }
   return close;
 }
+document.addEventListener('keydown', (e) => {
+  const top = openModals.at(-1); if (!top || e.defaultPrevented) return;
+  if (document.querySelector('.popmenu-back')) return; // a menu above the sheet handles its own keys
+  if (e.key === 'Escape') { e.preventDefault(); top.close(); return; }
+  if (e.key !== 'Tab') return;
+  const f = focusables(top.m); if (!f.length) { e.preventDefault(); return; }
+  const first = f[0], last = f.at(-1), cur = document.activeElement;
+  if (!top.m.contains(cur) || cur === top.m.firstElementChild) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
+  else if (e.shiftKey && cur === first) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && cur === last) { e.preventDefault(); first.focus(); }
+});
+// Names for controls that are drawn without one, in one place: a switch takes the title of its row, an icon-only button
+// takes its tooltip, and a field takes the label drawn above it. Runs after every change to the page.
+let a11yT = 0, a11yN = 0;
+function a11yPass() {
+  a11yT = 0;
+  const idOf = (el) => el.id || (el.id = 'lb' + ++a11yN);
+  for (const el of document.querySelectorAll('[role=switch]:not([aria-label]):not([aria-labelledby])')) {
+    const rowEl = el.closest('.srow, .prow, .mprow, .row, label, .card'); const t = rowEl?.querySelector('.grow > div:first-child, .grow > b, .grow, b, span');
+    if (t && t !== el && !t.contains(el) && t.textContent.trim()) el.setAttribute('aria-labelledby', idOf(t)); else if (el.title) el.setAttribute('aria-label', el.title);
+  }
+  for (const el of document.querySelectorAll('button:not([aria-label]):not([aria-labelledby]):not([role=switch])')) { if (!el.textContent.trim() && el.title) el.setAttribute('aria-label', el.title); }
+  for (const el of document.querySelectorAll('input:not([type=hidden]):not([type=checkbox]):not([type=file]):not([aria-label]):not([aria-labelledby]), select:not([aria-label]):not([aria-labelledby]), textarea:not([aria-label]):not([aria-labelledby])')) {
+    if (el.closest('label')) continue;
+    let t = el.previousElementSibling; if (!t?.matches?.('label.f')) t = el.parentElement?.previousElementSibling?.matches?.('label.f') ? el.parentElement.previousElementSibling : null;
+    if (!t) { const r = el.closest('.srow'); t = r?.querySelector('.grow > div:first-child, .grow'); if (t && (t.contains(el) || !t.textContent.trim())) t = null; }
+    if (t) el.setAttribute('aria-labelledby', idOf(t)); else if (el.title && !el.placeholder) el.setAttribute('aria-label', el.title);
+  }
+}
+if (typeof MutationObserver !== 'undefined') new MutationObserver(() => { if (!a11yT) a11yT = setTimeout(a11yPass, 120); }).observe(document.documentElement, { childList: true, subtree: true });
+// A switch: says its state to assistive technology (the look comes from the "on" class).
+export function setSwitch(b, on) { b.classList.toggle('on', !!on); b.setAttribute('aria-checked', on ? 'true' : 'false'); return b; }
 export function confirmDlg(text, okLabel = T('אישור', 'OK'), danger) {
   return new Promise((res) => {
     const close = modal(h('div', { class: 'sheet', style: { width: 'min(420px,100%)' } }, h('div', { class: 'body' }, h('p', { style: { margin: '6px 0 0', fontSize: '16px' } }, text)),
@@ -140,7 +192,7 @@ export const SHAPES = [
 const hashOf = (s) => { let x = 7; for (const c of String(s || '')) x = (x * 31 + c.charCodeAt(0)) >>> 0; return x; };
 export const shapeOf = (bot) => { const i = SHAPES.findIndex((q) => q[0] === bot.shape); return i >= 0 ? i : hashOf(bot.id || bot.name) % SHAPES.length; };
 const darkColor = (hex) => { const m = /^#?([0-9a-f]{6})$/i.exec(hex || ''); if (!m) return false; const n = parseInt(m[1], 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255 < 0.3; };
-export const statusText = (s) => ({ thinking: T('חושב…', 'Thinking…'), writing: T('כותב…', 'Writing…'), working: T('עובד…', 'Working…'), computer: T('משתמש במחשב…', 'Using the computer…'), device: T('שולט במכשיר…', 'Controlling a device…'), waiting: T('ממתין לך', 'Waiting for you') }[s] || '');
+export const statusText = (s) => ({ thinking: T('חושב…', 'Thinking…'), writing: T('כותב…', 'Writing…'), working: T('עובד…', 'Working…'), computer: T('משתמש במחשב…', 'Using the computer…'), device: T('שולט במכשיר…', 'Controlling a device…'), waiting: T('ממתין לך', 'Waiting for you'), provider: T('ממתין לספק המודל…', 'Waiting for the model provider…') }[s] || '');
 // One construction for every bot: a shape and two leaning eyes. At rest it only blinks and lets its gaze drift;
 // its motion changes with what the bot is doing (thinking / working / waiting for you / just finished).
 export function avatar(bot, cls = '', status) {
@@ -167,19 +219,57 @@ document.addEventListener('mousemove', (e) => {
   g.style.transform = `translate(${((dx / len) * k).toFixed(1)}px,${((dy / len) * k).toFixed(1)}px)`;
 }, { passive: true });
 
+// ---- text direction. A line is laid out by what it is written in, not by its first word: a Hebrew sentence that opens
+// with an English name is still a right-to-left line. null = no letters at all (the surrounding direction applies).
+const RTL_RE = /[֐-ࣿיִ-﷿ﹰ-ﻼ]/g, LTR_RE = /[A-Za-zÀ-ɏͰ-ԯ]/g;
+export function dirOf(text) {
+  const t = String(text || '').replace(/`[^`\n]*`|https?:\/\/\S+|[\w.+-]+@[\w-]+\.[\w.-]+/g, ' '); // code and addresses are Latin by nature and say nothing about the sentence
+  const r = (t.match(RTL_RE) || []).length, l = (t.match(LTR_RE) || []).length;
+  if (!r && !l) return null;
+  if (!r) return 'ltr'; if (!l) return 'rtl';
+  const first = /[֐-ࣿיִ-﷿ﹰ-ﻼA-Za-zÀ-ɏͰ-ԯ]/.exec(t)[0];
+  return /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/.test(first) || r >= l ? 'rtl' : 'ltr';
+}
+const dirAttr = (text) => { const d = dirOf(text); return d ? ` dir="${d}"` : ''; };
+// #tag / @name: kept in one piece, with the sign on the side it was typed on ("#S09" never shows as "S09#").
+const TAG_RE = /(^|[\s(\[{>])([#@][\p{L}\p{N}_][\p{L}\p{N}_.\-]*)/gu;
+/** Plain text as nodes, one block per line, each with its own direction. For text the user typed. */
+export function plainEl(text, cls = '') {
+  const el = h('div', { class: cls });
+  const d = dirOf(text); if (d) el.dir = d;
+  for (const line of String(text ?? '').split('\n')) {
+    const ln = h('div', { class: 'ln' }); const ld = dirOf(line); if (ld) ln.dir = ld;
+    let i = 0; TAG_RE.lastIndex = 0; let m;
+    while ((m = TAG_RE.exec(line))) { const at = m.index + m[1].length; if (at > i) ln.append(line.slice(i, at)); ln.append(h('bdi', {}, m[2])); i = at + m[2].length; }
+    if (i < line.length) ln.append(line.slice(i));
+    if (!line) ln.append(h('br'));
+    el.append(ln);
+  }
+  return el;
+}
+
 // ---- markdown (safe: everything is escaped first)
+// Links: http(s) and mailto open in a new tab with no referrer and no handle on this window. An address inside the app
+// ("/api/bots/…/file…") is never a navigation: it is handed to the app (app.js: openInternal), which shows the file in
+// the side panel. Every other scheme (javascript:, data:, vbscript:, file:, …) is dropped and only the text stays.
+// Images: an address on this server is shown; any other becomes a placeholder that loads on a press (WitUI.image).
+const safeHref = (u) => (/^(https?:\/\/|mailto:)/i.test(u) ? 'ext' : /^\/(?!\/)/.test(u) ? 'int' : '');
 function inline(s) {
-  const codes = [];
+  const codes = [], keep = [];
+  const hold = (html) => { keep.push(html); return `\u0002${keep.length - 1}\u0002`; };
   s = s.replace(/`([^`\n]+)`/g, (_, c) => { codes.push(c); return `\u0001${codes.length - 1}\u0001`; });
   s = esc(s)
-    .replace(/!\[([^\]]*)\]\((https?:[^)\s]+)\)/g, '<img alt="$1" src="$2">')
-    .replace(/\[([^\]]+)\]\(((?:https?:|mailto:|\/)[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
-    .replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, a, b) => `<span class="wl" data-note="${a}">${b || a}</span>`)
+    .replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (m, alt, u) => (/^(https?:\/\/|\/(?!\/)|data:image\/(png|jpe?g|gif|webp);)/i.test(u) ? hold(`<span class="ximg-slot" data-u="${u}" data-alt="${alt}"></span>`) : alt))
+    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, t, u) => { const k = safeHref(u); return k === 'ext' ? `<a href="${u}" target="_blank" rel="noopener noreferrer" dir="auto">${t}</a>` : k === 'int' ? `<a class="ilink" role="link" tabindex="0" data-href="${u}" dir="auto">${t}</a>` : /^([a-z][a-z0-9+.-]*:|\/\/)/i.test(u) ? t : m; })
+    .replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, a, b) => hold(`<span class="wl" data-note="${a}">`) + `${b || a}</span>`)
     .replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>').replace(/(^|[^*\w])\*([^*\n]+)\*(?!\w)/g, '$1<i>$2</i>').replace(/(^|[^_\w])_([^_\n]+)_(?!\w)/g, '$1<i>$2</i>').replace(/~~([^~\n]+)~~/g, '<s>$1</s>')
-    .replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>');
-  return s.replace(/\u0001(\d+)\u0001/g, (_, i) => `<code>${esc(codes[i])}</code>`);
+    .replace(/(^|[\s(])(https?:\/\/[^\s<)]*[^\s<).,;:!?])/g, '$1<a href="$2" target="_blank" rel="noopener noreferrer" dir="ltr">$2</a>')
+    .replace(TAG_RE, (m, pre, tag) => `${pre}<bdi>${tag}</bdi>`);
+  return s.replace(/\u0002(\d+)\u0002/g, (_, i) => keep[i]).replace(/\u0001(\d+)\u0001/g, (_, i) => `<code>${esc(codes[i])}</code>`);
 }
 // `slots` (optional) collects the source of every ```ui block; the block itself becomes a placeholder that mdEl fills.
+// a list item (or one line of a longer paragraph): isolated, in its own direction, without moving the bullet
+const bi = (t) => `<span class="bi"${dirAttr(t)}>${inline(t)}</span>`;
 export function md(src, slots) {
   const lines = String(src || '').replace(/\r/g, '').split('\n');
   let out = '', i = 0;
@@ -196,12 +286,12 @@ export function md(src, slots) {
     if (/^\s*\|.*\|\s*$/.test(l) && i + 1 < lines.length && /^\s*\|?[\s:|-]+\|[\s:|-]*$/.test(lines[i + 1])) {
       closeLists();
       const row = (x) => x.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
-      let t = '<table><thead><tr>' + row(l).map((c) => `<th>${inline(c)}</th>`).join('') + '</tr></thead><tbody>'; i += 2;
-      while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) t += '<tr>' + row(lines[i++]).map((c) => `<td>${inline(c)}</td>`).join('') + '</tr>';
+      let t = '<table><thead><tr>' + row(l).map((c) => `<th>${bi(c)}</th>`).join('') + '</tr></thead><tbody>'; i += 2;
+      while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) t += '<tr>' + row(lines[i++]).map((c) => `<td>${bi(c)}</td>`).join('') + '</tr>';
       out += t + '</tbody></table>'; continue;
     }
     const hd = l.match(/^(#{1,4})\s+(.*)/);
-    if (hd) { closeLists(); out += `<h${hd[1].length}>${inline(hd[2])}</h${hd[1].length}>`; i++; continue; }
+    if (hd) { closeLists(); out += `<h${hd[1].length}${dirAttr(hd[2])}>${inline(hd[2])}</h${hd[1].length}>`; i++; continue; }
     if (/^\s*(---+|\*\*\*+)\s*$/.test(l)) { closeLists(); out += '<hr>'; i++; continue; }
     const li = l.match(/^(\s*)([-*+]|\d+[.)])\s+(.*)/);
     if (li) {
@@ -209,22 +299,28 @@ export function md(src, slots) {
       while (listStack.length > depth + 1) out += `</li></${listStack.pop().t}>`;
       if (listStack.length === depth + 1) out += '</li><li>'; else { while (listStack.length < depth + 1) { out += `<${t}><li>`; listStack.push({ t }); } }
       const cb = li[3].match(/^\[( |x|X)\]\s+(.*)/);
-      out += cb ? `<input type="checkbox" disabled ${cb[1] !== ' ' ? 'checked' : ''}> ${inline(cb[2])}` : inline(li[3]); i++; continue;
+      out += cb ? `<input type="checkbox" disabled ${cb[1] !== ' ' ? 'checked' : ''}> ${bi(cb[2])}` : bi(li[3]); i++; continue;
     }
     if (/^\s*>/.test(l)) { closeLists(); const buf = []; while (i < lines.length && /^\s*>/.test(lines[i])) buf.push(lines[i++].replace(/^\s*>\s?/, '')); out += `<blockquote>${md(buf.join('\n'))}</blockquote>`; continue; }
     if (!l.trim()) { closeLists(); i++; continue; }
-    if (listStack.length && /^\s{2,}\S/.test(l)) { out += '<br>' + inline(l.trim()); i++; continue; }
+    if (listStack.length && /^\s{2,}\S/.test(l)) { out += '<br>' + bi(l.trim()); i++; continue; }
     closeLists();
     const buf = [l]; i++;
     while (i < lines.length && lines[i].trim() && !/^(\s*```|#{1,4}\s|\s*([-*+]|\d+[.)])\s|\s*>|\s*\|.*\|\s*$)/.test(lines[i])) buf.push(lines[i++]);
-    out += `<p>${buf.map(inline).join('<br>')}</p>`;
+    out += `<p${dirAttr(buf.join(' '))}>${buf.length > 1 ? buf.map(bi).join('<br>') : inline(buf[0])}</p>`;
   }
   closeLists();
   return out;
 }
 // opts: { key, streaming, onAction } — with a key, the interface blocks in the text keep their state between redraws.
 export function mdEl(text, opts = {}) {
-  const slots = [], el = h('div', { class: 'md', dir: 'auto', html: md(text, slots) });
+  const slots = [], el = h('div', { class: 'md', dir: dirOf(String(text || '').replace(/```[\s\S]*?(```|$)/g, ' ')) || 'auto', html: md(text, slots) });
+  el.querySelectorAll('.ximg-slot').forEach((x) => { // an image: shown when it is on this server, a press-to-load placeholder otherwise
+    const u = x.dataset.u, alt = x.dataset.alt || '';
+    if (window.WitUI?.image) x.replaceWith(window.WitUI.image(u, { alt }));
+    else if (/^(\/(?!\/)|data:image\/)/.test(u)) x.replaceWith(h('img', { src: u, alt }));
+    else x.replaceWith(h('span', { class: 'tiny' }, alt || T('תמונה', 'image')));
+  });
   if (slots.length) el.querySelectorAll('.wu-slot').forEach((slot) => {
     const s = slots[Number(slot.dataset.i)]; if (!s) return;
     try {
@@ -257,5 +353,5 @@ export async function pinWidget(args) {
   const r = await native.call('pinWidget', args);
   if (!r.error) return;
   toast(r.error === 'unsupported' ? T('צריך לעדכן את אפליקציית WitBox בטלפון (גרסה 1.11 ומעלה).', 'Update the WitBox app on this phone first (version 1.11 or later).')
-    : T('מסך הבית הזה לא מאפשר הוספה מתוך האפליקציה. לחיצה ארוכה על מסך הבית ← ווידג׳טים ← WitBox.', 'This home screen cannot add widgets from inside the app. Long-press the home screen → Widgets → WitBox.'));
+    : T('מסך הבית הזה לא מאפשר הוספה מתוך האפליקציה. לחיצה ארוכה על מסך הבית › וידג׳טים › WitBox.', 'This home screen cannot add widgets from inside the app. Long-press the home screen → Widgets → WitBox.'));
 }

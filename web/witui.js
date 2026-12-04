@@ -166,11 +166,72 @@
   const fmt = (v) => typeof v === 'number' ? (Math.abs(v) >= 100000 ? new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 }).format(v) : v.toLocaleString(undefined, { maximumFractionDigits: 2 })) : str(v);
   const safeUrl = (u) => { u = str(u).trim(); return /^(https?:|mailto:|tel:|geo:)/i.test(u) ? u : /^[\w.-]+\.[a-z]{2,}(\/|$)/i.test(u) ? 'https://' + u : ''; };
   const imgUrl = (u) => { u = str(u).trim(); return /^(https?:\/\/|\/api\/|data:image\/)/i.test(u) ? u : ''; };
+  // ---- images from other sites. An answer must not make this browser contact a host the bot chose (the address itself
+  // can carry data out). In the app such an image is a placeholder naming the host; on a press it is fetched BY THE SERVER
+  // (GET /api/img?u=…) and shown from memory. Hosts the owner chose "always" for are kept in this browser (localStorage).
+  // Inside a dashboard widget (its own sandboxed frame, no storage) images behave as before.
+  const XI = (() => {
+    let gated = false; try { gated = G.origin !== 'null' && !!G.localStorage && /^https?:$/.test(location.protocol); } catch (e) {}
+    const KEY = 'cbImgHosts', done = new Map(); // address -> blob: address of an image already fetched in this session
+    const hosts = () => { try { const a = JSON.parse(G.localStorage.getItem(KEY) || '[]'); return Array.isArray(a) ? a.filter((x) => typeof x === 'string' && x) : []; } catch (e) { return []; } };
+    const setHosts = (a) => { try { G.localStorage.setItem(KEY, JSON.stringify([...new Set(a)].slice(0, 300))); } catch (e) {} try { G.dispatchEvent(new CustomEvent('cb-imghosts')); } catch (e) {} };
+    const hostOf = (u) => { try { return new URL(u, location.href).host; } catch (e) { return ''; } };
+    const isLocal = (u) => { if (/^(data:image\/|blob:)/i.test(u)) return true; try { return new URL(u, location.href).origin === location.origin; } catch (e) { return false; } };
+    const he = () => /^he/i.test(document.documentElement.lang || 'he');
+    const L = (a, b) => (he() ? a : b);
+    const plain = (u, cls, alt) => { const im = E('img', cls); im.src = u; im.alt = alt || ''; im.loading = 'lazy'; return im; };
+    // size: 'full' (a picture in the text), 'cell' (a tile: gallery, product), 'dot' (a thumbnail or a face)
+    function image(u, { cls = '', alt = '', size = 'full', say = true } = {}) { // say: print the description inside the placeholder (not when a caption under it says the same)
+      u = str(u).trim();
+      if (!gated || isLocal(u)) return plain(u, cls, alt);
+      if (done.has(u)) return plain(done.get(u), cls, alt);
+      const host = hostOf(u), box = E('span', 'wu-ximg wu-ximg-' + size + (cls ? ' ' + cls : '')); box.dataset.host = host;
+      const fail = (msg) => { box.classList.remove('wu-ximg-busy'); box.classList.add('wu-ximg-err'); box.replaceChildren(icon('image'), size === 'dot' ? null : E('span', 'wu-ximg-msg', msg)); box.title = msg; };
+      const load = async () => {
+        if (box.classList.contains('wu-ximg-busy')) return;
+        box.classList.add('wu-ximg-busy'); box.replaceChildren(E('i', 'wu-ximg-sp')); box.title = host;
+        try {
+          let src = done.get(u);
+          if (!src) {
+            const r = await fetch('/api/img?u=' + encodeURIComponent(u), { headers: { 'X-CB': '1' }, credentials: 'same-origin' });
+            if (r.status === 404) return fail(L('הצגת תמונות חיצוניות עוד לא זמינה בשרת הזה', 'Showing external images is not available on this server yet'));
+            if (r.status === 400 || r.status === 403) return fail(L('השרת לא טוען תמונות מהכתובת הזאת', 'The server does not load images from this address'));
+            if (r.status === 413) return fail(L('התמונה גדולה מדי להצגה', 'The image is too large to show'));
+            const type = r.headers.get('content-type') || '';
+            if (r.status === 415 || (r.ok && !/^image\//i.test(type))) return fail(L('הכתובת הזאת אינה תמונה', 'This address is not an image'));
+            if (!r.ok) return fail(L('לא ניתן לטעון את התמונה', 'The image could not be loaded'));
+            src = URL.createObjectURL(await r.blob()); done.set(u, src);
+            if (done.size > 300) { const k = done.keys().next().value; try { URL.revokeObjectURL(done.get(k)); } catch (e) {} done.delete(k); }
+          }
+          const im = plain(src, cls, alt); im.style.cssText = box.style.cssText; for (const k in box.dataset) if (k !== 'host') im.dataset[k] = box.dataset[k];
+          box.replaceWith(im);
+        } catch (e) { fail(L('לא ניתן לטעון את התמונה', 'The image could not be loaded')); }
+      };
+      box._load = load;
+      const show = L('הצג תמונה', 'Show image'), always = L('תמיד להציג תמונות מ-', 'Always show images from ');
+      if (size === 'full') {
+        const b1 = E('button', 'wu-ximg-b', show); b1.type = 'button'; b1.onclick = (e) => { e.preventDefault(); e.stopPropagation(); load(); };
+        const hb = E('bdi', '', host); hb.dir = 'ltr';
+        const b2 = E('button', 'wu-ximg-a', always, hb); b2.type = 'button';
+        b2.onclick = (e) => { e.preventDefault(); e.stopPropagation(); setHosts([...hosts(), host]); document.querySelectorAll('.wu-ximg').forEach((x) => { if (x.dataset.host === host && x._load) x._load(); }); };
+        const hh = E('bdi', 'wu-ximg-h', host); hh.dir = 'ltr';
+        AP(box, E('span', 'wu-ximg-top', icon('image'), E('span', 'wu-ximg-msg', L('תמונה מ-', 'Image from '), hh)), alt && say ? E('span', 'wu-ximg-alt', alt) : null, E('span', 'wu-ximg-btns', b1, b2));
+      } else {
+        box.tabIndex = 0; box.setAttribute('role', 'button'); box.title = show + ' · ' + host; box.setAttribute('aria-label', show + ' · ' + host);
+        AP(box, icon('image'), size === 'cell' ? E('span', 'wu-ximg-msg', show) : null);
+        const go = (e) => { if (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ') return; e.preventDefault(); e.stopPropagation(); load(); };
+        box.addEventListener('click', go); box.addEventListener('keydown', go);
+      }
+      if (hosts().includes(host)) load();
+      return box;
+    }
+    return { image, hosts, setHosts, hostOf, isLocal, get gated() { return gated; } };
+  })();
   // inline markdown: **bold**, *italic*, `code`, [text](url)
   function inline(t) {
     const span = E('span', 'wu-t'); span.dir = 'auto';
     let h = esc(str(t)).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?]|$)/g, '$1<i>$2</i>')
-      .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, a, u) => { const s = safeUrl(u.replace(/&amp;/g, '&')); return s ? `<a href="${esc(s)}" target="_blank" rel="noopener">${a}</a>` : a; }).replace(/\n/g, '<br>');
+      .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, a, u) => { const s = safeUrl(u.replace(/&amp;/g, '&')); return s ? `<a href="${esc(s)}" target="_blank" rel="noopener noreferrer">${a}</a>` : a; }).replace(/\n/g, '<br>');
     span.innerHTML = h;
     if (/\d\s?[–\-/]\s?\d/.test(span.textContent) && /[\u0590-\u05ff\u0600-\u06ff]/.test(span.textContent)) { // "3–9.12", "68 / 100" must not flip in Hebrew
       const w = document.createTreeWalker(span, NodeFilter.SHOW_TEXT), nodes = []; while (w.nextNode()) nodes.push(w.currentNode);
@@ -293,7 +354,7 @@
       const go = (ev) => {
         if (ev.type === 'keydown' && ev.key !== 'Enter' && ev.key !== ' ') return; ev.preventDefault(); ev.stopPropagation();
         if (a.type === 'copy') { try { navigator.clipboard.writeText(a.value); } catch (e) {} el.classList.add('wu-copied'); setTimeout(() => el.classList.remove('wu-copied'), 1400); if (opts.onAction) opts.onAction({ type: 'copy', value: a.value }); return; }
-        if (a.type === 'open') { if (opts.onAction && opts.onAction({ type: 'open', value: a.value }) === true) return; window.open(a.value, '_blank', 'noopener'); return; }
+        if (a.type === 'open') { if (opts.onAction && opts.onAction({ type: 'open', value: a.value }) === true) return; window.open(a.value, '_blank', 'noopener,noreferrer'); return; }
         if (st.locked || opts.readonly) return;
         if (a.type === 'say') { el.classList.add('wu-picked'); st.picked = el.dataset.k; lock(); if (opts.onAction) opts.onAction({ type: 'say', value: a.value }); }
       };
@@ -341,7 +402,7 @@
         case 'badges': case 'tags': e = E('div', 'wu-chips', arr(a[0]).map((x) => Array.isArray(x) ? badge(x[0], x[1]) : badge(x, p.tone))); break;
         case 'kv': { e = E('div', 'wu-kv', E('span', 'wu-k', p.icon ? icon(p.icon) : null, inline(a[0])), E('span', 'wu-v', inline(a[1]), p.badge != null ? badge(p.badge, p.tone) : null)); if (tone(p.tone) && p.badge == null) e.lastChild.dataset.tone = tone(p.tone); if (p.copy != null) act(e, p); break; }
         case 'link': { const u = safeUrl(a[1] ?? p.url ?? p.open); e = E('a', 'wu-link', icon(p.icon || 'external'), E('span', 'wu-grow', E('b', '', str(a[0] || u)), p.sub ? E('small', '', str(p.sub)) : (u ? E('small', '', u.replace(/^https?:\/\/(www\.)?/, '').split('/')[0]) : null))); e.dir = 'auto'; if (u) { e.href = u; e.target = '_blank'; e.rel = 'noopener'; } break; }
-        case 'sources': e = E('div', 'wu-sources', arr(a[0]).map((x, i) => { const u = safeUrl(Array.isArray(x) ? x[1] : x), t = Array.isArray(x) ? x[0] : str(x).replace(/^https?:\/\/(www\.)?/, '').split('/')[0]; const l = E('a', 'wu-src', E('i', '', i + 1), str(t)); if (u) { l.href = u; l.target = '_blank'; l.rel = 'noopener'; } return l; })); break;
+        case 'sources': e = E('div', 'wu-sources', arr(a[0]).map((x, i) => { const u = safeUrl(Array.isArray(x) ? x[1] : x), t = Array.isArray(x) ? x[0] : str(x).replace(/^https?:\/\/(www\.)?/, '').split('/')[0]; const l = E('a', 'wu-src', E('i', '', i + 1), str(t)); if (u) { l.href = u; l.target = '_blank'; l.rel = 'noopener noreferrer'; } return l; })); break;
         // ---------------- metrics
         case 'stat': case 'metric': case 'kpi': {
           e = E('div', 'wu-stat'); if (tone(p.tone)) e.dataset.tone = tone(p.tone);
@@ -375,7 +436,7 @@
         // ---------------- lists
         case 'list': e = kids(n, E('div', 'wu-list' + (p.divided === false ? '' : ' wu-div'))); break;
         case 'item': case 'li': {
-          e = E('div', 'wu-item'); const lead = p.img ? (() => { const u = imgUrl(p.img); if (!u) return null; const im = E('img', 'wu-thumb'); im.src = u; im.loading = 'lazy'; im.alt = ''; return im; })() : p.icon ? E('span', 'wu-iic', icon(p.icon)) : p.n != null ? E('span', 'wu-inum', str(p.n)) : null; if (tone(p.tone) && lead) lead.dataset.tone = tone(p.tone);
+          e = E('div', 'wu-item'); const lead = p.img ? (() => { const u = imgUrl(p.img); if (!u) return null; return XI.image(u, { cls: 'wu-thumb', size: 'dot' }); })() : p.icon ? E('span', 'wu-iic', icon(p.icon)) : p.n != null ? E('span', 'wu-inum', str(p.n)) : null; if (tone(p.tone) && lead) lead.dataset.tone = tone(p.tone);
           AP(e, lead, E('div', 'wu-grow', E('div', 'wu-it', inline(a[0])), (a[1] ?? p.sub) ? E('div', 'wu-sub', inline(a[1] ?? p.sub)) : null), (p.value != null || p.badge != null) ? E('div', 'wu-iend', p.value != null ? E('b', '', fmt(p.value)) : null, p.badge != null ? badge(p.badge, p.tone) : null, p.delta != null ? delta(p.delta) : null) : null);
           if (act(e, p)) AP(e, E('span', 'wu-chev', '›')); if (n.kids.length) kids(n, e.children[lead ? 1 : 0]); break;
         }
@@ -400,9 +461,9 @@
           upd(); if (p.say != null) { const b = E('button', 'wu-btn', str(p.submit || '✓')); b.type = 'button'; b.onclick = () => { if (st.locked) return; lock(); if (opts.onAction) opts.onAction({ type: 'say', value: str(p.say).replace(/\{done\}/g, items.filter((c, i) => done[i]).map((c) => str(c.args[0])).join(', ')).replace(/\{left\}/g, items.filter((c, i) => !done[i]).map((c) => str(c.args[0])).join(', ')) }); }; AP(e, b); } break;
         }
         // ---------------- media
-        case 'image': case 'img': { const u = imgUrl(a[0] ?? p.src); if (!u) break; const im = E('img'); im.src = u; im.alt = str(p.alt ?? a[1] ?? ''); im.loading = 'lazy'; e = E('figure', 'wu-img', im, (a[1] ?? p.caption) ? E('figcaption', '', inline(a[1] ?? p.caption)) : null); if (p.ratio) im.style.aspectRatio = str(p.ratio).replace(':', '/'); if (p.open) act(e, p); break; }
-        case 'gallery': e = E('div', 'wu-gallery', arr(a[0]).map((x) => { const u = imgUrl(Array.isArray(x) ? x[0] : x); if (!u) return null; const im = E('img'); im.src = u; im.loading = 'lazy'; im.alt = Array.isArray(x) ? str(x[1]) : ''; return im; })); break;
-        case 'avatar': { const u = imgUrl(p.src ?? a[1]); const nm = str(a[0]); const av = E('span', 'wu-av'); if (u) { const im = E('img'); im.src = u; im.alt = ''; AP(av, im); } else av.textContent = nm.split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase(); e = E('div', 'wu-avrow', av, nm || p.sub ? E('div', 'wu-grow', nm ? E('div', 'wu-it', nm) : null, p.sub ? E('div', 'wu-sub', inline(p.sub)) : null) : null); break; }
+        case 'image': case 'img': { const u = imgUrl(a[0] ?? p.src); if (!u) break; const im = XI.image(u, { alt: str(p.alt ?? a[1] ?? ''), say: !(a[1] ?? p.caption) }); e = E('figure', 'wu-img', im, (a[1] ?? p.caption) ? E('figcaption', '', inline(a[1] ?? p.caption)) : null); if (p.ratio) im.style.aspectRatio = str(p.ratio).replace(':', '/'); if (p.open) act(e, p); break; }
+        case 'gallery': e = E('div', 'wu-gallery', arr(a[0]).map((x) => { const u = imgUrl(Array.isArray(x) ? x[0] : x); if (!u) return null; return XI.image(u, { alt: Array.isArray(x) ? str(x[1]) : '', size: 'cell' }); })); break;
+        case 'avatar': { const u = imgUrl(p.src ?? a[1]); const nm = str(a[0]); const av = E('span', 'wu-av'); if (u) AP(av, XI.image(u, { size: 'dot' })); else av.textContent = nm.split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase(); e = E('div', 'wu-avrow', av, nm || p.sub ? E('div', 'wu-grow', nm ? E('div', 'wu-it', nm) : null, p.sub ? E('div', 'wu-sub', inline(p.sub)) : null) : null); break; }
         case 'icon': e = E('span', 'wu-bigic', icon(a[0])); if (tone(p.tone)) e.dataset.tone = tone(p.tone); break;
         case 'map': case 'place': {
           const q = p.q ?? p.addr ?? a[0], u = p.lat != null && p.lng != null ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.lat + ',' + p.lng)}` : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(str(q))}`;
@@ -422,13 +483,13 @@
           e = E('div', 'wu-event', d ? E('div', 'wu-date', E('small', '', mon), E('b', '', day.length > 3 ? day.slice(0, 3) : day)) : null, E('div', 'wu-grow', E('div', 'wu-it', inline(a[0])), E('div', 'wu-metarow', p.time ? E('span', 'wu-meta', icon('clock'), str(p.time)) : null, p.place ? E('span', 'wu-meta', icon('pin'), str(p.place)) : null, p.with ? E('span', 'wu-meta', icon('users'), str(p.with)) : null), p.sub ? E('div', 'wu-sub', inline(p.sub)) : null)); if (p.badge != null) AP(e, badge(p.badge, p.tone)); if (n.kids.length) kids(n, e.children[e.children.length - (p.badge != null ? 2 : 1)]); act(e, p); break;
         }
         case 'contact': case 'person': {
-          const nm = str(a[0]), u = imgUrl(p.src ?? p.img); const av = E('span', 'wu-av wu-avl'); if (u) { const im = E('img'); im.src = u; im.alt = ''; AP(av, im); } else av.textContent = nm.split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
-          const acts = E('div', 'wu-cacts'); const add = (ic, url, t) => { if (!url) return; const l = E('a', 'wu-ibtn', icon(ic)); l.href = url; l.title = t; l.target = '_blank'; l.rel = 'noopener'; AP(acts, l); };
+          const nm = str(a[0]), u = imgUrl(p.src ?? p.img); const av = E('span', 'wu-av wu-avl'); if (u) AP(av, XI.image(u, { size: 'dot' })); else av.textContent = nm.split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
+          const acts = E('div', 'wu-cacts'); const add = (ic, url, t) => { if (!url) return; const l = E('a', 'wu-ibtn', icon(ic)); l.href = url; l.title = t; l.target = '_blank'; l.rel = 'noopener noreferrer'; AP(acts, l); };
           add('phone', p.phone ? 'tel:' + str(p.phone).replace(/[^\d+]/g, '') : '', str(p.phone)); add('mail', p.email ? 'mailto:' + str(p.email) : '', str(p.email)); add('globe', safeUrl(p.url), str(p.url));
           e = E('div', 'wu-contact', av, E('div', 'wu-grow', E('div', 'wu-it', nm), (a[1] ?? p.role) ? E('div', 'wu-sub', inline(a[1] ?? p.role)) : null, E('div', 'wu-sub wu-ltr', [p.phone, p.email].filter(Boolean).map(str).join(' · '))), acts); if (n.kids.length) kids(n, e.children[1]); break;
         }
         case 'product': {
-          const u = imgUrl(p.img ?? p.src); const im = u ? E('img', 'wu-pimg') : null; if (im) { im.src = u; im.alt = ''; im.loading = 'lazy'; }
+          const u = imgUrl(p.img ?? p.src); const im = u ? XI.image(u, { cls: 'wu-pimg', size: 'cell' }) : null;
           const body = E('div', 'wu-grow', p.badge != null ? badge(p.badge, p.tone || 'accent') : null, E('div', 'wu-it wu-clamp', inline(a[0])), (a[1] ?? p.sub) ? E('div', 'wu-sub wu-clamp', inline(a[1] ?? p.sub)) : null, p.rating != null ? E('div', 'wu-rating', stars(p.rating), E('b', '', fmt(num(p.rating))), p.count != null ? E('span', 'wu-mute', `(${fmt(p.count)})`) : null) : null, E('div', 'wu-price', E('b', '', E('bdi', '', str(p.price ?? ''))), p.was != null ? E('s', '', E('bdi', '', str(p.was))) : null, p.off != null ? badge(p.off, 'ok') : null));
           e = E('div', 'wu-product' + (im ? '' : ' wu-noimg'), im, body); kids(n, body); act(e, p); break;
         }
@@ -437,7 +498,7 @@
           e = E('div', 'wu-flight', E('div', 'wu-fhead', E('span', 'wu-grow', [p.code, p.airline ?? p.by, p.date].filter(Boolean).map(str).join(' · ')), st2 ? badge(st2, p.tone || (/delay|cancel|איחור|בוטל/i.test(st2) ? 'bad' : /board|on time|בזמן|עלייה/i.test(st2) ? 'ok' : 'info')) : null), E('div', 'wu-fbody', E('div', 'wu-fend', E('b', '', str(a[0])), E('span', '', str(p.dep ?? '')), p.fromname ? E('small', '', str(p.fromname)) : null), mid, E('div', 'wu-fend wu-fto', E('b', '', str(a[1])), E('span', '', str(p.arr ?? '')), p.toname ? E('small', '', str(p.toname)) : null)), (p.gate != null || p.seat != null || p.terminal != null || p.price != null) ? E('div', 'wu-metarow', p.terminal != null ? E('span', 'wu-meta', 'T' + str(p.terminal)) : null, p.gate != null ? E('span', 'wu-meta', 'Gate ' + str(p.gate)) : null, p.seat != null ? E('span', 'wu-meta', 'Seat ' + str(p.seat)) : null, p.price != null ? E('b', 'wu-fprice', E('bdi', '', str(p.price))) : null) : null); e.querySelector('.wu-fbody').dir = 'ltr'; kids(n, e); act(e, p); break;
         }
         case 'recipe': {
-          e = E('section', 'wu-card wu-recipe'); const u = imgUrl(p.img); if (u) { const im = E('img', 'wu-rimg'); im.src = u; im.alt = ''; im.loading = 'lazy'; AP(e, im); }
+          e = E('section', 'wu-card wu-recipe'); const u = imgUrl(p.img); if (u) AP(e, XI.image(u, { cls: 'wu-rimg', size: 'cell' }));
           AP(e, E('div', 'wu-h', inline(a[0])), E('div', 'wu-metarow', p.time ? E('span', 'wu-meta', icon('clock'), str(p.time)) : null, p.serves != null ? E('span', 'wu-meta', icon('users'), str(p.serves)) : null, p.level ? E('span', 'wu-meta', icon('fire'), str(p.level)) : null, p.kcal != null ? E('span', 'wu-meta', icon('bolt'), str(p.kcal)) : null));
           if (arr(p.ingredients).length) AP(e, build({ name: 'checklist', args: [], props: {}, kids: arr(p.ingredients).map((x) => ({ name: 'check', args: [x], props: {}, kids: [] })) }));
           if (arr(p.steps).length) AP(e, build({ name: 'steps', args: [], props: {}, kids: arr(p.steps).map((x) => ({ name: 'step', args: [x], props: {}, kids: [] })) })); kids(n, e); break;
@@ -523,5 +584,5 @@
     c.src = src; c.dataRef = opts.data; c.streaming = opts.streaming; c.el = render(src, { ...opts, state: c.state, fresh });
     return c.el;
   }
-  Object.assign(API, { render, mount, hits, icon, ICONS: Object.keys(ICONS) });
+  Object.assign(API, { render, mount, hits, icon, ICONS: Object.keys(ICONS), image: XI.image, images: XI });
 })(typeof globalThis !== 'undefined' ? globalThis : window);

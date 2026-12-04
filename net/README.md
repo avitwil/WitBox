@@ -178,8 +178,8 @@ c.Close()                     // stop the proxy and the node; the state stays in
 ```
 
 `client.CookieName`, `client.HeaderName`, `client.EnterPath` are the names above. `Start` returns once the loopback
-port is bound; everything else arrives through the status. The Android notes at the end of this file
-(`net.Interfaces`) apply to this package as they do to server mode.
+port is bound; everything else arrives through the status. For the in-process Android binding (`mobile/`, at the end
+of this file) there are also `c.NetworkChanged()`, `c.Logout(ctx)` and the options `IdlePoll` / `FastProbe`.
 
 **How the desktop app uses it** (`apps/desktop/src/sidecar.rs`): binary next to the app executable
 (`witbox-net-linux-x86_64` / `witbox-net-windows-x64.exe`, or `witbox-net[.exe]`), else the copy it downloaded to
@@ -250,21 +250,33 @@ Tailscale's `ts_omit_*` build tags (ssh, taildrop, kube, aws, …) saved only 1.
 the app's certificate. The *server* role on Windows is not needed: the server runs inside WSL2, where the Linux
 binary and the unix socket work as they are.
 
-**Android.** Two packaging options: (a) the plain `GOOS=android` executable shipped as `lib/<abi>/libwitboxnet.so`
-and exec'ed from `nativeLibraryDir` (same process model as on Linux, nothing to bind), or (b) a library via
-`gomobile bind` / `-buildmode=c-shared` (needs the NDK and CGO) with `Start(dir, …)`, `Stop()` and a status
-callback. Known problems, both rooted in app sandboxing:
-- **`net.Interfaces()` fails on Android 11+** (apps targeting SDK 30+ may not bind a `NETLINK_ROUTE` socket or send
-  `RTM_GETLINK`, golang/go#40569), and tsnet's network monitor needs the interface list. tailscale-android solves
-  it in `libtailscale` by asking Java instead: the app serialises `java.net.NetworkInterface` data and Go registers
-  it with `netmon.RegisterInterfaceGetter`; it also reports the default interface on every connectivity change
-  (`netmon.UpdateLastKnownDefaultRouteInterface`) and feeds DNS servers from `ConnectivityManager`, since there is
-  no `/etc/resolv.conf`. With option (b) we do the same through a small JNI/gomobile callback. Projects that run
-  tsnet without a Java side (TailSocks-style SOCKS proxies) instead replace the failing call with a netlink variant
-  that still works unprivileged (`RTM_GETADDR` without `bind`, e.g. the `wlynxg/anet` package) — verify this
-  against their current source before copying it; it was not tested here. Option (a) hits the same restriction, so
-  the interface getter has to be solved in Go there.
-- No `VpnService` is needed (userspace netstack, nothing is routed for other apps) — which also means only our own
-  app can use the connection. `Dir` must be set explicitly (`context.getFilesDir()`); a foreground service is
-  needed to keep the node alive in the background.
+**Android (done, 1.20): `mobile/`.** The phone and watch apps load the client role as a library,
+`libwitboxnet.so`: package `mobile` (one node per process: `Start(dir, hostname, controlURL, target)`, `Status()` /
+`WaitStatus(seq, ms)` as JSON with the fields of the client status file, `EnterURL(next)`, `Token()`, `Stop()`,
+`Logout()`, `SetNetwork(json)`) behind a thin JNI layer (`mobile/lib`: cgo exports + `jni.c`), and the Java side
+`mobile/java/net/witbox/net/NetNode.java`, compiled into both apps.
+- Toolchain: `go build -buildmode=c-shared` with the NDK's clang as the C compiler (`mobile/build.sh`; Go from
+  `env.sh`, NDK 29.0.14206865 under `$ANDROID_HOME/ndk`, no gomobile — nothing to generate, no extra Go module, and
+  the only calls from Java are eight static natives). ABIs arm64-v8a, armeabi-v7a, x86_64 →
+  `apps/android/netlib/jniLibs/<abi>/` (git-ignored). `-trimpath`, no build id: two builds give the same SHA-256.
+  Tailscale's `ts_omit_*` tags for what a client that only dials its server never uses take the library from 22.1 to
+  18.3 MB (arm64; 6.5 MB compressed in the APK). 16 KB page alignment for Android 15+.
+- **`net.Interfaces()` fails on Android 11+** (apps may not open a `NETLINK_ROUTE` socket, golang/go#40569), and
+  without an interface list tsnet's monitor sees no network. Solved the way tailscale-android does: Java collects
+  the interfaces (`java.net.NetworkInterface`) and the default network's interface, IPv4 gateway and resolvers
+  (`ConnectivityManager` / `LinkProperties`) and passes them down (`SetNetwork`) before the start and on every
+  change of the default network; Go serves them through `netmon.RegisterInterfaceGetter`, sets
+  `netmon.UpdateLastKnownDefaultRouteInterface` / `UpdateLastKnownDefaultGateway` (`/proc/net/route` is closed
+  too), and wakes the monitor (`client.NetworkChanged` → `Monitor.InjectEvent`; netmon polls only every 10 minutes
+  on Android). `feature/androidbin`'s synthetic single interface is the pure-Go alternative for binaries without a
+  Java side; it is not used here.
+- DNS: the library is built with cgo, so Go's resolver is bionic's `getaddrinfo` (the system resolver, Private DNS
+  included) for the control plane and DERP; names on the tailnet (the target) are resolved inside tsnet from the
+  netmap (MagicDNS), nothing is changed on the device.
+- No `VpnService`: userspace netstack, nothing is routed for other apps, only this app can use the connection (the
+  loopback proxy wants the per-process token). `Dir` is `getNoBackupFilesDir()/net` (app-private, mode 700, outside
+  backups and device transfers). For a phone the client package has `Options.IdlePoll` (status every 10 s instead
+  of 1 s once the server is reachable) and `Options.FastProbe` (short attempts at first, a pause that grows to a
+  minute while the server stays unreachable); the desktop sidecar uses neither.
+- Measured on the emulators: see `docs/CLIENT_CONTRACT.md` §1 and `apps/android/wear/BUILTIN_NET.md`.
 iOS is not addressed (network extensions and memory limits make tsnet in-app a separate project).

@@ -3,7 +3,7 @@
 // { content: [{ type: 'text', text } | { type: 'image', data, mimeType }], isError? }. Every engine exposes the same list
 // in its own way; the Claude engine serves it as an in-process MCP server, so the model sees mcp__<server>__<name>.
 import { z } from 'zod';
-import { builtins as makeBuiltins } from './builtins.mjs';
+import { builtins as makeBuiltins, checkArgs } from './builtins.mjs';
 
 // `opts.safe` marks a tool that only reads: an engine may run several such calls of one step at the same time.
 export const def = (name, description, shape, handler, opts) => ({ name, description, shape, handler, ...opts });
@@ -26,7 +26,7 @@ export const slim = (tools, { images = true } = {}) => tools.filter((t) => CORE_
 const says = (text) => ({ isError: true, content: [{ type: 'text', text }] });
 export function toolset(spec) {
   const todo = { todos: [] }, tools = new Map(), own = makeBuiltins(spec.cwd || process.cwd(), todo);
-  for (const n of spec.builtins || []) if (own[n]) tools.set(n, own[n]);
+  for (const n of spec.builtins || []) if (own[n]) tools.set(n, { ...own[n], builtin: true });
   for (const r of spec.tools || []) {
     const shape = r.shape || r.inputSchema || {}, name = `mcp__${spec.toolServer || 'bot'}__${r.name}`, zo = z.object(shape);
     tools.set(name, { name, description: r.description, schema: (() => { const s = schemaOf({ shape }); delete s.$schema; return s; })(), safe: !!r.safe,
@@ -43,12 +43,21 @@ export function toolset(spec) {
     if (bad != null) out = says('Error: the arguments of this call were not valid JSON, so it did not run. Send the call again with a complete, valid JSON object.');
     else if (!tool) out = says(`Error: there is no tool named ${name}.`);
     else {
-      const d = spec.gate ? await racing(spec.gate(name, input)) : { behavior: 'allow', updatedInput: input };
-      if (d.behavior !== 'allow') out = says(d.message || 'This action is not allowed.');
-      else { try { out = await racing(tool.run(d.updatedInput ?? input)); } catch (e) { if (e?.name === 'AbortError') throw e; out = says('Error: ' + (e.message || e)); } }
+      // A built-in is checked against its own schema BEFORE the gate sees the call: an argument the tool does not have
+      // is dropped (and said so in the result), a wrong type is an error. The gate then judges exactly what will run,
+      // and hands the tool the paths it resolved (d.ctx) — the tool opens those, never a path derived a second time.
+      let ignored = [];
+      if (tool.builtin) { const c = checkArgs(tool.schema, input); if (!c.ok) out = says(`Error: invalid arguments — ${c.message}.`); else { input = c.input; ignored = c.ignored; } }
+      if (!out) {
+        const d = spec.gate ? await racing(spec.gate(name, input)) : { behavior: 'allow', updatedInput: input };
+        if (d.behavior !== 'allow') out = says(d.message || 'This action is not allowed.');
+        else { try { out = await racing(tool.run(d.updatedInput ?? input, d.ctx)); } catch (e) { if (e?.name === 'AbortError') throw e; out = says('Error: ' + (e.message || e)); } }
+        if (ignored.length && out?.content) out = { ...out, content: [...out.content, { type: 'text', text: `(ignored: ${name} has no argument named ${ignored.slice(0, 5).map((k) => JSON.stringify(k)).join(', ')})` }] };
+      }
     }
     const content = (out?.content || []).filter((p) => p.type === 'text' || p.type === 'image').map((p) => (p.type === 'image' ? { type: 'image', data: p.data, mimeType: p.mimeType } : { type: 'text', text: String(p.text) }));
-    const text = (out?.content || []).filter((p) => p.type === 'text').map((p) => p.text).join('\n'), hasImage = content.some((p) => p.type === 'image');
+    if (spec.redact) for (const p of content) if (p.type === 'text') p.text = spec.redact(p.text); // values typed for the bot never come back to it, whatever tool they surface in
+    const text = content.filter((p) => p.type === 'text').map((p) => p.text).join('\n'), hasImage = content.some((p) => p.type === 'image');
     const late = spec.afterTool?.(); if (late) content.push({ type: 'text', text: late }); // what the memory found meanwhile rides on this result
     return { isError: !!out?.isError, content, text, hasImage };
   }

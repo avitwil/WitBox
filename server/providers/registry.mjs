@@ -80,6 +80,7 @@ export const priceClass = (price, local) => (local ? 1 : !price ? 2 : price.in <
 // ---- what a listing says about one model (shapes differ per provider): { id, name, ctx, price, chat }
 const NOT_CHAT = /(embed|whisper|tts|transcri|audio|realtime|image|dall-e|moderation|rerank|guard|speech|sora|veo|imagen|aqa|babbage|davinci|computer-use|-instruct$)/i;
 export function readListed(m) {
+  if (!m || typeof m !== 'object') return null; // a list with a hole in it (null, a bare string…) loses the hole, not the connection (F20)
   const id = String(m.id || m.name || m.model || '').replace(/^models\//, ''); if (!id) return null;
   const num = (v) => (Number(v) > 0 ? Number(v) : null);
   const top = (m.providers || []).map((p) => num(p.context_length)).filter(Boolean);
@@ -94,7 +95,8 @@ export function readListed(m) {
   const chat = !NOT_CHAT.test(id) && !(type && /embed|image|audio|rerank|moderation/i.test(type)) && !(Array.isArray(m.supportedGenerationMethods) && !m.supportedGenerationMethods.includes('generateContent'));
   return { id, name: String(m.display_name || m.displayName || (m.name && m.name !== id && !String(m.name).startsWith('models/') ? m.name : '') || '') || prettyName(id), ctx, price, chat };
 }
-export const prettyName = (id) => { const s = String(id).split('/').pop().replace(/^accounts-fireworks-models-/, ''); return s.replace(/^gpt-/, 'GPT-').replace(/^claude-/, 'Claude ').replace(/^gemini-/, 'Gemini ').replace(/^grok-/, 'Grok ').replace(/^glm-/, 'GLM-'); };
+// "org/model" → "model"; an id of any odder shape ("org/model:free" is fine, "../../etc/passwd" is not) is shown whole, so two ids never look the same
+export const prettyName = (id) => { const raw = String(id), s = (/^[\w.-]+\/[\w.:@+-]+$/.test(raw) ? raw.split('/').pop() : raw).replace(/^accounts-fireworks-models-/, ''); return s.replace(/^gpt-/, 'GPT-').replace(/^claude-/, 'Claude ').replace(/^gemini-/, 'Gemini ').replace(/^grok-/, 'Grok ').replace(/^glm-/, 'GLM-'); };
 
 // ---- capabilities by name, for what no listing tells
 const VISION_LOCAL = /(llava|vision|-vl\b|vl-|gemma-?3|gemma-?4|qwen2\.5vl|qwen3-vl|minicpm|pixtral|moondream|llama3\.2-vision|llama-?4|bakllava|mistral-small3)/i;

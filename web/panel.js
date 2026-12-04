@@ -1,5 +1,5 @@
 // Side panel: the bot's live Windows desktop (watch / take over / teach) and artifacts.
-import { S, T, h, icon, ibtn, api, post, toast, mdEl, esc, modal } from './ui.js';
+import { S, T, h, icon, ibtn, api, post, toast, mdEl, esc, modal, fmtSize, dirOf } from './ui.js';
 import { voiceMode } from './voice.js';
 
 const $app = document.getElementById('app'), $panel = document.getElementById('panel');
@@ -154,8 +154,9 @@ export async function openArtifact(botId, id) {
   let a; try { a = await api(`/bots/${botId}/artifacts/${id}`); } catch (e) { return toast(e.message); }
   const raw = `/api/bots/${botId}/artifacts/${id}/raw`;
   let body, extra = [];
-  if (a.type === 'html' || a.type === 'svg') { body = h('iframe', { class: 'artframe', src: raw, /* sandboxed by the CSP header the server sends with the artifact */ style: a.type === 'svg' ? { background: '#fff' } : {} }); extra.push(h('a', { class: 'iconbtn', href: raw, target: '_blank', title: T('פתח בלשונית', 'Open in tab') }, icon('expand'))); }
-  else if (a.type === 'mermaid') body = h('iframe', { class: 'artframe', sandbox: 'allow-scripts', srcdoc: `<!doctype html><body style="margin:16px;font-family:sans-serif"><pre class="mermaid">${esc(a.content)}</pre><script type="module">import m from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';m.initialize({startOnLoad:true});</script>` });
+  if (a.type === 'html' || a.type === 'svg') { body = h('iframe', { class: 'artframe', src: raw, /* sandboxed by the CSP header the server sends with the artifact */ style: a.type === 'svg' ? { background: '#fff' } : {} }); extra.push(h('a', { class: 'iconbtn', href: raw, target: '_blank', rel: 'noopener noreferrer', title: T('פתח בלשונית', 'Open in tab'), 'aria-label': T('פתח בלשונית', 'Open in tab') }, icon('expand'))); }
+  else if (a.type === 'mermaid' && a.renderable) body = h('iframe', { class: 'artframe', src: raw }); // a server that draws the diagram itself (its own sandboxed page), so nothing from another site runs under the app's policy
+  else if (a.type === 'mermaid') body = h('div', { class: 'artbody filetext' }, h('p', { class: 'small muted' }, T('השרת הזה לא מצייר תרשימים. זה קוד התרשים.', 'This server does not draw diagrams. This is the diagram source.')), h('pre', { dir: 'ltr' }, a.content)); // no script from another site is ever loaded here
   else if (a.type === 'markdown') { body = h('div', { class: 'artbody' }, mdEl(a.content)); extra.push(ibtn('dl', T('הורד', 'Download'), () => download(a.title + '.md', a.content, 'text/markdown'))); }
   else if (a.type === 'sheet') {
     const rows = parseCSV(a.content); const head = rows[0] || []; let data = rows.slice(1); let sortCol = -1, dir = 1;
@@ -167,4 +168,30 @@ export async function openArtifact(botId, id) {
     extra.push(ibtn('dl', T('הורד CSV (נפתח ב-Excel)', 'Download CSV (opens in Excel)'), () => download(a.title + '.csv', '﻿' + a.content, 'text/csv')));
   }
   showPanel('artifact', botId, h('header', { class: 'head' }, h('div', { class: 'ttl' }, h('b', { dir: 'auto' }, a.title), h('small', {}, a.type)), ...extra, ibtn('x', T('סגור', 'Close'), closePanel)), body);
+}
+
+// ---------------------------------------------------------------- a bot's file, opened from a link or a picture in the chat
+// The file is never opened as a page of the app: an image is shown as an image, text is shown as text (an .html file
+// shows its source), and anything else is offered as a download.
+const TEXT_EXT = /\.(txt|md|markdown|log|json|jsonl|csv|tsv|ya?ml|toml|ini|conf|env|xml|html?|svg|css|js|mjs|cjs|ts|tsx|jsx|py|sh|bash|zsh|rb|go|rs|java|kt|c|h|cpp|hpp|cs|php|sql|tex|srt|vtt)$/i;
+export async function openFile(botId, filePath) {
+  const name = String(filePath).split('/').pop() || 'file', url = `/api/bots/${encodeURIComponent(botId)}/file?path=${encodeURIComponent(filePath)}`;
+  const dl = h('a', { class: 'iconbtn', href: url, download: name, title: T('הורד', 'Download'), 'aria-label': T('הורד', 'Download') }, icon('dl'));
+  const head = (sub) => h('header', { class: 'head' }, h('div', { class: 'ttl' }, h('b', { dir: 'ltr' }, name), h('small', {}, sub || T('קובץ של הבוט', "The bot's file"))), dl, ibtn('x', T('סגור', 'Close'), closePanel));
+  const show = (body, sub) => showPanel('file', botId, head(sub), body);
+  const only = (text) => h('div', { class: 'artbody' }, h('div', { class: 'empty', style: { height: 'auto', padding: '40px 0' } }, h('span', { class: 'fi' }, icon('file')), h('p', {}, text), h('a', { class: 'btn primary', href: url, download: name }, icon('dl'), T('הורד את הקובץ', 'Download the file'))));
+  if (/\.(png|jpe?g|gif|webp)$/i.test(name)) return show(h('div', { class: 'artbody fileimg' }, h('img', { src: url + '&inline=1', alt: name })), T('תמונה', 'Image'));
+  if (!TEXT_EXT.test(name)) return show(only(T('אי אפשר להציג קובץ מהסוג הזה כאן.', 'This kind of file cannot be shown here.')));
+  show(h('div', { class: 'artbody muted small' }, T('טוען…', 'Loading…')));
+  try {
+    const r = await fetch(url, { headers: { 'X-CB': '1' } });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'HTTP ' + r.status);
+    const size = Number(r.headers.get('content-length') || 0);
+    if (size > 1.5e6) return show(only(T(`הקובץ גדול מדי להצגה (${fmtSize(size)}).`, `The file is too large to show (${fmtSize(size)}).`)));
+    const text = await r.text();
+    if (panelState.kind !== 'file') return;
+    if (/\.(md|markdown)$/i.test(name)) return show(h('div', { class: 'artbody' }, mdEl(text)), T('מסמך', 'Document'));
+    const isHtml = /\.(html?|svg)$/i.test(name);
+    show(h('div', { class: 'artbody filetext' }, h('pre', { dir: /\.(txt|log)$/i.test(name) ? dirOf(text.slice(0, 2000)) || 'ltr' : 'ltr' }, text.length > 400000 ? text.slice(0, 400000) + '\n…' : text)), isHtml ? T('קוד המקור של הקובץ. הוא לא מופעל כאן.', 'The source of the file. It is not run here.') : T('קובץ טקסט', 'Text file'));
+  } catch (e) { if (panelState.kind === 'file') show(only(T('לא ניתן לפתוח את הקובץ: ', 'The file could not be opened: ') + e.message)); }
 }

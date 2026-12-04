@@ -7,6 +7,7 @@ import path from 'node:path';
 import { execFile, spawn } from 'node:child_process';
 import { ROOT, DATA, state, emit } from './store.mjs';
 import * as devices from './devices.mjs';
+import { guard } from './safe.mjs';
 
 const ENVF = path.join(DATA, 'claude.env');
 try { // KEY=value lines; only the two names the runtime reads for a long-lived sign-in
@@ -86,4 +87,4 @@ export function loginCode(code) {
   return pubLogin();
 }
 
-export function start() { setTimeout(tick, 40000); setInterval(tick, 24 * 3600000).unref?.(); }
+export function start() { const t = guard('claude sign-in check', tick); setTimeout(t, 40000); setInterval(t, 24 * 3600000).unref?.(); }

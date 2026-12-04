@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { ROOT, DATA, CONFIG, emit } from './store.mjs';
+import { guard } from './safe.mjs';
 
 const cfg = (k) => process.env[k] || CONFIG[k] || '';
 export const MODE = cfg('NET_MODE').toLowerCase() === 'builtin' ? 'builtin' : 'system';
@@ -19,6 +20,7 @@ const HOSTNAME = (cfg('NET_HOSTNAME').toLowerCase().replace(/[^a-z0-9-]/g, '').r
 const ARCH = { x64: 'x86_64', arm64: 'aarch64' }[process.arch] || process.arch;
 const binary = () => [cfg('NET_BIN'), path.join(ROOT, 'runtime', 'witbox-net'), path.join(ROOT, 'runtime', `witbox-net-linux-${ARCH}`), path.join(ROOT, 'downloads', `witbox-net-linux-${ARCH}`)].find((f) => { try { fs.accessSync(f, fs.constants.X_OK); return fs.statSync(f).isFile(); } catch { return false; } }) || null;
 
+let noLinkSince = 0;
 let child = null, file = null, fault = '', stopping = false, timer = null, poll = null, tries = 0, upAt = 0, last = '', onOwner = null;
 const shown = new Set(); // login links already written to the log: each is logged once, whatever the sidecar repeats
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
@@ -31,6 +33,9 @@ export function status() {
   const state = s?.state || (fault && !child ? 'error' : stopping ? 'stopped' : 'starting');
   const o = { mode: 'builtin', state, authUrl: state === 'needs-login' ? s.authUrl || '' : '', hostname: s?.hostname || HOSTNAME, dnsName: s?.dnsName || '', tailnetIPs: s?.tailnetIPs || [], httpsReady: !!s?.httpsReady, certDomains: s?.certDomains || [],
     keyExpiry: s?.keyExpiry || '', error: s?.error || (child ? '' : fault), magicDNS: !!s?.magicDNS, httpFallback: !!s?.httpFallback, waitingApproval: s?.backendState === 'NeedsMachineAuth', ownerLogin: s?.ownerLogin || '' };
+  // "Sign-in needed" without a link, for more than a moment, means the Tailscale service itself cannot be reached (no
+  // internet, a firewall, a wrong control-server address): said in words, instead of a sign-in screen with nothing on it.
+  if (state === 'needs-login' && !o.authUrl && !o.error) { noLinkSince ||= Date.now(); if (Date.now() - noLinkSince > 20000) { o.unreachable = true; o.error = 'Cannot reach the Tailscale service to get a sign-in link. Check this computer\'s internet connection (and the control server address, if one was set). It is tried again by itself.'; } } else noLinkSince = 0;
   // the address to open WitBox at: HTTPS once the certificate is there; plain HTTP only in the fallback mode
   o.url = state === 'running' && o.dnsName ? (o.httpsReady ? 'https://' + o.dnsName : o.httpFallback ? 'http://' + o.dnsName : '') : '';
   return o;
@@ -104,7 +109,7 @@ export function start({ ownerSeen } = {}) {
   if (MODE !== 'builtin') return;
   onOwner = ownerSeen || null;
   process.on('exit', () => { stopping = true; if (child) { try { process.kill(-child.pid, 'SIGTERM'); } catch {} } });
-  poll = setInterval(read, 1000); poll.unref?.();
+  poll = setInterval(guard('network status', read), 1000); poll.unref?.();
   run();
 }
 export async function restart() { if (MODE !== 'builtin') throw new Error('the network is run by the system Tailscale'); stopping = true; await halt(); stopping = false; tries = 0; fault = ''; run(); last = ''; read(); return status(); }

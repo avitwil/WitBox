@@ -60,6 +60,7 @@ public class MainActivity extends Activity implements Transport.Listener {
     private int screen = LIST;
     private int summaryState = LOADING;
     private String summaryMsg = "";
+    private boolean direct;   // this summary is being fetched by the watch itself (no phone in reach)
     private JSONArray bots = new JSONArray();
     private JSONObject bot;                 // the chosen bot (talk screen)
 
@@ -179,11 +180,13 @@ public class MainActivity extends Activity implements Transport.Listener {
         if (Update.resumePending(this)) onUpdate(Update.obj("phase", "install"));
         // refresh the status dots when the user comes back to the app
         if (summaryState == OK && System.currentTimeMillis() - lastSummaryAt > 15_000) transport.requestSummary();
+        transport.foreground();
     }
 
     @Override
     protected void onPause() {
         resumed = false;
+        transport.background();
         super.onPause();
     }
 
@@ -212,6 +215,7 @@ public class MainActivity extends Activity implements Transport.Listener {
         }
         h.removeCallbacks(summaryTimeout);
         h.postDelayed(summaryTimeout, SUMMARY_TIMEOUT_MS);
+        direct = false;
         transport.requestSummary();
     }
 
@@ -250,6 +254,7 @@ public class MainActivity extends Activity implements Transport.Listener {
                 if (screen == TALK) screen = LIST;
             }
             if (err.isEmpty()) summaryMsg = s.noBots();
+            else if ("direct".equals(err)) summaryMsg = s.directDown();
             else summaryMsg = err.toLowerCase(Locale.ROOT).replace('_', ' ').contains("no server") ? s.noServer() : s.serverDown();
             if (screen == LIST) showList();
             else if (screen == UPDATE) showUpdate();
@@ -284,6 +289,16 @@ public class MainActivity extends Activity implements Transport.Listener {
             renderHeader();
             if (!waiting && heard == null) renderTalk();
         }
+    }
+
+    /** No phone: the watch connects by itself, which takes its node a while to come up. */
+    @Override
+    public void onLink(String how) {
+        if (summaryState != LOADING) return;
+        h.removeCallbacks(summaryTimeout);
+        h.postDelayed(summaryTimeout, 60_000);
+        direct = true;
+        if (screen == LIST) showList();
     }
 
     @Override
@@ -507,7 +522,7 @@ public class MainActivity extends Activity implements Transport.Listener {
             ProgressBar pb = new ProgressBar(this);
             pb.setIndeterminateTintList(ColorStateList.valueOf(ACCENT));
             col.addView(pb, new LinearLayout.LayoutParams(dp(34), dp(34)));
-            TextView t = text(s.connecting(), 14, DIM);
+            TextView t = text(direct ? s.connectingDirect() : s.connecting(), 14, DIM);
             t.setGravity(Gravity.CENTER);
             t.setPadding(0, dp(8), 0, 0);
             col.addView(t);

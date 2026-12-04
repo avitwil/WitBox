@@ -4,35 +4,11 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>WitUI gallery</title>
 <link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/witui.css">
-<style>
-body{padding:18px;overflow:auto;height:auto} h1{font-size:20px;margin:0 0 4px} .top{display:flex;gap:10px;align-items:center;margin-bottom:16px;flex-wrap:wrap}
-.top button{font:inherit;color:inherit;background:var(--bg3);border:1px solid var(--line2);border-radius:10px;padding:6px 12px;cursor:pointer}
-.g{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:18px;align-items:start}
-.ex{background:var(--bg2);border:1px solid var(--line);border-radius:20px;padding:12px 14px;container-type:inline-size} .ex>h3{margin:0 0 8px;font-size:12px;color:var(--tx3);font-weight:600}
-.ex details{margin-top:8px;font-size:12px;color:var(--tx3)} .ex pre{white-space:pre-wrap;direction:ltr;text-align:left;font-size:11.5px;background:var(--bg3);padding:8px;border-radius:8px;overflow:auto}
-#log{position:fixed;bottom:12px;inset-inline-start:12px;background:var(--tx);color:var(--bg);padding:8px 12px;border-radius:10px;font-size:13px;max-width:70vw;display:none;z-index:9}
-:root[data-theme=light]{--bg:#f4f4f6;--bg2:#fff;--bg3:#f0f0f3;--bg4:#e6e6ea;--line:#e2e2e8;--line2:#d2d2d9;--tx:#17171a;--tx2:#5c5c68;--tx3:#8c8c98}
-</style>
+<link rel="stylesheet" href="/ui-gallery.css">
 </head>
 <body>
-<div class="top"><h1>WitUI</h1><button id="th">theme</button><button id="lg">עברית / English</button><span id="n" style="color:var(--tx3);font-size:13px"></span></div>
+<div class="top"><h1>WitUI</h1><button id="th">theme</button><button id="lg">עברית / English</button><span id="n"></span></div>
 <div class="g" id="g"></div><div id="log"></div>
 <script src="/witui.js"></script><script src="/ui-gallery-data.js"></script>
-<script>
-const q=new URLSearchParams(location.search); let lang=q.get('lang')||'he', only=q.get('only');
-if(q.get('theme'))document.documentElement.dataset.theme=q.get('theme');
-// ?answer=<base64url of a whole chat answer>: draws that one answer the way the chat does (text + interface blocks), for checking what a bot wrote
-function one(){const b=q.get('answer').replace(/-/g,'+').replace(/_/g,'/');const text=new TextDecoder().decode(Uint8Array.from(atob(b),c=>c.charCodeAt(0)));lang=q.get('lang')||(/[\u0590-\u05ff]/.test(text)?'he':'en');
- document.documentElement.lang=lang;document.documentElement.dir=lang==='he'?'rtl':'ltr';document.querySelector('.top').remove();const g=document.getElementById('g');g.style.display='block';g.style.maxWidth=(q.get('w')||'600')+'px';
- const box=document.createElement('div');box.className='ex';box.id='answer';let i=0;const re=/```ui[^\n]*\n([\s\S]*?)(```|$)/g;let m;const txt=(t)=>{t=t.trim();if(!t)return;const d=document.createElement('div');d.dir='auto';d.style.whiteSpace='pre-wrap';d.style.margin='8px 2px';d.textContent=t;box.append(d);};
- while((m=re.exec(text))){txt(text.slice(i,m.index));const el=WitUI.render(m[1],{dir:lang==='he'?'rtl':'ltr',lang,onAction:()=>{}});el.style.margin='8px 0';box.append(el);i=m.index+m[0].length;}txt(text.slice(i));g.append(box);document.title='ready';}
-function draw(){if(q.get('answer'))return one();document.documentElement.lang=lang;document.documentElement.dir=lang==='he'?'rtl':'ltr';const g=document.getElementById('g');g.replaceChildren();
- let list=EXAMPLES.filter(e=>e.lang===lang&&(!only||only.split(',').includes(e.id)));if(only)list.sort((x,y)=>only.split(',').indexOf(x.id)-only.split(',').indexOf(y.id));document.getElementById('n').textContent=list.length+' examples';
- for(const ex of list){const box=document.createElement('div');box.className='ex';box.id='ex-'+ex.id;const h=document.createElement('h3');h.textContent=ex.id+' · '+ex.title;box.append(h);
-  box.append(WitUI.render(ex.src,{fresh:true,data:ex.data,dir:lang==='he'?'rtl':'ltr',onAction:a=>{const l=document.getElementById('log');l.textContent=a.type+': '+a.value;l.style.display='block';clearTimeout(l.t);l.t=setTimeout(()=>l.style.display='none',2600);}}));
-  const d=document.createElement('details');d.innerHTML='<summary>source</summary>';const pre=document.createElement('pre');pre.textContent=ex.src;d.append(pre);box.append(d);g.append(box);}}
-if(q.get('clean')){const st=document.createElement('style');st.textContent='.top,.ex>h3,.ex details{display:none!important}body{padding:26px}.g{gap:22px;grid-template-columns:repeat('+(q.get('cols')||3)+',1fr)}';document.head.append(st);}
-document.getElementById('th').onclick=()=>{const r=document.documentElement;r.dataset.theme=r.dataset.theme==='light'?'dark':'light';};
-document.getElementById('lg').onclick=()=>{lang=lang==='he'?'en':'he';draw();};draw();
-</script>
+<script src="/ui-gallery.js"></script>
 </body></html>

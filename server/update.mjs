@@ -9,6 +9,7 @@ import { spawn } from 'node:child_process';
 import { Readable } from 'node:stream';
 import { ROOT, DATA, state, emit } from './store.mjs';
 import * as devices from './devices.mjs';
+import { guard } from './safe.mjs';
 
 const REPO = process.env.WITBOX_REPO || 'avitwil/WitBox';
 const PKG = 'witbox-linux-x86_64.tar.gz';
@@ -152,6 +153,6 @@ function restart() {
 }
 
 export function start() {
-  const tick = () => { if (state.settings.updateCheck !== false) check({ quiet: true }).catch(() => {}); };
+  const tick = guard('update check', () => { if (state.settings.updateCheck !== false) check({ quiet: true }).catch(() => {}); });
   setTimeout(tick, 25000); setInterval(tick, 6 * 3600000).unref?.();
 }

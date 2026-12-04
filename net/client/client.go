@@ -38,6 +38,14 @@ type Options struct {
 	// OnStatus, if set, is called (from one goroutine, in order) whenever the status changes.
 	OnStatus func(Status)
 	Logf     func(format string, args ...any) // default log.Printf
+	// IdlePoll, if > 0, is how often the status is refreshed once the node is running and the server reachable
+	// (default: every second, as in every other state). A phone sets it to spare the battery.
+	IdlePoll time.Duration
+	// FastProbe is the reachability check for an app that is started on demand and runs on a battery: short
+	// attempts in quick succession at first (3 s each, the next one at once, instead of 8 s and a 2 s pause —
+	// right after a start the first connection usually dies waiting for the path to come up), and after five
+	// failures in a row a pause that doubles up to a minute (a server that is off must not keep the radio busy).
+	FastProbe bool
 }
 
 // Status is what the app shows; the sidecar writes it to its status file. Unknown future fields must be ignored.
@@ -211,6 +219,25 @@ func (c *Client) Status() Status {
 // Updates delivers the latest status after every change (intermediate values may be skipped).
 func (c *Client) Updates() <-chan Status { return c.updates }
 
+// NetworkChanged tells the node that the device's network changed (new default interface, addresses, back
+// online), so it rebinds and looks for a path again at once. Needed where tsnet cannot see that by itself:
+// Android denies apps the netlink socket, so the app reports what ConnectivityManager says.
+func (c *Client) NetworkChanged() {
+	if m, ok := c.ts.Sys().NetMon.GetOK(); ok {
+		m.InjectEvent()
+	}
+}
+
+// Logout signs this node out of the tailnet (its key stops being valid at the control server). The next Start
+// with the same Dir asks for a new login.
+func (c *Client) Logout(ctx context.Context) error {
+	lc, err := c.ts.LocalClient()
+	if err != nil {
+		return err
+	}
+	return lc.Logout(ctx)
+}
+
 // Close stops the proxy and the node. State stays in Dir, so the next Start needs no new login.
 func (c *Client) Close() {
 	c.cancel()
@@ -241,6 +268,7 @@ func (c *Client) watch(ctx context.Context) {
 	lc, err := c.ts.LocalClient()
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
+	slow := false
 	for {
 		s := base
 		if err != nil {
@@ -276,6 +304,13 @@ func (c *Client) watch(ctx context.Context) {
 		if ctx.Err() == nil {
 			c.publish(s)
 		}
+		if idle := c.opts.IdlePoll > 0 && s.State == "running" && s.Reachable; idle != slow {
+			if slow = idle; slow {
+				tick.Reset(c.opts.IdlePoll)
+			} else {
+				tick.Reset(time.Second)
+			}
+		}
 		select {
 		case <-ctx.Done():
 			shut, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -294,19 +329,26 @@ func (c *Client) watch(ctx context.Context) {
 // probe keeps Reachable honest: a TCP connection to the server through the tailnet, every 2 s until it works
 // and every 30 s afterwards. "running" alone only says that this node is on the tailnet.
 func (c *Client) probe(ctx context.Context) {
+	fails := 0 // failed attempts in a row
 	for ctx.Err() == nil {
-		wait := 2 * time.Second
+		wait, limit := 2*time.Second, 8*time.Second
+		if c.opts.FastProbe && fails < 5 {
+			wait, limit = 300*time.Millisecond, 3*time.Second
+		} else if c.opts.FastProbe {
+			wait = min(time.Minute, 2*time.Second<<min(fails-5, 5))
+		}
 		if c.Status().State == "running" {
-			d, cancel := context.WithTimeout(ctx, 8*time.Second)
+			d, cancel := context.WithTimeout(ctx, limit)
 			conn, err := c.ts.Dial(d, "tcp", hostPort(c.target))
 			cancel()
 			c.mu.Lock()
 			if err == nil {
 				conn.Close()
 				c.reachable, c.targetErr = true, ""
-				wait = 30 * time.Second
+				wait, fails = 30*time.Second, 0
 			} else if ctx.Err() == nil {
 				c.reachable, c.targetErr = false, err.Error()
+				fails++
 			}
 			c.mu.Unlock()
 		} else {

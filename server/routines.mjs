@@ -2,6 +2,7 @@
 import { state, save, emit, uid, getBot, tz } from './store.mjs';
 import { sendMessage, isRunning } from './agent.mjs';
 import { auxModel } from './engine/aux.mjs';
+import { guard, report } from './safe.mjs';
 
 const EMAIL_PROMPT = `New-mail hook. Check the user's Gmail inbox with the Gmail connector for unread messages that arrived since your last check.
 1. Search e.g. "in:inbox is:unread newer_than:2d", then call mcp__bot__seen with op "check", list "mail" and the ids you found. Handle only the ids it returns as new; if none are new, reply NOOP at once.
@@ -13,14 +14,78 @@ const EMAIL_PROMPT = `New-mail hook. Check the user's Gmail inbox with the Gmail
 4. When every new message is handled, call mcp__bot__seen with op "mark", list "mail" and their ids — only then, so a run that is cut short handles them next time.
 If there was nothing new or nothing worth reporting, reply exactly NOOP. Otherwise reply with a 1-3 line summary.`;
 
-export function createRoutine({ botId, name, prompt, trigger, enabled = true, model, check = null }) {
-  const t = { type: trigger?.type || 'interval' };
-  if (t.type === 'interval' || t.type === 'email') t.minutes = Math.max(1, Math.round(trigger?.minutes || (t.type === 'email' ? 5 : 60)));
-  if (t.type === 'daily') { t.time = /^\d{1,2}:\d{2}$/.test(trigger?.time || '') ? trigger.time.padStart(5, '0') : '08:00'; t.days = Array.isArray(trigger?.days) && trigger.days.length ? trigger.days : [0, 1, 2, 3, 4, 5, 6]; }
-  if (t.type === 'webhook') t.key = uid(24);
-  const r = { id: uid(8), botId, name: name || 'Routine', prompt: prompt || '', trigger: t, enabled, model: model || null, check: check?.skill ? { skill: String(check.skill), args: (check.args || []).map(String) } : null, createdAt: Date.now(), lastRun: null, lastStatus: null, runs: 0 };
+// ---- what a routine may look like. Everything that reaches state.routines passes here: the API, the bots' own tool,
+// and what was read from disk at start-up — so the scheduler never meets a shape it cannot handle.
+const bad = (m) => Object.assign(new Error(m), { status: 400 });
+const TYPES = ['interval', 'daily', 'email', 'webhook'];
+/** A trigger, checked and in its normal form. `prev` = the routine's current trigger (a patch may change part of it). Throws a 400 with a readable message. */
+export function normTrigger(input, prev = null) {
+  if (input != null && (typeof input !== 'object' || Array.isArray(input))) throw bad('trigger must be an object');
+  const i = { ...(prev || {}), ...(input || {}) }, type = i.type == null ? 'interval' : i.type;
+  if (!TYPES.includes(type)) throw bad('trigger.type must be one of: ' + TYPES.join(', '));
+  const t = { type };
+  if (type === 'interval' || type === 'email') {
+    const m = i.minutes == null ? (type === 'email' ? 5 : 60) : i.minutes;
+    if (typeof m !== 'number' || !Number.isFinite(m) || m < 1 || m > 527040) throw bad('trigger.minutes must be a number of minutes, 1 or more');
+    t.minutes = Math.round(m);
+  }
+  if (type === 'daily') {
+    const time = i.time == null ? '08:00' : i.time, m = typeof time === 'string' ? /^(\d{1,2}):(\d{2})$/.exec(time) : null;
+    if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) throw bad('trigger.time must be a time of day written HH:MM (00:00 to 23:59)');
+    t.time = time.padStart(5, '0');
+    const days = i.days == null ? [0, 1, 2, 3, 4, 5, 6] : i.days;
+    if (!Array.isArray(days) || !days.length || days.some((d) => !Number.isInteger(d) || d < 0 || d > 6)) throw bad('trigger.days must be a list of week days, 0 (Sunday) to 6 (Saturday), with at least one day');
+    t.days = [...new Set(days)].sort();
+  }
+  if (type === 'webhook') t.key = typeof prev?.key === 'string' && prev.key ? prev.key : uid(24);
+  return t;
+}
+const text = (v, what, max) => { if (typeof v !== 'string') throw bad(what + ' must be text'); if (v.length > max) throw bad(`${what} is too long (at most ${max} characters)`); return v; };
+const normCheck = (c) => { if (c == null || c === false || c === '') return null; if (typeof c !== 'object' || typeof c.skill !== 'string' || !c.skill) throw bad('check must be { skill, args }'); if (c.args != null && !Array.isArray(c.args)) throw bad('check.args must be a list'); return { skill: c.skill.slice(0, 120), args: (c.args || []).slice(0, 40).map((x) => String(x).slice(0, 2000)) }; };
+const normModel = (m) => { if (m == null || m === '') return null; return text(m, 'model', 200); };
+
+export function createRoutine(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw bad('a routine is described by an object');
+  const { botId, name, prompt, trigger, enabled = true, model, check = null } = body;
+  if (!getBot(botId)) throw bad('no such bot');
+  const r = { id: uid(8), botId, name: name == null || name === '' ? 'Routine' : text(name, 'name', 300), prompt: prompt == null ? '' : text(prompt, 'prompt', 60000), trigger: normTrigger(trigger), enabled: enabled !== false, model: normModel(model), check: normCheck(check), createdAt: Date.now(), lastRun: null, lastStatus: null, runs: 0 };
   state.routines.push(r); save(); emit('routines');
   return r;
+}
+/** Change a routine from the API: only known fields, each checked; nothing is changed when any of them is wrong. */
+export function patchRoutine(r, b) {
+  if (!b || typeof b !== 'object' || Array.isArray(b)) throw bad('the change must be an object');
+  const n = {};
+  if ('name' in b) n.name = text(b.name, 'name', 300) || r.name;
+  if ('prompt' in b) n.prompt = text(b.prompt, 'prompt', 60000);
+  if ('enabled' in b) { if (typeof b.enabled !== 'boolean') throw bad('enabled must be true or false'); n.enabled = b.enabled; }
+  if ('model' in b) n.model = normModel(b.model);
+  if ('trigger' in b && b.trigger != null) { if (b.trigger?.type != null && b.trigger.type !== r.trigger?.type) throw bad('the kind of trigger cannot be changed; create a new routine'); n.trigger = normTrigger(b.trigger, r.trigger); }
+  if ('check' in b) n.check = normCheck(b.check);
+  Object.assign(r, n); if (n.trigger) delete r.lastDay;
+  save(); emit('routines');
+  return r;
+}
+/** Start-up: whatever state.json holds, the scheduler gets routines it can run. A routine that cannot be repaired is switched off, with the reason where the owner sees it. → the number of routines that were touched */
+export function sanitize() {
+  let n = 0; const keep = [];
+  for (const r of Array.isArray(state.routines) ? state.routines : []) {
+    if (!r || typeof r !== 'object' || typeof r.id !== 'string' || typeof r.botId !== 'string') { n++; console.error('[start-up] a routine without an id or a bot was dropped'); continue; }
+    try { const t = normTrigger(r.trigger); if (JSON.stringify(t) !== JSON.stringify(r.trigger)) { if (r.trigger?.key && t.type === 'webhook') t.key = r.trigger.key; r.trigger = t; } }
+    catch (e) {
+      n++; const type = TYPES.includes(r.trigger?.type) ? r.trigger.type : 'interval';
+      r.trigger = normTrigger({ type }); r.enabled = false; r.lastStatus = 'error';
+      r.lastResult = state.settings.language === 'en' ? `Switched off: its schedule was not valid (${e.message}). Set it again and switch it on.` : `הושבתה: התזמון שלה לא היה תקין (${e.message}). מגדירים אותו מחדש ומפעילים.`;
+      console.error(`[start-up] routine "${r.name}" (${r.id}) had an invalid trigger and was switched off: ${e.message}`);
+    }
+    if (typeof r.name !== 'string') r.name = 'Routine'; if (typeof r.prompt !== 'string') r.prompt = ''; if (typeof r.enabled !== 'boolean') r.enabled = !!r.enabled;
+    if (r.model != null && typeof r.model !== 'string') r.model = null; if (r.history && !Array.isArray(r.history)) r.history = [];
+    try { r.check = normCheck(r.check); } catch { r.check = null; }
+    if (r.lastStatus === 'running') r.lastStatus = 'error'; // the server stopped while it ran
+    keep.push(r);
+  }
+  if (n || keep.length !== (state.routines?.length || 0)) { state.routines = keep; save(); } else state.routines = keep;
+  return n;
 }
 export function deleteRoutine(id) { state.routines = state.routines.filter((r) => r.id !== id); save(); emit('routines'); }
 
@@ -98,33 +163,49 @@ export async function runRoutine(r, extra = '') {
   active.delete(r.id); save(); emit('routines');
 }
 
-function due(r, now) {
+// Wall-clock time in the configured time zone: the local calendar day, minutes since midnight, the week day.
+const fmt = new Map();
+function local(now) {
+  const z = tz(); let f = fmt.get(z); if (!f) fmt.set(z, (f = new Intl.DateTimeFormat('en-CA', { timeZone: z, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', weekday: 'short' })));
+  const p = Object.fromEntries(f.formatToParts(new Date(now)).map((x) => [x.type, x.value]));
+  return { date: `${p.year}-${p.month}-${p.day}`, mins: Number(p.hour) * 60 + Number(p.minute), dow: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(p.weekday) };
+}
+// A daily routine runs once per LOCAL calendar day, at its time on the wall clock or as soon after it as it can —
+// the bot was busy, the server was down, or the hour does not exist that day (clocks going forward) — but no later
+// than CATCH_UP after it. When an hour comes twice (clocks going back) the day is already marked.
+const CATCH_UP = 180; // minutes
+export function due(r, now) {
   const t = r.trigger;
   if (t.type === 'interval' || t.type === 'email') return !r.lastRun || now - r.lastRun >= t.minutes * 60000;
   if (t.type === 'daily') {
-    const il = new Date(new Date(now).toLocaleString('en-US', { timeZone: tz() }));
-    const [h, m] = t.time.split(':').map(Number);
-    if (!t.days.includes(il.getDay())) return false;
-    const mins = il.getHours() * 60 + il.getMinutes(), target = h * 60 + m;
-    return mins >= target && mins < target + 10 && (!r.lastRun || now - r.lastRun > 11 * 60000);
+    const l = local(now), [h, m] = t.time.split(':').map(Number), target = h * 60 + m;
+    if (!t.days.includes(l.dow) || l.mins < target || l.mins - target > CATCH_UP) return false;
+    if (r.lastDay === l.date) return false;
+    if (!r.lastDay && r.lastRun) { const p = local(r.lastRun); if (p.date === l.date && p.mins >= target) return false; } // ran today before this field existed
+    return true;
   }
   return false;
 }
 
-export function startScheduler() {
-  setInterval(() => {
-    const now = Date.now();
-    for (const r of state.routines) {
+const told = new Set();
+export function tick(now = Date.now()) {
+  for (const r of state.routines) {
+    try {
       if (!r.enabled) continue;
       const bot = getBot(r.botId); if (!bot) continue;
       if ((r.trigger.type === 'email' || r.trigger.type === 'webhook') && !bot.proactive) continue;
-      if (due(r, now) && !isRunning(bot.id)) runRoutine(r);
+      if (due(r, now) && !isRunning(bot.id)) { if (r.trigger.type === 'daily') r.lastDay = local(now).date; runRoutine(r).catch((e) => report('routine ' + r?.id, e)); }
+    } catch (e) {
+      // one bad record never stops the others (or the server): it is said once and switched off
+      if (!told.has(r?.id)) { told.add(r?.id); report('routine ' + (r?.id || '?'), e); }
+      try { r.enabled = false; r.lastStatus = 'error'; r.lastResult = (state.settings.language === 'en' ? 'Switched off after an internal error: ' : 'הושבתה אחרי שגיאה פנימית: ') + String(e.message || e).slice(0, 200); save(); emit('routines'); } catch {}
     }
-  }, 20000);
+  }
 }
+export function startScheduler() { setInterval(guard('routine scheduler', () => tick()), 20000); }
 
 export function webhook(key, payload) {
-  const r = state.routines.find((x) => x.trigger.type === 'webhook' && x.trigger.key === key && x.enabled);
+  const r = state.routines.find((x) => x?.trigger?.type === 'webhook' && x.trigger.key === key && x.enabled);
   if (!r) return false;
   const bot = getBot(r.botId); if (!bot?.proactive) return false;
   runRoutine(r, String(payload || '').slice(0, 20000));

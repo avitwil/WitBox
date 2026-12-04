@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Spike build only (see BUILTIN_NET.md): NetSpike measures a node inside a watch app. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity android:name="net.witbox.wear.NetSpike" android:exported="true" />
+    </application>
+</manifest>

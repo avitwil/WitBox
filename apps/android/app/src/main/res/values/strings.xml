@@ -32,6 +32,36 @@
     <string name="status_connected">WitBox connected</string>
     <string name="status_connecting">WitBox – connecting…</string>
     <string name="status_text">Listening for bot notifications</string>
+    <string name="status_login">WitBox – sign-in needed</string>
+    <string name="status_login_text">Open WitBox to connect it to your Tailscale network</string>
+    <!-- the built-in connection (this app as its own device on the Tailscale network) -->
+    <string name="net_mode_label">Connection</string>
+    <string name="net_auto">Automatic</string>
+    <string name="net_auto_desc">This phone\'s Tailscale when it is connected, otherwise the built-in connection</string>
+    <string name="net_system">This phone\'s Tailscale</string>
+    <string name="net_system_desc">Needs the Tailscale app, connected</string>
+    <string name="net_builtin">Built-in connection</string>
+    <string name="net_builtin_desc">WitBox joins your Tailscale network by itself; no Tailscale app needed</string>
+    <string name="net_unavailable">The built-in connection is not part of this build for this device.</string>
+    <string name="net_advanced">Advanced</string>
+    <string name="net_control_label">Control server of the built-in connection (empty = Tailscale)</string>
+    <string name="net_control_hint" translatable="false">https://headscale.example.com</string>
+    <string name="net_watch">Watch: connect by itself when this phone is away (asks for one sign-in)</string>
+    <string name="net_signout">Sign out of the built-in connection</string>
+    <string name="net_signed_out">Signed out of the built-in connection</string>
+    <string name="net_title_connecting">Connecting to your network…</string>
+    <string name="net_title_login">Sign in to your Tailscale network</string>
+    <string name="net_body_login">This phone is not connected to Tailscale by itself, so WitBox connects on its own. Sign in once with the account of your Tailscale network; this app then appears there as a device of its own.</string>
+    <string name="net_body_login_auto">The server at %1$s did not respond. If this phone has the Tailscale app, connect it and try again. Otherwise sign in once with the account of your Tailscale network and WitBox connects on its own.</string>
+    <string name="net_open_login">Open the sign-in page</string>
+    <string name="net_copy_link">Copy the link</string>
+    <string name="net_copied">Link copied</string>
+    <string name="net_wait_link">Preparing the sign-in link…</string>
+    <string name="net_wait_login">Waiting for you to sign in…</string>
+    <string name="net_wait_approval">Signed in. Waiting for this device to be approved in the Tailscale admin console…</string>
+    <string name="net_wait_server">Connected to your network. Reaching the server…</string>
+    <string name="net_unreachable">Connected to your Tailscale network, but the server at %1$s does not answer.\n%2$s</string>
+    <string name="net_error">The built-in connection could not start.\n%1$s</string>
 
     <string name="ask_title">%1$s wants to control this device</string>
     <string name="ask_body">The bot will be able to see and operate the screen, and use the device tools you switched on (such as messages and calls).</string>

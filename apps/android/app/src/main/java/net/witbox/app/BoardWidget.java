@@ -146,7 +146,7 @@ public class BoardWidget extends AppWidgetProvider {
         if (have != null && (fresh || !reload)) return; // nothing new to draw
 
         // still=1: as it looks once it has settled, without the entrance animation
-        String url = Prefs.serverUrl(c) + "/api/dashboard/widgets/" + Uri.encode(wid) + "/raw?theme=dark&lang=" + (he ? "he" : "en") + "&acc=%23d97757&v=" + w.optInt("v") + "&still=1";
+        String url = Net.base(c) + "/api/dashboard/widgets/" + Uri.encode(wid) + "/raw?theme=dark&lang=" + (he ? "he" : "en") + "&acc=%23d97757&v=" + w.optInt("v") + "&still=1";
         String size = w.optString("size");
         int minCss = "small".equals(size) || "tall".equals(size) ? 300 : "full".equals(size) ? 760 : 540; // what the bot designed it for
         BoardRenderer.render(c, url, pw, ph, minCss, (bmp, hits) -> {

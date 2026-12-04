@@ -17,6 +17,8 @@ final class S {
 
     String chooseBot() { return t("Choose a bot", "בחרו בוט"); }
     String connecting() { return t("Connecting to the phone…", "מתחבר לטלפון…"); }
+    String connectingDirect() { return t("No phone nearby. Connecting directly…", "אין טלפון בקרבת מקום. מתחבר ישירות…"); }
+    String directDown() { return t("No phone nearby, and the watch couldn't reach your WitBox server by itself.", "אין טלפון בקרבת מקום, והשעון לא הצליח להגיע לבד לשרת ה-WitBox."); }
     String noPhone() { return t("Can't reach the phone. Keep it nearby, with WitBox installed on it.", "אין חיבור לטלפון. ודאו שהוא קרוב ושמותקן בו WitBox."); }
     String noAnswer() { return t("WitBox on the phone isn't answering. Open it once on the phone.", "WitBox בטלפון לא עונה. פתחו אותו פעם אחת בטלפון."); }
     String noServer() { return t("WitBox on the phone isn't connected to your server.", "WitBox בטלפון לא מחובר לשרת שלכם."); }

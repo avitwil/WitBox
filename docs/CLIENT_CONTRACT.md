@@ -1,12 +1,14 @@
 # WitBox — client app contract (Android / Windows / Linux)
 
-WitBox is a self-hosted multi-bot agent system (Grok-Bot-like) running on the user's Kali
-machine. The server serves a responsive web UI (phone / tablet / desktop layouts) and is reachable
+WitBox is a self-hosted multi-bot agent system (Grok-Bot-like) running on the user's own Linux
+server. The server serves a responsive web UI (phone / tablet / desktop layouts) and is reachable
 **only over Tailscale** at:
 
-    DEFAULT_SERVER_URL = (none — the user enters the address of their own server on first run, e.g. https://my-server.my-tailnet.ts.net)
+    DEFAULT_SERVER_URL = (none — the user enters the address of their own server on first run, e.g. https://my-server.tailnet-name.ts.net)
 
-(HTTPS with a valid Let's Encrypt cert from `tailscale serve`; MagicDNS name; tailnet IP 100.108.194.41.)
+(HTTPS with a valid Let's Encrypt certificate on the server's MagicDNS name. It is issued through `tailscale serve`
+when the server uses the machine's Tailscale, `NET_MODE=system`, and through the server's own `witbox-net` node,
+named `witbox` by default, with the built-in network, `NET_MODE=builtin`. The tailnet IP `100.x.y.z` is not used.)
 The native apps are thin shells: a full-window WebView that loads the server URL, plus native
 services the web page cannot do itself. Server URL must be user-editable (first-run / settings
 screen, persisted), defaulting to DEFAULT_SERVER_URL. If the server is unreachable show a friendly
@@ -22,7 +24,7 @@ App name: **WitBox**. Package / id: `net.witbox.app`. Accent colour #D97757 on n
 - External links (other origins) open in the system browser.
 - Append ` WitBoxApp/<version> (<platform>)` to the User-Agent. platform ∈ android|windows|linux.
 - Deep link: a notification tap opens `SERVER_URL/#/bot/<botId>`.
-- **Desktop, built-in connection (1.20).** When the computer has no Tailscale of its own, the desktop app reaches
+- **Desktop, built-in connection (since 1.18).** When the computer has no Tailscale of its own, the desktop app reaches
   the server through its own tailnet node (`witbox-net client`, a sidecar process; see `net/README.md`) and loads
   the UI from a loopback address instead: `location.origin` is then `http://127.0.0.1:<port>` (a secure context;
   the port is kept from one launch to the next, so localStorage survives). The server still sees the real host:
@@ -31,6 +33,24 @@ App name: **WitBox**. Package / id: `net.witbox.app`. Accent colour #D97757 on n
   `getServerUrl` keeps returning the configured address (for display), not the origin. Connection mode is chosen
   on the native "server address" screen: Automatic (this computer's Tailscale, else built-in) / this computer's
   Tailscale / built-in. A link to the configured server address itself makes the app reconnect and open that path.
+
+- **Android, built-in connection (new, after 1.18).** The phone app does the same without a second process: the node runs
+  inside the app (`libwitboxnet.so` = `net/mobile`, tsnet + the same loopback proxy; `net.witbox.net.NetNode`), owned
+  by the notification service so that notifications arrive with the UI closed. Strategy as on the desktop: in
+  "Automatic" the configured address is tried directly (TCP connect, 3 s); if that fails the node is started — by
+  the background service only when this phone was signed in before, otherwise when the user opens the app, which
+  shows a native sign-in screen (the link opens in the browser; live state) until the server is reached and then
+  loads `http://127.0.0.1:<port>/__wb/enter?t=…&next=<path>`. Every native request (`Api`, both WebSockets, the
+  updater, the watch bridge, the widgets) goes to the same loopback base with the header `X-WitBox-Net-Token`; the
+  widget renderer's web view gets the `wb_net` cookie. The token is new in every app process (a page that gets
+  `403` from the proxy is entered again by the app). "The server" for the bridge / microphone / updater origin
+  check is the loopback origin while this route is in use, and the configured address otherwise. The route is
+  looked at again when the default network changes or a request fails; when the direct address works again the
+  node is stopped and the page reloaded. Settings on the native server screen: Automatic / This phone's Tailscale /
+  Built-in connection, an optional control server (Headscale) under "Advanced", "Sign out of the built-in
+  connection" (logs the node out and deletes its keys), and the watch switch of §4b. Keys live in
+  `getNoBackupFilesDir()/net`. Builds without the library for the device's CPU behave as before
+  (`netAvailable: false`).
 
 ## 2. JS ⇄ native bridge
 Web → native: one async message channel carrying a JSON string
@@ -62,12 +82,12 @@ Commands (every platform must answer every command; unsupported → `{"error":"u
 | `updateWatch` | `{url, sha256, version, size}` | Android only: downloads `WitBox-wear.apk` from the server and sends it to the watch over Bluetooth; the watch checks hash, package and signature and installs it. Events `watchUpdateProgress {phase:"download"|"send"|"install"|"confirm"|"done", pct}` (`confirm` = the user has to open WitBox on the watch and approve), `watchUpdateError {message}` |
 
 `getDeviceInfo` also returns `canSelfUpdate` (false when the desktop executable sits in a folder the user cannot write to) and, on Android, `edition: "standard" | "full"`.
-Desktop (1.20): `getDeviceInfo` adds `netMode: "system" | "builtin"` (how the app reaches the server right now: this computer's Tailscale, or the built-in connection) and `netAvailable: boolean` (the built-in connection's binary is installed next to the app or was downloaded).
+Desktop (since 1.18) and Android (new, after 1.18): `getDeviceInfo` adds `netMode: "system" | "builtin"` (how the app reaches the server right now: the device's own Tailscale, or the built-in connection) and `netAvailable: boolean` (desktop: the built-in connection's binary is installed next to the app or was downloaded; Android: this build carries the library for the device's CPU).
 `updateApp` on desktop accepts an optional `net: {url, sha256, size}` — the server's build of the built-in connection, `<origin>/downloads/witbox-net-linux-x86_64` or `…/witbox-net-windows-x64.exe` (take `sha256`/`size` from `apps` of `/api/update`). The app replaces its sidecar too when one is installed and its hash differs; both files are downloaded and verified before either is replaced, and `updateProgress.pct` covers both. In built-in mode "the server" for the origin check is the loopback origin, so `new URL("/downloads/<file>", location).href` is the right URL in both modes.
-| Command (desktop, 1.20) | Args | Result |
+| Command (desktop, since 1.18) | Args | Result |
 |---|---|---|
 | `setServerUrl` | `{url}` | Only for the first-run wizard of a server that WitBox Setup installed on this computer (the app opened the wizard's `http://127.0.0.1:…/setup?t=…` itself; any other page gets `{error:"unsupported"}`). Saves where the server is reachable from now on (`https://witbox.<tailnet>.ts.net`), `{ok:true}` or `{error:"invalid url"}`. Afterwards navigate to that address (or call `changeServer`): the app connects to it the normal way. |
-The page learns what to install from `GET /api/update` → `{current, latest, available, canInstall, why, phase, pct, error, notes, apps: {"<file>": {sha256, size}}}`; `POST /api/update {action: "check" | "install"}` checks GitHub or updates the server itself.
+The page learns what to install from `GET /api/update` → `{current, latest, available, canInstall, why, phase, pct, error, notes, url, checkedAt, auto, last, apps: {"<file>": {sha256, size}}}` (`url`: the release page; `checkedAt`: time of the last check; `auto`: whether the server checks by itself; `last`: `{from, to, at}` of the last update or `null`; `apps` covers the five app files and the two `witbox-net-*` files that are present in `downloads/` — `WitBox-Setup.exe` is not among them); `POST /api/update {action: "check" | "install"}` checks GitHub or updates the server itself.
 
 ## 3. Notifications channel (native, must work with the UI closed / in background)
 WebSocket: `wss://<host>/ws/notify?deviceId=<id>&name=<name>&platform=<platform>`
@@ -141,25 +161,38 @@ Server (`server/mobile.mjs`):
   app then fetches the summary again and redraws its widgets.
 Bridge: `pinWidget {kind:"dash"|"talk"|"board", botId?, widgetId?}` asks the launcher to place a widget;
 `getDeviceInfo` adds `widgets: true`.
-Watch (`apps/android/wear`, same applicationId and signing key as the phone app) talks only to the phone app over the
-Wearable Data Layer; the phone advertises capability `witbox_phone` and answers in `WearBridge`:
+Watch (`apps/android/wear`, same applicationId and signing key as the phone app) talks to the phone app over the
+Wearable Data Layer (and to the server directly only in the opt-in case described below); the phone advertises capability `witbox_phone` and answers in `WearBridge`:
 `/witbox/summary` → `/witbox/summary {lang,bots:[…]}` or `{error:"no_server"|"unreachable"}`;
 `/witbox/ask {req,botId,text}` → `/witbox/reply {req,done,text,error?,approval?,status}` (progress frames, then
 `done:true`); the final `/witbox/reply` frame may carry `cards` (a short list of native items taken from the answer's interface block: title, stat, kv, progress, item, note, bars, button with `say`; see `server/witui.mjs`); `/witbox/stop {botId}`; `/witbox/say {req, text}` → the text spoken by the server's voice (`POST /api/tts {text, compact:true}`, which returns Ogg/Opus instead of WAV), sent as a file on the channel `/witbox/voice/<req>`, or the message `/witbox/voice {req, error}` when there is none (the watch then uses its own voice).
+Watch without the phone (new, after 1.18; off by default; `apps/android/wear/BUILTIN_NET.md`): when the owner switches it on in the phone app, the phone's `/witbox/summary` answer also carries `direct: {server, control}` (the server's `scheme://host[:port]` and the control server, `""` = Tailscale; absent = off). The watch then joins the tailnet as its own node (sign-in link sent to the phone as `/witbox/login {url}`, shown there as a notification) and, only when a message cannot be handed to the phone at all, calls `/api/mobile/summary`, `/api/mobile/ask` + `reply`, `/api/mobile/stop` and `/api/tts` itself through its node — as its own tailnet device, so its login must be in `settings.allowedLogins`.
 
 ## 5. Deliverables (put final binaries in `downloads/`)
-- Android: `WitBox.apk` — debug-signed or self-signed release, minSdk 26, targetSdk 34/35, installable on
-  Samsung S24 (phone) and Tab S9 Ultra (tablet; allow all orientations, resizable, the web UI is responsive).
-- Wear OS: `WitBox-wear.apk` — minSdk 30, not standalone (needs the phone app).
+- Android: `WitBox.apk` — debug-signed or self-signed release, minSdk 26, targetSdk 34, installable on
+  phones and tablets (allow all orientations, resizable, the web UI is responsive).
+- Android, full edition: `WitBox-full.apk` — the same app with the accessibility service and the direct device
+  tools of §4 (installed with `adb`; Play Protect blocks it from the browser).
+- Wear OS: `WitBox-wear.apk` — minSdk 30, not standalone (needs the phone app; it can reach the server by itself
+  only after being set up from the phone, see §4b).
+- Android built-in connection (new, after 1.18): `net/mobile/build.sh` builds `libwitboxnet.so` per ABI (Go + NDK, pinned)
+  into `apps/android/netlib/jniLibs/`; `apps/android/build.sh` packages arm64-v8a + armeabi-v7a into the three
+  APKs (`WITBOX_ABIS` / `WITBOX_WEAR_ABIS` choose others, e.g. `x86_64` for an emulator). This is why `WitBox.apk` is about
+  16 MB and `WitBox-wear.apk` about 19 MB (the watch alone was 5.8 MB).
 - Windows: `WitBox-windows-x64.exe` — single portable exe, no installer, no runtime deps beyond the
-  WebView2 runtime that ships with Windows 10/11.
-- Linux: `witbox-linux-x86_64` — single binary for Kali/Debian (may dynamically link libwebkit2gtk-4.1 / gtk3,
-  which Kali ships by default; nothing else).
-- Built-in connection for the desktop apps (1.20): `witbox-net-linux-x86_64` and `witbox-net-windows-x64.exe`
+  WebView2 runtime that ships with Windows 10/11; and `WitBox-Setup.exe`, the per-user installer of the same app
+  (with its built-in connection). The installer is served from `downloads/` but is not part of `apps` of `/api/update`.
+- Linux: `witbox-linux-x86_64` — single binary (dynamically links libwebkit2gtk-4.1 and gtk3, nothing else). The
+  release also carries it as packages, `witbox-app_<version>_amd64.deb` and `witbox-app-<version>-1.x86_64.rpm`
+  (the `.rpm` is built only where `rpmbuild` is available); both install the command `witbox-app`.
+- Built-in connection for the desktop apps (since 1.18): `witbox-net-linux-x86_64` and `witbox-net-windows-x64.exe`
   (`net/build.sh`), published in the release and under `<server>/downloads/` next to the app binaries. The app
   looks for it next to its own executable, then in its data directory (where "Download the built-in connection"
   puts it after checking it against the release's `SHA256SUMS`).
-- WitBox Setup (1.20): `witbox --setup [--server|--app] [--lang he|en]` opens the graphical installer inside the
-  desktop app (app only / server only / both). It runs `install.sh --progress-json` (Linux; inside WSL2 on
+- WitBox Setup (since 1.18): the desktop app started with `--setup [--server|--app] [--lang he|en]` opens the
+  graphical installer inside the app (app only / server only / both). The command is `witbox-app --setup` on Linux
+  when the app was installed from the `.deb`/`.rpm` or by `install.sh --app-only`, `./witbox-linux-x86_64 --setup`
+  for the plain binary, and `WitBox.exe --setup` on Windows. (`witbox`, without `-app`, is the server's control
+  command and has no `--setup`.) It runs `install.sh --progress-json` (Linux; inside WSL2 on
   Windows) and renders its progress; the protocol is documented at the top of `apps/desktop/src/setup.rs`.
 Source lives in `apps/<android|desktop>/`.

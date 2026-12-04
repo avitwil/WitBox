@@ -8,6 +8,7 @@ import { state, save, emit, messages, BRAIN, DATA, MODELS, journal, getBot, memF
 import { isRunning } from './agent.mjs';
 import { INBOX } from './memory.mjs';
 import { flatten } from './witui.mjs';
+import { guard } from './safe.mjs';
 
 const timers = new Map();
 const busy = new Set();
@@ -173,7 +174,7 @@ When done, reply with one line: "TIDIED: <characters before> → <characters aft
 // Once a day (at night): learn from the day's reports and reactions of every bot, and put memories in order.
 export function startDaily() {
   let running = false;
-  setInterval(async () => {
+  setInterval(guard('daily learning', async () => {
     if (running) return;
     const now = new Date(new Date().toLocaleString('en-US', { timeZone: tz() }));
     const day = now.toLocaleDateString('sv-SE');
@@ -187,7 +188,7 @@ export function startDaily() {
         try { const st = fs.statSync(memFile(bot)); if (st.size > 2500 && st.mtimeMs > (bot.memTidyTs || 0) + 60000) await consolidate(bot); } catch (e) { console.error('daily tidy', e.message); }
       }
     } finally { running = false; }
-  }, 10 * 60000);
+  }), 10 * 60000);
 }
 
 // Import memory exported from another AI assistant: the learner files it into the Brain.

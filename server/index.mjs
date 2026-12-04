@@ -6,7 +6,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { WebSocketServer } from 'ws';
-import { ROOT, DATA, SHARED_DIR, BRAIN, SKILLS_DIR, memFile, state, save, bus, emit, uid, botDir, getBot, createBot, publicBot, messages, clearMessages, MODELS, EFFORTS, inside, shareDir, botFile } from './store.mjs';
+import { ROOT, DATA, SHARED_DIR, BRAIN, SKILLS_DIR, memFile, state, save, saveNow, bus, emit, uid, botDir, getBot, createBot, publicBot, messages, clearMessages, MODELS, EFFORTS, inside, shareDir, botFile, botSlug, hooks as storeHooks, tz } from './store.mjs';
+import * as safe from './safe.mjs';
+import { V, pick, bad } from './validate.mjs';
+import { safeFetch } from './safefetch.mjs';
+safe.install(); // from here on a stray exception is logged and counted, not fatal (after start-up)
 import * as vm from './pc.mjs';
 import * as agent from './agent.mjs';
 import * as routines from './routines.mjs';
@@ -36,13 +40,41 @@ const NOVNC = [path.join(ROOT, 'vendor/novnc'), '/usr/share/novnc', '/usr/share/
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.apk': 'application/vnd.android.package-archive', '.exe': 'application/vnd.microsoft.portable-executable', '.pdf': 'application/pdf', '.txt': 'text/plain; charset=utf-8', '.md': 'text/plain; charset=utf-8', '.csv': 'text/csv; charset=utf-8', '.webmanifest': 'application/manifest+json', '.mp3': 'audio/mpeg', '.mp4': 'video/mp4', '.webm': 'video/webm', '.wav': 'audio/wav' };
 
 const json = (res, code, obj) => { const b = JSON.stringify(obj); res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(b); };
-const readBody = (req, limit = 200 * 1024 * 1024) => new Promise((resolve, reject) => { const chunks = []; let n = 0; req.on('data', (c) => { n += c.length; if (n > limit) { reject(new Error('too large')); req.destroy(); } else chunks.push(c); }); req.on('end', () => resolve(Buffer.concat(chunks))); req.on('error', reject); });
-const readJson = async (req) => { const b = await readBody(req, 8 * 1024 * 1024); return b.length ? JSON.parse(b.toString()) : {}; };
+// over the limit: the rest of the body is read and thrown away, so the client still gets its answer (413) instead of a broken connection
+const readBody = (req, limit = 200 * 1024 * 1024) => new Promise((resolve, reject) => { const chunks = []; let n = 0, over = false; req.on('data', (c) => { n += c.length; if (over) return; if (n > limit) { over = true; chunks.length = 0; reject(Object.assign(new Error('the request body is too large'), { status: 413 })); } else chunks.push(c); }); req.on('end', () => { if (!over) resolve(Buffer.concat(chunks)); }); req.on('error', reject); });
+// A JSON body: an object, of a sane size. Anything else is the client's mistake (400/413), said in plain words.
+const readJson = async (req, limit = 2 * 1024 * 1024) => {
+  const b = await readBody(req, limit);
+  if (!b.length) return {};
+  let j; try { j = JSON.parse(b.toString()); } catch { throw bad('the request body is not valid JSON'); }
+  if (!j || typeof j !== 'object' || Array.isArray(j)) throw bad('the request body must be a JSON object');
+  return j;
+};
 
-function sendFile(res, file, { download, req } = {}) {
+// ---- serving files -----------------------------------------------------------------------------------------------------
+// Two kinds of bytes leave this server. Our own (the app, its assets, the desktop viewer, the downloads) are served as
+// what they are. Everything a bot or a user put there (`untrusted`: workspace files, uploads) is NEVER active content
+// in the app's origin — a page from this origin can call the whole API:
+//   · a known inert type (pictures, sound, video, PDF, plain text) may be shown in place; text is always text/plain;
+//   · HTML and SVG, when a preview is asked for (inline), are sent with a sandbox policy: the browser gives the page an
+//     origin of its own, runs no script in it and lets it load nothing from the network;
+//   · anything else is a download.
+// Every response says nosniff, so a browser never second-guesses the type.
+const INERT = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.wav': 'audio/wav', '.mp4': 'video/mp4', '.webm': 'video/webm', '.pdf': 'application/pdf',
+  '.txt': 'text/plain; charset=utf-8', '.md': 'text/plain; charset=utf-8', '.csv': 'text/plain; charset=utf-8', '.log': 'text/plain; charset=utf-8', '.json': 'text/plain; charset=utf-8' };
+const PREVIEW = { '.html': 'text/html; charset=utf-8', '.htm': 'text/html; charset=utf-8', '.svg': 'image/svg+xml' };
+const SANDBOX_CSP = "sandbox; default-src 'none'; img-src data: blob:; media-src data: blob:; style-src 'unsafe-inline'";
+function sendFile(res, file, { download, req, untrusted = false, csp = null } = {}) {
   let st; try { st = fs.statSync(file); } catch { res.writeHead(404); return res.end('not found'); }
   if (st.isDirectory()) { res.writeHead(404); return res.end('not found'); }
-  const h = { 'content-type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream', 'content-length': st.size, 'cache-control': 'no-cache' };
+  const ext = path.extname(file).toLowerCase();
+  const h = { 'content-type': MIME[ext] || 'application/octet-stream', 'content-length': st.size, 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' };
+  if (untrusted) {
+    h['cache-control'] = 'private, no-cache';
+    if (INERT[ext]) { h['content-type'] = INERT[ext]; if (ext !== '.pdf') h['content-security-policy'] = SANDBOX_CSP; }
+    else if (PREVIEW[ext] && !download) { h['content-type'] = PREVIEW[ext]; h['content-security-policy'] = SANDBOX_CSP; }
+    else { h['content-type'] = 'application/octet-stream'; download = true; }
+  } else if (csp) h['content-security-policy'] = csp;
   if (download) h['content-disposition'] = `attachment; filename*=UTF-8''${encodeURIComponent(path.basename(file))}`;
   const rg = /^bytes=(\d*)-(\d*)$/.exec(req?.headers.range || ''); // byte ranges: needed by Safari/iOS to play video
   h['accept-ranges'] = 'bytes';
@@ -54,6 +86,15 @@ function sendFile(res, file, { download, req } = {}) {
   }
   res.writeHead(200, h);
   fs.createReadStream(file).pipe(res);
+}
+// The policy of the app's own pages: scripts only as files from this server (no inline script, no eval), styles from
+// this server (inline style attributes allowed), no plugins, no framing by another site; pictures from this server,
+// data: and blob: — an external picture is fetched through /api/img, never straight from the page. Frames: our own
+// sandboxed pages (artifacts, widgets, file previews, the desktop viewer) and blob:/data: documents. The web app is
+// written for exactly this string; a change here is a change there (docs/SECURITY.md).
+function appCsp(req) {
+  const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim().replace(/[^\w.:[\]-]/g, ''), ws = host ? ` ws://${host} wss://${host}` : '';
+  return `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'${ws}; frame-src 'self' blob: data:; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'`;
 }
 
 // --- access control: tailnet identity (added by `tailscale serve`) -----------
@@ -67,24 +108,28 @@ function authorized(req) {
 // arrives in X-Forwarded-Host (the Host header may be rewritten for the unix-socket backend).
 const sameOrigin = (req) => { const o = req.headers.origin; if (!o) return true; try { const h = new URL(o).host; return h === req.headers.host || h === String(req.headers['x-forwarded-host'] || '').split(',')[0].trim(); } catch { return false; } };
 
+// where the server itself reaches a desktop (a socket path, a port) is the server's business, not the app's
+const pubDesk = (d) => { const { vncSocket, vncPort, ...rest } = d || {}; return rest; };
 async function fullState() {
   return {
-    bots: state.bots.map((b) => ({ ...publicBot(b), status: agent.botStatus(b.id), desktop: vm.desktopInfo(b.id), claudeConnectors: agent.claudeConnectorsFor(b) })),
+    bots: state.bots.map((b) => ({ ...publicBot(b), status: agent.botStatus(b.id), waitingFor: agent.botWaitingFor(b.id) || '', desktop: pubDesk(vm.desktopInfo(b.id)), claudeConnectors: agent.claudeConnectorsFor(b) })),
     routines: state.routines.map(({ history, ...r }) => ({ ...r, stats: routines.routineStats({ history }) })),
-    settings: state.settings,
+    settings: publicSettings(),
     models: allModels(), efforts: EFFORTS,
     devices: devices.listDevices(),
     inbox: state.inbox.slice(0, 50),
     dashboard: dash.publicState(),
     vm: await vm.vmStatus(),
-    adminDesktop: vm.desktopInfo('admin'),
-    server: { host: os.hostname(), version: VERSION },
+    adminDesktop: pubDesk(vm.desktopInfo('admin')),
+    server: { host: os.hostname(), version: VERSION, faults: safe.faults }, // faults: { count, last: { where, message, at } } — internal errors the server recovered from since it started
     update: update.status(),
     claude: claudeauth.current(),
     setup: setup.brief(), // {pending}: a fresh install whose setup wizard was not finished; the app then opens /setup
   };
 }
 
+// Settings as a client sees them: the key of a local model (the pre-1.15 list) stays on the server.
+const publicSettings = () => ({ ...state.settings, localModels: (state.settings.localModels || []).map(({ apiKey, ...m }) => ({ ...m, apiKey: '', hasKey: !!apiKey })) });
 // The flat model list of the app: Claude through the subscription, then every enabled model of every connection.
 // A model of an add-on that became a connection is listed once, as the connection's (unless the old path is switched on).
 function allModels() {
@@ -106,6 +151,37 @@ async function usage() {
   usageCache = { t: Date.now(), v };
   return v;
 }
+
+// ---- what a client may set, and in which shape (validate.mjs) ----------------------------------------------------------
+const knownModel = (id) => typeof id === 'string' && allModels().some((m) => m.id === id);
+const zone = V.test((z) => z === 'auto' || (() => { try { new Intl.DateTimeFormat('en', { timeZone: z }); return true; } catch { return false; } })(), 'must be "auto" or a time zone name such as Asia/Jerusalem');
+const SETTINGS_SPEC = {
+  autoModels: V.list(V.str(200), 60), localModels: V.list(V.obj({ id: V.str(80), name: V.str(120), baseUrl: V.str(500), model: V.str(200), apiKey: V.str(500), hasKey: V.bool() }), 30),
+  language: V.oneOf(['he', 'en']), userName: V.str(80), voiceLang: V.str(20), voiceRate: V.num(0.25, 4), voiceName: V.nullable(V.str(120)), mainBotId: V.nullable(V.str(40)), builderModel: V.nullable(V.str(200)),
+  groups: V.list(V.str(60), 60), timezone: V.all(V.str(80), zone), approvalMode: V.oneOf(['auto', 'normal', 'strict']), askRules: V.list(V.str(600), 60), allowRules: V.list(V.str(600), 60),
+  devView: V.bool(), updateCheck: V.bool(), legacyTranslate: V.bool(),
+};
+const BOT_SPEC = {
+  name: V.str(60, { min: 1 }), title: V.str(120), description: V.str(2000), instructions: V.str(30000), interests: V.list(V.str(80), 30), tasks: V.str(12000), emoji: V.str(16), shape: V.nullable(V.str(30)), color: V.str(40),
+  modelMode: V.oneOf(['auto', 'manual']), model: V.str(200), effortMode: V.oneOf(['auto', 'manual']), effort: V.oneOf(EFFORTS), proactive: V.bool(), connectors: V.nullable(V.list(V.str(120), 200)), rules: V.str(12000),
+  hidden: V.bool(), allowTools: V.list(V.str(300), 400), learning: V.bool(), pcSudo: V.bool(), pinned: V.bool(), group: V.nullable(V.str(60)), perms: V.obj({ devices: V.oneOf(['always', 'ask', 'never']), vault: V.oneOf(['always', 'ask', 'never']) }),
+};
+const VAULT_SPEC = { kind: V.oneOf(['login', 'contact']), site: V.str(500), username: V.str(500), password: V.str(2000), note: V.str(500), label: V.str(500), name: V.str(500), phone: V.str(500), email: V.str(500), address: V.str(500), bots: V.nullable(V.list(V.str(40), 200)) };
+// A bot's model is changed: what that does to its access to the connectors of the Claude account — the app warns with it.
+// → { from, to, losesConnectors: [names it could use and will not have], gainsConnectors: [names it will newly reach] }
+function modelChange(bot, to) {
+  const conn = (id) => !!id && allModels().find((m) => m.id === id)?.connectors === true;
+  const names = agent.claudeConnectorNames(bot), had = bot.modelMode === 'manual' ? conn(bot.model) : true, will = conn(to);
+  return { from: bot.model || null, to: to || null, losesConnectors: had && !will ? names : [], gainsConnectors: !had && will ? names : [] };
+}
+// A bot that is created without a model runs where the team already runs — the main bot's model — and only on the
+// Claude subscription when that is where the team is (or nothing else exists): never there by accident.
+storeHooks.defaultModel = () => {
+  const main = getBot(state.settings.mainBotId);
+  if (main?.modelMode === 'manual' && main.model && knownModel(main.model)) return main.model;
+  if (claudeauth.current().loggedIn !== false) return 'claude-sonnet-5-5';
+  return providers.publicModels().find((m) => m.toolTier !== 'chat')?.id || 'claude-sonnet-5-5';
+};
 
 // --- API ---------------------------------------------------------------------
 async function api(req, res, url) {
@@ -134,6 +210,22 @@ async function api(req, res, url) {
     if (seg[1] === 'reply' && M === 'GET') { const r = await mobile.reply(String(url.searchParams.get('id') || ''), Number(url.searchParams.get('wait')) || 25000); return r ? json(res, 200, r) : json(res, 404, { error: 'not found' }); }
     if (seg[1] === 'stop' && M === 'POST') { const b = await readJson(req); agent.stopBot(String(b.botId || '')); return json(res, 200, { ok: true }); }
     return json(res, 404, { error: 'not found' });
+  }
+  // ---- an external picture, fetched by the server for the page (click-to-load in the chat): https only, a public
+  // address only (the rules of WebFetch: safefetch.mjs), a picture only, at most 8 MB. The page never talks to the
+  // other site, so nothing about the viewer leaves with the request.
+  if (p === '/img' && M === 'GET') {
+    const u = String(url.searchParams.get('u') || '');
+    if (!u || u.length > 2000 || !/^https:\/\//i.test(u)) return json(res, 400, { error: 'u must be an https address' });
+    let r; try { r = await safeFetch(u, { httpsOnly: true, timeoutMs: 15000, maxBytes: 8 * 1024 * 1024, headers: { accept: 'image/avif,image/webp,image/png,image/jpeg,image/gif,image/*;q=0.8', 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) WitBox/1' } }); }
+    catch (e) { const m = String(e.message || e); return json(res, /not on the public internet|only https|user name or a password/.test(m) ? 403 : 502, { error: /not on the public internet|only https|redirects|in time|password/.test(m) ? m : 'the picture could not be fetched' }); }
+    const ct = String(r.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+    if (r.status !== 200) return json(res, 502, { error: 'the site answered HTTP ' + r.status });
+    if (!/^image\/(png|jpeg|gif|webp|avif|bmp|svg\+xml|x-icon|vnd\.microsoft\.icon)$/.test(ct)) return json(res, 415, { error: 'that address is not a picture' });
+    if (r.truncated) return json(res, 413, { error: 'the picture is larger than 8 MB' });
+    // a picture is inert inside <img>; the sandbox policy keeps an SVG inert even when the address is opened by itself
+    res.writeHead(200, { 'content-type': ct, 'content-length': r.body.length, 'x-content-type-options': 'nosniff', 'content-security-policy': SANDBOX_CSP, 'cache-control': 'private, max-age=86400', 'content-disposition': 'inline' });
+    return res.end(r.body);
   }
   if (p === '/usage' && M === 'GET') { try { return json(res, 200, await usage()); } catch (e) { return json(res, 200, { error: String(e.message) }); } }
 
@@ -186,11 +278,14 @@ async function api(req, res, url) {
   }
   if (p === '/connectors' && M === 'GET') return json(res, 200, { connectors: await agent.connectorStatus(url.searchParams.get('refresh') === '1') });
   if (p === '/settings' && M === 'PATCH') {
-    const b = await readJson(req);
-    for (const k of ['autoModels', 'localModels', 'language', 'userName', 'voiceLang', 'voiceRate', 'voiceName', 'mainBotId', 'builderModel', 'groups', 'timezone', 'approvalMode', 'askRules', 'allowRules', 'devView', 'updateCheck', 'legacyTranslate']) if (k in b) state.settings[k] = b[k];
+    const b = pick(await readJson(req), SETTINGS_SPEC);
+    if ('localModels' in b) { const old = state.settings.localModels || []; b.localModels = b.localModels.map(({ hasKey, ...m }) => ({ ...m, apiKey: m.apiKey || old.find((o) => o.id === m.id)?.apiKey || '' })); } // a key the client never saw is kept
+    if (b.mainBotId != null && !getBot(b.mainBotId)) throw bad('mainBotId: no such bot');
+    if (b.builderModel != null && !knownModel(b.builderModel)) throw bad('builderModel: unknown model');
+    Object.assign(state.settings, b);
     if ('localModels' in b) { try { providers.migrate(); } catch {} }
     save(); emit('settings');
-    return json(res, 200, state.settings);
+    return json(res, 200, publicSettings());
   }
   // ---- model providers (docs/PROVIDERS_API.md). No answer here ever carries a key.
   if (seg[0] === 'providers') {
@@ -226,7 +321,12 @@ async function api(req, res, url) {
   }
 
   // ---- bots
-  if (p === '/bots' && M === 'POST') return json(res, 200, publicBot(createBot(await readJson(req))));
+  if (p === '/bots' && M === 'POST') {
+    const b = pick(await readJson(req), BOT_SPEC);
+    if (b.model && !knownModel(b.model)) throw bad('model: unknown model');
+    if (state.bots.length >= 200) throw bad('there are too many bots');
+    return json(res, 200, publicBot(createBot(b)));
+  }
   if (p === '/bots/draft' && M === 'POST') {
     const { description } = await readJson(req);
     const out = await agent.oneShot(`A user wants to create a personal AI bot (agent) and described it like this:\n<description>\n${String(description).slice(0, 4000)}\n</description>\nWrite the bot profile in the same language as the description. Return ONLY a JSON object with keys: name (short, friendly, 1-2 words), title (job title, 2-5 words), description (one sentence), instructions (the bot's role, how it should work, tone; 4-10 lines), tasks (standing responsibilities as a short bullet list in one string, lines starting with "- "), interests (array of 3-8 short topics), emoji (one emoji).`);
@@ -240,8 +340,11 @@ async function api(req, res, url) {
     }
     if (!bot) return json(res, 404, { error: 'no such bot' });
     if (!sub && M === 'PATCH') {
-      const b = await readJson(req), sudo = !!bot.pcSudo;
-      for (const k of ['name', 'title', 'description', 'instructions', 'interests', 'tasks', 'emoji', 'shape', 'color', 'modelMode', 'model', 'effortMode', 'effort', 'proactive', 'connectors', 'rules', 'hidden', 'allowTools', 'learning', 'pcSudo', 'pinned', 'group']) if (k in b) bot[k] = b[k];
+      const raw = await readJson(req), b = { ...raw, ...pick(raw, BOT_SPEC) }, sudo = !!bot.pcSudo, was = bot.model;
+      if ('model' in b && b.model !== bot.model && b.model !== '' && !knownModel(b.model)) throw bad('model: unknown model');
+      if (b.fallbackModel && b.fallbackModel !== 'auto' && (typeof b.fallbackModel !== 'string' || !knownModel(b.fallbackModel))) throw bad('fallbackModel: unknown model');
+      const change = 'model' in b && b.model !== was ? modelChange(bot, b.model) : null; // what the bot gains or loses with the new model (Claude-account connectors)
+      for (const k of Object.keys(BOT_SPEC)) if (k in b && k !== 'perms') bot[k] = b[k];
       if ('fallbackModel' in b) { if (b.fallbackModel && typeof b.fallbackModel === 'string' && b.fallbackModel !== 'auto') bot.fallbackModel = b.fallbackModel.slice(0, 200); else delete bot.fallbackModel; }
       const LV = ['always', 'ask', 'never'];
       if (b.perms) for (const k of ['devices', 'vault']) if (LV.includes(b.perms[k])) bot.perms[k] = b.perms[k];
@@ -249,9 +352,10 @@ async function api(req, res, url) {
       if (b.connDefault && ['none', 'read', 'write'].includes(b.connDefault.level)) bot.connDefault = { level: b.connDefault.level, ask: b.connDefault.ask !== false };
       if (b.devicePerms && typeof b.devicePerms === 'object') { bot.devicePerms = {}; for (const [k, v] of Object.entries(b.devicePerms)) if (state.devices[k] && LV.includes(v)) bot.devicePerms[k] = v; }
       if ('unread' in b) bot.unread = Math.max(0, Number(b.unread) || 0);
+      if (change) { bot.sessionId = null; delete bot.noModel; }
       save(); emit('bots');
       if (!!bot.pcSudo !== sudo) vm.sudoChanged(bot).catch((e) => console.error('sudo switch', bot.id, e.message));
-      return json(res, 200, publicBot(bot));
+      return json(res, 200, { ...publicBot(bot), ...(change ? { modelChange: change } : {}) });
     }
     if (sub === 'rules-plan' && M === 'POST') { // which permission settings do the free-text rules imply? (the user confirms before anything changes)
       const b = await readJson(req); const rules = String(b.rules || '').slice(0, 4000);
@@ -268,25 +372,34 @@ async function api(req, res, url) {
       return json(res, 200, { changes, instructions: (Array.isArray(j.instructions) ? j.instructions : []).filter((x) => typeof x === 'string').slice(0, 30) });
     }
     if (!sub && M === 'DELETE') {
-      agent.stopBot(bot.id); vm.stopDesktop(bot.id);
-      vm.removePcUser(bot).catch(() => {});
-      if (state.settings.mainBotId === bot.id) state.settings.mainBotId = null;
-      await dash.removeBot(bot.id);
+      // a running turn is stopped first and given a moment to end: it must not write into a folder that is gone
       state.bots = state.bots.filter((x) => x.id !== bot.id); state.routines = state.routines.filter((r) => r.botId !== bot.id);
+      if (state.settings.mainBotId === bot.id) state.settings.mainBotId = null;
+      await agent.stopAndWait(bot.id, 6000); vm.stopDesktop(bot.id);
+      vm.removePcUser(bot).catch(() => {});
+      await dash.removeBot(bot.id);
       fs.rmSync(botDir(bot.id), { recursive: true, force: true });
+      // "The shared brain stays" — what all bots know is not touched. The deleted bot's OWN folder (its standing rules and
+      // its live memory) leaves the note index: it is moved to the vault's hidden trash, where the owner can still find it.
+      try { const own = path.join(BRAIN, 'Bots', botSlug(bot)); if (fs.existsSync(own)) { const bin = path.join(BRAIN, '.trash', 'Bots'); fs.mkdirSync(bin, { recursive: true }); fs.renameSync(own, path.join(bin, botSlug(bot) + ' ' + new Date().toISOString().slice(0, 10) + ' ' + uid(4))); emit('brain', {}); } } catch (e) { console.error('bot memory folder', bot.id, e.message); }
       setTimeout(() => fs.rmSync(shareDir(bot.id), { recursive: true, force: true }), 8000); // after its mounts on the shared computer are gone
       save(); emit('bots'); emit('routines');
       return json(res, 200, { ok: true });
     }
     if (sub === 'messages' && M === 'GET') {
-      const all = messages(bot.id); const limit = Number(url.searchParams.get('limit') || 60); const before = Number(url.searchParams.get('before') || Infinity);
+      const all = messages(bot.id); const limit = Math.min(500, Math.max(1, Number(url.searchParams.get('limit')) || 60)); const before = Number(url.searchParams.get('before') || Infinity);
       const f = all.filter((m) => m.ts < before);
       return json(res, 200, { messages: f.slice(-limit), more: f.length > limit });
     }
     if (sub === 'messages' && M === 'POST') {
       const b = await readJson(req);
-      if (!String(b.text || '').trim() && !b.attachments?.length) return json(res, 400, { error: 'empty' });
-      agent.sendMessage(bot, String(b.text || ''), { source: 'chat', attachments: b.attachments || [], voice: !!b.voice, dashboard: !!b.dashboard }).catch((e) => console.error(e));
+      if (b.text != null && typeof b.text !== 'string') throw bad('text must be text');
+      if ((b.text || '').length > 400000) throw bad('the message is too long');
+      // attachments name files of this bot's workspace (what an upload returned): anything else is refused
+      const att = b.attachments == null ? [] : V.list(V.obj({ name: V.str(300), path: V.str(600), size: V.num(0, 1e12) }), 40)(b.attachments, 'attachments').filter((a) => a.path);
+      for (const a of att) botFile(bot.id, a.path);
+      if (!String(b.text || '').trim() && !att.length) return json(res, 400, { error: 'empty' });
+      agent.sendMessage(bot, String(b.text || ''), { source: 'chat', attachments: att, voice: !!b.voice, dashboard: !!b.dashboard }).catch((e) => console.error(e));
       return json(res, 200, { ok: true });
     }
     if (sub === 'messages' && M === 'DELETE') { agent.stopBot(bot.id); clearMessages(bot.id); bot.sessionId = null; save(); return json(res, 200, { ok: true }); }
@@ -303,7 +416,7 @@ async function api(req, res, url) {
     if (sub === 'file' && M === 'GET') {
       inside(botDir(bot.id), url.searchParams.get('path') || '');
       const f = botFile(bot.id, url.searchParams.get('path') || '');
-      return sendFile(res, f, { download: url.searchParams.get('inline') !== '1' });
+      return sendFile(res, f, { download: url.searchParams.get('inline') !== '1', untrusted: true, req }); // a bot's file is never active content of this origin (see sendFile)
     }
     if (sub === 'artifacts' && !seg[3] && M === 'GET') {
       const dir = path.join(botDir(bot.id), 'artifacts'); const out = [];
@@ -314,15 +427,17 @@ async function api(req, res, url) {
       const aid = seg[3].replace(/[^\w-]/g, ''); const dir = path.join(botDir(bot.id), 'artifacts');
       let meta, content; try { meta = JSON.parse(fs.readFileSync(path.join(dir, aid + '.json'), 'utf8')); content = fs.readFileSync(path.join(dir, aid + '.content'), 'utf8'); } catch { return json(res, 404, { error: 'not found' }); }
       if (seg[4] === 'raw') {
-        res.writeHead(200, { 'content-type': meta.type === 'svg' ? 'image/svg+xml' : 'text/html; charset=utf-8', 'content-security-policy': 'sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads', 'cache-control': 'no-store' });
-        return res.end(content);
+        // An artifact is a page the bot wrote: it runs, but in a sandbox — an origin of its own, without this app's API.
+        const html = meta.type === 'mermaid' ? `<!doctype html><meta charset="utf-8"><body style="margin:16px;font-family:sans-serif"><pre class="mermaid">${content.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]))}</pre><script type="module">import m from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';m.initialize({startOnLoad:true});</script>` : content;
+        res.writeHead(200, { 'content-type': meta.type === 'svg' ? 'image/svg+xml' : 'text/html; charset=utf-8', 'content-security-policy': 'sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads', 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' });
+        return res.end(html);
       }
-      return json(res, 200, { ...meta, content });
+      return json(res, 200, { ...meta, content, ...(meta.type === 'mermaid' ? { renderable: true } : {}) }); // renderable: /raw draws a diagram in its own sandboxed page
     }
     if (sub === 'memory') {
       const f = memFile(bot);
       if (M === 'GET') return json(res, 200, { text: fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '' });
-      if (M === 'PUT') { fs.writeFileSync(f, String((await readJson(req)).text || '')); return json(res, 200, { ok: true }); }
+      if (M === 'PUT') { fs.writeFileSync(f, V.str(200000)((await readJson(req)).text ?? '', 'text')); return json(res, 200, { ok: true }); }
     }
     if (sub === 'files' && M === 'GET') {
       const out = []; const walk = (d, rel) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { if (rel === '' && ['artifacts', 'teach'].includes(e.name)) continue; if (e.name === 'messages.jsonl' || e.name.startsWith('.')) continue; const r = path.join(rel, e.name); if (e.isSymbolicLink() && !(rel === '' && ['uploads', 'projects'].includes(e.name))) continue; if (['node_modules', '.git', '__pycache__', '.venv', 'venv'].includes(e.name)) continue; if (out.length > 3000) return; if (e.isDirectory() || e.isSymbolicLink()) walk(path.join(d, e.name), r); else { const st = fs.statSync(path.join(d, e.name)); out.push({ path: r, size: st.size, mtime: st.mtimeMs }); } } };
@@ -389,7 +504,7 @@ async function api(req, res, url) {
     if (p.startsWith('/brain/note/') && rel.endsWith('.md')) {
       const f = inside(BRAIN, rel);
       if (M === 'GET') return fs.existsSync(f) ? json(res, 200, { path: rel, text: fs.readFileSync(f, 'utf8') }) : json(res, 404, { error: 'not found' });
-      if (M === 'PUT') { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, String((await readJson(req)).text ?? '')); emit('brain', {}); return json(res, 200, { ok: true }); }
+      if (M === 'PUT') { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, V.str(2000000)((await readJson(req)).text ?? '', 'text')); emit('brain', {}); return json(res, 200, { ok: true }); }
       if (M === 'DELETE') { fs.rmSync(f, { force: true }); if (/^Skills\/[^/]+\.md$/.test(rel)) (await import('./skills.mjs')).forgetSkill(path.basename(rel, '.md')); emit('brain', {}); return json(res, 200, { ok: true }); }
     }
     if (p === '/brain/search' && M === 'GET') {
@@ -404,8 +519,8 @@ async function api(req, res, url) {
   if (p === '/learn' && M === 'POST') { const b = await readJson(req); const bot = getBot(b.botId); if (bot) (await import('./learn.mjs')).reflect(bot, { force: true }); return json(res, 200, { ok: !!bot }); }
 
   // ---- approvals / secrets
-  if (seg[0] === 'approvals' && seg[1] && M === 'POST') { const b = await readJson(req); return json(res, 200, { ok: agent.resolveApproval(seg[1], b.decision) }); }
-  if (seg[0] === 'secrets' && seg[1] && M === 'POST') { const b = await readJson(req); return json(res, 200, { ok: agent.resolveSecret(seg[1], b.cancel ? null : { values: b.values && typeof b.values === 'object' ? b.values : { value: String(b.value ?? '') }, save: b.save === true }) }); } // the values go straight to the bot's computer: never stored, never logged
+  if (seg[0] === 'approvals' && seg[1] && M === 'POST') { const b = await readJson(req); return json(res, 200, { ok: agent.resolveApproval(seg[1], V.oneOf(['allow', 'deny', 'always', 'task'])(b.decision, 'decision')) }); }
+  if (seg[0] === 'secrets' && seg[1] && M === 'POST') { const b = await readJson(req); return json(res, 200, { ok: agent.resolveSecret(seg[1], b.cancel ? null : { values: b.values && typeof b.values === 'object' && !Array.isArray(b.values) ? Object.fromEntries(Object.entries(b.values).slice(0, 12).map(([k, v]) => [k, String(v ?? '').slice(0, 4000)])) : { value: String(b.value ?? '').slice(0, 4000) }, save: b.save === true }) }); } // the values go straight to the bot's computer: never stored, never logged
 
   // ---- routines
   if (p === '/routines/stats' && M === 'GET') { // what every routine costs, per day, so the user can see the bots getting cheaper
@@ -419,9 +534,9 @@ async function api(req, res, url) {
   if (p === '/routines' && M === 'POST') return json(res, 200, routines.createRoutine(await readJson(req)));
   if (seg[0] === 'routines' && seg[1]) {
     const r = state.routines.find((x) => x.id === seg[1]); if (!r) return json(res, 404, { error: 'not found' });
-    if (M === 'PATCH') { const b = await readJson(req); for (const k of ['name', 'prompt', 'enabled', 'model']) if (k in b) r[k] = b[k]; if (b.trigger) r.trigger = { ...r.trigger, ...b.trigger }; if ('check' in b && !b.check) r.check = null; save(); emit('routines'); return json(res, 200, r); }
+    if (M === 'PATCH') { const b = await readJson(req); if (b.model && !knownModel(b.model)) throw bad('model: unknown model'); return json(res, 200, routines.patchRoutine(r, 'check' in b && b.check ? (({ check, ...x }) => x)(b) : b)); } // every field is checked; a bad one is a 400 and changes nothing
     if (M === 'DELETE') { routines.deleteRoutine(r.id); return json(res, 200, { ok: true }); }
-    if (seg[2] === 'run' && M === 'POST') { routines.runRoutine(r); return json(res, 200, { ok: true }); }
+    if (seg[2] === 'run' && M === 'POST') { routines.runRoutine(r).catch((e) => safe.report('routine ' + r.id, e)); return json(res, 200, { ok: true }); }
   }
   if (seg[0] === 'hooks' && seg[1] && M === 'POST') { const body = (await readBody(req, 1024 * 1024)).toString(); return json(res, routines.webhook(seg[1], body) ? 200 : 404, { accepted: true }); }
 
@@ -436,7 +551,7 @@ async function api(req, res, url) {
     if (seg[1] === 'widgets' && seg[2]) {
       const w = dash.getWidget(seg[2]); if (!w) return json(res, 404, { error: 'not found' });
       if (seg[3] === 'raw' && M === 'GET') {
-        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': 'sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals', 'cache-control': 'no-store' });
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': 'sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals', 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' });
         return res.end(dash.renderWidget(w.id, { theme: url.searchParams.get('theme'), accent: url.searchParams.get('acc'), lang: url.searchParams.get('lang') }));
       }
       if (seg[3] === 'refresh' && M === 'POST') return json(res, 200, { ok: await dash.refreshWidget(w.id) });
@@ -458,11 +573,11 @@ async function api(req, res, url) {
     return json(res, 404, { error: 'not found' });
   }
   if (p === '/vault' && M === 'GET') return json(res, 200, { items: vault.list() });
-  if (p === '/vault' && M === 'POST') return json(res, 200, vault.upsert(null, await readJson(req)));
+  if (p === '/vault' && M === 'POST') return json(res, 200, vault.upsert(null, pick(await readJson(req), VAULT_SPEC)));
   if (seg[0] === 'vault' && seg[1]) {
     if (!vault.get(seg[1])) return json(res, 404, { error: 'not found' });
     if (seg[2] === 'secret' && M === 'GET') return json(res, 200, { password: vault.reveal(seg[1]) || '' });
-    if (M === 'PATCH') return json(res, 200, vault.upsert(seg[1], await readJson(req)));
+    if (M === 'PATCH') return json(res, 200, vault.upsert(seg[1], pick(await readJson(req), VAULT_SPEC)));
     if (M === 'DELETE') { vault.remove(seg[1]); return json(res, 200, { ok: true }); }
   }
   if (p === '/brain/import' && M === 'POST') {
@@ -513,17 +628,23 @@ function compactAudio(wav) {
 
 const server = http.createServer(async (req, res) => {
   try {
+    // on every response: the type that is declared is the type, and no address of this app leaks to another site
+    res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('Referrer-Policy', 'no-referrer'); res.setHeader('X-Frame-Options', 'SAMEORIGIN');
     if (!authorized(req)) { res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' }); return res.end('WitBox: access is limited to the owner\'s tailnet identity.'); }
-    const url = new URL(req.url, 'http://x');
+    let url, pathname; try { url = new URL(req.url, 'http://x'); pathname = decodeURIComponent(url.pathname); } catch { return json(res, 400, { error: 'the address is not valid' }); }
+    if (pathname.includes('\0')) return json(res, 400, { error: 'the address is not valid' });
     if (url.pathname.startsWith('/api/')) return await api(req, res, url);
-    if (url.pathname.startsWith('/downloads/')) return sendFile(res, inside(DOWNLOADS, decodeURIComponent(url.pathname.slice(11))), { download: true });
-    if (url.pathname.startsWith('/novnc/')) return sendFile(res, inside(NOVNC, decodeURIComponent(url.pathname.slice(7))));
-    if (url.pathname.startsWith('/assets/')) return sendFile(res, inside(path.join(ROOT, 'assets'), decodeURIComponent(url.pathname.slice(8))), { req });
-    let f = url.pathname === '/' ? 'index.html' : url.pathname === '/setup' ? 'setup.html' : decodeURIComponent(url.pathname.slice(1));
-    return sendFile(res, inside(WEB, f));
+    if (pathname.startsWith('/downloads/')) return sendFile(res, inside(DOWNLOADS, pathname.slice(11)), { download: true });
+    if (pathname.startsWith('/novnc/')) return sendFile(res, inside(NOVNC, pathname.slice(7)));
+    if (pathname.startsWith('/assets/')) return sendFile(res, inside(path.join(ROOT, 'assets'), pathname.slice(8)), { req });
+    const f = inside(WEB, pathname === '/' ? 'index.html' : pathname.replace(/\/+$/, '') === '/setup' ? 'setup.html' : pathname.slice(1));
+    return sendFile(res, f, { csp: appCsp(req) });
   } catch (e) {
-    console.error(req.method, req.url, e);
-    if (!res.headersSent) json(res, 500, { error: String(e.message || e) }); else res.end();
+    // the client's mistake is a 4xx with its reason; a fault of ours is logged with its stack and answered without internals
+    const status = e?.status || (e?.message === 'path outside workspace' ? 403 : e instanceof URIError ? 400 : e?.code === 'ENOENT' ? 404 : 500);
+    if (status >= 500) console.error(req.method, String(req.url).slice(0, 300), e);
+    const generic = status >= 500 && (e instanceof TypeError || e instanceof RangeError || e instanceof ReferenceError || e instanceof SyntaxError || e?.code);
+    if (!res.headersSent) json(res, status, { error: generic ? 'internal error (see the server log)' : String(e?.message || e).slice(0, 500) }); else res.end();
   }
 });
 
@@ -555,7 +676,7 @@ process.on('exit', () => { try { ttsProc?.kill(); } catch {} });
 const wss = new WebSocketServer({ noServer: true, perMessageDeflate: false });
 const vncViewers = new Map(); // botId -> open desktop viewers
 const uiClients = new Set();
-bus.on('event', (e) => { const s = JSON.stringify(e); for (const ws of uiClients) if (ws.readyState === 1 && ws.bufferedAmount < 8e6) ws.send(s); });
+bus.on('event', (e) => { const s = JSON.stringify(e.type === 'desktop' && e.desktop ? { ...e, desktop: pubDesk(e.desktop) } : e); for (const ws of uiClients) if (ws.readyState === 1 && ws.bufferedAmount < 8e6) ws.send(s); });
 
 server.on('upgrade', (req, socket, head) => {
   const url = new URL(req.url, 'http://x');
@@ -577,7 +698,7 @@ server.on('upgrade', (req, socket, head) => {
       // a desktop is never left in shared control or taken over with nobody there
       vncViewers.set(bid, (vncViewers.get(bid) || 0) + 1);
       ws.on('close', () => { const n = (vncViewers.get(bid) || 1) - 1; vncViewers.set(bid, n); if (n <= 0) setTimeout(() => { if ((vncViewers.get(bid) || 0) <= 0 && !vm.desktopInfo(bid).teaching) { vm.setShared(bid, false); vm.setTakeover(bid, false); } }, 4000); });
-      const tcp = net.connect(target); // a TCP port on loopback (VM) or a private unix socket (containers)
+      let tcp; try { tcp = net.connect(target); } catch { return ws.close(); } // a TCP port on loopback (VM) or a private unix socket (containers)
       tcp.on('data', (d) => { if (ws.readyState === 1) ws.send(d); });
       tcp.on('close', () => ws.close()); tcp.on('error', () => ws.close());
       ws.on('message', (d) => tcp.write(d)); ws.on('close', () => tcp.destroy()); ws.on('error', () => tcp.destroy());
@@ -587,6 +708,8 @@ server.on('upgrade', (req, socket, head) => {
 
 // First run: start with one main bot so the dashboard and chat are usable right away — unless the setup wizard of a
 // fresh install is still open: then its last step creates the bot, in the language chosen there (setup.mjs).
+try { routines.sanitize(); } catch (e) { console.error('routines could not be checked at start-up:', e); state.routines = []; }
+try { agent.closeInterrupted(); } catch (e) { console.error('interrupted turns could not be closed:', e); }
 if (!setup.pending()) setup.seedMainBot(); // (before the socket's restrictive umask below, which would make the new bot's folders unusable)
 // Listen on a private unix socket only (mode 600): nothing on the network — not even other local users or the
 // shared-computer VM (whose NAT can reach the host's loopback TCP ports) — can connect. `tailscale serve` proxies the
@@ -597,6 +720,10 @@ const prevMask = process.umask(0o177);
 bus.on('event', (e) => { if (e.type === 'share-missing') devices.notify({ botId: '', botName: 'WitBox', title: state.settings.language === 'en' ? 'Restart the shared computer' : 'צריך להפעיל מחדש את המחשב המשותף', body: state.settings.language === 'en' ? 'The folders shared between each bot and its computer start working after one restart: Settings → Computer → Restart.' : 'התיקיות המשותפות בין כל בוט למחשב שלו יתחילו לעבוד אחרי הפעלה מחדש אחת: הגדרות ← מחשב ← הפעלה מחדש.', priority: 'normal', url: '/#/settings/computer' }); });
 server.listen(SOCK, () => {
   process.umask(prevMask); fs.chmodSync(SOCK, 0o600); console.log('WitBox server on unix:' + SOCK);
+  safe.markStarted();
+  // without systemd the pid file is how `witbox status|stop|start` find the server: a server that started itself (the
+  // in-app update restarts in its own process) says where it is (F34). Under systemd the unit is the record.
+  if (!process.env.INVOCATION_ID) try { fs.writeFileSync(path.join(DATA, 'server.pid'), String(process.pid)); } catch {}
   // NET_MODE=builtin: our own tailnet node in front of the socket (nothing starts in the default mode). On a first
   // run the identity let in is the user the node was signed in as — and nobody else.
   netw.start({ ownerSeen: (login) => { if (!state.settings.allowedLogins?.length) { state.settings.allowedLogins = [login]; save(); console.log('access granted to the tailnet owner: ' + login); } } });
@@ -607,5 +734,6 @@ mobile.start(); desk.start(); update.start(); claudeauth.start(); // the chat si
 if (!process.env.WITBOX_NO_SCHEDULER) { routines.startScheduler(); learn.startDaily(); connectors.startDaily(); } // WITBOX_NO_SCHEDULER=1: demo / development instance, never runs routines on its own
 // First run: nobody is allowed in yet — let in the tailnet user who owns this machine (and nobody else).
 if (!state.settings.allowedLogins?.length && netw.MODE !== 'builtin') vm.run('tailscale', ['status', '--json'], { timeout: 8000 }).then((r) => { try { const j = JSON.parse(r.stdout); const login = j.User?.[j.Self?.UserID]?.LoginName; if (login) { state.settings.allowedLogins = [login]; save(); console.log('access granted to the tailnet owner: ' + login); } else console.log('could not detect the tailnet owner; add it to settings.allowedLogins in data/state.json'); } catch { console.log('tailscale is not running: nobody can connect until it is, then restart witbox'); } });
-for (const sig of ['SIGTERM', 'SIGINT']) process.once(sig, () => vm.shutdown().finally(() => process.exit(0)));
-process.on('unhandledRejection', (e) => console.error('unhandledRejection', e));
+// A planned stop (the service is restarted, an update was installed, ctrl-c): running turns are ended cleanly first —
+// each chat says that the server restarted — and the state is on disk before the process goes.
+for (const sig of ['SIGTERM', 'SIGINT']) process.once(sig, () => { const hard = setTimeout(() => process.exit(0), 40000); hard.unref?.(); agent.stopAll('restart', 8000).catch(() => {}).then(() => { saveNow(); return vm.shutdown(); }).finally(() => process.exit(0)); });

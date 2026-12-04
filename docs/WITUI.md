@@ -12,8 +12,15 @@ It was built for three things:
   bot's. A bot cannot produce an ugly widget by picking bad colours.
 - **No code runs.** A block is data. Nothing a bot writes in it is executed.
 
-The whole runtime is one file with no dependencies: [`web/witui.js`](../web/witui.js) (parser, renderer, plain-text
-reading) and [`web/witui.css`](../web/witui.css). Every element can be seen live at `/ui-gallery.html` on your server.
+The whole runtime is one file with no dependencies, [`web/witui.js`](../web/witui.js), and its style sheet
+[`web/witui.css`](../web/witui.css). The file exposes one object, `WitUI`: `parse` (text → tree), `resolve` (fill a
+tree from widget data), `toText` and `flatten` (the plain-text reading), `blocks` (find the blocks inside a message),
+`tokens` (a rough token count), `lint` (what is wrong with a block: unknown element names, an unfinished last line)
+and `version`.
+
+Most elements can be seen live at `/ui-gallery.html` on your server (25 examples). The gallery has no example yet of
+`grid`, `section`, `accordion`, `text`, `badge`, `badges`, `link`, `meter`, `heat`, `spark`, `timeline`, `image`,
+`gallery`, `avatar`, `confirm`, `empty`, `status`, nor of the `line`, `pie` and `stack` charts.
 
 ## The language
 
@@ -36,17 +43,26 @@ that is still being written is left out until it is complete, and an element the
 
 | Group | Elements |
 |---|---|
-| Layout | `card` `row` `grid` `stats` `section` `tabs`/`tab` `fold` `accordion` `carousel` `divider` |
+| Layout | `card` `row` `col` `grid` `stats` `section` `tabs`/`tab` `fold` `accordion` `carousel` `divider` `spacer` |
 | Text | `title` `text` (or `\|`) `note` `quote` `code` `badge` `badges` `kv` `link` `sources` |
 | Numbers | `stat` `progress` `ring` `gauge` `meter` `rating` `segments` `barlist` `tracker` `heat` |
 | Charts | `chart bar\|line\|area\|donut\|pie\|stack` `spark` |
 | Lists | `list`/`item` `steps`/`step` `timeline` `table` `compare` `proscons` `checklist`/`check` |
-| Ready-made cards | `weather` `event` `contact` `product` `flight` `recipe` `stock` `place` `task` `countdown` `image` `gallery` `avatar` |
-| Actions | `btn` `buttons` `choices` `options`/`option` `confirm` `form` with `input` `select` `toggle` `slider` `stepper` |
+| Ready-made cards | `weather` `event` `contact` `product` `flight` `recipe` `stock` `place` `map` `task` `countdown` `image` `gallery` `avatar` `icon` |
+| Actions | `btn` `buttons` `choices` `options`/`option` `confirm` `form` with `input` `select` `toggle` `slider` `stepper` `date` `textarea` |
 | Feedback | `empty` `status` |
 
 `icon=` takes one of the built-in line icons (`sun`, `calendar`, `cart`, `plane`, …) or an emoji. `tone=` is
-`ok`, `warn`, `bad`, `info`, `accent` or `muted`.
+`ok`, `warn`, `bad`, `info`, `accent` or `muted`, or one of three plain colours: `purple`, `pink`, `orange`. Common
+synonyms are understood too (`good`, `success`, `green`, `warning`, `error`, `danger`, `red`, `blue`, `primary`, `gray`).
+
+Bots do not always remember the exact name, so the parser also accepts aliases, among them: `stack` (= `col`),
+`metric`/`kpi` (`stat`), `callout`/`tip`/`alert` (`note`), `tags` (`badges`), `heatmap` (`heat`), `graph` (`chart`),
+`todo` (`checklist`), `img` (`image`), `person` (`contact`), `trip`/`route` (`flight`), `ticker` (`stock`), `timer`
+(`countdown`), `button` (`btn`), `actions` (`buttons`), `chips`/`quick` (`choices`), `choose` (`options`), `details`
+(`fold`), `slides` (`carousel`), `hr` (`divider`), `h`/`heading` (`title`), `p` (`text`), `li` (`item`), `bar`
+(`progress`), `split` (`segments`), `rank` (`barlist`), `pros` (`proscons`). The names in the table are the ones to
+write; the full list the linter knows is `KNOWN` in `web/witui.js`.
 
 ## Interaction
 

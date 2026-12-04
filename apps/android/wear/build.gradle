@@ -32,6 +32,11 @@ android {
         targetSdk 34
         versionCode wearVersionCode
         versionName wearVersion
+        // The built-in connection for DirectTransport. Watches mostly run 32-bit ARM; Google asks for the 64-bit
+        // library next to it. -PwitboxWearAbis=x86_64 for the emulator.
+        ndk {
+            abiFilters(*((project.findProperty('witboxWearAbis') ?: 'armeabi-v7a,arm64-v8a').toString().split(',')))
+        }
     }
 
     signingConfigs {
@@ -56,6 +61,28 @@ android {
         debug {
             signingConfig keystoreProps != null ? signingConfigs.release : signingConfigs.debug
         }
+        // Measurements only (see BUILTIN_NET.md): the debug app plus NetSpike, installed next to the real app.
+        //   ./gradlew :wear:assembleSpike -PwitboxWearAbis=x86_64
+        spike {
+            initWith debug
+            matchingFallbacks = ['debug']
+            applicationIdSuffix '.spike'
+        }
+    }
+
+    sourceSets {
+        main {
+            java.srcDirs += '../../../net/mobile/java'   // net.witbox.net.NetNode, shared with the phone app
+            jniLibs.srcDirs = ['../netlib/jniLibs']      // libwitboxnet.so from net/mobile/build.sh
+        }
+        spike {
+            java.srcDirs += 'src/debug/java'
+        }
+    }
+
+    packaging {
+        // compressed in the APK: the watch app travels from the phone over Bluetooth
+        jniLibs { useLegacyPackaging true }
     }
 
     compileOptions {

@@ -1,9 +1,16 @@
 // What went wrong with a model call, in terms the server can act on. kind:
 //   auth (bad or missing key — never retried, never failed over) · billing (out of credit) · rate_limit · overloaded ·
 //   server_error · timeout (also: could not connect) · model_not_found · context_overflow (compact and retry) ·
-//   bad_request · aborted · unknown.
+//   bad_request · aborted · empty (an answer with nothing in it: fails over) · unknown.
 // The idea of classifying before deciding what to do comes from Hermes Agent's error classifier (see THIRD_PARTY.md).
-const mask = (s) => String(s || '').replace(/\b(sk|key|pk|rk|xai|gsk|hf|or)[-_][\w-]{8,}/gi, '$1-…').replace(/(bearer\s+)[\w.~+/-]{8,}/gi, '$1…').replace(/([?&](?:key|api_key|token)=)[^&\s]+/gi, '$1…');
+import { hideValues } from '../mask.mjs';
+// Keys this server holds (every connection's own key is noted when it is read): hidden BY VALUE wherever an error text
+// goes — a provider that echoes the key back in its error is the usual way one reaches a chat or a log — in plain
+// form and in the common re-encodings. The prefix patterns stay for keys that are not ours (pasted into a URL, …).
+const held = new Set();
+export const noteSecret = (v) => { if (typeof v === 'string' && v.length >= 8) held.add(v); };
+/** Any text that may reach a chat or a log, with every key this server holds (and key-shaped strings) hidden. */
+export const mask = (s) => (held.size ? hideValues(s, held, '[key hidden]') : String(s || '')).replace(/\b(sk|key|pk|rk|xai|gsk|hf|or)[-_][\w-]{8,}/gi, '$1-…').replace(/\b(AIza[\w-]{6})[\w-]{20,}/g, '$1…').replace(/(bearer\s+)[\w.~+/-]{8,}/gi, '$1…').replace(/([?&](?:key|api_key|token)=)[^&\s]+/gi, '$1…');
 
 export class ProviderError extends Error {
   constructor(message, { status = 0, kind, retryAfterMs = 0, provider = '' } = {}) {
@@ -41,7 +48,7 @@ export function classify(x) {
   return byText || 'unknown';
 }
 // Worth trying another model for: the request itself was fine, this model or account cannot serve it now.
-export const failsOver = (kind) => ['rate_limit', 'billing', 'overloaded', 'server_error', 'timeout', 'model_not_found'].includes(kind);
+export const failsOver = (kind) => ['rate_limit', 'billing', 'overloaded', 'server_error', 'timeout', 'model_not_found', 'empty'].includes(kind);
 // Worth repeating against the same model after a short pause.
 export const transient = (kind) => ['overloaded', 'server_error', 'timeout'].includes(kind);
 
@@ -58,6 +65,7 @@ export function explain(e, en, label = '') {
     server_error: en ? `The provider had an internal error${who}.` : `תקלה פנימית אצל הספק${who}.`,
     timeout: en ? `The provider did not answer${who}.` : `הספק לא ענה${who}.`,
     model_not_found: en ? `The model does not exist on this connection${who}.` : `המודל לא קיים בחיבור הזה${who}.`,
+    empty: en ? `The model returned nothing${who}. Send the message again, or choose another model.` : `המודל לא החזיר דבר${who}. שולחים שוב, או בוחרים מודל אחר.`,
     context_overflow: en ? `The conversation is too long for this model${who}.` : `השיחה ארוכה מדי למודל הזה${who}.`,
   }[k];
   const raw = mask(e?.message || e).slice(0, 300);

@@ -3,12 +3,12 @@ package net.witbox.wear;
 import android.app.Activity;
 import android.content.Intent;
 
-/** Release build: always the real phone link, real speech, the real timeout. */
+/** Release build: always the real link (the phone; without it the watch's own connection), real speech, the real timeout. */
 final class Env {
     private Env() {}
 
     static Transport transport(Activity a) {
-        return new DataLayerTransport(a);
+        return new LinkTransport(a);
     }
 
     static String cannedSpeech(Intent i) {

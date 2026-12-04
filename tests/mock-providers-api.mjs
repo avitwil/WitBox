@@ -55,6 +55,7 @@ if ((process.env.MOCK_SUB || 'ok') !== 'none') { const okNow = (process.env.MOCK
   if (!okNow) connections.push({ id: 'ag01', provider: 'google-antigravity', label: 'Google Antigravity', kind: 'subscription', cli: 'agy', baseUrl: '', apiMode: 'cli', hasKey: false, status: 'needs-login', error: null, addedAt: now, checkedAt: now, account: null, models: [], auxModel: '' }); }
 // MOCK_LOGIN = waiting (never ends) | done (after two polls; the default) | failed | expired
 const logins = new Map();
+const imgLog = []; // what the page asked /api/img for
 const LINKS = { codex: ['https://auth.openai.com/codex/device', 'K7QF-3M9XD'], grok: ['https://cursor.com/api/auth/login?redirect_uri=%2FloginDeepControl%3Fchallenge%3DSVzj13h_yZ0RRWcQiuY5QGs_UN2g-mock0000000%26uuid%3D0f3b1c2d-1111-2222-3333-444455556666%26mode%3Dlogin%26redirectTarget%3Dcli%26surface%3Dgrok-build%26signInStarted%3D1&force_authkit=1', null],
   agy: ['https://accounts.google.com/o/oauth2/auth?access_type=offline&client_id=0000000000-mockmockmockmockmockmockmock.apps.googleusercontent.com&code_challenge=NByX9HyYROeAksfKiwW8qj4ZX55Xuy_MD61wyi_12WI&code_challenge_method=S256&prompt=consent&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback&response_type=code&scope=https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fcloud-platform+https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.email+openid&state=_mockmockmock', null] };
 const claudeMode = process.env.MOCK_CLAUDE || 'login';
@@ -71,7 +72,10 @@ const bots = [
   bot('b2', 'Max', 'Research', '#3b82f6', 'squircle', { modelMode: 'auto', claudeConnectors: ['Slack'] }),
   bot('b3', 'יועץ מקומי', 'עובד על מודל מקומי', '#22c55e', 'egg', { model: 'p:q7lm:qwen3:14b' }),
   bot('b4', 'נועה', 'יומן ומשימות', '#8b5cf6', 'clover', { model: 'p:k3x9:gpt-5.1', fallbackModel: 'claude-sonnet-5-5', claudeConnectors: ['Google Calendar'] }),
+  bot('b5', 'Mix', 'כל סוגי התוכן', '#14b8a6', 'star', { claudeConnectors: [] }),
+  bot('b6', 'איטי', 'ספק שלא עונה', '#f5a524', 'blob', { model: 'p:k3x9:gpt-5.1', status: process.env.MOCK_WAIT === 'server' ? 'thinking' : 'thinking', ...(process.env.MOCK_WAIT === 'server' ? { waitingFor: 'OpenAI' } : {}) }),
 ];
+const SEED = structuredClone({ connections, bots, fallback });
 const text = (t) => [{ type: 'text', text: t }];
 const messages = {
   b1: [
@@ -81,6 +85,29 @@ const messages = {
     { id: 'm4', ts: now - 59e4, role: 'assistant', status: 'done', blocks: text('הלקוח מבקש לדחות את הפגישה ליום חמישי.'), meta: { model: 'p:k3x9:gpt-5.1', effort: 'medium', why: 'fallback: rate limit', fallbackFrom: 'claude-sonnet-5-5', cost: 0.0134, tok: { in: 9100, out: 410 } } },
     { id: 'm5', ts: now - 3e5, role: 'user', blocks: text('תודה') },
     { id: 'm6', ts: now - 29e4, role: 'assistant', status: 'done', blocks: text('בשמחה.'), meta: { model: 'claude-sonnet-5-5', effort: 'low' } }, // an old message: no usage recorded
+  ],
+  // b5: one of everything the chat has to draw safely (1.18 fixes): external and local images, links of every
+  // kind, mixed-direction text, an empty answer, a turn cut by a restart, approval cards with and without "always"
+  b5: [
+    { id: 'q1', ts: now - 50e5, role: 'user', blocks: text('תבדוק את זה #S09\nAPI key שלי לא עובד (שגיאה 401).\nUse the word שלום here @dana') },
+    { id: 'q2', ts: now - 49e5, role: 'assistant', status: 'done', meta: { model: 'claude-sonnet-5-5', effort: 'medium', why: 'manual', tok: { in: 1200, out: 300 } }, blocks: text('הנה הסיכום #S09:\n\n- הקובץ README.md עודכן.\n- English item with a trailing dot.\n- גרסה 1.18.0 → 1.20.0 (2 קבצים)\n\nGPT-5.1 הוא המודל שנבחר. ראו `npm install` וגם https://example.com/docs#top.\n\n![תרשים מכירות](https://images.example/chart.png?user=avi&q=secret)\n\n![לוגו](/assets/icon-96.png)\n\n[הדוח המלא](/api/bots/b5/file?path=files/report.html&inline=1) · [הערות](/api/bots/b5/file?path=files/notes.md) · [אתר](https://example.com/a?b=1) · [רע](javascript:alert(1)) · [נתונים](data:text/html,<b>x</b>) · [קובץ](file:///etc/passwd) · [יחסי](//evil.example/x)\n\n| מודל | Price |\n|---|---|\n| GPT-5.1 | $1.25 |\n| שלום world | 5 ₪ |') },
+    { id: 'q3', ts: now - 48e5, role: 'user', blocks: text('show me the gallery') },
+    { id: 'q4', ts: now - 47e5, role: 'assistant', status: 'done', meta: { model: 'claude-sonnet-5-5', why: 'manual' }, blocks: text('Here it is:\n\n```ui\ncard "Trip photos"\n  image "https://images.example/hero.jpg" "The view from the hotel"\n  gallery [["https://images.example/1.jpg","one"],["https://cdn.other.example/2.jpg","two"],["/assets/icon-96.png","local"]]\n  avatar "Noa Levy" src="https://images.example/noa.png" sub="Guide"\n  list\n    item "Old town" img="https://images.example/t.png" sub="2 km"\nproduct "Headphones" price="$199" img="https://shop.example/h.jpg" rating=4.5\nrecipe "Shakshuka" img="https://food.example/s.jpg" time="25 min" serves=2 ingredients=["eggs","tomatoes"]\n```') },
+    { id: 'q5', ts: now - 46e5, role: 'user', blocks: text('ועכשיו?') },
+    { id: 'q6', ts: now - 45e5, role: 'assistant', status: 'done', meta: { model: 'p:k3x9:gpt-5.1', why: 'manual', tok: { in: 900, out: 0 } }, blocks: [] }, // an empty answer
+    { id: 'q7', ts: now - 44e5, role: 'user', blocks: text('תמשיך בבקשה') },
+    { id: 'q8', ts: now - 43e5, role: 'assistant', status: 'error', error: 'הופסק בגלל הפעלה מחדש של השרת. מה שנכתב עד כה נשמר; שולחים את הבקשה שוב כדי להמשיך.', meta: { model: 'claude-sonnet-5-5', interrupted: 'restart' }, blocks: [{ type: 'text', text: 'התחלתי לעבור על הקבצים, ובינתיים' }, { type: 'approval', id: 'ap0', title: 'למחוק 3 קבצים?', items: ['a.txt'], status: 'cancelled', mode: 'plain', always: false }] },
+    { id: 'q9', ts: now - 42e5, role: 'user', blocks: text('approve things') },
+    { id: 'q10', ts: now - 41e5, role: 'assistant', status: 'streaming', meta: { model: 'claude-sonnet-5-5' }, blocks: [
+      { type: 'approval', id: 'ap1', title: 'Send the weekly report to the team?', detail: 'To: team@example.com', items: [], status: 'pending', mode: 'plain', always: false },
+      { type: 'approval', id: 'ap2', title: 'Gmail: archive 12 messages', items: ['Newsletter ×12'], status: 'pending', mode: 'task', connector: 'Gmail', always: true },
+      { type: 'approval', id: 'ap3', title: 'Old server card (no field)', items: [], status: 'pending', mode: 'plain' },
+      { type: 'warn', title: 'הקלדה מהכספת נחסמה', body: 'הבוט ביקש להקליד את הסיסמה של avi בדף http://localhost:9000, אבל הפריט שמור עבור http://localhost:8000. הכתובת לא תואמת, ולכן לא הוקלד דבר.' },
+      { type: 'secret', id: 'se1', label: 'כניסה לחשבון', fields: [{ name: 'user', label: 'שם משתמש', kind: 'text' }, { name: 'pass', label: 'סיסמה', kind: 'password' }], site: 'localhost', origin: 'http://localhost:8000', verified: true, canSave: true, status: 'pending' }] },
+  ],
+  b6: [
+    { id: 'w1', ts: now - 30000, role: 'user', blocks: text('שלום, יש שם מישהו?') },
+    { id: 'w2', ts: now - 29000, role: 'assistant', status: 'streaming', meta: { model: 'p:k3x9:gpt-5.1' }, blocks: [] }, // the provider has not answered yet
   ],
   b3: [
     { id: 'n1', ts: now - 4e5, role: 'user', blocks: text('שלום') },
@@ -99,9 +126,11 @@ const providers = () => ({ catalog, connections, claude, aux, fallback });
 // ---- the UI socket: accepts the connection and only ever sends {type:"providers"} / {type:"bots"} after a change
 const socks = new Set();
 const frame = (s) => { const b = Buffer.from(s); return Buffer.concat([b.length < 126 ? Buffer.from([0x81, b.length]) : Buffer.from([0x81, 126, b.length >> 8, b.length & 255]), b]); };
-const emit = (type) => { for (const s of socks) try { s.write(frame(JSON.stringify({ type }))); } catch {} };
+const emit = (type, more) => { for (const s of socks) try { s.write(frame(JSON.stringify({ type, ...more }))); } catch {} };
 
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.mp4': 'video/mp4', '.webm': 'video/webm', '.ico': 'image/x-icon' };
+// The policy the real server sends with the app's pages; the mock sends it too so that a violation shows while working on the UI (MOCK_CSP=0 turns it off).
+const CSP = process.env.MOCK_CSP_VALUE || "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws: wss:; frame-src 'self' blob: data:; media-src 'self' blob: data:";
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.mp4': 'video/mp4', '.webm': 'video/webm', '.ico': 'image/x-icon' };
 const json = (res, code, obj) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(obj)); };
 const readBody = (req) => new Promise((r) => { let s = ''; req.on('data', (c) => (s += c)); req.on('end', () => { try { r(JSON.parse(s || '{}')); } catch { r({}); } }); });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -112,6 +141,20 @@ async function apiCall(req, res, p, url) {
   if (m !== 'GET' && req.headers['x-cb'] !== '1') return json(res, 403, { error: 'forbidden' });
   let x;
   if (p === '/state') return json(res, 200, fullState());
+  if (p === '/_mock/emit' && m === 'POST') { emit(body.type, body); return json(res, 200, { ok: true }); } // push any socket event to the open pages (tests)
+  // an external picture fetched by the server (the real one: server/index.mjs). MOCK_IMG=404 plays a server without it.
+  if (p === '/img' && m === 'GET') {
+    if (process.env.MOCK_IMG === '404') return json(res, 404, { error: 'not found' });
+    const u = url.searchParams.get('u') || ''; imgLog.push(u);
+    if (!/^https:\/\//i.test(u)) return json(res, 400, { error: 'u must be an https address' });
+    if (/other\.example/.test(u)) return json(res, 415, { error: 'that address is not a picture' });
+    res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' }); return res.end(fs.readFileSync(path.join(ROOT, 'assets', /hero|chart|s\.jpg/.test(u) ? 'icon-192.png' : 'icon-96.png')));
+  }
+  if (p === '/_mock/reset' && m === 'POST') { connections.splice(0, connections.length, ...structuredClone(SEED.connections)); bots.splice(0, bots.length, ...structuredClone(SEED.bots)); fallback = [...SEED.fallback]; imgLog.length = 0; emit('providers'); emit('bots'); return json(res, 200, { ok: true }); } // back to the seeded state (tests)
+  if (p === '/connectors/own') return json(res, 200, { connectors: [] });
+  if (p === '/net') return json(res, 200, { mode: 'system', state: 'system' });
+  if (p === '/_mock/imglog') return json(res, 200, { asked: imgLog });
+  if ((x = p.match(/^\/approvals\/(.+)$/)) && m === 'POST') { for (const list of Object.values(messages)) for (const mm of list) for (const bl of mm.blocks || []) if (bl.id === x[1]) { bl.status = body.decision === 'always' && bl.always !== false ? 'always' : body.decision === 'deny' ? 'denied' : body.decision === 'task' ? 'task' : 'allowed'; emit('message', { botId: 'b5', message: mm }); } return json(res, 200, { ok: true }); }
   if (p === '/providers' && m === 'GET') return json(res, 200, providers());
   if (p === '/providers' && m === 'POST') {
     await sleep(700);
@@ -165,10 +208,16 @@ async function apiCall(req, res, p, url) {
       emit('providers'); return json(res, 200, c);
     }
     if (m === 'DELETE') {
-      const pre = `p:${c.id}:`, usedBy = bots.filter((b) => (b.model || '').startsWith(pre)).map((b) => b.id);
-      for (const b of bots) { if ((b.model || '').startsWith(pre)) b.model = 'claude-sonnet-5-5'; if ((b.fallbackModel || '').startsWith(pre)) b.fallbackModel = null; }
+      // as the server does since 1.20: a bot never lands on a Claude model by itself. It moves to a model of another
+      // connection, or is left without one. MOCK_DELETE=old plays 1.18 (silently to claude-sonnet-5-5, usedBy only).
+      const pre = `p:${c.id}:`, on = (id) => (id || '').startsWith(pre), old = process.env.MOCK_DELETE === 'old', report = [];
+      const next = connections.filter((q) => q !== c && q.status !== 'error').flatMap((q) => q.models.filter((mm) => mm.enabled && mm.tier !== 'chat').map((mm) => ({ id: `p:${q.id}:${mm.id}`, name: mm.name })))[0] || null;
+      for (const b of bots) { const e = { id: b.id, name: b.name, action: 'kept', model: b.model || null, modelName: null, fallbackCleared: false }; let hit = false;
+        if (on(b.model)) { hit = true; if (old) { b.model = 'claude-sonnet-5-5'; Object.assign(e, { action: 'moved', model: b.model }); } else if (next) { b.model = next.id; Object.assign(e, { action: 'moved', model: next.id, modelName: next.name }); } else { b.noModel = { at: Date.now(), was: b.model, connection: c.label }; b.model = ''; Object.assign(e, { action: 'none', model: null }); } }
+        if (on(b.fallbackModel)) { b.fallbackModel = null; e.fallbackCleared = true; hit = true; }
+        if (hit) report.push(e); }
       connections.splice(connections.indexOf(c), 1); fallback = fallback.filter((id) => !id.startsWith(pre)); emit('providers'); emit('bots');
-      return json(res, 200, { ok: true, usedBy });
+      return json(res, 200, old ? { ok: true, usedBy: report.map((e) => e.id) } : { ok: true, usedBy: report.map((e) => e.id), bots: report });
     }
   }
   if (p === '/settings' && m === 'PATCH') { Object.assign(settings, body); return json(res, 200, settings); }
@@ -180,6 +229,12 @@ async function apiCall(req, res, p, url) {
     if (x[2] === 'messages') return json(res, 200, { messages: messages[b.id] || [] });
     if (x[2] === 'artifacts') return json(res, 200, { artifacts: [] });
     if (x[2] === 'files') return json(res, 200, { files: [] });
+    if (x[2] === 'file') { // a bot's file: as the real server sends it (never a live page of the app)
+      const fp = url.searchParams.get('path') || '', FILES = { 'files/report.html': '<!doctype html><title>report</title><h1>Report</h1><script>document.title="RAN:"+document.cookie; fetch("/api/vault")</script>', 'files/notes.md': '# הערות\n\n- פריט ראשון\n- second item with `code`\n\n![x](https://images.example/in-note.png)', 'files/data.bin': 'BIN' };
+      if (!(fp in FILES)) return json(res, 404, { error: 'not found' });
+      res.writeHead(200, { 'content-type': /\.html$/.test(fp) && url.searchParams.get('inline') ? 'text/html; charset=utf-8' : 'text/plain; charset=utf-8', 'content-security-policy': "sandbox; default-src 'none'", 'x-content-type-options': 'nosniff', ...(url.searchParams.get('inline') ? {} : { 'content-disposition': 'attachment' }) });
+      return res.end(FILES[fp]);
+    }
     if (x[2] === 'memory') return json(res, 200, { text: '' });
   }
   if (p === '/connectors') return json(res, 200, { connectors: claude.connectors ? [{ key: 'gmail', name: 'Gmail', status: 'connected', tools: 12 }, { key: 'google_calendar', name: 'Google Calendar', status: 'connected', tools: 8 }, { key: 'notion', name: 'Notion', status: 'connected', tools: 14 }, { key: 'slack', name: 'Slack', status: 'needs-auth', tools: 0 }] : [] });
@@ -200,7 +255,7 @@ const server = http.createServer(async (req, res) => {
     const base = url.pathname.startsWith('/assets/') ? ROOT : process.env.MOCK_WEB || path.join(ROOT, 'web');
     const f = path.normalize(path.join(base, url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname)));
     if (!f.startsWith(base) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); return res.end('not found'); }
-    res.writeHead(200, { 'content-type': MIME[path.extname(f)] || 'application/octet-stream', 'cache-control': 'no-store' });
+    res.writeHead(200, { 'content-type': MIME[path.extname(f)] || 'application/octet-stream', 'cache-control': 'no-store', ...(f.endsWith('.html') && process.env.MOCK_CSP !== '0' ? { 'content-security-policy': CSP } : {}) });
     fs.createReadStream(f).pipe(res);
   } catch (e) { json(res, 500, { error: String(e.message || e) }); }
 });

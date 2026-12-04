@@ -30,6 +30,34 @@
     <string name="status_connected">WitBox מחובר</string>
     <string name="status_connecting">WitBox – מתחבר…</string>
     <string name="status_text">ממתין להתראות מהבוטים</string>
+    <string name="status_login">WitBox – נדרשת התחברות</string>
+    <string name="status_login_text">פתחו את WitBox כדי לחבר אותו לרשת ה-Tailscale שלכם</string>
+    <string name="net_mode_label">חיבור</string>
+    <string name="net_auto">אוטומטי</string>
+    <string name="net_auto_desc">ה-Tailscale של הטלפון כשהוא מחובר, אחרת החיבור המובנה</string>
+    <string name="net_system">ה-Tailscale של הטלפון הזה</string>
+    <string name="net_system_desc">דורש את אפליקציית Tailscale, מחוברת</string>
+    <string name="net_builtin">חיבור מובנה</string>
+    <string name="net_builtin_desc">WitBox מצטרף בעצמו לרשת ה-Tailscale שלך; אין צורך באפליקציית Tailscale</string>
+    <string name="net_unavailable">החיבור המובנה לא כלול בגרסה הזו עבור המכשיר הזה.</string>
+    <string name="net_advanced">מתקדם</string>
+    <string name="net_control_label">שרת הבקרה של החיבור המובנה (ריק = Tailscale)</string>
+    <string name="net_watch">שעון: להתחבר לבד כשהטלפון הזה רחוק (דורש התחברות אחת)</string>
+    <string name="net_signout">התנתקות מהחיבור המובנה</string>
+    <string name="net_signed_out">החיבור המובנה נותק</string>
+    <string name="net_title_connecting">מתחבר לרשת שלך…</string>
+    <string name="net_title_login">התחברות לרשת ה-Tailscale שלך</string>
+    <string name="net_body_login">הטלפון הזה לא מחובר ל-Tailscale בעצמו, ולכן WitBox מתחבר לבד. התחברו פעם אחת עם החשבון של רשת ה-Tailscale שלכם; האפליקציה תופיע שם כמכשיר משלה.</string>
+    <string name="net_body_login_auto">השרת בכתובת %1$s לא הגיב. אם בטלפון מותקנת אפליקציית Tailscale, חברו אותה ונסו שוב. אחרת התחברו פעם אחת עם החשבון של רשת ה-Tailscale שלכם, ו-WitBox יתחבר לבד.</string>
+    <string name="net_open_login">פתיחת דף ההתחברות</string>
+    <string name="net_copy_link">העתקת הקישור</string>
+    <string name="net_copied">הקישור הועתק</string>
+    <string name="net_wait_link">מכין את קישור ההתחברות…</string>
+    <string name="net_wait_login">ממתין להתחברות שלך…</string>
+    <string name="net_wait_approval">התחברת. ממתין לאישור המכשיר במסוף הניהול של Tailscale…</string>
+    <string name="net_wait_server">מחובר לרשת שלך. מתחבר לשרת…</string>
+    <string name="net_unreachable">מחובר לרשת ה-Tailscale שלך, אבל השרת בכתובת %1$s לא עונה.\n%2$s</string>
+    <string name="net_error">החיבור המובנה לא הצליח לעלות.\n%1$s</string>
 
     <string name="ask_title">%1$s מבקש לשלוט במכשיר הזה</string>
     <string name="ask_body">הבוט יוכל לראות את המסך ולהפעיל את המכשיר, ולהשתמש בכלי המכשיר שהפעלת (כמו הודעות ושיחות).</string>

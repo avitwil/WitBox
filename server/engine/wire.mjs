@@ -4,7 +4,7 @@
 // Transcript messages: { role: 'user', content: [text | image] } · { role: 'assistant', model, content: [text |
 // thinking{text, sig?, raw?, wire?} | tool_use{id, name, input, bad?} | raw{wire, block}] } · { role: 'tool', id, name,
 // isError, content: [text | image] }, with text = { type, text } and image = { type, data (base64), mimeType }.
-import { ProviderError } from './errors.mjs';
+import { ProviderError, noteSecret } from './errors.mjs';
 
 const textOf = (parts) => (parts || []).filter((p) => p.type === 'text').map((p) => p.text).join('\n');
 const dataUrl = (p) => `data:${p.mimeType || 'image/png'};base64,${p.data}`;
@@ -30,13 +30,19 @@ function closeOpen(x) {
 }
 
 // ---- transport
-async function* sse(res, idleMs) {
-  const reader = res.body.getReader(), dec = new TextDecoder(); let buf = '';
+// A provider that never answers is given up on quickly — FIRST_BYTE until the first byte of the answer, whether it
+// withholds the response or opens it and then says nothing (a connection can set its own patience: firstByteMs). Once
+// an answer has begun, a long pause inside it is allowed (idleMs): models think.
+export const FIRST_BYTE = 45000;
+const silent = (label) => Object.assign(new ProviderError('no answer from the provider', { kind: 'timeout', provider: label }), { firstByte: true });
+async function* sse(res, idleMs, firstMs = FIRST_BYTE, label = '') {
+  const reader = res.body.getReader(), dec = new TextDecoder(); let buf = '', any = false;
   try {
     for (;;) {
-      let timer; const idle = new Promise((_, rej) => (timer = setTimeout(() => rej(new ProviderError('the model stopped sending data', { kind: 'timeout' })), idleMs)));
+      let timer; const idle = new Promise((_, rej) => (timer = setTimeout(() => rej(any ? new ProviderError('the model stopped sending data', { kind: 'timeout' }) : silent(label)), any ? idleMs : Math.min(idleMs, firstMs))));
       let chunk; try { chunk = await Promise.race([reader.read(), idle]); } finally { clearTimeout(timer); }
       if (chunk.done) break;
+      any = true;
       buf += dec.decode(chunk.value, { stream: true });
       let i;
       while ((i = buf.search(/\r?\n\r?\n/)) >= 0) {
@@ -52,14 +58,15 @@ async function* sse(res, idleMs) {
 }
 
 async function post(t, path, body, headers, signal) {
-  let res;
-  const ctl = new AbortController(), first = setTimeout(() => ctl.abort(new ProviderError('no answer from the provider', { kind: 'timeout' })), t.firstByteMs || 120000);
+  let res; noteSecret(t.apiKey); // whatever this provider answers, our key is never repeated in an error text
+  const ctl = new AbortController(), first = setTimeout(() => ctl.abort(silent(t.label)), t.firstByteMs || FIRST_BYTE);
   const onAbort = () => ctl.abort(signal.reason); if (signal) { if (signal.aborted) onAbort(); else signal.addEventListener('abort', onAbort, { once: true }); }
   try {
     res = await fetch(t.baseUrl.replace(/\/+$/, '') + path, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'text/event-stream', ...headers, ...t.headers }, body: JSON.stringify(body), signal: ctl.signal });
   } catch (e) {
     if (signal?.aborted) { const a = new Error('aborted'); a.name = 'AbortError'; throw a; }
     if (e instanceof ProviderError) throw e;
+    if (ctl.signal.reason instanceof ProviderError) throw ctl.signal.reason;
     throw new ProviderError('could not reach the provider: ' + (e.cause?.code || e.cause?.message || e.message), { kind: 'timeout', provider: t.label });
   } finally { clearTimeout(first); }
   if (!res.ok) {
@@ -129,7 +136,7 @@ async function* chat(q) {
     if (c.finish_reason) stop = c.finish_reason;
   };
   if (/json/.test(res.headers.get('content-type') || '')) one(await res.json()); // a server that ignored stream: true
-  else for await (const { data } of sse(res, t.idleMs || 180000)) { one(data); yield* out.splice(0); }
+  else for await (const { data } of sse(res, t.idleMs || 180000, t.firstByteMs || FIRST_BYTE, t.label)) { one(data); yield* out.splice(0); }
   if (head && !inThink) say(head);
   yield* out.splice(0);
   const parts = [];
@@ -169,7 +176,7 @@ const respUsage = (u) => { if (!u) return null; const cached = u.input_tokens_de
 async function* responses(q) {
   const t = q.target, res = await post(t, '/responses', responsesBody(q), t.apiKey ? { authorization: 'Bearer ' + t.apiKey } : {}, q.signal);
   const parts = []; let usage = null, stop = 'end', open = false, thinking = false;
-  for await (const { data: e } of sse(res, t.idleMs || 180000)) {
+  for await (const { data: e } of sse(res, t.idleMs || 180000, t.firstByteMs || FIRST_BYTE, t.label)) {
     const ty = e.type || '';
     if (ty === 'response.output_text.delta') { if (!open) { open = true; yield { type: 'text_start' }; } yield { type: 'text_delta', text: e.delta || '' }; }
     else if (ty === 'response.output_item.added' && e.item?.type === 'reasoning' || ty.startsWith('response.reasoning')) { if (!thinking) { thinking = true; yield { type: 'thinking' }; } }
@@ -222,7 +229,7 @@ async function* anthropic(q) {
   const t = q.target, base = { ...t, baseUrl: t.baseUrl.replace(/\/+$/, '').replace(/\/v1$/, '') };
   const res = await post(base, '/v1/messages', anthropicBody(q), { 'anthropic-version': '2023-06-01', ...(t.apiKey ? { 'x-api-key': t.apiKey, ...(/anthropic\.com$/.test(new URL(base.baseUrl).hostname) ? {} : { authorization: 'Bearer ' + t.apiKey }) } : {}) }, q.signal);
   const blocks = []; const usage = noUsage(); let stop = 'end', measured = false;
-  for await (const { data: e } of sse(res, t.idleMs || 180000)) {
+  for await (const { data: e } of sse(res, t.idleMs || 180000, t.firstByteMs || FIRST_BYTE, t.label)) {
     if (e.type === 'message_start') { const u = e.message?.usage; if (u) { measured = true; usage.in = u.input_tokens || 0; usage.cacheRead = u.cache_read_input_tokens || 0; usage.cacheWrite = u.cache_creation_input_tokens || 0; usage.out = u.output_tokens || 0; } }
     else if (e.type === 'content_block_start') {
       const b = e.content_block || {}; blocks[e.index] = { ...b, _json: '' };

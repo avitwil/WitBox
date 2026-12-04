@@ -2,10 +2,11 @@
 # Builds both WitBox Android editions (release) and copies them to ../../downloads/:
 #   WitBox.apk       standard edition
 #   WitBox-full.apk  full edition (adds the accessibility service for device control)
-#   WitBox-wear.apk  Wear OS companion (talks to the phone app, not to the server)
+#   WitBox-wear.apk  Wear OS companion (talks to the phone app; to the server by itself only when the phone is away)
 #
 # Needs the Android SDK (platform 35, build-tools 35.0.0) in $ANDROID_HOME (default
-# ~/Android/Sdk) and JDK 17-21. Signing: keystore.properties if present, else the debug key.
+# ~/Android/Sdk) and JDK 17-21; for the built-in connection's library also the Go toolchain and the NDK
+# (see net/mobile/build.sh; built once per ABI, WITBOX_NET_REBUILD=1 builds it again). Signing: keystore.properties if present, else the debug key.
 set -euo pipefail
 cd "$(dirname "$0")"
 export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}"
@@ -14,7 +15,13 @@ if [ -z "${JAVA_HOME:-}" ]; then for j in /usr/lib/jvm/java-21-openjdk-amd64 /us
 OUT="${OUT:-../../downloads}"
 mkdir -p "$OUT"
 
-./gradlew --console=plain assembleStandardRelease assembleFullRelease
+# The built-in connection's library (Go + NDK, see net/mobile/build.sh); WITBOX_ABIS=arm64-v8a,x86_64 for an emulator
+ABIS="${WITBOX_ABIS:-arm64-v8a,armeabi-v7a}"; WEAR_ABIS="${WITBOX_WEAR_ABIS:-armeabi-v7a,arm64-v8a}"
+for abi in $(echo "$ABIS,$WEAR_ABIS" | tr ',' '\n' | sort -u); do
+  [ -f "netlib/jniLibs/$abi/libwitboxnet.so" ] && [ -z "${WITBOX_NET_REBUILD:-}" ] || ../../net/mobile/build.sh "$abi"
+done
+
+./gradlew --console=plain -PwitboxAbis="$ABIS" assembleStandardRelease assembleFullRelease
 
 BT="$ANDROID_HOME/build-tools/35.0.0"
 for pair in standard:WitBox.apk full:WitBox-full.apk; do
@@ -29,7 +36,7 @@ if "$BT/aapt2" dump xmltree --file AndroidManifest.xml "$OUT/WitBox.apk" | grep 
 fi
 
 # Wear OS companion (same applicationId and signing key as the phone app: the Data Layer needs both)
-./gradlew --console=plain :wear:assembleRelease
+./gradlew --console=plain -PwitboxWearAbis="$WEAR_ABIS" :wear:assembleRelease
 install -m 644 "$(ls wear/build/outputs/apk/release/*.apk | head -n1)" "$OUT/WitBox-wear.apk"
 "$BT/apksigner" verify "$OUT/WitBox-wear.apk"
 "$BT/aapt2" dump badging "$OUT/WitBox-wear.apk" | grep -E "^(package|application-label):"

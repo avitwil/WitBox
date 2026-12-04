@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import { toolset } from './tools.mjs';
 import * as mcp from './mcp.mjs';
 import { ProviderError, classify } from './errors.mjs';
+import { VERSION } from '../store.mjs';
 import { start as startRpc, RpcError } from './cli/rpc.mjs';
 import { adapter } from './cli/index.mjs';
 import { installed, older, homeOf, sockDir, env as cleanEnv, launch } from './cli/common.mjs';
@@ -64,7 +65,7 @@ export function acpDriver(c) {
     async start(resume) {
       const cleanup = await ad.prepare?.(c); if (cleanup) c.onEnd(cleanup);
       rpc = c.spawn(ad.args(c));
-      try { init = await rpc.request('initialize', { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false }, clientInfo: { name: 'witbox', title: 'WitBox', version: '1.16.0' } }, t.startMs || 60000); }
+      try { init = await rpc.request('initialize', { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false }, clientInfo: { name: 'witbox', title: 'WitBox', version: VERSION } }, t.startMs || 60000); }
       catch (e) { throw e instanceof RpcError ? cliError(ad, null, e.message) : e; }
       const caps = init?.agentCapabilities || {}, meta = ad.sessionMeta?.(c), base = { cwd: spec.cwd || process.cwd(), mcpServers: servers(), ...(meta ? { _meta: meta } : {}) };
       let r;
@@ -116,7 +117,7 @@ export async function acpProbe(ad, { ms = 45000 } = {}) {
   try {
     cleanup = await ad.prepare?.(c);
     rpc = startRpc(launch(ad, cmd.cmd, [...cmd.args, ...ad.args(c)], { home }));
-    const init = await rpc.request('initialize', { protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: 'witbox', version: '1.16.0' } }, ms);
+    const init = await rpc.request('initialize', { protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: 'witbox', version: VERSION } }, ms);
     const fresh = () => rpc.request('session/new', { cwd: home, mcpServers: [] }, ms);
     let r = null;
     try { r = await fresh(); } catch (e) {

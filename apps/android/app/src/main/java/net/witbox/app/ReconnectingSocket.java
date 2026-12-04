@@ -58,6 +58,7 @@ final class ReconnectingSocket {
     private volatile boolean connected;
     private volatile WebSocket ws;
     private int generation;
+    private boolean resolving; // asking Net which way the server is (it may be bringing the built-in connection up)
     private long backoff = BACKOFF_MIN;
 
     private final Runnable connectRunnable = this::connect;
@@ -95,6 +96,7 @@ final class ReconnectingSocket {
     void stop() {
         running = false;
         generation++;
+        resolving = false;
         main.removeCallbacks(connectRunnable);
         main.removeCallbacks(watchdog);
         WebSocket w = ws;
@@ -124,13 +126,14 @@ final class ReconnectingSocket {
 
     /** Network came back: if we are waiting in backoff, try now. Main thread. */
     void kick() {
-        if (!running || connected || ws != null) return; // connected or already connecting
+        if (!running || connected || ws != null || resolving) return; // connected or already connecting
         backoff = BACKOFF_MIN;
         connect();
     }
 
     private void dropCurrent() {
         generation++;
+        resolving = false;
         main.removeCallbacks(connectRunnable);
         main.removeCallbacks(watchdog);
         WebSocket w = ws;
@@ -167,9 +170,25 @@ final class ReconnectingSocket {
             return;
         }
 
+        // Which way the server is right now: directly, or through the built-in connection (its loopback proxy
+        // and token). Finding out may take seconds (a probe, the node starting), so not on this thread.
+        resolving = true;
+        new Thread(() -> {
+            final Net.Route route = Net.route(ctx, 15_000);
+            main.post(() -> {
+                if (gen != generation) return;
+                resolving = false;
+                if (route == null) scheduleReconnect(); // offline, or the built-in connection waits for a sign-in
+                else open(gen, route);
+            });
+        }, tag + "-route").start();
+    }
+
+    /** Main thread. */
+    private void open(final int gen, Net.Route route) {
         Request request;
         try {
-            HttpUrl base = HttpUrl.parse(Prefs.serverUrl(ctx));
+            HttpUrl base = HttpUrl.parse(route.base);
             if (base == null) throw new IllegalArgumentException("bad server url");
             HttpUrl url = base.newBuilder()
                     .addPathSegments(path)
@@ -178,8 +197,7 @@ final class ReconnectingSocket {
                     .addQueryParameter("name", Prefs.deviceName(ctx))
                     .addQueryParameter("platform", Prefs.PLATFORM)
                     .build();
-            request = new Request.Builder()
-                    .url(url)
+            request = Api.auth(new Request.Builder().url(url), route)
                     .header("User-Agent", "WitBoxApp/" + BuildConfig.VERSION_NAME + " (android)")
                     .build();
         } catch (Throwable t) {
@@ -255,6 +273,7 @@ final class ReconnectingSocket {
         if (gen != generation) return;
         generation++; // ignore any further callbacks of this socket
         Log.i(tag, "disconnected: " + why);
+        Net.invalidate(); // the other way may work now (Tailscale went off or on)
         ws = null;
         main.removeCallbacks(watchdog);
         if (connected) {

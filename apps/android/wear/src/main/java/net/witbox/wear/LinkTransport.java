@@ -1,0 +1,144 @@
+package net.witbox.wear;
+
+import android.content.Context;
+
+import org.json.JSONObject;
+
+import java.nio.charset.StandardCharsets;
+
+/**
+ * The watch's link as the app uses it: the phone (DataLayerTransport), exactly as before — and, only when a
+ * message could not be handed to the phone at all, the same request sent by the watch itself (DirectTransport),
+ * if the owner switched that on in the phone app and signed the watch in.
+ */
+final class LinkTransport implements Transport, Transport.Listener {
+    private final Context ctx;
+    private final DataLayerTransport phone;
+    private final DirectTransport direct;
+    private Listener ui;
+    // what was last sent, to send it again the other way
+    private String askReq, askBot, askText, sayReq, sayText, stopBot;
+    boolean signInOnStart;   // debug builds: there is no phone whose answer would start the sign-in
+
+    LinkTransport(Context c) {
+        ctx = c.getApplicationContext();
+        phone = new DataLayerTransport(c);
+        direct = new DirectTransport(c);
+    }
+
+    @Override
+    public void start(Listener l) {
+        ui = l;
+        phone.start(this);
+        direct.start(l, url -> { // the watch's sign-in link: the phone shows it (a notification that opens the browser)
+            try {
+                phone.send(PATH_LOGIN, new JSONObject().put("url", url).toString().getBytes(StandardCharsets.UTF_8));
+            } catch (Exception ignored) {
+            }
+        });
+        if (signInOnStart) direct.signInIfNeeded();
+    }
+
+    @Override
+    public void stop() {
+        ui = null;
+        phone.stop();
+        direct.stop();
+    }
+
+    @Override
+    public void foreground() {
+        direct.foreground();
+    }
+
+    @Override
+    public void background() {
+        direct.background();
+    }
+
+    @Override
+    public void requestSummary() {
+        phone.requestSummary();
+    }
+
+    @Override
+    public void ask(String req, String botId, String text) {
+        askReq = req;
+        askBot = botId;
+        askText = text;
+        phone.ask(req, botId, text);
+    }
+
+    @Override
+    public void stopBot(String botId) {
+        stopBot = botId;
+        phone.stopBot(botId);
+    }
+
+    @Override
+    public void say(String req, String text) {
+        sayReq = req;
+        sayText = text;
+        phone.say(req, text);
+    }
+
+    @Override
+    public void requestUpdate() {
+        phone.requestUpdate(); // a new watch app comes from the phone only
+    }
+
+    // ---- from the phone ----
+
+    @Override
+    public void onSummary(JSONObject sum) {
+        // The phone is in reach. It also says whether the watch may connect by itself, and where to.
+        DirectTransport.configure(ctx, sum.optJSONObject("direct"));
+        direct.signInIfNeeded();
+        if (ui != null) ui.onSummary(sum);
+    }
+
+    @Override
+    public void onSendFailed(String path, String req) {
+        if (ui == null) return;
+        if (direct.usable()) {
+            if (PATH_SUMMARY.equals(path)) {
+                ui.onLink("direct");
+                direct.requestSummary();
+                return;
+            }
+            if (PATH_ASK.equals(path) && req != null && req.equals(askReq)) {
+                direct.ask(askReq, askBot, askText);
+                return;
+            }
+            if (PATH_SAY.equals(path) && req != null && req.equals(sayReq)) {
+                direct.say(sayReq, sayText);
+                return;
+            }
+            if (PATH_STOP.equals(path) && stopBot != null) {
+                direct.stopBot(stopBot);
+                return;
+            }
+        }
+        ui.onSendFailed(path, req);
+    }
+
+    @Override
+    public void onReply(JSONObject frame) {
+        if (ui != null) ui.onReply(frame);
+    }
+
+    @Override
+    public void onVoice(String req, java.io.File audio) {
+        if (ui != null) ui.onVoice(req, audio);
+    }
+
+    @Override
+    public void onUpdate(JSONObject state) {
+        if (ui != null) ui.onUpdate(state);
+    }
+
+    @Override
+    public void onVoiceFailed(String req) {
+        if (ui != null) ui.onVoiceFailed(req);
+    }
+}

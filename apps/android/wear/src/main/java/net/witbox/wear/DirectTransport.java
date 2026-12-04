@@ -1,0 +1,348 @@
+package net.witbox.wear;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
+
+import net.witbox.net.NetNode;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * The watch reaching the WitBox server by itself, for when the phone is away: the built-in connection (NetNode:
+ * this app as its own device on the owner's Tailscale network, see net/README.md) and the same server calls the
+ * phone's WearBridge makes for the watch. Used by LinkTransport only after the phone could not be reached.
+ *
+ * What it needs comes from the phone while it is nearby: the server's address (the watch has no settings screen)
+ * and one sign-in — the watch asks for a sign-in link and hands it to the phone, where the owner opens it.
+ * The node is up only while the app is on screen (it costs about 40 MB of memory and a radio that stays awake)
+ * and is taken down half a minute after the app leaves it. See ../../../../../../BUILTIN_NET.md for the numbers.
+ */
+final class DirectTransport {
+    private static final String TAG = "WitBoxWear";
+    private static final String PREFS = "direct", K_SERVER = "server", K_CONTROL = "control", K_SIGNED = "signed_in";
+    private static final long START_WAIT_MS = 45_000, LINGER_MS = 30_000;
+
+    interface LoginSink {
+        /** The sign-in link of this watch's node, for the phone to show (may be called more than once). */
+        void onLoginUrl(String url);
+    }
+
+    private final Context ctx;
+    private final SharedPreferences prefs;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final ExecutorService io = Executors.newCachedThreadPool();
+    private Transport.Listener listener;
+    private LoginSink loginSink;
+    private volatile JSONObject status = new JSONObject();
+    private volatile boolean front = true;
+    private volatile int busy;          // requests in flight: the node stays up for them even off screen
+    private volatile String sentLogin = "";
+    static boolean logLoginUrl;         // debug builds only (Env): an emulator has no phone to hand the link to
+
+    DirectTransport(Context c) {
+        ctx = c.getApplicationContext();
+        prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+
+    /** What the phone says about the direct connection ({server, control}), or null when it is switched off there. */
+    static void configure(Context c, JSONObject cfg) {
+        SharedPreferences p = c.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String server = cfg == null ? "" : cfg.optString("server"), control = cfg == null ? "" : cfg.optString("control");
+        if (server.equals(p.getString(K_SERVER, "")) && control.equals(p.getString(K_CONTROL, ""))) return;
+        boolean sameNet = control.equals(p.getString(K_CONTROL, "")) && !server.isEmpty();
+        SharedPreferences.Editor e = p.edit().putString(K_SERVER, server).putString(K_CONTROL, control);
+        if (!sameNet) e.putBoolean(K_SIGNED, false); // another network, or switched off: the old sign-in is void
+        e.apply();
+        // at once, not on a thread: the next thing the caller does may be to start the node again
+        NetNode.stop();
+        if (!sameNet) wipe(new File(c.getNoBackupFilesDir(), "net"));
+    }
+
+    private static void wipe(File f) {
+        File[] in = f.listFiles();
+        if (in != null) for (File x : in) wipe(x);
+        f.delete();
+    }
+
+    boolean configured() {
+        return NetNode.available(ctx) && !prefs.getString(K_SERVER, "").isEmpty();
+    }
+
+    /** Ready to stand in for the phone: configured and signed in to the tailnet. */
+    boolean usable() {
+        return configured() && prefs.getBoolean(K_SIGNED, false);
+    }
+
+    void start(Transport.Listener l, LoginSink sink) {
+        listener = l;
+        loginSink = sink;
+    }
+
+    void stop() {
+        listener = null;
+        loginSink = null;
+        main.removeCallbacksAndMessages(null);
+        new Thread(NetNode::stop).start();
+    }
+
+    void foreground() {
+        front = true;
+        main.removeCallbacks(idle);
+    }
+
+    void background() {
+        front = false;
+        main.removeCallbacks(idle);
+        main.postDelayed(idle, LINGER_MS);
+    }
+
+    private final Runnable idle = new Runnable() {
+        @Override
+        public void run() {
+            if (front || !NetNode.started()) return;
+            if (busy > 0) main.postDelayed(this, LINGER_MS); // an answer is still on its way
+            else new Thread(NetNode::stop).start();
+        }
+    };
+
+    /**
+     * Configured but never signed in: bring the node up once to get its sign-in link, and hand that to the
+     * phone. Called while the phone is in reach (it just answered), so the owner can finish it there.
+     */
+    void signInIfNeeded() {
+        if (!configured() || usable()) return;
+        io.execute(() -> {
+            try {
+                up(0);
+            } catch (IOException ignored) { // needs-login: the listener below does the rest
+            }
+        });
+    }
+
+    // ---- the node ----
+
+    private void onStatus(JSONObject st) {
+        status = st;
+        String state = st.optString("state"), url = st.optString("authUrl");
+        if ("running".equals(state) && !prefs.getBoolean(K_SIGNED, false)) prefs.edit().putBoolean(K_SIGNED, true).apply();
+        if ("needs-login".equals(state)) {
+            if (prefs.getBoolean(K_SIGNED, false)) prefs.edit().putBoolean(K_SIGNED, false).apply(); // key expired or removed
+            if (!url.isEmpty() && !url.equals(sentLogin)) {
+                sentLogin = url;
+                if (logLoginUrl) Log.i(TAG, "direct: sign-in link " + url);
+                final LoginSink s = loginSink;
+                if (s != null) main.post(() -> s.onLoginUrl(url));
+            }
+        }
+    }
+
+    private boolean ready() {
+        return "running".equals(status.optString("state")) && status.optBoolean("reachable");
+    }
+
+    /** Worker thread. Starts the node when needed and waits for it to reach the server; returns the proxy's base URL. */
+    private String up(long waitMs) throws IOException {
+        if (!configured()) throw new IOException("not configured");
+        synchronized (this) {
+            if (!NetNode.started()) {
+                NetNode.setListener(this::onStatus);
+                String model = (Build.MODEL == null ? "watch" : Build.MODEL).toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "-").replaceAll("^-+|-+$", "");
+                String name = "witbox-watch" + (model.isEmpty() ? "" : "-" + model);
+                String err = NetNode.start(ctx, new File(ctx.getNoBackupFilesDir(), "net"), name.length() > 63 ? name.substring(0, 63) : name,
+                        prefs.getString(K_CONTROL, ""), prefs.getString(K_SERVER, ""));
+                if (err != null) throw new IOException(err);
+                status = NetNode.status();
+                Log.i(TAG, "direct: node started");
+            }
+        }
+        long end = System.currentTimeMillis() + waitMs;
+        while (!ready()) {
+            String st = status.optString("state");
+            if ("needs-login".equals(st)) throw new IOException("needs-login");
+            if ("error".equals(st) || "stopped".equals(st) || System.currentTimeMillis() >= end) throw new IOException("unreachable");
+            try {
+                Thread.sleep(200);
+            } catch (InterruptedException e) {
+                throw new IOException("interrupted");
+            }
+        }
+        return "http://" + status.optString("addr");
+    }
+
+    private byte[] call(String method, String path, JSONObject body, int readMs) throws IOException {
+        HttpURLConnection c = (HttpURLConnection) new URL(up(START_WAIT_MS) + path).openConnection();
+        try {
+            c.setConnectTimeout(10_000);
+            c.setReadTimeout(readMs);
+            c.setRequestMethod(method);
+            c.setRequestProperty(NetNode.TOKEN_HEADER, NetNode.token());
+            c.setRequestProperty("X-CB", "1");
+            c.setRequestProperty("User-Agent", "WitBoxWear/" + BuildConfig.VERSION_NAME + " (android)");
+            if (body != null) {
+                c.setDoOutput(true);
+                c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                try (OutputStream o = c.getOutputStream()) {
+                    o.write(body.toString().getBytes(StandardCharsets.UTF_8));
+                }
+            }
+            int code = c.getResponseCode();
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            try (InputStream in = code < 400 ? c.getInputStream() : c.getErrorStream()) {
+                byte[] buf = new byte[16384];
+                for (int n; in != null && (n = in.read(buf)) > 0; ) {
+                    out.write(buf, 0, n);
+                    if (out.size() > 8 * 1024 * 1024) throw new IOException("too large");
+                }
+            }
+            if (code < 200 || code >= 300) throw new IOException("HTTP " + code);
+            return out.toByteArray();
+        } finally {
+            c.disconnect();
+        }
+    }
+
+    private JSONObject json(String method, String path, JSONObject body, int readMs) throws Exception {
+        return new JSONObject(new String(call(method, path, body, readMs), StandardCharsets.UTF_8));
+    }
+
+    private void run(Runnable r) {
+        busy++;
+        io.execute(() -> {
+            try {
+                r.run();
+            } finally {
+                busy--;
+            }
+        });
+    }
+
+    private void post(Runnable r) {
+        main.post(() -> {
+            if (listener != null) r.run();
+        });
+    }
+
+    private boolean he() {
+        return "he".equals(ctx.getSharedPreferences("wear", Context.MODE_PRIVATE).getString("lang", "he"));
+    }
+
+    // ---- what the phone's WearBridge does for the watch, done here (same frames to the UI) ----
+
+    void requestSummary() {
+        run(() -> {
+            JSONObject out = new JSONObject();
+            try {
+                JSONObject s = json("GET", "/api/mobile/summary", null, 20_000);
+                JSONArray bots = new JSONArray(), a = s.optJSONArray("bots");
+                for (int i = 0; a != null && i < a.length(); i++) {
+                    JSONObject b = a.getJSONObject(i);
+                    bots.put(new JSONObject().put("id", b.optString("id")).put("name", b.optString("name")).put("main", b.optBoolean("main"))
+                            .put("status", b.optString("status")).put("color", b.optString("color")).put("path", b.optString("path"))
+                            .put("eye", b.optString("eye")).put("gaze", b.optJSONArray("gaze")));
+                }
+                out.put("lang", s.optString("lang", "he")).put("bots", bots);
+                Log.i(TAG, "direct: summary, " + bots.length() + " bots");
+            } catch (Throwable t) {
+                Log.w(TAG, "direct summary: " + t);
+                try {
+                    out.put("bots", new JSONArray()).put("error", "direct");
+                } catch (Exception ignored) {
+                }
+            }
+            post(() -> listener.onSummary(out));
+        });
+    }
+
+    void ask(final String req, final String botId, final String text) {
+        run(() -> {
+            JSONObject last;
+            try {
+                String id = json("POST", "/api/mobile/ask", new JSONObject().put("botId", botId).put("text", text).put("voice", true).put("from", "watch"), 30_000).getString("id");
+                long end = System.currentTimeMillis() + 15 * 60_000L;
+                int errors = 0;
+                last = new JSONObject().put("error", "timeout");
+                while (System.currentTimeMillis() < end && listener != null) {
+                    JSONObject r;
+                    try {
+                        r = json("GET", "/api/mobile/reply?wait=25000&id=" + id, null, 70_000);
+                        errors = 0;
+                    } catch (IOException e) {
+                        if (++errors > 5) throw e; // a short drop must not lose the answer
+                        Thread.sleep(2000);
+                        continue;
+                    }
+                    if (r.optBoolean("done")) {
+                        last = r;
+                        break;
+                    }
+                    final JSONObject f = new JSONObject().put("req", req).put("done", false).put("text", r.optString("text"))
+                            .put("status", r.optString("status")).put("approval", r.optBoolean("approval"));
+                    post(() -> listener.onReply(f));
+                }
+            } catch (Throwable t) {
+                Log.w(TAG, "direct ask: " + t);
+                last = new JSONObject();
+                try {
+                    last.put("error", he() ? "השעון לא מצליח להגיע לשרת שלכם." : "The watch cannot reach your server.");
+                } catch (Exception ignored) {
+                }
+            }
+            try {
+                final JSONObject out = new JSONObject().put("req", req).put("done", true).put("text", last.optString("text")).put("status", "");
+                if (!last.optString("error").isEmpty()) out.put("error", last.optString("error"));
+                JSONArray cards = last.optJSONArray("cards");
+                if (cards != null && cards.length() > 0) out.put("cards", cards);
+                post(() -> listener.onReply(out));
+            } catch (Exception ignored) {
+            }
+        });
+    }
+
+    void stopBot(final String botId) {
+        run(() -> {
+            try {
+                call("POST", "/api/mobile/stop", new JSONObject().put("botId", botId), 20_000);
+            } catch (Throwable t) {
+                Log.w(TAG, "direct stop: " + t);
+            }
+        });
+    }
+
+    void say(final String req, final String text) {
+        run(() -> {
+            try {
+                if (req == null || !req.matches("[A-Za-z0-9-]{1,64}")) throw new IllegalArgumentException("bad id");
+                byte[] audio = call("POST", "/api/tts", new JSONObject().put("text", text.length() > 1100 ? text.substring(0, 1100) : text).put("compact", true), 60_000);
+                if (audio.length < 100) throw new IllegalStateException("no audio");
+                File dir = new File(ctx.getCacheDir(), "voice");
+                dir.mkdirs();
+                final File f = new File(dir, req);
+                try (FileOutputStream o = new FileOutputStream(f)) {
+                    o.write(audio);
+                }
+                post(() -> listener.onVoice(req, f));
+            } catch (Throwable t) {
+                Log.w(TAG, "direct say: " + t);
+                post(() -> listener.onVoiceFailed(req));
+            }
+        });
+    }
+}

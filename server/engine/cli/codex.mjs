@@ -7,12 +7,13 @@ import path from 'node:path';
 import { start as startRpc, RpcError } from './rpc.mjs';
 import { installed, homeOf, launch } from './common.mjs';
 import { cliError } from '../acp.mjs';
+import { VERSION } from '../../store.mjs';
 
 // Every tool of Codex itself is switched off: shell, patching, images, sub-agents, web search, apps, plugins, skills…
 // What is left to the model is our MCP server (and Codex's three inert MCP-resource helpers).
 const OFF = ['shell_tool', 'unified_exec', 'view_image', 'multi_agent', 'multi_agent_v2', 'goals', 'apps', 'plugins', 'remote_plugin', 'tool_suggest', 'sleep_tool', 'memories', 'image_generation', 'browser_use', 'browser_use_external', 'computer_use', 'in_app_browser', 'skill_search', 'hooks', 'workspace_dependencies', 'realtime_conversation', 'code_mode_host'];
 const ARGS = ['app-server', ...OFF.flatMap((f) => ['--disable', f]), '-c', 'web_search="disabled"', '-c', 'skills.bundled.enabled=false', '-c', 'analytics.enabled=false', '-c', 'check_for_update_on_startup=false'];
-const INFO = { clientInfo: { name: 'witbox', title: 'WitBox', version: '1.16.0' }, capabilities: { experimentalApi: true } };
+const INFO = { clientInfo: { name: 'witbox', title: 'WitBox', version: VERSION }, capabilities: { experimentalApi: true } };
 const usageOf = (u) => (u ? { in: Math.max(0, (u.inputTokens || 0) - (u.cachedInputTokens || 0)), out: u.outputTokens || 0, cacheRead: u.cachedInputTokens || 0, cacheWrite: u.cacheWriteInputTokens || 0 } : null);
 const WHY = { usageLimitExceeded: 'rate', rateLimitExceeded: 'rate', sessionBudgetExceeded: 'rate', serverOverloaded: 'down', unauthorized: 'login' };
 function turnError(ad, err) {

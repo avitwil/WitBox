@@ -30,6 +30,19 @@ public class NotifyService extends Service implements ReconnectingSocket.Listene
 
     private ReconnectingSocket socket;
     private boolean foreground;
+    private boolean wasReady, wantsLogin;
+    /** The built-in connection came up (after a sign-in, or a restart): connect now instead of at the next retry. */
+    private final Net.Listener netListener = () -> {
+        boolean ready = Net.ready(), login = Net.builtin() && "needs-login".equals(Net.status().optString("state"));
+        if (ready && !wasReady) {
+            kick();
+            DeviceLink.kick();
+        }
+        boolean redraw = login != wantsLogin;
+        wasReady = ready;
+        wantsLogin = login;
+        if (redraw) onState(socket != null && socket.isConnected());
+    };
 
     static void start(Context c) {
         // Nothing to connect to until a server address was entered (first run / after boot).
@@ -58,6 +71,10 @@ public class NotifyService extends Service implements ReconnectingSocket.Listene
     public void onCreate() {
         super.onCreate();
         instance = this;
+        // While this service lives the built-in connection (when it is the way to the server) stays up:
+        // that is what lets notifications arrive with the app closed on a phone without Tailscale.
+        Net.hold(this, "service");
+        Net.addListener(netListener);
         App.createChannels(this);
         if (!goForeground(false)) return;
         socket = new ReconnectingSocket(this, "ws/notify", TAG, this);
@@ -86,6 +103,8 @@ public class NotifyService extends Service implements ReconnectingSocket.Listene
     public void onDestroy() {
         if (socket != null) socket.stop();
         socket = null;
+        Net.removeListener(netListener);
+        Net.release(this, "service");
         if (instance == this) instance = null;
         super.onDestroy();
     }
@@ -122,8 +141,8 @@ public class NotifyService extends Service implements ReconnectingSocket.Listene
         return new NotificationCompat.Builder(this, App.CH_STATUS)
                 .setSmallIcon(R.drawable.ic_stat)
                 .setColor(0xFFD97757)
-                .setContentTitle(getString(connected ? R.string.status_connected : R.string.status_connecting))
-                .setContentText(getString(R.string.status_text))
+                .setContentTitle(getString(connected ? R.string.status_connected : wantsLogin ? R.string.status_login : R.string.status_connecting))
+                .setContentText(getString(wantsLogin && !connected ? R.string.status_login_text : R.string.status_text))
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setShowWhen(false)

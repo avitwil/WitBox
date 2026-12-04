@@ -3,13 +3,14 @@ package net.witbox.wear;
 import org.json.JSONObject;
 
 /**
- * The watch's only link to WitBox: the phone app. The real one (DataLayerTransport) speaks the
- * Wearable Data Layer; debug builds also have a fake one for an emulator without a phone.
+ * The watch's link to WitBox: the phone app (DataLayerTransport, over the Wearable Data Layer), and behind it,
+ * for when the phone is away, the watch's own connection (LinkTransport hands over to DirectTransport).
+ * Debug builds also have a fake one for an emulator without a phone.
  * All Listener calls arrive on the main thread.
  */
 interface Transport {
     String PATH_SUMMARY = "/witbox/summary", PATH_ASK = "/witbox/ask", PATH_REPLY = "/witbox/reply",
-            PATH_STOP = "/witbox/stop", PATH_SAY = "/witbox/say", PATH_VOICE = "/witbox/voice";
+            PATH_STOP = "/witbox/stop", PATH_SAY = "/witbox/say", PATH_VOICE = "/witbox/voice", PATH_LOGIN = "/witbox/login";
 
     interface Listener {
         /** The phone's answer to requestSummary(): {lang, bots:[...], error?}. */
@@ -30,6 +31,17 @@ interface Transport {
 
         /** The phone has no spoken audio for say() (the watch may fall back to its own voice). */
         void onVoiceFailed(String req);
+
+        /** The phone is out of reach and the watch is connecting to the server by itself ("direct"): that takes longer. */
+        default void onLink(String how) {
+        }
+    }
+
+    /** The app came to the screen / left it (the direct connection lives only while it is there). */
+    default void foreground() {
+    }
+
+    default void background() {
     }
 
     void start(Listener listener);

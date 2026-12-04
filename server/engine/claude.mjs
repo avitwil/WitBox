@@ -20,14 +20,20 @@ function sdkOptions(s) {
   if (s.builtins) o.tools = s.builtins;
   if (s.tools) { const name = s.toolServer || 'bot'; o.mcpServers = s.tools.length ? { [name]: createSdkMcpServer({ name, version: '1.0.0', tools: s.tools.map(sdkTool), alwaysLoad: true }) } : {}; }
   if (s.disallowed) o.disallowedTools = s.disallowed;
-  if (s.gate) { o.permissionMode = 'default'; o.canUseTool = s.gate; }
+  if (s.gate) { o.permissionMode = 'default'; o.canUseTool = async (name, input) => { const d = await s.gate(name, input); return d.behavior === 'allow' ? { behavior: 'allow', updatedInput: d.updatedInput ?? input } : { behavior: 'deny', message: d.message || 'This action is not allowed.' }; }; }
   if (s.partial) o.includePartialMessages = true;
   if (s.abort) o.abortController = s.abort;
   if (s.maxTurns) o.maxTurns = s.maxTurns;
   if (s.persist != null) o.persistSession = s.persist;
   if (s.resume) o.resume = s.resume;
   if (s.strictMcp) o.strictMcpConfig = true;
-  if (s.afterTool) o.hooks = { PostToolUse: [{ hooks: [async () => { const t = s.afterTool(); return t ? { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: t } } : {}; }] }] };
+  // preTool(name, input) → a sentence when the call must not run. It is asked before EVERY tool call, also the ones the
+  // SDK would let through without asking the gate (a read inside the working directory): the file rules of the server
+  // (real paths, files the server keeps) hold there too.
+  const hooks = {};
+  if (s.preTool) hooks.PreToolUse = [{ hooks: [async (h) => { let no = null; try { no = s.preTool(h?.tool_name, h?.tool_input || {}); } catch (e) { no = 'This call could not be checked: ' + (e.message || e); } return no ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: no } } : {}; }] }];
+  if (s.afterTool) hooks.PostToolUse = [{ hooks: [async () => { const t = s.afterTool(); return t ? { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: t } } : {}; }] }];
+  if (Object.keys(hooks).length) o.hooks = hooks;
   return o;
 }
 

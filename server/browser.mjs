@@ -7,16 +7,69 @@
 // A computer that was set up before this exists has no helper: every call then answers { ok: false, reason:
 // 'not-provisioned' } and callers fall back to what they did before (typing through the desktop, approval cards that
 // say the destination could not be verified).
+//
+// ---- Secrets typed into a page (vault_fill, secure_input): what is guaranteed, and what is not ------------------------
+// GUARANTEED by WitBox: the value is never sent to a model, never written to a chat log, a session file or the server
+// log, and never stored (a vault item stays sealed in the vault; a secure-form value lives in memory for the one
+// request). A vault fill is approved by the owner per use (unless the owner chose "always" for that bot), is typed only
+// into the site the item is saved for — the address is read from the browser by the server, never taken from the
+// model — and only a bot the item belongs to can ask for it.
+// REDUCED, not eliminated: reading the value back out of the page. From the moment the server types a secret until
+// the page moves on, the tab "holds" it: the bot's browser tool and the helper on the bot's computer (witbox-cdp, and
+// the connector library) refuse to return or script that page's content, screenshots are withheld, and the server
+// itself submits the form (Enter, or a button the bot named) right after typing. If the page then still has the
+// value, the server empties the fields it typed — unless the owner approved, on a card, leaving it there. On top of
+// that every tool result is filtered for the value and its trivial encodings (mask.mjs).
+// NOT GUARANTEED: a bot controls its own computer. A bot that deliberately attacks its own browser between the typing
+// and the submit — talking to Chrome's debugging port directly, replacing the helper, installing an extension, reading
+// process memory — can obtain what was typed into ITS browser; so can a malicious or compromised page (its own scripts
+// see their own form), and so can the site after the submit. The hold stops accidental and casual read-back (a model
+// that "just checks the field", an injected instruction that asks for .value) and shrinks the window to moments.
+// Give a bot only the logins it needs, and keep the vault level at "ask".
+import crypto from 'node:crypto';
 import * as vm from './pc.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const WHY = { 'pc-off': 'the computer is off', 'not-provisioned': 'this computer was set up before the browser channel existed (the owner updates it in Settings → Computer)', 'no-browser': 'Chrome is not running', 'no-channel': 'Chrome is running without the channel (it was started before the update, or the owner is signing in)', 'no-focus': 'no browser tab holds the keyboard focus' };
 export const why = (r) => WHY[r?.reason] || r?.error || r?.reason || 'the browser could not be reached';
 
-/** One request to the helper on the bot's computer → its answer ({ ok, … } | { ok: false, reason | error }). Never throws. */
-export async function rpc(bot, req, { timeout = 45000 } = {}) {
+// ---- tabs that hold a typed secret ---------------------------------------------------------------------------------
+// The server's key for a bot's hold markers: random, in memory only, never given to the bot. A request of the server
+// carries it (auth); a request made for the bot (its browser tool) does not, and neither can anything the bot runs.
+const keys = new Map(), holds = new Map(); // bot id → key · bot id → Map(tab id → { url, since, legacy })
+const keyOf = (bot) => { let k = keys.get(bot.id); if (!k) keys.set(bot.id, (k = crypto.randomBytes(32).toString('base64url'))); return k; };
+const markOf = (bot) => crypto.createHash('sha256').update(keyOf(bot)).digest('hex');
+export const HELD_MSG = 'This page holds a secret that was typed for you, so its content cannot be read or scripted and no screenshot is given until the form is submitted. Submit it (op click on its button), or open another page.';
+/** Might a tab of this bot hold a typed secret? (the server's own record; cheap) */
+export const holding = (bot) => (holds.get(bot.id)?.size || 0) > 0;
+const noteHold = (bot, id, url, legacy = false) => { let m = holds.get(bot.id); if (!m) holds.set(bot.id, (m = new Map())); m.set(id, { url, since: Date.now(), legacy }); };
+/** The tabs that still hold a secret, asked of the browser now (a page that moved on, or whose fields are empty, is let go). → [tab id] */
+export async function heldTabs(bot) {
+  const m = holds.get(bot.id); if (!m?.size) return [];
+  for (const [id, h] of [...m]) {
+    if (h.legacy) { const t = (await tabs(bot)).find((x) => x.id === id); if (!t || t.url !== h.url || Date.now() - h.since > 10 * 60000) m.delete(id); continue; }
+    const r = await rpc(bot, { op: 'held', target: id });
+    if (r.ok ? !r.held : r.reason === 'pc-off' || r.reason === 'no-browser' || /no tab is open/.test(r.error || '')) m.delete(id);
+  }
+  return [...m.keys()];
+}
+/** Take back what was typed into a tab (the fields are emptied) and let the tab go. */
+export async function release(bot, id) {
+  const h = holds.get(bot.id)?.get(id); if (!h) return;
+  if (h.legacy) await rpc(bot, { op: 'cdp', target: id, method: 'Runtime.evaluate', params: { expression: WIPE_PW } }); else await rpc(bot, { op: 'release', target: id });
+  holds.get(bot.id)?.delete(id);
+}
+const WIPE_PW = '(() => { for (const e of document.querySelectorAll("input[type=password]")) { e.value = ""; e.dispatchEvent(new Event("input", {bubbles: true})); } const a = document.activeElement; if (a && "value" in a) { a.value = ""; a.dispatchEvent(new Event("input", {bubbles: true})); } })()';
+
+/**
+ * One request to the helper on the bot's computer → its answer ({ ok, … } | { ok: false, reason | error }). Never throws.
+ * asBot: the request is made for the bot (its browser tool): it goes without the server's key, so the helper refuses
+ * it on a page that holds a typed secret.
+ */
+export async function rpc(bot, req, { timeout = 45000, asBot = false } = {}) {
   try {
     if (!bot?.pcUser || !(await vm.pcOn(bot))) return { ok: false, reason: 'pc-off' };
+    if (asBot) { req = { ...req }; delete req.auth; delete req.hold; } else req = { ...req, auth: keyOf(bot) };
     const b64 = Buffer.from(JSON.stringify(req)).toString('base64').replace(/(.{76})/g, '$1\n');
     const r = await vm.pcExec(`command -v witbox-cdp >/dev/null 2>&1 || { echo '{"ok":false,"reason":"not-provisioned"}'; exit 0; }\nbase64 -d <<'WITBOX_REQ' | witbox-cdp rpc\n${b64}\nWITBOX_REQ`, { user: bot.pcUser, bot, timeout });
     const line = (r.stdout || '').trim().split('\n').pop();
@@ -38,7 +91,7 @@ export async function pageInfo(bot, { probe = false } = {}) {
   if (!r.ok) return r;
   const u = r.focused && parse(r.focused.url);
   if (!u) return { ok: false, reason: 'no-focus' };
-  return { ok: true, url: u.href, origin: u.origin, host: u.hostname, title: String(r.focused.title || '').slice(0, 160), id: r.focused.id, ...(probe ? { passwordField: !!r.password_field } : {}) };
+  return { ok: true, url: u.href, origin: u.origin, host: u.hostname, title: String(r.focused.title || '').slice(0, 160), id: r.focused.id, held: !!r.held || !!holds.get(bot.id)?.has(r.focused.id), ...(probe ? { passwordField: !!r.password_field } : {}) };
 }
 
 // ---- which site is a saved login for? ---------------------------------------------------------------------------------
@@ -126,7 +179,24 @@ export async function handoffEnd(bot, h) {
  * field: a field with a selector is focused first, otherwise the first value goes to the focused field and each next
  * one follows a Tab. `expect` is the tab the destination was verified on. → { ok, typed, url } | { ok: false, error }.
  */
-export const type = (bot, fields, expect) => rpc(bot, { op: 'type', fields: fields.map((f) => ({ value: String(f.value), ...(f.selector ? { selector: String(f.selector) } : {}) })), ...(expect ? { expect } : {}) });
+export async function type(bot, fields, expect, { secret = [], submit = false, keep = false, wait = 8 } = {}) {
+  const hold = secret.length ? { h: markOf(bot), secret, submit, keep, wait } : null;
+  const r = await rpc(bot, { op: 'type', fields: fields.map((f) => ({ value: String(f.value), ...(f.selector ? { selector: String(f.selector) } : {}) })), ...(expect ? { expect } : {}), ...(hold ? { hold } : {}) }, { timeout: 60000 });
+  if (!r.ok || !hold) return r;
+  if (r.hold === 'kept') noteHold(bot, r.id, r.url);
+  else if (r.hold === undefined) await settleLegacy(bot, r, hold); // a computer whose helper predates the hold: the server does what it can from here
+  return r;
+}
+// The same steps with a helper that knows nothing of holds (a computer that was not updated yet): Enter through a raw
+// DevTools call, a wait for the address to change, and password fields emptied when it did not. The tab is then held
+// by the server's own record only — the bot's browser tool honours it; a shell on that computer does not.
+async function settleLegacy(bot, r, hold) {
+  const id = r.id, url0 = r.url; r.legacy = true; r.submitted = false;
+  if (hold.submit === true) { for (const t of ['keyDown', 'keyUp']) await rpc(bot, { op: 'cdp', target: id, method: 'Input.dispatchKeyEvent', params: { type: t, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13, ...(t === 'keyDown' ? { text: '\r' } : {}) } }); r.submitted = true; }
+  for (const t0 = Date.now(); r.submitted && Date.now() - t0 < hold.wait * 1000; await sleep(500)) { const t = (await tabs(bot)).find((x) => x.id === id); if (!t || t.url !== url0) { r.hold = 'navigated'; r.url = t?.url || ''; return; } }
+  if (hold.keep) { r.hold = 'kept'; noteHold(bot, id, url0, true); return; }
+  await rpc(bot, { op: 'cdp', target: id, method: 'Runtime.evaluate', params: { expression: WIPE_PW } }); r.hold = 'wiped';
+}
 
 // ---- the Google account of a bot's browser ------------------------------------------------------------------------------
 /** { known: true, signedIn, emails[] } read from the profile's cookie jar (presence only), or { known: false, reason }. */

@@ -122,8 +122,12 @@ final class Prefs {
         return oa != null && oa.equals(origin(b));
     }
 
+    /**
+     * Whether a URL is on "the server": the configured address, or — while the app reaches the server through
+     * the built-in connection — its loopback proxy and nothing else (see Net).
+     */
     static boolean isServerOrigin(Context c, String url) {
-        return sameOrigin(url, serverUrl(c));
+        return sameOrigin(url, Net.origin(c));
     }
 
     // ---- per-bot permission levels -------------------------------------------------------

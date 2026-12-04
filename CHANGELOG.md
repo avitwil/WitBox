@@ -2,6 +2,22 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.19.0](https://github.com/avitwil/WitBox/releases/tag/v1.19.0) — 4 December 2026
+
+**Important security fixes, and built-in Tailscale on the phone and the watch**
+
+- **Updating is recommended.** This version fixes several security and stability problems of versions 1.15–1.18.
+- **Files outside a bot's folder:** a bot running on a provider other than Claude could read files outside its own folder. All file tools now go through one path check, on every provider.
+- **A secret typed into a bot's browser:** after a password was filled in, a bot could read it back from the page. Now the tab "holds a secret": the bot gets neither the page content nor screenshots, the server submits the form itself and clears the field if the value stays. The remaining limit is stated plainly in <code>docs/SECURITY.md</code>: a bot controls its own computer, and a bot that deliberately attacks its own browser cannot be fully stopped.
+- **Files that bots write:** a bot's HTML or SVG file no longer runs as code in the interface; it is shown in a closed environment or downloaded. The interface itself now loads under a strict content security policy.
+- **External images on click only:** an image from an outside site in a bot's answer is shown as a placeholder and loads only when you click, through the server. A site can be approved for good.
+- **Stability:** a routine with a bad definition no longer brings the server down; a turn cut off by a restart is marked in the chat instead of vanishing; a provider that does not answer gives way to the fallback model after 45 seconds, not minutes.
+- **Deleting a provider:** its bots are no longer moved silently to a Claude model. The Claude-connectors warning now also appears for a new bot, in the setup wizard and when deleting a provider, and also warns when a bot gains access to connectors.
+- **Fewer tokens:** duplicated explanations of the new tools were trimmed, and the clock left the system prompt, so the cache holds all day.
+- **Built-in Tailscale on the phone (experimental):** the Android app uses the phone's own Tailscale when it is connected and otherwise brings up its own connection. The app grew to about 16 MB because of it.
+- **The watch without the phone (experimental):** when the phone is away, the watch can reach the server by itself over Wi-Fi or cellular. Off by default; switch it on in the server screen of the phone app. The watch app grew to about 19 MB.
+- Update the server. For the built-in connection, update the phone app and the watch app too.
+
 ## [1.18.0](https://github.com/avitwil/WitBox/releases/tag/v1.18.0) — 4 December 2026
 
 **A graphical installer, a first-run setup wizard, and built-in Tailscale in the desktop app**

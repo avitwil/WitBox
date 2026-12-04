@@ -69,17 +69,29 @@ returns `'deny'` when refused).
 
 ### Model providers
 
-The bot engine speaks the Anthropic Messages API. `provider()` returns the environment that points the engine at an
-endpoint speaking that API — a local translator, as the OpenAI add-on does (`addons/openai/proxy.mjs`). Bots on such
-models keep their computer, tools, memory and approvals; Claude connectors are not attached to them.
+An add-on is no longer the usual way to add a model provider: since 1.15 providers are connected in
+**Settings → Providers** (an API key, a local model, or a subscription), and the server's own engine speaks the three
+common wire formats — OpenAI chat completions, OpenAI responses and Anthropic messages — without a translator. See
+[PROVIDERS_API.md](PROVIDERS_API.md).
+
+`models()` and `provider()` remain for add-ons written before that. Models an add-on lists run on the same engine as
+the models of a connection. The older path, in which `provider()` returns an environment (`ANTHROPIC_BASE_URL`, …)
+that points the Claude engine at a local translator speaking the Anthropic Messages API (`addons/openai/proxy.mjs`),
+is used only when `legacyTranslate` is set in the server's settings. Either way, bots on such models keep their
+computer, tools, memory and approvals; the connectors of the Claude account are not attached to them.
 
 ## The OpenAI add-on
 
+What the add-on gives today is the set of **tools for every bot**, whatever model the bot itself runs on:
+
 | Connection | Gives |
 |---|---|
-| API key (billed per use by OpenAI) | bots on GPT models, image generation, speech and transcription tools, voice chat through OpenAI, consulting GPT |
-| ChatGPT subscription (the Codex CLI signed in on the server) | consulting GPT only |
+| API key (billed per use by OpenAI) | image generation, speech and transcription tools, voice chat through OpenAI, consulting GPT |
+| ChatGPT subscription (the Codex CLI signed in on the server) | consulting GPT only: here Codex runs with every tool that could touch the server switched off, so it answers questions and nothing else |
 
-OpenAI offers its models to other programs only through the API key; a ChatGPT subscription can be used from the server
-only through the Codex CLI, and WitBox runs it with every tool that could touch the server switched off — so it answers
-questions and nothing else.
+**Bots on GPT models** are set up in Settings → Providers, not in the add-on:
+
+- with an OpenAI **API key** (billed per use by OpenAI). An API key and a list of chat models that were entered in
+  the add-on are copied into a Providers connection when the server starts, and model ids stored on bots keep working;
+- with a **ChatGPT subscription** (since 1.16, experimental): the Codex CLI runs the bot with WitBox's tools. See
+  "Subscriptions" in [PROVIDERS_API.md](PROVIDERS_API.md).

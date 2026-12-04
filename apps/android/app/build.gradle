@@ -18,8 +18,26 @@ android {
         applicationId 'net.witbox.app'
         minSdk 26
         targetSdk 34
-        versionCode 17
-        versionName '1.18.0'
+        versionCode 18
+        versionName '1.19.0'
+        // The built-in connection (net/mobile/build.sh -> netlib/jniLibs/<abi>/libwitboxnet.so, ~18 MB per ABI,
+        // ~6.5 MB in the APK). Both ARM ABIs by default, so every phone that could install the app before still
+        // can; -PwitboxAbis=arm64-v8a,x86_64 (or WITBOX_ABIS for build.sh) picks others, e.g. for the emulator.
+        ndk {
+            abiFilters(*((project.findProperty('witboxAbis') ?: 'arm64-v8a,armeabi-v7a').toString().split(',')))
+        }
+    }
+
+    sourceSets {
+        main {
+            java.srcDirs += '../../../net/mobile/java'   // net.witbox.net.NetNode, shared with the watch app
+            jniLibs.srcDirs = ['../netlib/jniLibs']
+        }
+    }
+
+    packaging {
+        // compressed in the APK and unpacked at install: the download (self-update over the tailnet) stays small
+        jniLibs { useLegacyPackaging true }
     }
 
     flavorDimensions 'edition'

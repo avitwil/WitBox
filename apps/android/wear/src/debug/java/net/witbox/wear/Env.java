@@ -13,6 +13,9 @@ import android.content.Intent;
  *   --es update_file /path.apk     install this package as an update of the app, as if the phone had sent it
  *                                  (the file must be readable by the app, e.g. in its cache directory)
  *   --ei timeout_s 5               shorten the 3 minute reply timeout
+ *   --es direct_server http://witbox.example [--es direct_control http://127.0.0.1:18480]
+ *                                  what the phone would send to switch the watch's own connection on ("" = off);
+ *                                  the node's sign-in link is then written to the log (an emulator has no phone)
  */
 final class Env {
     private Env() {}
@@ -23,7 +26,19 @@ final class Env {
         if (BuildConfig.DEBUG && fake != null && !fake.isEmpty()) {
             return new FakeTransport(fake, i.getStringExtra("fake_lang"));
         }
-        return new DataLayerTransport(a);
+        // an emulator has no phone to bring the server's address or to open the sign-in link on
+        String server = i == null ? null : i.getStringExtra("direct_server");
+        if (BuildConfig.DEBUG && server != null) {
+            try {
+                DirectTransport.logLoginUrl = true;
+                DirectTransport.configure(a, server.isEmpty() ? null : new org.json.JSONObject().put("server", server).put("control", String.valueOf(i.getStringExtra("direct_control")).replace("null", "")));
+            } catch (Exception ignored) {
+            }
+            LinkTransport t = new LinkTransport(a);
+            t.signInOnStart = true;
+            return t;
+        }
+        return new LinkTransport(a);
     }
 
     static String cannedSpeech(Intent i) {

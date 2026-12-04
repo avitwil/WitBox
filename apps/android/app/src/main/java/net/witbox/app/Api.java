@@ -34,17 +34,31 @@ final class Api {
         return client;
     }
 
+    /** Worker thread: waits for the route (the built-in connection may have to come up first). */
     private static Request.Builder req(Context c, String path) throws IOException {
-        String base = Prefs.serverUrl(c);
-        if (base.isEmpty()) throw new IOException("no server");
-        return new Request.Builder()
-                .url(base + path)
+        if (!Prefs.hasServer(c)) throw new IOException("no server");
+        Net.Route r = Net.route(c, 20_000);
+        if (r == null) throw new IOException("unreachable");
+        return auth(new Request.Builder().url(r.base + path), r)
                 .header("User-Agent", "WitBoxApp/" + BuildConfig.VERSION_NAME + " (android)")
                 .header("X-CB", "1");
     }
 
+    /** The built-in connection's proxy wants its token from native callers; the direct route gets nothing extra. */
+    static Request.Builder auth(Request.Builder b, Net.Route r) {
+        if (r.token != null) b.header(net.witbox.net.NetNode.TOKEN_HEADER, r.token);
+        return b;
+    }
+
     private static byte[] run(Request r) throws IOException {
-        try (Response res = client().newCall(r).execute()) {
+        Response got;
+        try {
+            got = client().newCall(r).execute();
+        } catch (IOException e) {
+            Net.invalidate(); // maybe the other way works now (Tailscale went off or on)
+            throw e;
+        }
+        try (Response res = got) {
             byte[] body = res.body() == null ? new byte[0] : res.body().bytes();
             if (!res.isSuccessful()) {
                 String msg = "HTTP " + res.code();
@@ -77,8 +91,10 @@ final class Api {
      * not followed, so the bytes come from the configured server itself.
      */
     static void download(Context c, String url, java.io.File dest, long size, Updater.Progress p) throws IOException {
-        if (!Prefs.isServerOrigin(c, url)) throw new IOException("foreign url");
-        Request r = new Request.Builder().url(url).header("User-Agent", "WitBoxApp/" + BuildConfig.VERSION_NAME + " (android)").header("X-CB", "1").build();
+        Net.Route route = Net.route(c, 20_000);
+        if (route == null) throw new IOException("unreachable");
+        if (!Prefs.sameOrigin(url, route.base)) throw new IOException("foreign url"); // the token goes nowhere else
+        Request r = auth(new Request.Builder().url(url), route).header("User-Agent", "WitBoxApp/" + BuildConfig.VERSION_NAME + " (android)").header("X-CB", "1").build();
         try (Response res = client().newBuilder().followRedirects(false).followSslRedirects(false).build().newCall(r).execute()) {
             if (res.code() != 200 || res.body() == null) throw new IOException("HTTP " + res.code());
             long total = size > 0 ? size : res.body().contentLength(), got = 0;

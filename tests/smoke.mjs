@@ -157,6 +157,17 @@ try {
     info('memoryChip', !!r.msg.meta.memory);
   });
 
+  // F35: the clock is no longer in the system prompt (it would defeat the prompt cache every minute): the date is, and
+  // the time rides on each message. The bot must still know both.
+  await scenario('clock', 'the bot knows today\'s date and the time (the time comes with the message)', async () => {
+    const zone = (await api('GET', '/state')).settings.timezone, z = !zone || zone === 'auto' ? Intl.DateTimeFormat().resolvedOptions().timeZone : zone;
+    const r = await turn(A.id, 'What is the date today and what time is it now where I am? Reply with exactly one line in this form and nothing else: DATE=YYYY-MM-DD TIME=HH:MM (24-hour clock)');
+    shape(r);
+    const t = textOf(r.msg), m = /DATE=(\d{4}-\d{2}-\d{2})\s+TIME=(\d{1,2}):(\d{2})/.exec(t), now = Date.now();
+    const local = (ms) => new Intl.DateTimeFormat('en-CA', { timeZone: z, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(ms).reduce((o, p) => ((o[p.type] = p.value), o), {});
+    const ok = m && [-6, -3, -2, -1, 0, 1].some((d) => { const l = local(now + d * 60000); return m[1] === `${l.year}-${l.month}-${l.day}` && Number(m[2]) === Number(l.hour) && Number(m[3]) === Number(l.minute); }) || (m && (() => { const l = local(now); const diff = Math.abs((Number(m[2]) * 60 + Number(m[3])) - (Number(l.hour) * 60 + Number(l.minute))); return m[1] === `${l.year}-${l.month}-${l.day}` && diff <= 6; })());
+    check('date and time are right (within a few minutes)', !!ok, { answer: t.slice(0, 120), zone: z });
+  });
   await scenario('tool', 'a mcp__bot__ tool call shows a tool block with its result', async () => {
     const r = await turn(B.id, 'הוסף לדשבורד ווידג\'ט קטן בשם "בדיקה" שמציג את המספר 42. בלי שאלות.');
     shape(r);
