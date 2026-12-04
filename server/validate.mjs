@@ -1,8 +1,10 @@
 // Checking what a client sent before it is stored. A wrong type, an unknown choice or an over-long value is a 400
 // with a sentence a person can read — never a stored surprise that breaks a later request, and never a raw JS error.
+export const CTL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
 export const bad = (message, status = 400) => Object.assign(new Error(message), { status });
 export const V = {
-  str: (max, { min = 0 } = {}) => (v, k) => { if (typeof v !== 'string') throw bad(`${k} must be text`); if (v.length > max) throw bad(`${k} is too long (at most ${max} characters)`); if (v.trim().length < min) throw bad(`${k} cannot be empty`); return v; },
+  // line: a name or a label — one line of visible text: no control characters (NUL, newline, escape…; N14)
+  str: (max, { min = 0, line = false } = {}) => (v, k) => { if (typeof v !== 'string') throw bad(`${k} must be text`); if (v.length > max) throw bad(`${k} is too long (at most ${max} characters)`); if (v.trim().length < min) throw bad(`${k} cannot be empty`); if (line && CTL.test(v)) throw bad(`${k} cannot contain control characters (such as NUL, a line break or a tab)`); return v; },
   bool: () => (v, k) => { if (typeof v !== 'boolean') throw bad(`${k} must be true or false`); return v; },
   num: (min, max) => (v, k) => { const n = typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v.trim()) ? Number(v) : v; if (typeof n !== 'number' || !Number.isFinite(n) || n < min || n > max) throw bad(`${k} must be a number from ${min} to ${max}`); return n; },
   oneOf: (list) => (v, k) => { if (!list.includes(v)) throw bad(`${k} must be one of: ${list.filter((x) => x != null).join(', ')}`); return v; },

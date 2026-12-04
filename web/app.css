@@ -496,3 +496,10 @@ a.ilink{color:var(--acc2);cursor:pointer;text-decoration:underline;text-underlin
 #splash.still video{display:none}#splash.still img{display:block}
 @keyframes splashUp{from{opacity:0;transform:translateY(46px) scale(.9);filter:blur(6px)}to{opacity:1;transform:none;filter:none}}
 @media (prefers-reduced-motion:reduce){#splash img{animation:none}}
+
+/* damaged data files (server/persist.mjs) */
+body:has(> #recovery){display:flex;flex-direction:column} body:has(> #recovery) > .app{height:auto;flex:1 1 0;min-height:0}
+.recovery{flex:none;max-height:40vh;overflow:auto;z-index:50;display:flex;flex-direction:column;gap:6px;padding:8px 12px;padding-top:max(8px,env(safe-area-inset-top));background:var(--bg2,#151517);border-bottom:1px solid var(--bad)}
+.recovery .recov{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:13.5px;line-height:1.45;color:var(--tx)} .recovery .recov.warn{color:var(--tx)} .recovery .recov.bad b{color:var(--bad)} .recovery .recov.warn b{color:var(--warn)}
+.recovery .recov .grow{flex:1 1 260px;min-width:0;overflow-wrap:anywhere} .recovery .path{font:12px ui-monospace,monospace;color:var(--tx2)}
+.msg.notice{align-self:center;max-width:100%}

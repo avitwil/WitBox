@@ -11,6 +11,7 @@ import { toolset } from './tools.mjs';
 import { stream } from './wire.mjs';
 import { ProviderError, classify, transient } from './errors.mjs';
 import { costOf, effortOf } from '../providers/registry.mjs';
+import { writeAtomic } from '../persist.mjs';
 
 const sleep = (ms, signal) => new Promise((res) => { const t = setTimeout(res, ms); signal?.addEventListener('abort', () => { clearTimeout(t); res(); }, { once: true }); });
 const abortErr = () => { const e = new Error('aborted'); e.name = 'AbortError'; return e; };
@@ -21,12 +22,20 @@ const sizeOf = (m) => (m.content || []).reduce((n, p) => n + (p.type === 'image'
 export const estimate = (system, tools, messages) => Math.ceil(((system || '').length + JSON.stringify(tools || []).length) / 3.6) + messages.reduce((n, m) => n + sizeOf(m), 0);
 
 // ---- the session: a transcript file, one JSON line per message after a header line
+// A damaged transcript never crashes a turn and is never lost silently: lines that do not parse, or are not messages,
+// are left out. When that leaves holes in the middle (anything but a cut-off last line), the session is not resumed:
+// the error (code SESSION_DAMAGED) makes the caller start a fresh one with a recap, and say so in the chat.
+const isMsg = (m) => !!m && typeof m === 'object' && !Array.isArray(m) && ['user', 'assistant', 'tool'].includes(m.role) && Array.isArray(m.content) && m.content.every((p) => p && typeof p === 'object' && typeof p.type === 'string');
 function loadSession(file, id) {
-  const lines = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
-  if (lines[0]?.id !== id) throw new Error('no such session');
-  return lines.slice(1);
+  const raw = fs.readFileSync(file, 'utf8').split('\n').filter((l) => l.trim());
+  const parsed = raw.map((l) => { try { return JSON.parse(l); } catch { return undefined; } });
+  if (parsed[0]?.id !== id) { if (parsed[0] === undefined || !isMsg(parsed[0]) && typeof parsed[0]?.id !== 'string') throw Object.assign(new Error('the saved conversation is damaged (its first line cannot be read)'), { code: 'SESSION_DAMAGED' }); throw new Error('no such session'); }
+  const body = parsed.slice(1), good = body.filter(isMsg), bad = body.length - good.length;
+  if (bad && !(bad === 1 && !isMsg(body[body.length - 1]))) throw Object.assign(new Error(`the saved conversation is damaged (${bad} of ${body.length} lines cannot be read)`), { code: 'SESSION_DAMAGED', damaged: bad });
+  if (bad) console.error(`session ${id}: a cut-off last line was left out`);
+  return good;
 }
-const saveSession = (file, id, messages) => { const tmp = file + '.tmp'; fs.writeFileSync(tmp, [JSON.stringify({ v: 1, id, created: Date.now() }), ...messages.map((m) => JSON.stringify(m))].join('\n') + '\n', { mode: 0o600 }); fs.renameSync(tmp, file); };
+const saveSession = (file, id, messages) => writeAtomic(file, [JSON.stringify({ v: 1, id, created: Date.now() }), ...messages.map((m) => JSON.stringify(m))].join('\n') + '\n');
 // A transcript must always be one a provider accepts: every tool call answered, in order. (A stopped turn leaves holes.)
 function mend(messages) {
   const out = [];

@@ -10,7 +10,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { ROOT, DATA, CONFIG, emit } from './store.mjs';
+import { ROOT, DATA, CONFIG, emit, state } from './store.mjs';
+const en = () => state.settings?.language === 'en';
+const SYSTEM_NET = () => new Error(en() ? 'the network is run by the system Tailscale' : 'את הרשת מפעיל ה-Tailscale של המערכת');
 import { guard } from './safe.mjs';
 
 const cfg = (k) => process.env[k] || CONFIG[k] || '';
@@ -63,7 +65,7 @@ function relay(stream) {
 function run() {
   timer = null; if (stopping || child) return;
   const bin = binary();
-  if (!bin) { fault = 'witbox-net is not installed (looked in runtime/ and downloads/; NET_BIN names another place)'; log(fault); last = ''; read(); return; } // nothing to retry: a file has to appear
+  if (!bin) { fault = en() ? 'witbox-net is not installed (looked in runtime/ and downloads/; NET_BIN names another place)' : 'witbox-net אינו מותקן (חיפשתי ב-runtime/ וב-downloads/; NET_BIN מצביע על מקום אחר)'; log(fault); last = ''; read(); return; } // nothing to retry: a file has to appear
   fs.mkdirSync(DIR, { recursive: true, mode: 0o700 }); fs.chmodSync(DIR, 0o700);
   // a sidecar left behind by a server that was killed outright still holds the node: it must go before a new one starts
   try { const old = JSON.parse(fs.readFileSync(STATUS, 'utf8')).pid; if (old && alive(old) && fs.readFileSync(`/proc/${old}/cmdline`, 'utf8').includes(DIR)) { log('stopping a sidecar left from an earlier run (pid ' + old + ')'); process.kill(old, 'SIGTERM'); for (let i = 0; i < 50 && alive(old); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100); if (alive(old)) process.kill(old, 'SIGKILL'); } } catch {}
@@ -79,7 +81,7 @@ function run() {
   const p = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'], detached: true, env, cwd: DIR });
   child = p; upAt = Date.now(); fault = '';
   relay(p.stdout); relay(p.stderr);
-  p.on('error', (e) => { fault = 'witbox-net could not start: ' + e.message; });
+  p.on('error', (e) => { fault = (en() ? 'witbox-net could not start: ' : 'witbox-net לא הצליח לעלות: ') + e.message; });
   p.on('close', (code, sig) => {
     if (child !== p) return; child = null;
     if (!stopping) {
@@ -112,10 +114,10 @@ export function start({ ownerSeen } = {}) {
   poll = setInterval(guard('network status', read), 1000); poll.unref?.();
   run();
 }
-export async function restart() { if (MODE !== 'builtin') throw new Error('the network is run by the system Tailscale'); stopping = true; await halt(); stopping = false; tries = 0; fault = ''; run(); last = ''; read(); return status(); }
+export async function restart() { if (MODE !== 'builtin') throw SYSTEM_NET(); stopping = true; await halt(); stopping = false; tries = 0; fault = ''; run(); last = ''; read(); return status(); }
 /** Leave the tailnet: the node's keys are deleted, so the next start asks for a new login. */
 export async function logout() {
-  if (MODE !== 'builtin') throw new Error('the network is run by the system Tailscale');
+  if (MODE !== 'builtin') throw SYSTEM_NET();
   stopping = true; await halt();
   fs.rmSync(DIR, { recursive: true, force: true }); file = null; shown.clear(); log('the node\'s keys were deleted; a new login is needed');
   stopping = false; tries = 0; fault = ''; run(); last = ''; read(); return status();

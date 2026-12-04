@@ -10,7 +10,8 @@
 #     ./install.sh --all            both                   versions keep doing what they did)
 #
 # Put it next to witbox-linux-x86_64.tar.gz (and witbox-linux-x86_64 for the app) to install from those files;
-# without them the latest release is downloaded from GitHub and verified against its SHA256SUMS.
+# without them the latest release is downloaded from GitHub and verified against its SHA256SUMS (a download that cannot
+# be verified is not used; files placed next to the script are used as they are — there is nothing to compare them with).
 # Supported: x86_64 Linux — Debian/Ubuntu/Kali/Mint (apt), Fedora/RHEL family (dnf), Arch/Manjaro (pacman),
 # openSUSE (zypper). The app install needs no root at all. Running it again over an existing install upgrades it:
 # data is kept, and the choices made before (network, the bots' computer) stay unless a flag changes them.
@@ -30,6 +31,8 @@
 # opened it, otherwise on stdout as lines that start with "@@WB ":
 #     {"type":"plan","steps":[{"id":"packages","title":{"he":"…","en":"…"}},…]}        first
 #     {"type":"step","id":"…","state":"running"|"done"|"failed"|"skipped","message":"…"}
+#                                    "skipped" with "pending":"net-login"|"tailscale-login": the step is over but the
+#                                    sign-in it showed has not happened yet (the link stays valid); never "done" then
 #     {"type":"log","text":"…"}
 #     {"type":"need","what":"claude-login"|"tailscale-login"|"net-login","url":"…","code":"…"}   the user must open a link;
 #                                                              the script keeps waiting (--net-wait) and then ends the step
@@ -67,7 +70,7 @@ Server choices (each is asked, with a recommendation from a check of this machin
                            system:  uses the Tailscale installed on this machine (installed if missing)
   --pc vm|containers|none  the bots' computer: one shared virtual machine (needs /dev/kvm and 7 GB RAM),
                            a small container per bot (podman), or none. auto = the best this machine can run
-  --no-vm            keep the choice but do not build the bots' computer now (later: witbox build-vm)
+  --no-vm            keep the choice but do not build the bots' computer now (later: witbox setup computer)
   --vm-ram GB        memory for the shared computer (default: half of the RAM, 4-16 GB)
   --vm-cpus N        CPU cores for the shared computer (default: half of the cores, 2-6)
   --lang he|en       interface language (default: asked; Hebrew if the system locale is Hebrew)
@@ -250,6 +253,9 @@ warn() { printf '%s  ! %s%s\n' "$c_y" "$*" "$c_0"; plog "! $*"; }
 info() { printf '  %s\n' "$*"; plog "$*"; }
 sbegin() { CUR="$1"; CUR_OPEN=1; STEP_N=$((STEP_N + 1)); printf '\n%s==> %s/%s  %s%s\n' "$c_c" "$STEP_N" "$STEP_TOTAL" "$2" "$c_0"; emit "{\"type\":\"step\",\"id\":\"$1\",\"state\":\"running\",\"message\":\"\"}"; }
 send() { [ "$CUR_OPEN" = 1 ] || return 0; CUR_OPEN=0; emit "{\"type\":\"step\",\"id\":\"$CUR\",\"state\":\"$1\",\"message\":\"$(jesc "${2:-}")\"}"; }   # send done|skipped "message"
+# send_pending WHAT "message": the step ends while a sign-in it asked for has not happened yet. "skipped" (a state every
+# caller knows) plus "pending": what is still waited for — never "done" while the user still has to sign in.
+send_pending() { [ "$CUR_OPEN" = 1 ] || return 0; CUR_OPEN=0; emit "{\"type\":\"step\",\"id\":\"$CUR\",\"state\":\"skipped\",\"pending\":\"$1\",\"message\":\"$(jesc "${2:-}")\"}"; }
 die()  { trap - ERR; printf '%s  ✗ %s%s\n' "$c_r" "$*" "$c_0" >&2; send failed "$*"; emit "{\"type\":\"error\",\"step\":\"$CUR\",\"message\":\"$(jesc "$*")\"}"; exit 1; }
 trap 'die "the installer stopped unexpectedly (line $LINENO). The output above says where."' ERR
 have() { command -v "$1" >/dev/null 2>&1; }
@@ -332,23 +338,34 @@ fi
 
 # ---------------------------------------------------------------- the desktop app (no root)
 ICON48='iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAATVUlEQVR4nH2aaZAd13Xff3fpfuu82QDMYCG2GQIguGghEYLgYopkJJMOCUgW4sSJU04QqcyYKsuOq2R/8VLlKrnssl2VKudLosimI1RM0TZsMpFIy6YoBZBogqYoEJtEgABBAJwZzP6W3u49/tD9FkCQX9WbftOv+76z3//5n1Zc/zKAA1i3bt19WvOzoB8GtqKoKZQCUPnhxx5RoFAo1buD7ldwk3uK60GKa5WAtFDqglbqm0rpw2fOnPnOjTL2Vxv4Yu3atdNKqS8qpQ4opeygdj9e8EJIFEr3hBgQdlC54tyAIoPriPSV0kqhlcZ5n6E5YlP366fOnXuHgwcNX/2qA9CDwo+Pjz+llDqulPo0iBURJyLSVaD/6eYvuc4mg8p171Xdi37Ma8BTAt6LOO8cYI0yn/ZBcHznzp1P8dWvuoMHD5rur3SFf9IYfQSUBjLA/rOhohTeebRWaK1v+B6Uuv4cSvVVG1jHe4e1trB81wxd70nPkyKSaa2tUspnmRx4552zLwBGA35iYmKbMforAkoQB1wXOjcYCaXAZSmVSgltNJnLUEoh/4yL1E1OZFlGuVwmiuLi/u6Vg17sKWtFxAHKWvWVHTt2bAO8BsQ59wcoNYTgEMyPE0JEUCiSNGXNmjX84jPP8PQv/AKVcgXnXN/aA3EixeeuciKC1pqV5RU++9nP8vLLL/PYY4/SarXQWv9ImA4aRSmMiHda6yEUfwCIHh8f3wPsFyeenuWFmwarCOI9URTRGG5QKVeZXL+B/fv30+l0CgXyEOj98MAy3nu01ly7do19++7jM5/5DBs3bGT37t0kSdozQPdepW7mUWWdc16h9u/YsWOPFpGfV0ppuUmKDlqtK0vmHYG1vPW9tzhx4gTLyyvs2bOHvfftpdlsYozN4131K0y3nGqtcuUbQ3zhC1+gVCpx/I3jfPnLf8LwcAPn3Y0i3Gg/BEFERGutlVI/r7XWHyssPhCmRewNBm4hgHeeJElotzs8//xzrKwss7yyyv6n9jMyMkKr1SJLU9I0JUkSkiQhiiI6UUy702F+fp5nnnmG6elpVldX+b3f/z0uX76Mcw6XZRiji6LQTeYbtQCllCpC82NWRLYUAuveNeJzd0pRj7UmTRM6nQ71ep3x8Y0Ya1heXuHtEyf4iYfHGR4b4+DBgxw5coR6vYYXwWiNMRalFFopWu02H/vYw+zff4A4jnntte9y8cJF7r7nbtIkZXFxkbm5OcJSiWqlgve+kFlQ1yujxQsiskWNj49Jr+RBf6Mp4llrQxRFjI4M88gjjzF9606qtSreO7LMkSYJCkjSmE4U0Wm30Tq34vj4GFs2b2HN2rXUajXK5TLVahURTxCEeO8plUKU0ogIKysrvH78dZ7902f54Q9/QKMx3FOiXyC47v/ryuWg0wTQStPpdFi/fpJf+eVfZfOWrSRJzNLyCstLy4jESGDJshRjDdZobGBpNVtYYzCFIogwNFSnUq5ggwBrDdZarLWFsgprLRMT69g+NcUTjz/Bb/3Wb/LXf/03jI6O4py7mRdyRcbHRwsPDGKS/JVlGZVqmc//0q+wfWoacZ7jx/+B4/94nJWVZbwTvDiQPNGdy0jTlA/feSftdouL713i1qlt3HXXXRw79h2MMWhtUFpBsfl5BO+Feq3Gg/ffz1P7D1CtDQHC00//F7773e9Qq9Xx3l/vhUJWm8d8ETnSrduCUpo4iXnooYcAzbXZGb7+/17kyAsv5kFocuxDgV/yPwrvPdNT27h85QPeOnGSpeUlglKZr3/jFYzR+F55/dG699xzf8FfPf88/+NL/4vxifV8/vO/xM/93Bv9XOjmZgFJRAm2B4eke15AIE0T6rUaE5OTLC0ucurtt/j6yy8zMjI8AB3oL0Yu0PLKMmnmMMZijMGYgDhOGW40qNfruEKYXtiKIN6ROY9zjr//9jH+6I/+kN/+nS8yNTXN3Xd/lGPHvkN9qIb3ueI9T3hBgyf/eZ/Xe8n/z7KMer2OeEeSdDj37rsEYUgYlvJQMAalDEpplNYYYwisIbQWqw0KwRjNyPAQGzeuxwQWj/RyQymFMXk4OS948bmlleLZ/32Y9y+9x9DQELt23Uaapih0L1R7m6RSg+bvH0UE7xxaa5IkRYBWu0UniojimDhOcM5hgyBPXmvwKDqZJ8o8W6Zv5Y6PfJQkSRkeH+e+ffczXK9SMZp2nCAKSqWQOIkx2rBh43o2bdzAxg3r2XzLJrZv38bi4iLaaGr1Wk+mbvCLSC/UB6pQIbzPP3kRnHfEcUScRBz86U/RGKrhsny3XF1d5dz5C5TCEDGG4dAyNlylvKbG3cOa0Y3jbPrkw+y9Y5qdrbM8/8wB1k5v58XjZ/ndZ19kYWmFO2/fye5dO2k1mzjnceLxIowMNfDek2UO7/x1hu3BDS+gwA4mcDe7xfexkMscaZwyNztDYC1KQacTsXv3Lu7ft5dvvHqUoLnErz36EbaMVdm+dgRoUy6l/Ksn9yBZRqIi1u+aQpVCnn7iHvZsm+RLr7zN/R//Kf77H/8xb37/JGEYkmYpaZJitfDTn/7XeOfxN8CL65QQsCCI9PF37qkumFIorUHBN/7+Fd5++ySVSgXvhRPff5tDnznEf336P9N5+Xk+MmS50k7wKMYaNaI0Y2W1BUGIHx2lFLXwaYRzIffsWM89d+3kL75xnB++c57R8TE0edmOopgk6eC8w4tHem+5QYnc2hr6kLfrAS+Cc75nAe895UqVer1OrVajXquSeuHIn/8foldf4KGJKp0oIsscb12c4/LMEohHjKVtQoKsTaBAh2VsEBClCZ3lDziwd5rDv/FZKoFBJIcsSmnCIEChSNM0t7INimo1qEQuuR6ML1AkccLk5CRPPfUkGzduJM2yvDpIr87SjlPqpYB/d/sWblEJb3ywwom5Ntc6KU5b2hguzreZXU2oWk01CPFe4bMEQ943xAnML6zyL+/axr6dW+mkjsAGGKOxxiDe0el0GBsb47HHHmH37bf9CFoVAS2ic9AmAiJEUYc7br+dz33uc+zbd19eurzHZRkAmfeMVkL+/Ud2UFGa80sRG8oht9QCjMsIfMaw9YzWyoho5uabLC+t4JMEJ4o4FVbnmxDFaJ+QLjV54LYtLC8t0myu0my1WFleIY1joiiiVq1y6D8d4pMHDmCswRdltBtStm/9/KT3wvT0NDt27ORv//YlrFF9dK0gdRm7JtZQUrC7LGythsRK+N5qwq0VRSpCnGbUFIzZAGdLLLUzhoYCdOqJoibVehljFKvLGenSHI/eMc1/+8Pf59SpU5w6dZKpzZsxxpKmKZevvM/HP/EJhkfHCKwljhO0MT0lbFcTX8SYNpqZmRnefPNNxHuGRxqUwhLtTockSci88IMPZtlVt7yehaRAU1mMyzBWsRAlIB5rDItRwvJiE6csNizTGBumFUWUSgqfaaQd4aKEyZEK7vwFzl24SJqlzM7N0ok6tFotLl28yNLCAtu3T7Fp0yZOnz5NpVIh34B7WCiPceccYRBw6b1LHDt2DJRidHQM5xwfuutOVpaWKZXLTI6P4aJZaq7Nt/0o9dDxIROz7DRREPMPl5dRfokQYTxUrClbwqsxQTxKOahw5doyplJm1AOxo9Rsc/57r/PS1/4/xmjEeR559ONUhkaYvzbPhXffBW1I0qSXr92iZPt7GqRpxtjYKLV6laNHv82WLZuZnFiP0QEf/fBHwXusDSiXK1w4+neMuzaTSrHEMIuuyVVlONe6xq6q5paqZU0loEFISZeIfJm5mSVWkgWCapV4sc18HHPr2DDlLGTfrVv4UuP7aMBnCfMLC5SuXiWKE75y+DCbNm+m2WwVvQMDOVBIL14wVrPaXGVldZUojlhdWWXDhlsol8v86Z89y+kzZwmsxQYBd29ci7IBcafNggsJlWfOlFkvLUYiT0qJeV/h3Y6wII6JOGDbeIPtwyXeXVhl2CpGGnXOLTfZFlhmUo0TwSiFNoZmu8Xy8hKiFCdPn2S13cIMxH63c9GDDITWmna7Ta1a4yc/8ZN4hLAUUioFOfYxliAI6HQiPmhFXMwssxloHCelThnPOjqseM/3OpqvzcWcXmgy4trcbmJuIWZmYYV3mynLDuZW2qzEKX93/irjex7gU/ufpNlqgVKsNpt02m3K5RLbtm0l6rS5NjdXkGDSKzy2hyFUnhfWBpw4cYKZmatUKlXCIKBUKhGGJazNIXIpDLl0bZFKYysjQ2PMzs4xNV5mysQkLkeWFR1zqyTUUodtVTi7ELDUVDSjhK3VEEoWXQ0xYcD//Nb3Ofu113hw372sXz/J0tISaZoSxRFJknH2zGnCUrnoC1QPThRQgrw++rwPMFozd22e999/n927dxMEIcYEdIoqlNOBnjiOseUyQ+smefX4WySZZ/uGKhvwBJIxnCVkaM45wwcdgVabjbWU+6se07RUSNB+iMOn3udbZ86RJQnn3l1HYC3NZoskTok6EWma8v7lq4yNjaK0RiNQ9NCKASJLKVA6Z4OLPa0XZ95lPPrIw3zz1W/hnMN7odVqMdwY5szZH6C15vLCPN+qV1hXqjCpM9aEmvMRzHvL7arFmIpZTsZJSkLJWuZSz5UkoP7he6m8fZ5MG4Ig5Lbdu5ia2o7zWU6WFb1Gvwuj19QIghXJSSfRCo0H0QPdQQHqtGL9hkl27JjOO6pid75y5SoX3ruEsYYoShnbtBkxhr889hqNepW5pRXGGjU2TTbY4NssivDNpmZlKebS6iJxcI1/+x/v58EHHuDFF/8vb7zxJnv3/gs2btjAymor9zhCEARF69oFcQUAVWrAA6IQpdH0kV/3BhG4/P4Vjh//R+I4KViknHGYnFhHHKdonffIp06dIUoS4sUUhTC3sMxr5TK14ZBhn/HibMQ7710CoBQGnP7N3+aJJ55g//4nefPNNzl58jTOORqNEdrtNmmSYnQPsvUqUD4DAdsfTnRja5AOVzjnEZ+wfds2HnroQaKCA/Xe51BbpGg8HKfOnOXatXlq1Sre5z0uZLw3M8cb4XoeHoJbGjXeswHlMCyYDM8LL7zI3r33snfvvaRpyvj4OFevzJBlGV58zmJ0Y+K65lFyBbrQVCEFGVeEFXlracKAL//Jn3Hu3HnKlUqOz73vAdQiLDHGUqtV8V7QWiFoLJY0S/nhzDwj9Rq2HFCtVHpJqI3Bi+fVV7/dI8vCUsgTjz9OqVSi26d00WdP+j6xlbtD6Mf+IH/kvIOMvGkPw14dVv15UOGw/ihGa4VI3vA75VAKsszx+vn3KJXKPVaj29tq0dTrOfcTJzFaKSqVMvWhIeYXFsjRvAzQKl0SRaG7UHNQORFBK0271SKKIqwJ2LJ1W+4NrYtpWJ7cqqjC3VWK4Q1a529rchauXCoR2rBPnBWcqy54054RBGr1OusmJhmqNei02zlWo2ef6+UUpC3duin9q6y1XLt2LU+kNOWeu++hVqsTJwlBmLMRRhuMMdjiaExQ8EEWrfO3NQFBEGADiw1sj302XeG17a0D0Ol02HvvvWzbuo1Kpczs7Ewx+PC90JA+eGhbhIsKbhPwXZolb+MMrVab06fP8OADawjDkEOHDvHcc3+eL6oUch2TOjgW6pNeqnBRzlDnhUKhEPF43+1B8soXhgFPPvlTPP74E4RhyKlTJ5mbm6NcLufJDIBGKeVRokW4aMG/gtK3ITKgWL5dB0HI0aNHuePOOxgfG2d0dJRDhw5x8uRJVldXeyw0RTgBeOd7QmUu6wlHgV+U1hidh1UYBhhrUSiCIGB6+lampqaw1nL16lVeeumlnvX7aZkPOHI+17+iGo3GHhTfLYyou0L4giCK4piJiQn+zc/8DGvWrME5R6VS6bk8CPIQUUqTZSlRFBHHMcvLSywuLdFuNUnTjDRNSOIkZ5mVIgxLjI2NMzExydq1a6hWqhhrAeHKlSscPvwVrly5SqVSug59FtxoNyn2KoBGo/GXCj4pIhla2Xx44AvrQRRFVCsV7n/gAXbdtotquYKxBa2oVJ7YWuO9J0kTok6H1dVVlpaWiDodsizLmess6/lYK02pXGFkeJTRsVGGhuo45zn7g7McO3qUJEmpFCW7P/HXCJIZra338lczMzOfUoAaHh7eKuLfUoo6eXdpRPKhXJcZzrKcOi9XytTrdayxvZAvGKVehZBiGOh9zrTl3u0WiW5dH8D0hQE6nQ5pklCt1QiDYAA69HLLKYVW0BT0h2ZmZi4oikH30NDQk1qrI4AWIRPEduNWCqFQCpc5nMvojly7iOnGz/0kVjeddvWekVDdRxQUgQ2wBfvXHYz3thfIVD589+APzMzMvwCY7rpdJZ5SimeV0sM5zS5ORDSg+lNT6c0Frp+Y3ChmscndMAPoWbQreHeCr/rnuoWh2Cl9HqUKEVkG+Q+zs/N/05V58BcN4BqNxjTIF5XiACgrxTo9ynHAJNc5Vw0ooAZUkYF/erjrem1U4ZH+Iwi9eWMXfWZK1BFR6tfn5ubeYeCJlRs92/tiaGjoPq3lZ0XUwxSP23RN2kMn0hWgUGxgUt9fWA0c1ID4Xf51UNjeHiIitJRSF4Bvau0Oz84u3vRxm38CVBoWe9trh00AAAAASUVORK5CYII='
-fetch_release() { # fetch_release NAME DEST : the latest release's file, checked against the release's SHA256SUMS
-  local base="https://github.com/$REPO/releases/latest/download"
+fetch_release() { # fetch_release NAME DEST [optional] : the latest release's file, checked against the release's SHA256SUMS
+  # Fails closed: a download that cannot be checked (no SHA256SUMS in the release, NAME not listed in it, or a
+  # different hash) is deleted and never used. The installer stops, or, for an optional file, goes on without it.
+  local base="https://github.com/$REPO/releases/latest/download" why="" want=""
   curl -fL --retry 3 --progress-bar -o "$2" "$base/$1" || return 1
-  if curl -fsSL --retry 3 -o "$TMP/SHA256SUMS" "$base/SHA256SUMS" 2>/dev/null; then
-    local want; want="$(awk -v n="$1" '$2 == n || $2 == "*" n {print $1}' "$TMP/SHA256SUMS" | head -n1)"
-    [ -n "$want" ] || { warn "$1 is not listed in the release's SHA256SUMS; it was not verified"; return 0; }
-    [ "$(sha256sum "$2" | awk '{print $1}')" = "$want" ] || { rm -f "$2"; die "$1: the download does not match the release's SHA256SUMS (corrupted or tampered with)"; }
-  else warn "the release has no SHA256SUMS; $1 was not verified"; fi
+  if ! curl -fsSL --retry 3 -o "$TMP/SHA256SUMS" "$base/SHA256SUMS" 2>/dev/null; then why="the release's SHA256SUMS could not be downloaded, so $1 cannot be verified"
+  else
+    want="$(awk -v n="$1" '$2 == n || $2 == "*" n {print $1}' "$TMP/SHA256SUMS" | head -n1)"
+    if [ -z "$want" ]; then why="$1 is not listed in the release's SHA256SUMS, so it cannot be verified"
+    elif [ "$(sha256sum "$2" | awk '{print $1}')" != "$want" ]; then why="$1: the download does not match the release's SHA256SUMS (corrupted or tampered with)"; fi
+  fi
+  [ -z "$why" ] && return 0
+  rm -f "$2"
+  [ "${3:-}" = optional ] && { warn "$why — it was not installed"; return 1; }
+  die "$why. Nothing was installed from it. Download the release's files yourself, check them, put them next to install.sh and run it again."
+}
+local_notice() { # a file given next to the script: there is nothing to compare it with
+  info "using the local file $1 as it is: files placed next to install.sh are not checked against SHA256SUMS (check them yourself: sha256sum -c SHA256SUMS)"
 }
 install_app() {
   local bin="" net="" icon="" f net_dl=0
   for f in "$SRC_DIR/$APP_NAME" "$SRC_DIR/downloads/$APP_NAME" "$DIR/downloads/$APP_NAME"; do [ -f "$f" ] && { bin="$f"; break; }; done
   if [ -z "$bin" ] && [ -f "$SRC_DIR/$PKG_NAME" ]; then tar -xzf "$SRC_DIR/$PKG_NAME" -C "$TMP" "witbox/downloads/$APP_NAME" 2>/dev/null && bin="$TMP/witbox/downloads/$APP_NAME" || true; fi
-  if [ -z "$bin" ]; then info "downloading the WitBox app from the latest release of $REPO"; have curl || die "curl is needed to download the app"; fetch_release "$APP_NAME" "$TMP/$APP_NAME" || die "the download failed. Put $APP_NAME next to install.sh and run again."; bin="$TMP/$APP_NAME" net_dl=1; fi
+  if [ -z "$bin" ]; then info "downloading the WitBox app from the latest release of $REPO"; have curl || die "curl is needed to download the app"; fetch_release "$APP_NAME" "$TMP/$APP_NAME" || die "the download failed. Put $APP_NAME next to install.sh and run again."; bin="$TMP/$APP_NAME" net_dl=1
+  else case "$bin" in "$DIR"/*) ;; *) local_notice "$bin";; esac; fi
   for f in "$SRC_DIR/witbox-net-linux-x86_64" "$SRC_DIR/downloads/witbox-net-linux-x86_64" "$DIR/downloads/witbox-net-linux-x86_64" "$SRC_DIR/runtime/witbox-net" "$DIR/runtime/witbox-net"; do [ -f "$f" ] && { net="$f"; break; }; done
   if [ -z "$net" ] && [ -f "$SRC_DIR/$PKG_NAME" ]; then tar -xzf "$SRC_DIR/$PKG_NAME" -C "$TMP" witbox/runtime/witbox-net 2>/dev/null && net="$TMP/witbox/runtime/witbox-net" || true; fi
-  if [ -z "$net" ] && [ "$net_dl" = 1 ]; then fetch_release witbox-net-linux-x86_64 "$TMP/witbox-net" 2>/dev/null && net="$TMP/witbox-net" || true; fi # the app's built-in network helper; the app works without it
+  if [ -z "$net" ] && [ "$net_dl" = 1 ]; then fetch_release witbox-net-linux-x86_64 "$TMP/witbox-net" optional 2>/dev/null && net="$TMP/witbox-net" || true; fi # the app's built-in network helper; the app works without it
   for f in "$SRC_DIR/assets/icon-256.png" "$DIR/assets/icon-256.png"; do [ -f "$f" ] && { icon="$f"; break; }; done
   if [ -z "$icon" ] && [ -f "$SRC_DIR/$PKG_NAME" ]; then tar -xzf "$SRC_DIR/$PKG_NAME" -C "$TMP" witbox/assets/icon-256.png 2>/dev/null && icon="$TMP/witbox/assets/icon-256.png" || true; fi
   mkdir -p "$APP_DIR" || die "cannot create $APP_DIR"
@@ -471,7 +488,7 @@ ok "language: $LANG_UI · network: $NET · the bots' computer: $PC"; send done
 
 # ---------------------------------------------------------------- 3. files
 sbegin files "WitBox files → $DIR"
-if [ -f "$SRC_DIR/$PKG_NAME" ]; then PKG="$SRC_DIR/$PKG_NAME"; ok "using $PKG"
+if [ -f "$SRC_DIR/$PKG_NAME" ]; then PKG="$SRC_DIR/$PKG_NAME"; ok "using $PKG"; local_notice "$PKG"
 elif [ -f "$SRC_DIR/server/index.mjs" ] && [ -f "$SRC_DIR/VERSION" ]; then PKG=""; ok "installing from the source tree $SRC_DIR"
 else
   PKG="$TMP/$PKG_NAME"; info "downloading the latest release of $REPO"
@@ -608,7 +625,9 @@ elif [ "$NET" = builtin ]; then
     plog "Enable MagicDNS and HTTPS certificates at https://login.tailscale.com/admin/dns"
     if [ "$NET_WAIT" -gt 0 ]; then printf '  Waiting until it is on (WitBox notices by itself)…\n'; wait_for "$NET_WAIT" net_https && ok "HTTPS is ready" || warn "HTTPS is not on yet; WitBox picks it up by itself when it is (witbox net shows the state)"; fi
   fi
-  URL="$(net_get url)"; send done "$( [ -n "$URL" ] && echo "$URL" || echo 'waiting for the sign-in' )"
+  URL="$(net_get url)"
+  if net_state running; then send done "$( [ -n "$URL" ] && echo "$URL" || echo 'connected' )"
+  else send_pending net-login "not signed in yet — the link stays valid: the setup wizard shows it, and so does: witbox net"; fi
 else
   ts_up() { tailscale status >/dev/null 2>&1; }
   if ! have tailscale; then warn "Tailscale is not installed (the root step installs it with --net system)."
@@ -628,7 +647,8 @@ else
     URL="$(tailscale status --json 2>/dev/null | jget Self.DNSName)"; URL="${URL%.}"; [ -n "$URL" ] && URL="https://$URL"
     [ "$UPGRADE" = 0 ] && [ "$SERVICE" = systemd ] && { srv_ctl restart || true; sleep 2; } # a first start before Tailscale was up could not see whose tailnet this is
   fi
-  send done "$( [ -n "$URL" ] && echo "$URL" || echo 'Tailscale is not signed in yet' )"
+  if have tailscale && ts_up; then send done "$( [ -n "$URL" ] && echo "$URL" || echo 'connected' )"
+  else send_pending tailscale-login "Tailscale is not signed in yet — run: sudo tailscale up, then: witbox restart"; fi
 fi
 
 # ---------------------------------------------------------------- 10. the bots' computer: built by the server, in the background

@@ -15,6 +15,7 @@ import { state, save, emit, getBot, ROOT, DATA, SKILLS_DIR } from './store.mjs';
 import * as skills from './skills.mjs';
 import * as vm from './pc.mjs';
 import { guard } from './safe.mjs';
+import { writeAtomic } from './persist.mjs';
 import { notify } from './devices.mjs';
 
 export const keyOf = (service) => 'own_' + service;
@@ -125,7 +126,7 @@ export function install(id) {
   (state.skillMeta ||= {})[slug] = { run: String(raw.run || ''), setup: String(raw.setup || ''), by: null, updated: Date.now(), connector: s && skills.checkManifest(raw), shipped: id };
   let body = ''; try { body = fs.readFileSync(path.join(src, 'SKILL.md'), 'utf8'); } catch {}
   fs.mkdirSync(SKILLS_DIR, { recursive: true });
-  fs.writeFileSync(path.join(SKILLS_DIR, slug + '.md'), `---\nname: ${slug}\ndescription: ${String(raw.description || s.title + ' connector').replace(/[\r\n]+/g, ' ')}\norigin: WitBox\nupdated: ${new Date().toISOString().slice(0, 10)}\nuses: 0\ntags: [skill, coded, connector]\n---\n\n> Connector for ${s.title}: run a command with the skill_run tool, args [command, …]. Commands: ${s.commands.map((c) => c.name + (c.mode === 'write' ? '*' : '')).join(', ')} (* = writes)\n\n${body}\n`);
+  writeAtomic(path.join(SKILLS_DIR, slug + '.md'), `---\nname: ${slug}\ndescription: ${String(raw.description || s.title + ' connector').replace(/[\r\n]+/g, ' ')}\norigin: WitBox\nupdated: ${new Date().toISOString().slice(0, 10)}\nuses: 0\ntags: [skill, coded, connector]\n---\n\n> Connector for ${s.title}: run a command with the skill_run tool, args [command, …]. Commands: ${s.commands.map((c) => c.name + (c.mode === 'write' ? '*' : '')).join(', ')} (* = writes)\n\n${body}\n`, { mode: 0o666 });
   save(); emit('skills', {}); emit('brain', {}); emit('connectors', { name: slug });
   return find(slug);
 }

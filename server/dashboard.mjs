@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DATA, state, save, emit, uid, getBot } from './store.mjs';
 import * as witui from './witui.mjs';
+import { writeAtomic } from './persist.mjs';
 
 const DIR = path.join(DATA, 'dashboard');
 fs.mkdirSync(DIR, { recursive: true });
@@ -49,13 +50,13 @@ export async function upsertWidget(bot, a) {
   if (a.ui != null && String(a.ui).trim()) { // the built-in interface language: drawn natively, tappable on the phone's home screen too
     const src = String(a.ui).replace(/^\s*```ui[^\n]*\n/, '').replace(/\n```\s*$/, ''); if (src.length > 60000) throw new Error('ui is too large');
     const bad = witui.check(src); if (bad.length) throw new Error(bad.join('; '));
-    fs.writeFileSync(file(w.id, 'ui'), src); fs.rmSync(file(w.id, 'html'), { force: true });
+    writeAtomic(file(w.id, 'ui'), src, { mode: 0o644 }); fs.rmSync(file(w.id, 'html'), { force: true });
   } else if (a.html != null) fs.rmSync(file(w.id, 'ui'), { force: true });
-  if (a.html != null && !(a.ui != null && String(a.ui).trim())) { const s = String(a.html); if (s.length > MAX_HTML) throw new Error('html is too large (max 300 KB)'); fs.writeFileSync(file(w.id, 'html'), s); }
+  if (a.html != null && !(a.ui != null && String(a.ui).trim())) { const s = String(a.html); if (s.length > MAX_HTML) throw new Error('html is too large (max 300 KB)'); writeAtomic(file(w.id, 'html'), s, { mode: 0o644 }); }
   if (a.data !== undefined) {
     let v = a.data; if (typeof v === 'string') { try { v = JSON.parse(v); } catch {} }
     const s = JSON.stringify(v ?? null); if (s.length > MAX_DATA) throw new Error('data is too large (max 200 KB)');
-    fs.writeFileSync(file(w.id, 'json'), s);
+    writeAtomic(file(w.id, 'json'), s, { mode: 0o644 });
   }
   if (a.refresh_minutes !== undefined) {
     const m = Math.round(Number(a.refresh_minutes) || 0);

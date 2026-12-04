@@ -14,12 +14,15 @@
 // request). A vault fill is approved by the owner per use (unless the owner chose "always" for that bot), is typed only
 // into the site the item is saved for — the address is read from the browser by the server, never taken from the
 // model — and only a bot the item belongs to can ask for it.
-// REDUCED, not eliminated: reading the value back out of the page. From the moment the server types a secret until
-// the page moves on, the tab "holds" it: the bot's browser tool and the helper on the bot's computer (witbox-cdp, and
-// the connector library) refuse to return or script that page's content, screenshots are withheld, and the server
-// itself submits the form (Enter, or a button the bot named) right after typing. If the page then still has the
-// value, the server empties the fields it typed — unless the owner approved, on a card, leaving it there. On top of
-// that every tool result is filtered for the value and its trivial encodings (mask.mjs).
+// REDUCED, not eliminated: reading the value back out of the page. From the moment the server types a secret the tab
+// "holds" it (see "tabs that hold a typed secret" below for exactly when that ends): while any tab of the bot's browser
+// holds one, the bot's browser tool and the helper on the bot's computer (witbox-cdp, and the connector library) refuse
+// to return or script page content of any tab, and screenshots are withheld. The server itself submits the form right
+// after typing (Enter, or a button the bot named); when the page does not move on, it empties the fields it typed and
+// lets the tab go only when the value is nowhere in the browser — otherwise the owner is asked (release / keep
+// protecting). Typing through the desktop (the destination could not be read) holds the tabs that turn out to carry the
+// value, or the whole browser when nothing can be looked at. Chrome's password manager is off by policy (no "Save
+// password?" bubble). On top of that every tool result is filtered for the values and their trivial encodings (mask.mjs).
 // NOT GUARANTEED: a bot controls its own computer. A bot that deliberately attacks its own browser between the typing
 // and the submit — talking to Chrome's debugging port directly, replacing the helper, installing an extension, reading
 // process memory — can obtain what was typed into ITS browser; so can a malicious or compromised page (its own scripts
@@ -27,37 +30,110 @@
 // that "just checks the field", an injected instruction that asks for .value) and shrinks the window to moments.
 // Give a bot only the logins it needs, and keep the vault level at "ask".
 import crypto from 'node:crypto';
+import path from 'node:path';
 import * as vm from './pc.mjs';
+import { DATA } from './store.mjs';
+import { writeAtomic, readJsonSafe } from './persist.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const WHY = { 'pc-off': 'the computer is off', 'not-provisioned': 'this computer was set up before the browser channel existed (the owner updates it in Settings → Computer)', 'no-browser': 'Chrome is not running', 'no-channel': 'Chrome is running without the channel (it was started before the update, or the owner is signing in)', 'no-focus': 'no browser tab holds the keyboard focus' };
 export const why = (r) => WHY[r?.reason] || r?.error || r?.reason || 'the browser could not be reached';
 
 // ---- tabs that hold a typed secret ---------------------------------------------------------------------------------
-// The server's key for a bot's hold markers: random, in memory only, never given to the bot. A request of the server
-// carries it (auth); a request made for the bot (its browser tool) does not, and neither can anything the bot runs.
-const keys = new Map(), holds = new Map(); // bot id → key · bot id → Map(tab id → { url, since, legacy })
-const keyOf = (bot) => { let k = keys.get(bot.id); if (!k) keys.set(bot.id, (k = crypto.randomBytes(32).toString('base64url'))); return k; };
+// The hold is a property of the TAB, set by the server at the moment it types (and of the whole browser while any tab
+// has one: a page of the same site can reach another tab — window.opener, BroadcastChannel, storage). It ends only
+//   · when the top document of the tab goes elsewhere (another address or a new document) and none of the values the
+//     server typed for this bot is in any field or the text of any frame of it (the helper looks: vm/desktop/witbox.py);
+//   · right after the typing, when the page did not move on: the server empties the fields it typed into (the very
+//     elements, kept by reference in the page's private script world, frame by frame) and finds the value nowhere —
+//     a field the PAGE emptied, a copy elsewhere, a frame or a closed shadow root that cannot be read: still held;
+//   · when the owner releases it from the chat card, or the tab is closed (the server closes it when wiping fails).
+// A field that is merely empty never ends it. A "keep" the owner approved expires after holdOpts.keepMs (10 minutes).
+// The server's key (per bot, random) and its records are kept in DATA (mode 600), never given to the bot: a request
+// of the server carries the key (auth); a request made for the bot (its browser tool) does not, nor anything it runs.
+export const holdOpts = { keepMs: 10 * 60000 }; // how long a "keep" the owner approved lasts
+const HOLD_FILE = path.join(DATA, 'browser-holds.json');
+const saved = readJsonSafe(HOLD_FILE, { fallback: null }) || {};
+const keys = new Map(Object.entries(saved.keys || {})); // bot id → key
+const holds = new Map(Object.entries(saved.holds || {}).map(([b, m]) => [b, new Map(Object.entries(m || {}))])); // bot id → Map(tab id | '*' → record)
+const persistHolds = () => { try { writeAtomic(HOLD_FILE, JSON.stringify({ keys: Object.fromEntries(keys), holds: Object.fromEntries([...holds].filter(([, m]) => m.size).map(([b, m]) => [b, Object.fromEntries(m)])) })); } catch (e) { console.error('browser holds', e.message); } };
+const keyOf = (bot) => { let k = keys.get(bot.id); if (!k) { keys.set(bot.id, (k = crypto.randomBytes(32).toString('base64url'))); persistHolds(); } return k; };
 const markOf = (bot) => crypto.createHash('sha256').update(keyOf(bot)).digest('hex');
-export const HELD_MSG = 'This page holds a secret that was typed for you, so its content cannot be read or scripted and no screenshot is given until the form is submitted. Submit it (op click on its button), or open another page.';
+export const HELD_MSG = 'Your browser holds a secret that was typed for you, so no page content can be read or scripted and no screenshot is given until the page moves on. Submit the form (op click on its button), or open another page; if it stays, the user is asked to release it.';
+// what the server typed for each bot (kept in memory by agent.mjs): the helper looks for these values
+let valuesOf = () => [];
+export const useValues = (fn) => { valuesOf = fn; };
+let onRelease = () => {}; // (bot, record, why) — the chat card says what happened
+export const onHoldEnd = (fn) => { onRelease = fn; };
 /** Might a tab of this bot hold a typed secret? (the server's own record; cheap) */
 export const holding = (bot) => (holds.get(bot.id)?.size || 0) > 0;
-const noteHold = (bot, id, url, legacy = false) => { let m = holds.get(bot.id); if (!m) holds.set(bot.id, (m = new Map())); m.set(id, { url, since: Date.now(), legacy }); };
-/** The tabs that still hold a secret, asked of the browser now (a page that moved on, or whose fields are empty, is let go). → [tab id] */
+export const holdsOf = (bot) => [...(holds.get(bot.id) || new Map())].map(([id, h]) => ({ id, ...h }));
+function noteHold(bot, id, rec) {
+  let m = holds.get(bot.id); if (!m) holds.set(bot.id, (m = new Map()));
+  m.set(id, { since: Date.now(), ...m.get(id), ...rec }); persistHolds();
+  return m.get(id);
+}
+function endHold(bot, id, why) {
+  const m = holds.get(bot.id), rec = m?.get(id); if (!rec) return;
+  m.delete(id); persistHolds();
+  try { onRelease(bot, { id, ...rec }, why); } catch (e) { console.error('hold card', e.message); }
+}
+/** Attach the chat card to a hold (so that it can say how the hold ended). */
+export const setCard = (bot, id, card) => { const r = holds.get(bot.id)?.get(id); if (r) { r.card = card; persistHolds(); } };
+const gone = (r) => !r.ok && (r.reason === 'pc-off' || r.reason === 'no-browser');
+/** The tabs that still hold a secret, asked of the browser now (see the rule above). → [tab id | '*'] */
 export async function heldTabs(bot) {
   const m = holds.get(bot.id); if (!m?.size) return [];
+  const vals = valuesOf(bot);
   for (const [id, h] of [...m]) {
-    if (h.legacy) { const t = (await tabs(bot)).find((x) => x.id === id); if (!t || t.url !== h.url || Date.now() - h.since > 10 * 60000) m.delete(id); continue; }
-    const r = await rpc(bot, { op: 'held', target: id });
-    if (r.ok ? !r.held : r.reason === 'pc-off' || r.reason === 'no-browser' || /no tab is open/.test(r.error || '')) m.delete(id);
+    if (id === '*') { // typed where the server could not see: hold the whole browser until a look finds the value nowhere
+      const r = await rpc(bot, { op: 'scan', values: vals, mark: true, hold: markOf(bot) });
+      if (r.ok && r.v >= 2) { for (const t of r.marked || []) noteHold(bot, t.id, { url: t.url, loader: t.loader, state: 'held', why: 'echo', site: h.site, card: h.card }); if (!r.pages.length && !r.unknown) endHold(bot, '*', 'verified'); else if (r.pages.length && !r.unknown) { m.delete('*'); persistHolds(); } }
+      else if (gone(r)) endHold(bot, '*', 'closed');
+      continue;
+    }
+    if (h.legacy) { const t = (await tabs(bot)).find((x) => x.id === id); if (!t || t.url !== h.url) endHold(bot, id, 'navigated'); continue; }
+    if (h.state === 'kept' && Date.now() - (h.since || 0) > holdOpts.keepMs) { // the owner's "keep" is over: take the value back
+      const r = await rpc(bot, { op: 'release', target: id, values: vals, hold: markOf(bot) });
+      if (r.ok && r.clean) endHold(bot, id, 'expired'); else if (gone(r)) endHold(bot, id, 'closed'); else noteHold(bot, id, { state: 'held', why: 'expired' });
+      continue;
+    }
+    const r = await rpc(bot, { op: 'held', target: id, url: h.url, loader: h.loader, values: vals, hold: markOf(bot) });
+    if (r.ok && r.v >= 2) { if (!r.held) endHold(bot, id, r.gone ? 'closed' : 'navigated'); else if (r.why === 'echo' && (r.url !== h.url || r.loader !== h.loader)) noteHold(bot, id, { url: r.url, loader: r.loader, why: 'echo' }); }
+    else if (gone(r) || /no tab is open/.test(r.error || '')) endHold(bot, id, 'closed');
   }
   return [...m.keys()];
 }
-/** Take back what was typed into a tab (the fields are emptied) and let the tab go. */
-export async function release(bot, id) {
-  const h = holds.get(bot.id)?.get(id); if (!h) return;
-  if (h.legacy) await rpc(bot, { op: 'cdp', target: id, method: 'Runtime.evaluate', params: { expression: WIPE_PW } }); else await rpc(bot, { op: 'release', target: id });
-  holds.get(bot.id)?.delete(id);
+/**
+ * Take back what was typed into a tab: the fields are emptied, the browser is looked at again, and the tab is let go
+ * when the value is nowhere — otherwise (close) the tab is closed. → 'released' | 'closed' | 'still'
+ */
+export async function release(bot, id, { close = true } = {}) {
+  const h = holds.get(bot.id)?.get(id); if (!h) return 'released';
+  if (id === '*') { const t = await heldTabs(bot); if (!t.includes('*')) return 'released'; endHold(bot, '*', 'owner'); return 'released'; }
+  if (h.legacy) { await rpc(bot, { op: 'cdp', target: id, method: 'Runtime.evaluate', params: { expression: WIPE_PW } }); endHold(bot, id, 'owner'); return 'released'; }
+  const r = await rpc(bot, { op: 'release', target: id, values: valuesOf(bot), hold: markOf(bot), close });
+  if ((r.ok && r.clean) || gone(r)) { endHold(bot, id, r.released === 'closed' ? 'closed' : 'owner'); return r.released === 'closed' ? 'closed' : 'released'; }
+  return 'still';
+}
+/** The owner's "release" on the chat card: every hold of this bot. → [{ id, result }] */
+export async function releaseAll(bot) { const out = []; for (const { id } of holdsOf(bot)) out.push({ id, result: await release(bot, id, { close: true }) }); return out; }
+/** The owner's "keep protecting": the holds stay; a kept one no longer expires on its own. */
+export function keepAll(bot) { for (const { id, state } of holdsOf(bot)) if (state === 'kept') noteHold(bot, id, { state: 'held', why: 'owner' }); }
+/**
+ * After a value was typed through the desktop (the destination could not be read): look at every tab for it and hold
+ * the ones that carry it; when the browser cannot be looked at, or a frame cannot be read, hold the whole browser.
+ * → { held: bool, tabs: [id] }
+ */
+export async function blindHold(bot, values, site = '') {
+  const r = await rpc(bot, { op: 'scan', values, mark: true, hold: markOf(bot) });
+  if (r.ok && r.v >= 2) {
+    for (const t of r.marked || []) noteHold(bot, t.id, { url: t.url, loader: t.loader, state: 'held', why: 'unverified', site });
+    if (r.unknown || (r.pages.length && !(r.marked || []).length)) noteHold(bot, '*', { state: 'blind', why: 'unverified', site });
+    return { held: !!(r.pages.length || r.unknown), tabs: (r.marked || []).map((t) => t.id) };
+  }
+  noteHold(bot, '*', { state: 'blind', why: r.reason || 'unverified', site });
+  return { held: true, tabs: ['*'] };
 }
 const WIPE_PW = '(() => { for (const e of document.querySelectorAll("input[type=password]")) { e.value = ""; e.dispatchEvent(new Event("input", {bubbles: true})); } const a = document.activeElement; if (a && "value" in a) { a.value = ""; a.dispatchEvent(new Event("input", {bubbles: true})); } })()';
 
@@ -179,11 +255,15 @@ export async function handoffEnd(bot, h) {
  * field: a field with a selector is focused first, otherwise the first value goes to the focused field and each next
  * one follows a Tab. `expect` is the tab the destination was verified on. → { ok, typed, url } | { ok: false, error }.
  */
-export async function type(bot, fields, expect, { secret = [], submit = false, keep = false, wait = 8 } = {}) {
-  const hold = secret.length ? { h: markOf(bot), secret, submit, keep, wait } : null;
+export async function type(bot, fields, expect, { secret = [], submit = false, keep = false, wait = 8, site = '' } = {}) {
+  const values = secret.map((i) => String(fields[i]?.value ?? '')).filter(Boolean);
+  const hold = secret.length ? { h: markOf(bot), secret, values: [...new Set([...values, ...valuesOf(bot)])], submit, keep, wait } : null;
   const r = await rpc(bot, { op: 'type', fields: fields.map((f) => ({ value: String(f.value), ...(f.selector ? { selector: String(f.selector) } : {}) })), ...(expect ? { expect } : {}), ...(hold ? { hold } : {}) }, { timeout: 60000 });
   if (!r.ok || !hold) return r;
-  if (r.hold === 'kept') noteHold(bot, r.id, r.url);
+  if (r.v >= 2) {
+    if (r.hold === 'kept') noteHold(bot, r.id, { url: r.url0, loader: r.loader0, state: 'kept', site });
+    else if (r.hold === 'held') noteHold(bot, r.id, { url: r.url || r.url0, loader: r.loader || r.loader0, state: 'held', why: r.why || 'still', site });
+  } else if (r.hold === 'kept' || r.hold === 'cleared') { r.hold = r.hold === 'cleared' ? 'held' : r.hold; noteHold(bot, r.id, { url: r.url, state: r.hold, why: 'moved', site, legacy: true }); } // an older helper: an emptied field is not a release
   else if (r.hold === undefined) await settleLegacy(bot, r, hold); // a computer whose helper predates the hold: the server does what it can from here
   return r;
 }
@@ -194,7 +274,7 @@ async function settleLegacy(bot, r, hold) {
   const id = r.id, url0 = r.url; r.legacy = true; r.submitted = false;
   if (hold.submit === true) { for (const t of ['keyDown', 'keyUp']) await rpc(bot, { op: 'cdp', target: id, method: 'Input.dispatchKeyEvent', params: { type: t, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13, ...(t === 'keyDown' ? { text: '\r' } : {}) } }); r.submitted = true; }
   for (const t0 = Date.now(); r.submitted && Date.now() - t0 < hold.wait * 1000; await sleep(500)) { const t = (await tabs(bot)).find((x) => x.id === id); if (!t || t.url !== url0) { r.hold = 'navigated'; r.url = t?.url || ''; return; } }
-  if (hold.keep) { r.hold = 'kept'; noteHold(bot, id, url0, true); return; }
+  if (hold.keep) { r.hold = 'kept'; noteHold(bot, id, { url: url0, state: 'kept', legacy: true }); return; }
   await rpc(bot, { op: 'cdp', target: id, method: 'Runtime.evaluate', params: { expression: WIPE_PW } }); r.hold = 'wiped';
 }
 

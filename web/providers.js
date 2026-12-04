@@ -21,7 +21,10 @@ const changed = () => { repaint(); window.dispatchEvent(new CustomEvent('cb-prov
 const kfmt = (n) => (n >= 1e6 ? +(n / 1e6).toFixed(1) + 'M' : n >= 1000 ? Math.round(n / 1000) + 'K' : String(n || 0));
 const TIER = () => ({ full: [T('כלים מלאים', 'Full tools'), 'ok'], limited: [T('כלים מוגבלים', 'Limited tools'), 'warn'], chat: [T('שיחה בלבד', 'Chat only'), ''], unknown: [T('לא נבדק', 'Not tested'), ''] });
 const TIER_TIP = () => ({ full: T('המודל מפעיל היטב את כל הכלים של הבוט (מחשב, קבצים, זיכרון).', "The model handles all of a bot's tools well (computer, files, memory)."), limited: T('המודל עובד עם כלים, אבל עלול להיתקע במשימות ארוכות.', 'The model works with tools, but may get stuck on long tasks.'), chat: T('המודל עונה בטקסט בלי כלים. מתאים רק למשימות עזר, לא לבוטים.', 'The model answers in text without tools. For helper jobs only, not for bots.'), unknown: T('עוד לא נבדק מה המודל יודע לעשות עם כלים. "בדיקה" במסך החיבור בודקת.', 'What this model can do with tools was not tested yet. "Test" on the connection screen checks it.') });
-export const tierPill = (t) => { const k = TIER()[t] ? t : 'unknown', x = TIER()[k]; return h('span', { class: 'pill ' + x[1], title: TIER_TIP()[k] }, x[0]); };
+// N19: why a model is "chat only", in words — on the pill's tip and under the model on the connection screen
+export const tierWhyText = (why, ctx) => why === 'ctx' ? T(`חלון ההקשר שלו (${ctx ? kfmt(ctx) : '?'} טוקנים) קטן מ-64K שבוט צריך בשביל ההנחיות והכלים, ולכן בוט על המודל הזה רק משוחח, בלי כלים.`, `Its context window (${ctx ? kfmt(ctx) : '?'} tokens) is below the 64K a bot needs for its prompt and tools, so a bot on this model only talks, without tools.`)
+  : why === 'probe' ? T('בבדיקת הכלים המודל לא הפעיל כלים, ולכן בוט על המודל הזה רק משוחח, בלי כלים.', 'In the tool test the model did not call tools, so a bot on this model only talks, without tools.') : '';
+export const tierPill = (t, why, ctx) => { const k = TIER()[t] ? t : 'unknown', x = TIER()[k]; return h('span', { class: 'pill ' + x[1], title: k === 'chat' && why ? tierWhyText(why, ctx) : TIER_TIP()[k] }, x[0]); };
 const isClaudeId = (id) => /^claude-/.test(id || '');
 // Every model a bot or a helper role can be given, in one shape. Servers from before 1.15 send no engine / tool tier.
 export function allModels() {
@@ -63,7 +66,7 @@ export function pickModel({ title, value = '', first, chat = false, exclude = []
     const draw = () => {
       const shown = models.filter((m) => !q || (m.name + ' ' + m.group + ' ' + m.id).toLowerCase().includes(q));
       list.replaceChildren(first && !q ? item('', first) : null,
-        groupsOf(shown).map(([g, ms]) => [h('h4', { class: 'sgt' }, g), ms.map((m) => item(m.id, m.name, m.note, m.toolTier !== 'full' ? tierPill(m.toolTier) : null))]),
+        groupsOf(shown).map(([g, ms]) => [h('h4', { class: 'sgt' }, g), ms.map((m) => item(m.id, m.name, m.note, m.toolTier !== 'full' ? tierPill(m.toolTier, m.tierWhy, m.ctx) : null))]),
         !shown.length ? h('div', { class: 'muted small', style: { padding: '14px 11px' } }, q ? T('לא נמצא מודל כזה.', 'No such model.') : T('אין מודלים זמינים. חבר ספק בהגדרות › ספקים.', 'No models available. Connect a provider in Settings → Providers.')) : null);
     };
     const close = modal(h('div', { class: 'sheet', style: { width: 'min(460px,100%)' } },
@@ -81,7 +84,7 @@ export function modelBtn({ value = '', sm = false, onpick, ...opts }) {
     if ((await onpick(v)) === false) return;
     cur = v; paint();
   } });
-  const paint = () => { const m = cur ? modelInfo(cur) : null; b.replaceChildren(h('span', {}, m ? m.name + (!sm && m.group && m.group !== 'Claude' ? ' · ' + m.group : '') : opts.first || '—'), m && !sm && m.toolTier !== 'full' && !m.missing ? tierPill(m.toolTier) : null, icon('chev')); };
+  const paint = () => { const m = cur ? modelInfo(cur) : null; b.replaceChildren(h('span', {}, m ? m.name + (!sm && m.group && m.group !== 'Claude' ? ' · ' + m.group : '') : opts.first || '—'), m && !sm && m.toolTier !== 'full' && !m.missing ? tierPill(m.toolTier, m.tierWhy, m.ctx) : null, icon('chev')); };
   paint();
   return b;
 }
@@ -236,7 +239,7 @@ function paintPage(content) {
   const fb = P.fallback || [];
   const move = (i, d) => { const a = [...fb]; [a[i], a[i + d]] = [a[i + d], a[i]]; saveFb(a); };
   const fbRow = (id, i) => { const m = modelInfo(id); return h('div', { class: 'srow' }, h('span', { class: 'pvnum' }, i + 1), h('div', { class: 'grow' }, h('div', {}, m.name), m.group ? h('div', { class: 'tiny' }, m.group) : null),
-    m.toolTier !== 'full' && !m.missing ? tierPill(m.toolTier) : null,
+    m.toolTier !== 'full' && !m.missing ? tierPill(m.toolTier, m.tierWhy, m.ctx) : null,
     h('span', { class: 'pvctl' }, h('button', { class: 'iconbtn', disabled: i === 0, title: T('העלה', 'Move up'), 'aria-label': T('העלה', 'Move up'), onclick: () => move(i, -1) }, icon('up')), h('button', { class: 'iconbtn', disabled: i === fb.length - 1, title: T('הורד', 'Move down'), 'aria-label': T('הורד', 'Move down'), onclick: () => move(i, 1) }, icon('down')), ibtn('x', T('הסר', 'Remove'), () => saveFb(fb.filter((_, j) => j !== i))))); };
   const addFb = async () => { const v = await pickModel({ title: T('הוספת מודל גיבוי', 'Add a fallback model'), exclude: fb }); if (!v) return; if (!await connectorsWarning(S.bots, v, 'fallback')) return; saveFb([...fb, v]); };
   content.replaceChildren(head,
@@ -412,15 +415,16 @@ function connSheet(id) {
     const keep = body.scrollTop, act = sheet.contains(document.activeElement) ? document.activeElement : null, focus = act?.dataset?.k, typed = act?.value;
     const probe = async (m) => {
       state.set(m.id, 'run'); draw();
-      try { const r = await post(`/providers/${id}/probe`, { model: m.id }); state.set(m.id, { ok: true }); const cur = P.connections.find((x) => x.id === id); if (cur) set({ ...cur, models: cur.models.map((x) => (x.id === m.id ? { ...x, tier: r.tier || x.tier, ctx: r.ctx || x.ctx, probedAt: Date.now() } : x)) }); }
+      try { const r = await post(`/providers/${id}/probe`, { model: m.id }); state.set(m.id, { ok: true, reason: r.reason || '' }); const cur = P.connections.find((x) => x.id === id); if (cur) set({ ...cur, models: cur.models.map((x) => (x.id === m.id ? { ...x, tier: r.tier || x.tier, tierWhy: r.tierWhy || null, ctx: r.ctx || x.ctx, probedAt: Date.now() } : x)) }); }
       catch (e) { state.set(m.id, { error: errText(e.message) }); draw(); }
     };
     const sub = c.kind === 'subscription', app = subOf(c).app || c.cli;
     const price = (m) => sub ? T('כלול במנוי', 'Included in the subscription') : m.price ? T(`$${m.price.in} קלט · $${m.price.out} פלט, למיליון טוקנים`, `$${m.price.in} in · $${m.price.out} out per million tokens`) : c.kind === 'local' ? T('רץ אצלך, בלי תשלום', 'Runs on your machine, no charge') : T('מחיר לא ידוע', 'Price unknown');
     const mrow = (m) => { const st = state.get(m.id);
       return h('div', { class: 'srow pvmodel' }, h('div', { class: 'grow' }, h('b', { dir: 'ltr' }, m.name || m.id), h('div', { class: 'tiny' }, [m.ctx ? T(`זוכר עד ${kfmt(m.ctx)} טוקנים בשיחה`, `remembers up to ${kfmt(m.ctx)} tokens per conversation`) : null, price(m)].filter(Boolean).join(' · ')),
-          st?.error ? h('div', { class: 'tiny bad', dir: 'auto' }, T('הבדיקה נכשלה: ', 'The test failed: ') + st.error) : st?.ok ? h('div', { class: 'tiny', style: { color: 'var(--ok)' } }, T('נבדק עכשיו', 'Tested just now')) : null),
-        h('span', { class: 'pvctl' }, tierPill(m.tier), h('button', { class: 'btn sm', disabled: st === 'run', onclick: () => probe(m) }, st === 'run' ? [spinner(), T('בודק…', 'Testing…')] : T('בדיקה', 'Test')),
+          st?.error ? h('div', { class: 'tiny bad', dir: 'auto' }, T('הבדיקה נכשלה: ', 'The test failed: ') + st.error) : st?.ok ? h('div', { class: 'tiny', style: { color: 'var(--ok)' } }, T('נבדק עכשיו', 'Tested just now')) : null,
+          m.tier === 'chat' && (m.tierWhy || st?.reason) ? h('div', { class: 'tiny', dir: 'auto', style: { color: 'var(--warn)' }, 'data-why': m.tierWhy || 'probe' }, T('שיחה בלבד — ', 'Chat only — ') + tierWhyText(m.tierWhy, m.ctx)) : null),
+        h('span', { class: 'pvctl' }, tierPill(m.tier, m.tierWhy, m.ctx), h('button', { class: 'btn sm', disabled: st === 'run', onclick: () => probe(m) }, st === 'run' ? [spinner(), T('בודק…', 'Testing…')] : T('בדיקה', 'Test')),
           swc(m.enabled, (v) => send({ models: { [m.id]: { enabled: v } } }), T('המודל פעיל: ', 'Model enabled: ') + (m.name || m.id)))); };
     const keyIn = h('input', { class: 'in', dir: 'ltr', type: 'password', autocomplete: 'new-password', 'data-k': 'key', value: keyDraft, oninput: (e) => { keyDraft = e.target.value; }, placeholder: c.hasKey ? T('•••••••• (ללא שינוי)', '•••••••• (unchanged)') : T('הדבקה כאן', 'Paste here') });
     const saveKey = async () => { const v = keyIn.value.trim(); if (!v) return; keyIn.value = keyDraft = ''; if (await send({ apiKey: v })) { toast(T('המפתח הוחלף', 'The key was replaced')); say(null); } };

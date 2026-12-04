@@ -24,9 +24,22 @@ function patterns(v) {
   p = [new RegExp([...alts].filter(Boolean).sort((a, b) => b.length - a.length).join('|'), 'gi')];
   cache.set(v, p); return p;
 }
-/** text with every form of every value replaced by `mark`. Values shorter than 4 characters are not masked (too common). */
-export function hideValues(text, values, mark = '[hidden]') {
+// Which typed values are masked at all: at least MIN_MASK characters and not a common token — a short or common value
+// ("2026", "pass", "123456", "password") also appears in ordinary text, and masking it there mangles unrelated output
+// (and WitBox's own sentences: "[hidden]word typed"). Such values still get every other protection of a typed secret.
+export const MIN_MASK = 6;
+const COMMON = new Set(['password', 'passw0rd', 'password1', '123456', '1234567', '12345678', '123456789', '1234567890', '654321', '111111', '000000', '123123', 'qwerty', 'qwertyuiop', 'abc123', 'abcdef', 'letmein', 'welcome', 'admin123', 'iloveyou', 'secret', 'changeme', 'monkey', 'dragon', 'football', 'baseball', 'sunshine', 'master', 'shadow', 'default', 'username', 'example', 'localhost', 'undefined', 'function']);
+export const maskable = (v) => { const s = String(v ?? ''); return s.length >= MIN_MASK && !COMMON.has(s.toLowerCase()) && !/^(.)\1+$/.test(s); };
+/**
+ * text with every form of every maskable value replaced by `mark`. keep: fixed sentences of WitBox's own that are
+ * never altered (a value that happens to occur inside one is left there: the sentence carries no data).
+ */
+export function hideValues(text, values, mark = '[hidden]', { keep = [] } = {}) {
   let o = String(text ?? '');
-  for (const v of [...new Set([...(values || [])].map(String))].filter((x) => x.length >= 4).sort((a, b) => b.length - a.length)) for (const re of patterns(v)) { re.lastIndex = 0; o = o.replace(re, mark); }
-  return o;
+  const vs = [...new Set([...(values || [])].map(String))].filter(maskable).sort((a, b) => b.length - a.length);
+  if (!vs.length) return o;
+  const held = []; // WitBox's own sentences are set aside while masking, and put back unchanged
+  for (const k of keep) if (k && o.includes(k)) o = o.split(k).join(`\u0000${held.push(k) - 1}\u0000`);
+  for (const v of vs) for (const re of patterns(v)) { re.lastIndex = 0; o = o.replace(re, mark); }
+  return held.length ? o.replace(/\u0000(\d+)\u0000/g, (m, i) => held[Number(i)] ?? m) : o;
 }

@@ -5,7 +5,8 @@
 //             assistant message: [{ id, text }]), history (all text of the conversation), tools (names), headers }
 //   reply = { text?, thinking?, calls?: [{ name, args (object, or a string sent as is — for broken JSON) }],
 //             usage?: { in, out, cacheRead, cacheWrite }, status?: 401|429|500…, error?, retryAfter?, hang?: true
-//             (never answers), stall?: true (stops mid-stream), chunkMs? (pause between text chunks) }
+//             (never answers), stall?: true (stops mid-stream), stallEnd?: true (sends all its text, then stays open and silent),
+//             chunkMs? (pause between text chunks), headMs? (pause before the response headers) }
 // Used by tests/engine.test.mjs (a script per test) and by tests/smoke.mjs --model mock (smokeBrain below).
 import http from 'node:http';
 
@@ -30,6 +31,7 @@ const ENC = {
     ch({ role: 'assistant' });
     if (r.thinking) ch({ reasoning_content: r.thinking });
     for (const p of pieces(r.text || '')) { ch({ content: p }); if (r.chunkMs) await sleep(r.chunkMs); if (r.stall) return false; }
+    if (r.stallEnd) return false;
     (r.calls || []).forEach((c, i) => { const a = typeof c.args === 'string' ? c.args : JSON.stringify(c.args || {}), h = Math.ceil(a.length / 2); ch({ tool_calls: [{ index: i, id: c.id || `call_${Date.now().toString(36)}_${i}`, type: 'function', function: { name: c.name, arguments: a.slice(0, h) } }] }); ch({ tool_calls: [{ index: i, function: { arguments: a.slice(h) } }] }); });
     send(null, { id: 'c1', choices: [{ index: 0, delta: {}, finish_reason: r.calls?.length ? 'tool_calls' : 'stop' }] });
     if (body.stream_options?.include_usage) send(null, { id: 'c1', choices: [], usage: { prompt_tokens: u.in + u.cacheRead, completion_tokens: u.out, prompt_tokens_details: { cached_tokens: u.cacheRead } } });
@@ -42,6 +44,7 @@ const ENC = {
     if (r.text) {
       ev('response.output_item.added', { output_index: i, item: { type: 'message', role: 'assistant', content: [] } });
       for (const p of pieces(r.text)) { ev('response.output_text.delta', { output_index: i, delta: p }); if (r.chunkMs) await sleep(r.chunkMs); if (r.stall) return false; }
+      if (r.stallEnd) return false;
       ev('response.output_item.done', { output_index: i++, item: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: r.text }] } });
     }
     for (const [k, c] of (r.calls || []).entries()) { const a = typeof c.args === 'string' ? c.args : JSON.stringify(c.args || {}), item = { type: 'function_call', id: 'fc_' + k, call_id: c.id || `call_${Date.now().toString(36)}_${k}`, name: c.name, arguments: a }; ev('response.output_item.added', { output_index: i, item: { ...item, arguments: '' } }); ev('response.function_call_arguments.delta', { delta: a }); ev('response.output_item.done', { output_index: i++, item }); }
@@ -54,6 +57,7 @@ const ENC = {
     if (r.text) {
       ev('content_block_start', { index: i, content_block: { type: 'text', text: '' } });
       for (const p of pieces(r.text)) { ev('content_block_delta', { index: i, delta: { type: 'text_delta', text: p } }); if (r.chunkMs) await sleep(r.chunkMs); if (r.stall) return false; }
+      if (r.stallEnd) return false;
       ev('content_block_stop', { index: i++ });
     }
     for (const [k, c] of (r.calls || []).entries()) { const a = typeof c.args === 'string' ? c.args : JSON.stringify(c.args || {}); ev('content_block_start', { index: i, content_block: { type: 'tool_use', id: c.id || `toolu_${Date.now().toString(36)}_${k}`, name: c.name, input: {} } }); for (const p of pieces(a, 20)) ev('content_block_delta', { index: i, delta: { type: 'input_json_delta', partial_json: p } }); ev('content_block_stop', { index: i++ }); }
@@ -77,6 +81,7 @@ export async function startMock({ script = () => ({ text: 'ok' }), models = ['mo
     r ||= { text: '' };
     if (r.hang) return; // the client's timeout or abort ends it
     if (r.status && r.status >= 400) { res.writeHead(r.status, { 'content-type': 'application/json', ...(r.retryAfter ? { 'retry-after': String(r.retryAfter) } : {}) }); return res.end(JSON.stringify(wire === 'anthropic' ? { type: 'error', error: { type: 'api_error', message: r.error || 'error' } } : { error: { message: r.error || 'error', type: 'api_error' } })); }
+    if (r.headMs) await sleep(r.headMs);
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
     const send = (event, data) => { if (!res.writableEnded) res.write((event ? `event: ${event}\n` : '') + `data: ${typeof data === 'string' ? data : JSON.stringify(data)}\n\n`); };
     const out = (r.text || '').length + JSON.stringify(r.calls || []).length + (r.thinking || '').length;

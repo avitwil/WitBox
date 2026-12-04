@@ -11,7 +11,7 @@ Errors, for every call below:
 |---|---|---|
 | `400` | `{error}` | The request cannot be carried out; `error` is a sentence for the user, in the server's language. A few are English on every server: `models must be a list`, `unknown agent`. `login`, `login/code` and `logout` on a connection that is not a subscription also answer `400`. |
 | `403` | `{"error":"missing X-CB header"}` | A non-GET request without `X-CB: 1`. |
-| `404` | `{"error":"no such connection"}` | `PATCH`, `DELETE`, `refresh`, `probe`, `login`, `login/code`, `logout` on an id that does not exist. |
+| `404` | `{"error":"no such connection"}` | `PATCH`, `DELETE`, `refresh`, `probe`, `login`, `login/code`, `logout` on an id that does not exist. `probe` also answers it for an existing connection when `model` is not one of that connection's models. |
 | `404` | `{"error":"not found"}` | Any other path or method under `/api/providers` (for example `GET /api/providers/:id`, `PUT`). |
 
 ## Model ids
@@ -43,7 +43,8 @@ Errors, for every call below:
   reported as `chat` whatever the probe said.
 - `price` is USD per million tokens or `null` (local / unknown).
 - `aux` always carries the five roles; a role the owner did not choose shows the model it runs on by default.
-- `fallback` lists only models that still exist and are enabled.
+- `fallback` lists only models that still exist and are enabled. A `claude-…` id is not checked against the Claude
+  models: any id that starts with `claude-` is kept (and accepted by the calls below).
 
 ## Mutations
 | Call | Body | Result |
@@ -54,8 +55,8 @@ Errors, for every call below:
 | `DELETE /api/providers/:id` | – | `{ok:true, usedBy:[botId…], bots:[…]}` (details below) |
 | `POST /api/providers/:id/refresh` | – | the connection with a fresh model list |
 | `POST /api/providers/:id/probe` | `{model}` | `{tier, ctx, details}`; runs a short scripted tool round trip (a few seconds, costs a few hundred tokens) |
-| `PATCH /api/providers/aux` | `{classify?, memory?, draft?, learn?, routine?}` (a model id; `null` or `""` = automatic) | the roles object itself, not wrapped: `{"classify": "…", "memory": "…", "draft": "…", "learn": "…", "routine": "…"}`. Keys other than the five roles are ignored. `400` for a model id that is unknown or not enabled |
-| `PATCH /api/providers/fallback` | `{models: [modelId…]}` | the stored chain itself, a bare array: `["p:cv8xRW:gpt-5.1", "claude-haiku-5-5"]` (tried in order when a bot's model fails with a rate limit, quota or outage). Duplicates are dropped and only the first 8 entries are kept. `400` when `models` is not an array or names a model that is unknown or not enabled |
+| `PATCH /api/providers/aux` | `{classify?, memory?, draft?, learn?, routine?}` (a model id; `null` or `""` = automatic) | the roles object itself, not wrapped: `{"classify": "…", "memory": "…", "draft": "…", "learn": "…", "routine": "…"}`. Keys other than the five roles are ignored. `400` for a model id that is unknown or not enabled (any `claude-…` id is accepted as it is) |
+| `PATCH /api/providers/fallback` | `{models: [modelId…]}` | the stored chain itself, a bare array: `["p:cv8xRW:gpt-5.1", "claude-haiku-5-5"]` (tried in order when a bot's model fails with a rate limit, quota or outage). Duplicates are dropped and only the first 8 entries are kept. `400` when `models` is not an array or names a model that is unknown or not enabled (any `claude-…` id is accepted as it is) |
 
 `PATCH /api/providers/:id`, the `models` map:
 - `enabled`: switches a listed model on or off.
@@ -87,8 +88,11 @@ what was done to each bot that was affected.
 ## Subscriptions
 A bot can run on a consumer subscription of another vendor: WitBox starts the vendor's **own official command-line
 agent** on the server (its built-in tools switched off, WitBox's tools handed to it), and the owner signs in
-**directly with the vendor** inside that program. WitBox never sees a password or a token and stores none; the
-sign-in lives in the program's own home under `data/cli/<name>/`.
+**directly with the vendor** inside that program. WitBox never sees the account's password. The program's sign-in
+(its tokens) is kept by the program itself, as plain files in its own home `data/cli/<name>/` (mode 700, readable by
+the server's account only); WitBox does not encrypt them, unlike API keys, and they go wherever `data/` goes
+(backups, copies). A sign-in code the owner pastes (`login/code`) passes through the server on its way to the
+program.
 
 Catalogue entries of kind `subscription` carry what is known about the program right now:
 ```json

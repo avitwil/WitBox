@@ -8,6 +8,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { state, save, DATA, SKILLS_DIR, botFile, realOf, shareDir } from './store.mjs';
 import * as vm from './pc.mjs';
+import { writeAtomic } from './persist.mjs';
 
 export const CODE_DIR = path.join(DATA, 'skills', 'code');
 const SKIP = new Set(['node_modules', '.venv', 'venv', '__pycache__', '.git', '.cache', 'dist', 'build']);
@@ -120,7 +121,7 @@ export function saveSkill(bot, { name, description, content, code_dir, run, setu
   const undo = () => {
     if (files) { fs.rmSync(codeDir(slug), { recursive: true, force: true }); if (fs.existsSync(prevDir(slug))) fs.renameSync(prevDir(slug), codeDir(slug)); }
     if (old) state.skillMeta[slug] = old; else if (Object.hasOwn(state.skillMeta || {}, slug)) delete state.skillMeta[slug];
-    if (prev) fs.writeFileSync(f, prev); else fs.rmSync(f, { force: true });
+    if (prev) writeAtomic(f, prev, { mode: 0o666 }); else fs.rmSync(f, { force: true });
     save();
   };
   // A connector: the code carries connector.json (its manifest). Kept with the skill's meta; see connectors.mjs.
@@ -136,7 +137,7 @@ export function saveSkill(bot, { name, description, content, code_dir, run, setu
   }
   if (hasCode && runCmd) { (state.skillMeta ||= {})[slug] = { run: runCmd, setup: setupCmd, by: old?.by && !files ? old.by : bot.id, updated: Date.now(), ...(connector ? { connector } : {}) }; save(); }
   fs.mkdirSync(SKILLS_DIR, { recursive: true });
-  fs.writeFileSync(f, `---\nname: ${slug}\ndescription: ${String(description || fm(prev, 'description')).replace(/[\r\n]+/g, ' ')}\norigin: ${fm(prev, 'origin') || bot.name}\nupdated: ${new Date().toISOString().slice(0, 10)}\nuses: ${Number(fm(prev, 'uses') || 0)}\ntags: [skill${hasCode && runCmd ? ', coded' : ''}${connector ? ', connector' : ''}]\n---\n\n${connector ? `> Connector for ${connector.title}: run a command with the skill_run tool, args [command, …]. Commands: ${connector.commands.map((c) => c.name + (c.mode === 'write' ? '*' : '')).join(', ')} (* = writes)\n\n` : hasCode && runCmd ? `> Coded skill: run it with the skill_run tool. Command: \`${runCmd.replace(/`/g, "'")}\`\n\n` : ''}${content}\n`);
+  writeAtomic(f, `---\nname: ${slug}\ndescription: ${String(description || fm(prev, 'description')).replace(/[\r\n]+/g, ' ')}\norigin: ${fm(prev, 'origin') || bot.name}\nupdated: ${new Date().toISOString().slice(0, 10)}\nuses: ${Number(fm(prev, 'uses') || 0)}\ntags: [skill${hasCode && runCmd ? ', coded' : ''}${connector ? ', connector' : ''}]\n---\n\n${connector ? `> Connector for ${connector.title}: run a command with the skill_run tool, args [command, …]. Commands: ${connector.commands.map((c) => c.name + (c.mode === 'write' ? '*' : '')).join(', ')} (* = writes)\n\n` : hasCode && runCmd ? `> Coded skill: run it with the skill_run tool. Command: \`${runCmd.replace(/`/g, "'")}\`\n\n` : ''}${content}\n`, { mode: 0o666 });
   const accept = () => fs.rmSync(prevDir(slug), { recursive: true, force: true });
   if (!connector) accept();
   return { slug, file: f, coded: hasCode && !!runCmd, files, connector, undo, accept };

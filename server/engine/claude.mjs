@@ -3,11 +3,17 @@
 // yields neutral events, so the turn code does not know which engine it is on.
 import { query, tool, createSdkMcpServer } from '@anthropic-ai/claude-agent-sdk';
 import { dumpSdk } from './debug.mjs';
+import { FILE_TOOLS } from './filegate.mjs';
+import { fileTools } from './tools.mjs';
+
+const FILE_NAMES = ['Read', 'Write', 'Edit', 'Glob', 'Grep'];
 
 const userMsg = (text) => ({ type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null, session_id: '' });
 const usageOf = (u) => (u ? { in: u.input_tokens || 0, out: u.output_tokens || 0, cacheRead: u.cache_read_input_tokens || 0, cacheWrite: u.cache_creation_input_tokens || 0 } : null);
 // a registry entry becomes an SDK tool; something that already is one (an add-on written against the SDK) passes through
 const sdkTool = (t) => (t.shape || !t.inputSchema ? tool(t.name, t.description, t.shape || {}, t.handler) : t);
+
+export const QUIET = { DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' };
 
 // Only what the caller set is passed on: an option that is left out keeps the SDK's own default, as before.
 function sdkOptions(s) {
@@ -15,11 +21,19 @@ function sdkOptions(s) {
   if (s.effort) o.effort = s.effort;
   if (s.cwd) o.cwd = s.cwd;
   if (s.addDirs) o.additionalDirectories = s.addDirs;
-  if (s.env || s.toolSearch != null || s.toolTimeoutMs) o.env = { ...process.env, ...s.env, ...(s.toolTimeoutMs ? { MCP_TOOL_TIMEOUT: String(s.toolTimeoutMs) } : {}), ...(s.toolSearch != null ? { ENABLE_TOOL_SEARCH: s.toolSearch ? 'true' : 'false' } : {}) };
+  // Claude Code's own opt-outs are always set: no usage telemetry, no error reports, no auto-update or other
+  // non-essential traffic. What remains is the traffic of the run itself (the model, sign-in, the account's connectors).
+  o.env = { ...process.env, ...QUIET, ...s.env, ...(s.toolTimeoutMs ? { MCP_TOOL_TIMEOUT: String(s.toolTimeoutMs) } : {}), ...(s.toolSearch != null ? { ENABLE_TOOL_SEARCH: s.toolSearch ? 'true' : 'false' } : {}) };
   if (s.system != null) o.systemPrompt = s.freshSystem ? { type: 'custom', prompt: s.system, snapshot: false } : s.system;
-  if (s.builtins) o.tools = s.builtins;
-  if (s.tools) { const name = s.toolServer || 'bot'; o.mcpServers = s.tools.length ? { [name]: createSdkMcpServer({ name, version: '1.0.0', tools: s.tools.map(sdkTool), alwaysLoad: true }) } : {}; }
-  if (s.disallowed) o.disallowedTools = s.disallowed;
+  // The file tools (Read, Write, Edit, Glob, Grep) are never the SDK's own: those resolve the path again when they open
+  // it, after the permission gate checked it — and the bot's computer can re-point a link in its shared folders in
+  // between. WitBox's own tools (builtins.mjs) open exactly the path the gate approved (engine/filegate.mjs); they are
+  // served on the bot's tool server (mcp__bot__Read …) and reported back under their plain names.
+  const files = (s.fileTools || s.builtins || []).filter((n) => FILE_NAMES.includes(n)); // a caller that asked for "Read" among the built-ins gets ours
+  if (s.builtins) o.tools = s.builtins.filter((n) => !FILE_TOOLS[n]);
+  if (s.tools || files.length) { const name = s.toolServer || 'bot', all = [...(s.tools || []).map(sdkTool), ...(files.length ? fileTools(s, files).map(sdkTool) : [])]; o.mcpServers = all.length ? { [name]: createSdkMcpServer({ name, version: '1.0.0', tools: all, alwaysLoad: true }) } : {}; }
+  // the SDK's own file tools are refused by name as well, whatever list of built-ins was asked for
+  o.disallowedTools = [...new Set([...(s.disallowed || []), ...Object.keys(FILE_TOOLS)])];
   if (s.gate) { o.permissionMode = 'default'; o.canUseTool = async (name, input) => { const d = await s.gate(name, input); return d.behavior === 'allow' ? { behavior: 'allow', updatedInput: d.updatedInput ?? input } : { behavior: 'deny', message: d.message || 'This action is not allowed.' }; }; }
   if (s.partial) o.includePartialMessages = true;
   if (s.abort) o.abortController = s.abort;
@@ -37,6 +51,8 @@ function sdkOptions(s) {
   return o;
 }
 
+// mcp__<server>__Read (our own file tool on the bot's tool server) is reported as Read, as on every other engine
+const plain = (n) => { const m = /^mcp__bot__(Read|Write|Edit|Glob|Grep)$/.exec(n || ''); return m ? m[1] : n; };
 // One SDK message → the neutral events it stands for. What a sub-agent of the SDK says stays inside the engine.
 function* neutral(m) {
   if (m.type === 'result') yield { type: 'result', ok: m.subtype === 'success' && !m.is_error, subtype: m.subtype, isError: !!m.is_error, text: typeof m.result === 'string' ? m.result : '', errors: m.errors || [], usage: usageOf(m.usage), costUsd: m.total_cost_usd || 0, ms: m.duration_ms, turns: m.num_turns };
@@ -51,7 +67,7 @@ function* neutral(m) {
     if (m.message.usage) yield { type: 'usage', usage: usageOf(m.message.usage) }; // of this model step: its input side is the size of the context now
     for (const c of m.message.content || []) {
       if (c.type === 'text') yield { type: 'assistant', text: c.text };
-      else if (c.type === 'tool_use') yield { type: 'tool_use', id: c.id, name: c.name, input: c.input };
+      else if (c.type === 'tool_use') yield { type: 'tool_use', id: c.id, name: plain(c.name), input: c.input };
     }
   } else if (m.type === 'user' && Array.isArray(m.message?.content)) {
     for (const c of m.message.content) {

@@ -7,7 +7,7 @@
 // name (sessions are kept by it) and nothing of what is in it. The network stays: it has to reach its vendor.
 // No $HOME, no data folder, no repo, no other agent's home, no /run/user (D-Bus, keyring), no container sockets;
 // its own process, IPC and host-name spaces; and it dies with the server, whatever way the server ends.
-// CLI_SANDBOX in data/config.env: auto (the default — boxed when bubblewrap works here, else as before 1.20 and the
+// CLI_SANDBOX in data/config.env: auto (the default — boxed when bubblewrap works here, else unboxed as before 1.17 and the
 // connection sheet says so), require (no box → no run), off.
 import fs from 'node:fs';
 import os from 'node:os';

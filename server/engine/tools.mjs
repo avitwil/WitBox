@@ -11,6 +11,17 @@ export const txt = (t) => ({ content: [{ type: 'text', text: String(t) }] });
 export const errOut = (t) => ({ content: [{ type: 'text', text: 'Error: ' + String(t) }], isError: true });
 // The input schema as JSON Schema, for engines that pass tools to a model API themselves.
 export const schemaOf = (t) => z.toJSONSchema(z.object(t.shape), { target: 'draft-7', io: 'input' });
+// The other way: the JSON Schema subset of builtins.mjs as a zod shape (for an engine that wants zod, the Claude SDK).
+const zodOf = (s) => {
+  let z0 = s.type === 'string' ? (s.enum ? z.enum(s.enum) : z.string()) : s.type === 'number' ? z.number() : s.type === 'boolean' ? z.boolean() : s.type === 'array' ? z.array(s.items ? zodOf(s.items) : z.any()) : s.type === 'object' ? z.object(shapeOf(s)) : z.any();
+  return s.description ? z0.describe(s.description) : z0;
+};
+export const shapeOf = (schema) => Object.fromEntries(Object.entries(schema?.properties || {}).map(([k, v]) => [k, (schema.required || []).includes(k) ? zodOf(v) : zodOf(v).optional()]));
+/** The file tools of builtins.mjs as registry entries of the bot's own tool server, run through toolset().call. */
+export function fileTools(spec, names) {
+  const ts = toolset({ cwd: spec.cwd, builtins: names, tools: [], gate: spec.gate, redact: spec.redact });
+  return [...ts.tools.values()].map((t) => def(t.name, t.description, shapeOf(t.schema), async (args) => { const r = await ts.call(t.name, args); return { content: r.content, ...(r.isError ? { isError: true } : {}) }; }));
+}
 
 // The compact tool profile for models that cannot carry the whole set (toolTier "limited"): the core tools only, each
 // description cut to its opening sentences. What is dropped is the specialised part — dashboard, devices, vault,

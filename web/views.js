@@ -342,7 +342,7 @@ export function settingsPage(arg) {
   });
   const saveS = async (p) => { Object.assign(S.settings, p); await patch('/settings', p); };
   const autoBox = h('div');
-  const drawAuto = () => autoBox.replaceChildren(...botModelGroups().filter(([, ms]) => ms.some((m) => !m.id.startsWith('addon:'))).flatMap(([g, ms]) => [h('div', { class: 'mpgroup' }, g), ...ms.filter((m) => !m.id.startsWith('addon:')).map((m) => h('div', { class: 'mprow' }, h('div', { class: 'grow' }, m.name + (m.note ? ' — ' + m.note : '')), m.toolTier !== 'full' ? tierPill(m.toolTier) : null,
+  const drawAuto = () => autoBox.replaceChildren(...botModelGroups().filter(([, ms]) => ms.some((m) => !m.id.startsWith('addon:'))).flatMap(([g, ms]) => [h('div', { class: 'mpgroup' }, g), ...ms.filter((m) => !m.id.startsWith('addon:')).map((m) => h('div', { class: 'mprow' }, h('div', { class: 'grow' }, m.name + (m.note ? ' — ' + m.note : '')), m.toolTier !== 'full' ? tierPill(m.toolTier, m.tierWhy, m.ctx) : null,
     swc((S.settings.autoModels || []).includes(m.id), async (v) => { if (v && !await connectorsWarning(S.bots.filter((b) => b.modelMode !== 'manual'), m.id, 'auto')) return false; const set = new Set(S.settings.autoModels || []); v ? set.add(m.id) : set.delete(m.id); await saveS({ autoModels: [...set] }); }, m.name)))]));
   drawAuto();
   const localBox = h('div');
@@ -569,10 +569,22 @@ function vaultEdit(x, done) {
   const d = { ...x }; const isNew = !x.id;
   const inp = (k, ph, type = 'text') => h('input', { class: 'in', dir: 'ltr', type, autocomplete: 'off', value: d[k] || '', placeholder: ph || '', oninput: (e) => (d[k] = e.target.value) });
   const pw = inp('password', x.hasPassword ? T('•••••••• (ללא שינוי)', '•••••••• (unchanged)') : '', 'password');
+  let revealed = false; // the field shows the saved password as fetched (not typed by the owner)
+  pw.addEventListener('input', () => { revealed = false; });
   const fields = d.kind === 'contact'
     ? [...field(T('שם הפריט', 'Label'), inp('label', T('למשל: הפרטים שלי', 'e.g. My details'))), ...field(T('שם מלא', 'Full name'), inp('name')), ...field(T('אימייל', 'Email'), inp('email')), ...field(T('טלפון', 'Phone'), inp('phone')), ...field(T('כתובת', 'Address'), inp('address'))]
     : [...field(T('אתר', 'Site'), inp('site', 'example.com')), ...field(T('שם משתמש / אימייל', 'Username / email'), inp('username')),
-       ...field(T('סיסמה', 'Password'), h('div', { class: 'row' }, pw, h('button', { class: 'btn sm', type: 'button', onclick: async () => { if (pw.type === 'password') { if (!pw.value && x.id && x.hasPassword) { pw.value = (await api(`/vault/${x.id}/secret`)).password; d.password = pw.value; } pw.type = 'text'; } else pw.type = 'password'; } }, icon('eye')))), ...field(T('הערה', 'Note'), inp('note'))];
+       ...field(T('סיסמה', 'Password'), h('div', { class: 'row' }, pw, h('button', { class: 'btn sm', type: 'button', title: T('הצגת הסיסמה', 'Show the password'), 'aria-label': T('הצגת הסיסמה', 'Show the password'), onclick: async () => {
+         // The saved password is fetched only on request, after a confirmation, and lives only in this field: it is not
+         // copied into the item being edited, and it is cleared again when hidden or when the sheet closes.
+         if (pw.type === 'password') {
+           if (!pw.value && x.id && x.hasPassword) {
+             if (!(await confirmDlg(T('להציג את הסיסמה השמורה על המסך?', 'Show the saved password on the screen?'), T('הצג', 'Show')))) return;
+             try { pw.value = (await post(`/vault/${x.id}/secret`, { confirm: true })).password; revealed = true; } catch (e) { return toast(e.message); }
+           }
+           pw.type = 'text';
+         } else { pw.type = 'password'; if (revealed) { pw.value = ''; revealed = false; } }
+       } }, icon('eye')))), ...field(T('הערה', 'Note'), inp('note'))];
   const close = modal(h('div', { class: 'sheet', style: { width: 'min(480px,100%)' } }, h('header', { class: 'head' }, h('div', { class: 'ttl' }, h('b', {}, d.kind === 'contact' ? T('פרטי קשר', 'Contact details') : T('פרטי התחברות', 'Login'))), ibtn('x', '', () => close())),
     h('div', { class: 'body' }, ...fields, ...(d.kind === 'contact' ? [] : field(T('בוטים שמורשים להשתמש', 'Bots allowed to use it'), (() => {
       const all = h('input', { type: 'checkbox', checked: !Array.isArray(d.bots) }); const box = h('div', { class: 'row wrap', style: { gap: '6px', marginTop: '8px' } });
@@ -581,7 +593,7 @@ function vaultEdit(x, done) {
       return h('div', {}, h('label', { class: 'row', style: { gap: '8px' } }, all, h('span', {}, T('כל הבוטים', 'All bots'))), box, h('div', { class: 'tiny', style: { marginTop: '6px' } }, T('בוט שלא מורשה לא רואה את הפריט ולא יכול להקליד אותו.', 'A bot that is not allowed cannot see the item or have it typed.')));
     })()))),
     h('div', { class: 'foot' }, !isNew ? h('button', { class: 'btn danger', style: { marginInlineEnd: 'auto' }, onclick: async () => { if (await confirmDlg(T('למחוק את הפריט מהכספת?', 'Delete this item from the vault?'), T('מחק', 'Delete'), true)) { await del('/vault/' + x.id); close(); done(); } } }, icon('trash'), T('מחק', 'Delete')) : null,
-      h('button', { class: 'btn primary', onclick: async () => { try { if (isNew) await post('/vault', d); else await patch('/vault/' + x.id, d); close(); done(); } catch (e) { toast(e.message); } } }, T('שמור', 'Save')))));
+      h('button', { class: 'btn primary', onclick: async () => { try { if (isNew) await post('/vault', d); else await patch('/vault/' + x.id, d); close(); done(); } catch (e) { toast(e.message); } } }, T('שמור', 'Save')))), { onclose: () => { if (revealed) pw.value = ''; revealed = false; } });
 }
 function localEditor(onSave) {
   const d = { name: '', baseUrl: 'http://127.0.0.1:11434', model: '', apiKey: '' };

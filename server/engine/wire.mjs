@@ -32,10 +32,33 @@ function closeOpen(x) {
 // ---- transport
 // A provider that never answers is given up on quickly — FIRST_BYTE until the first byte of the answer, whether it
 // withholds the response or opens it and then says nothing (a connection can set its own patience: firstByteMs). Once
-// an answer has begun, a long pause inside it is allowed (idleMs): models think.
-export const FIRST_BYTE = 45000;
+// an answer has begun, a long pause inside it is allowed (idleMs): models think. A local server gets far more of both
+// (providers/store.mjs: 30 min to load a model, 10 min of silence inside an answer).
+// Both can be set for the whole server with WITBOX_FIRST_BYTE_MS / WITBOX_IDLE_MS (tests use short ones); set, they
+// win over a connection's own values.
+export const FIRST_BYTE = 45000, IDLE = 180000;
+const envMs = (k) => { const v = Number(process.env[k]); return Number.isFinite(v) && v > 0 ? v : 0; };
+export const patience = (t) => ({ first: envMs('WITBOX_FIRST_BYTE_MS') || t.firstByteMs || FIRST_BYTE, idle: envMs('WITBOX_IDLE_MS') || t.idleMs || IDLE });
 const silent = (label) => Object.assign(new ProviderError('no answer from the provider', { kind: 'timeout', provider: label }), { firstByte: true });
-async function* sse(res, idleMs, firstMs = FIRST_BYTE, label = '') {
+// fetch() is undici, and undici has patience of its own: 300 s for the response headers and 300 s between two pieces of
+// the body. That cut the long patience above short (a local model that loads for 6 minutes, a pause of 5 minutes inside
+// an answer: "terminated" at 300 s). So every request carries a dispatcher whose limits lie just beyond ours — our own
+// timers always decide, with our words. undici is not a package here: the class is taken from the global dispatcher
+// that Node's own fetch made (a data: URL makes it without touching the network). If that ever fails, the request
+// goes out on Node's default dispatcher, as before.
+const agents = new Map(); let AgentClass;
+async function dispatcherFor(t) {
+  if (AgentClass === undefined) {
+    const k = Symbol.for('undici.globalDispatcher.1');
+    try { if (!globalThis[k]) await (await fetch('data:,')).text(); AgentClass = typeof globalThis[k]?.constructor === 'function' && typeof globalThis[k].dispatch === 'function' ? globalThis[k].constructor : null; } catch { AgentClass = null; }
+  }
+  if (!AgentClass) return undefined;
+  const { first, idle } = patience(t), headersTimeout = first + 15000, bodyTimeout = Math.max(first, idle) + 15000, key = headersTimeout + ':' + bodyTimeout;
+  if (!agents.has(key)) { try { agents.set(key, new AgentClass({ headersTimeout, bodyTimeout })); } catch { return undefined; } }
+  return agents.get(key);
+}
+async function* sse(res, t) {
+  const { first: firstMs, idle: idleMs } = patience(t), label = t.label || '';
   const reader = res.body.getReader(), dec = new TextDecoder(); let buf = '', any = false;
   try {
     for (;;) {
@@ -59,10 +82,10 @@ async function* sse(res, idleMs, firstMs = FIRST_BYTE, label = '') {
 
 async function post(t, path, body, headers, signal) {
   let res; noteSecret(t.apiKey); // whatever this provider answers, our key is never repeated in an error text
-  const ctl = new AbortController(), first = setTimeout(() => ctl.abort(silent(t.label)), t.firstByteMs || FIRST_BYTE);
+  const ctl = new AbortController(), first = setTimeout(() => ctl.abort(silent(t.label)), patience(t).first), dispatcher = await dispatcherFor(t);
   const onAbort = () => ctl.abort(signal.reason); if (signal) { if (signal.aborted) onAbort(); else signal.addEventListener('abort', onAbort, { once: true }); }
   try {
-    res = await fetch(t.baseUrl.replace(/\/+$/, '') + path, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'text/event-stream', ...headers, ...t.headers }, body: JSON.stringify(body), signal: ctl.signal });
+    res = await fetch(t.baseUrl.replace(/\/+$/, '') + path, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'text/event-stream', ...headers, ...t.headers }, body: JSON.stringify(body), signal: ctl.signal, ...(dispatcher ? { dispatcher } : {}) });
   } catch (e) {
     if (signal?.aborted) { const a = new Error('aborted'); a.name = 'AbortError'; throw a; }
     if (e instanceof ProviderError) throw e;
@@ -136,7 +159,7 @@ async function* chat(q) {
     if (c.finish_reason) stop = c.finish_reason;
   };
   if (/json/.test(res.headers.get('content-type') || '')) one(await res.json()); // a server that ignored stream: true
-  else for await (const { data } of sse(res, t.idleMs || 180000, t.firstByteMs || FIRST_BYTE, t.label)) { one(data); yield* out.splice(0); }
+  else for await (const { data } of sse(res, t)) { one(data); yield* out.splice(0); }
   if (head && !inThink) say(head);
   yield* out.splice(0);
   const parts = [];
@@ -176,7 +199,7 @@ const respUsage = (u) => { if (!u) return null; const cached = u.input_tokens_de
 async function* responses(q) {
   const t = q.target, res = await post(t, '/responses', responsesBody(q), t.apiKey ? { authorization: 'Bearer ' + t.apiKey } : {}, q.signal);
   const parts = []; let usage = null, stop = 'end', open = false, thinking = false;
-  for await (const { data: e } of sse(res, t.idleMs || 180000, t.firstByteMs || FIRST_BYTE, t.label)) {
+  for await (const { data: e } of sse(res, t)) {
     const ty = e.type || '';
     if (ty === 'response.output_text.delta') { if (!open) { open = true; yield { type: 'text_start' }; } yield { type: 'text_delta', text: e.delta || '' }; }
     else if (ty === 'response.output_item.added' && e.item?.type === 'reasoning' || ty.startsWith('response.reasoning')) { if (!thinking) { thinking = true; yield { type: 'thinking' }; } }
@@ -229,7 +252,7 @@ async function* anthropic(q) {
   const t = q.target, base = { ...t, baseUrl: t.baseUrl.replace(/\/+$/, '').replace(/\/v1$/, '') };
   const res = await post(base, '/v1/messages', anthropicBody(q), { 'anthropic-version': '2023-06-01', ...(t.apiKey ? { 'x-api-key': t.apiKey, ...(/anthropic\.com$/.test(new URL(base.baseUrl).hostname) ? {} : { authorization: 'Bearer ' + t.apiKey }) } : {}) }, q.signal);
   const blocks = []; const usage = noUsage(); let stop = 'end', measured = false;
-  for await (const { data: e } of sse(res, t.idleMs || 180000, t.firstByteMs || FIRST_BYTE, t.label)) {
+  for await (const { data: e } of sse(res, t)) {
     if (e.type === 'message_start') { const u = e.message?.usage; if (u) { measured = true; usage.in = u.input_tokens || 0; usage.cacheRead = u.cache_read_input_tokens || 0; usage.cacheWrite = u.cache_creation_input_tokens || 0; usage.out = u.output_tokens || 0; } }
     else if (e.type === 'content_block_start') {
       const b = e.content_block || {}; blocks[e.index] = { ...b, _json: '' };
@@ -265,4 +288,4 @@ const WIRES = { chat, responses, anthropic };
  * registry.effortOf), search (offer the provider's own web search), sessionId, signal.
  */
 export const stream = (q) => (WIRES[q.target.apiMode] || chat)({ ...q, target: { quirks: {}, ...q.target } });
-export const _test = { chatBody, responsesBody, anthropicBody };
+export const _test = { chatBody, responsesBody, anthropicBody, dispatcherFor };

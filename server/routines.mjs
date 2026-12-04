@@ -1,5 +1,6 @@
 // Routines & triggers: schedules, new-email hooks, webhooks. Only proactive bots run email/webhook hooks.
-import { state, save, emit, uid, getBot, tz } from './store.mjs';
+import { state, save, emit, uid, getBot, tz, STATE_PATH } from './store.mjs';
+import * as persist from './persist.mjs';
 import { sendMessage, isRunning } from './agent.mjs';
 import { auxModel } from './engine/aux.mjs';
 import { guard, report } from './safe.mjs';
@@ -21,6 +22,8 @@ const TYPES = ['interval', 'daily', 'email', 'webhook'];
 /** A trigger, checked and in its normal form. `prev` = the routine's current trigger (a patch may change part of it). Throws a 400 with a readable message. */
 export function normTrigger(input, prev = null) {
   if (input != null && (typeof input !== 'object' || Array.isArray(input))) throw bad('trigger must be an object');
+  // a field sent as null is a mistake, not "the default": days: null must never turn a routine into "every day" (N15)
+  for (const k of ['days', 'time', 'minutes', 'type']) if (input && Object.hasOwn(input, k) && input[k] === null) throw bad(`trigger.${k} cannot be null${k === 'days' ? ' — give a list of week days, 0 (Sunday) to 6 (Saturday)' : k === 'time' ? ' — give a time of day written HH:MM' : ''}`);
   const i = { ...(prev || {}), ...(input || {}) }, type = i.type == null ? 'interval' : i.type;
   if (!TYPES.includes(type)) throw bad('trigger.type must be one of: ' + TYPES.join(', '));
   const t = { type };
@@ -84,6 +87,8 @@ export function sanitize() {
     if (r.lastStatus === 'running') r.lastStatus = 'error'; // the server stopped while it ran
     keep.push(r);
   }
+  const dropped = (Array.isArray(state.routines) ? state.routines.length : 0) - keep.length;
+  if (dropped > 0) { const copy = persist.copyAside(STATE_PATH, 'before-repair'); persist.addIssue({ id: 'routines-repaired', file: 'state.json', kind: 'repaired', detail: `${dropped} routine(s) without an id or a bot`, copy }); }
   if (n || keep.length !== (state.routines?.length || 0)) { state.routines = keep; save(); } else state.routines = keep;
   return n;
 }

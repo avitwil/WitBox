@@ -29,4 +29,4 @@ export const setTakeover = () => {}, setShared = () => {}, waitTakeoverEnd = asy
 export const screenshot = async () => { log.shots++; return Buffer.from('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAAA//EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AN//Z', 'base64'); };
 export const desktopAction = async (id, a) => { log.actions.push(a); }, typeSecret = async (id, text) => { log.typed.push(text); };
 export const teachStart = () => {}, teachStop = () => null, shutdown = async () => {}, scpArgs = () => [], ADMIN_USER = 'admin';
-export const copyFile = async () => ({ code: 0, stderr: '' }), writeDeskConfig = async () => true, resetPc = async () => {};
+export const copyFile = async (bot, dir, pcPath, local) => { try { if (dir === 'from_pc') fs.copyFileSync(pcPath, local); else fs.copyFileSync(local, pcPath); return { code: 0, stderr: '' }; } catch (e) { return { code: 1, stderr: e.message }; } }; export const writeDeskConfig = async () => true; export const resetPc = async () => {};

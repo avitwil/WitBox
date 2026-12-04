@@ -335,7 +335,7 @@ async function all() {
       ...(v.pending ? [{ label: 'Finish setup', hint: 'creates your main bot and opens WitBox', value: 'finish' }] : []), { label: 'Quit', value: 'quit' }], { initial: next || (v.pending ? 'finish' : 'quit') });
     if (!a || a === 'quit') return;
     if (a === 'profile') await language(); else if (a === 'network') await network(); else if (a === 'providers') await model(); else if (a === 'computer') await computer();
-    else if (a === 'apps') { head('The apps'); out(v.url ? `  Open WitBox on your phone (first install the Tailscale app there and sign in to the same account):\n\n  ${v.url}\n` : '  The address appears once the network is connected.'); if (v.url) qr(v.url); out(`  Apps: ${v.url ? v.url + '/downloads/' : ''}  ${dim('(' + v.apps.files.join(', ') + ')')}\n  All downloads and guides: ${v.apps.site}`); await post('/setup/step', { id: 'apps', state: 'done' }); }
+    else if (a === 'apps') { head('The apps'); out(v.url ? `  Open WitBox on your phone (first install the Tailscale app there and sign in to the same account):\n\n  ${v.url}\n` : '  The address appears once the network is connected.'); if (v.url) qr(v.url); out(`  The apps on this server${v.url ? '' : ' (their links appear once the network is connected)'}:\n${v.apps.files.map((f) => '    ' + (v.url ? v.url + '/downloads/' + f : f)).join('\n')}\n  All downloads and guides: ${v.apps.site}`); await post('/setup/step', { id: 'apps', state: 'done' }); }
     else if (a === 'finish' && await finish(v)) return;
     if (!TTY && ended && !lineBuf) return;
   }
@@ -343,7 +343,8 @@ async function all() {
 
 const RUN = { all, model, providers: model, network, computer, language, profile: language, url };
 try {
-  if (SECTION === '-h' || SECTION === '--help' || !RUN[SECTION]) { out('usage: witbox setup [model|network|computer|language|url]'); process.exitCode = RUN[SECTION] ? 0 : 2; }
+  const HELP = SECTION === '-h' || SECTION === '--help';
+  if (HELP || !RUN[SECTION]) { out('usage: witbox setup [model|network|computer|language|url]'); process.exitCode = HELP ? 0 : 2; }
   else await RUN[SECTION]();
 } catch (e) { if (!(e instanceof Cancel)) { badLine(e.message); process.exitCode = 1; } }
 cleanup(); process.exit();

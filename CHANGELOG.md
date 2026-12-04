@@ -2,6 +2,22 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.20.0](https://github.com/avitwil/WitBox/releases/tag/v1.20.0) — 4 December 2026
+
+**A bot team on Claude Code, ChatGPT and Grok Build, with security and stability fixes**
+
+- **Updating is recommended.** This version completes the 1.15–1.19 series: bots on Claude Code, on ChatGPT, on Grok Build, on an API key or on a local model, with the same tools, approvals and memory.
+- **Security fix, files on the server:** with exact timing a bot could swap a link in its shared folder and read another file on the server that way, on Claude too. The server now opens exactly the file it checked, on every engine, and copying files to and from a bot's computer goes through the same check.
+- **Security fix, a secret typed into a bot's browser:** the protection now covers the whole tab, including fields inside inner frames. While a tab holds a secret the bot gets no page content and no screenshots from any tab, until the page has moved on and the value is found nowhere, or you release it from the card in the chat.
+- **Security fix, Chrome's password manager:** switched off on the bots' computers, so Chrome neither offers to save a typed password nor shows it. The bots' computer updates itself after the server update.
+- **Bug fix, saved data:** settings files are written safely and backed up automatically (a rolling backup and seven daily ones). A damaged file is restored from backup; with no backup, the server stops writing and shows a notice instead of starting from nothing.
+- **Bug fix, chats:** one damaged line no longer hides a whole chat, and an item that cannot be shown is marked in place without emptying the screen. Text that already arrived is kept even if the server restarts in the middle of an answer.
+- **More bug fixes:** switching to the fallback model no longer erases text already shown; file search stops with a clear message in huge folders; the HTML report preview loads the report's own styling and images; ordinary words are no longer hidden by mistake in tool results.
+- **Install and update:** the installer and <code>witbox update</code> stop when a downloaded file does not match the release's <code>SHA256SUMS</code>. Showing a vault password asks for confirmation.
+- **Fewer tokens on Claude:** a first request is about 9% smaller than in 1.14, because the file tools are now WitBox's own.
+- Connecting by a ChatGPT, xAI or Google subscription, and the built-in Tailscale connection, are still marked experimental.
+- Update the server. The apps have not changed materially since 1.19.
+
 ## [1.19.0](https://github.com/avitwil/WitBox/releases/tag/v1.19.0) — 4 December 2026
 
 **Important security fixes, and built-in Tailscale on the phone and the watch**

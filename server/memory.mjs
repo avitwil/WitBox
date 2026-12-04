@@ -11,6 +11,7 @@ import { def } from './engine/tools.mjs';
 import { auxRun } from './engine/aux.mjs';
 import { state, BRAIN, messages, botDir, memFile, journal, emit, tz } from './store.mjs';
 import { flatten } from './witui.mjs';
+import { writeAtomic } from './persist.mjs';
 
 export const INBOX = 'Inbox.md'; // facts recovered from old conversations, waiting for the learner to file them
 const botSlug = (bot) => path.basename(path.dirname(memFile(bot)));
@@ -98,7 +99,7 @@ const textOf = (m) => flatten((m.blocks || []).filter((b) => b.type === 'text' &
 const day = (ts) => new Date(ts).toLocaleDateString('sv-SE');
 export const archiveFile = (botId) => path.join(botDir(botId), 'history.jsonl');
 function archived(botId) {
-  try { const m = new Map(); for (const l of fs.readFileSync(archiveFile(botId), 'utf8').split('\n')) { if (!l) continue; try { const x = JSON.parse(l); m.set(x.id, x); } catch {} } return [...m.values()]; } catch { return []; }
+  try { const m = new Map(); for (const l of fs.readFileSync(archiveFile(botId), 'utf8').split('\n')) { if (!l) continue; try { const x = JSON.parse(l); if (x && typeof x === 'object' && !Array.isArray(x) && x.id != null) m.set(x.id, { ...x, blocks: Array.isArray(x.blocks) ? x.blocks.filter((b) => b && typeof b === 'object') : [] }); } catch {} } return [...m.values()]; } catch { return []; } // a damaged line costs that line
 }
 function history(bot, skipLast = 12) {
   const live = messages(bot.id);
@@ -158,7 +159,7 @@ function inbox(bot, lines) {
   if (!cur) cur = '# Inbox\n\nFacts the memory found in old conversations and not in the Brain. The learner files each one in the note it belongs to and removes it from here.\n\n';
   const add = lines.filter((l) => !cur.includes(l));
   if (!add.length) return 0;
-  fs.writeFileSync(f, cur.replace(/\n*$/, '\n') + add.map((l) => `- ${l} _(${new Date().toLocaleDateString('sv-SE')}, from ${bot.name}'s history)_`).join('\n') + '\n');
+  writeAtomic(f, cur.replace(/\n*$/, '\n') + add.map((l) => `- ${l} _(${new Date().toLocaleDateString('sv-SE')}, from ${bot.name}'s history)_`).join('\n') + '\n', { mode: 0o666 });
   emit('brain', {});
   return add.length;
 }
@@ -260,7 +261,7 @@ ${fromHist.length ? show(fromHist, 600) : '(nothing)'}
     if (source === 'routine') routineCache.set(bot.id + ':' + routine, { ts: Date.now(), res });
     try { // the bot's live memory, as a note the user can open: what is loaded for the conversation going on now
       const when = new Date().toLocaleString('sv-SE', { timeZone: tz() }).slice(0, 16);
-      fs.writeFileSync(liveFile(bot), `# ${bot.name} — live memory\n\nWhat the memory loaded for the conversation going on now. It is rewritten as the conversation moves; the lasting notes are in the rest of the Brain.\n\n${mine.items.slice(-5).map((x, i, a) => `## ${i === a.length - 1 ? when : 'earlier in this conversation'}\n${x}`).join('\n\n')}\n`);
+      writeAtomic(liveFile(bot), `# ${bot.name} — live memory\n\nWhat the memory loaded for the conversation going on now. It is rewritten as the conversation moves; the lasting notes are in the rest of the Brain.\n\n${mine.items.slice(-5).map((x, i, a) => `## ${i === a.length - 1 ? when : 'earlier in this conversation'}\n${x}`).join('\n\n')}\n`, { mode: 0o666 });
     } catch {}
     if (saved) journal(`- 🧠 memory (${bot.name}): ${saved} fact${saved > 1 ? 's' : ''} recovered from history → [[Inbox]]`);
   }

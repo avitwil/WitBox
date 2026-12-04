@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DATA, state, save, emit, uid } from '../store.mjs';
 import { seal, open } from '../vault.mjs';
+import * as P from '../persist.mjs';
 import { CATALOG, provider as catalogOf, publicCatalog, readListed, knownCtx, knownPrice, priceClass, prettyName, sees, effortOf, isLocalUrl } from './registry.mjs';
 import { ProviderError, classify, explain, noteSecret } from '../engine/errors.mjs';
 import { adapter } from '../engine/cli/index.mjs';
@@ -14,8 +15,33 @@ import { status as cliSandbox } from '../engine/cli/sandbox.mjs';
 const FILE = path.join(DATA, 'providers.json'), LOCK = FILE + '.lock';
 export const MIN_CTX = 64000; // below this a model cannot carry a bot's prompt, tools and a working conversation
 const blank = () => ({ v: 1, connections: [], aliases: {}, aux: {}, fallback: [] });
+const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+export function validDb(j) {
+  if (!isObj(j)) return 'the top level is not an object';
+  if (j.connections != null && !Array.isArray(j.connections)) return 'connections is not a list';
+  for (const k of ['aliases', 'aux']) if (j[k] != null && !isObj(j[k])) return k + ' is not an object';
+  if (j.fallback != null && !Array.isArray(j.fallback)) return 'fallback is not a list';
+  return true;
+}
+// One damaged connection is left out (with a notice), not the file: the rest keep working.
+function cleanDb(j) {
+  const d = { ...blank(), ...j }, dropped = [];
+  d.connections = (d.connections || []).filter((c) => { const good = isObj(c) && typeof c.id === 'string' && /^[\w-]{1,40}$/.test(c.id) && typeof c.provider === 'string'; if (!good) dropped.push(isObj(c) ? String(c.label || c.id || '?').slice(0, 60) : '(not a connection)'); return good; });
+  for (const c of d.connections) { if (typeof c.baseUrl !== 'string') c.baseUrl = ''; if (!Array.isArray(c.models)) c.models = []; c.models = c.models.filter((m) => isObj(m) && typeof m.id === 'string'); if (c.key != null && typeof c.key !== 'string') c.key = null; }
+  d.aliases = Object.fromEntries(Object.entries(d.aliases || {}).filter(([, v]) => typeof v === 'string'));
+  d.aux = Object.fromEntries(Object.entries(d.aux || {}).filter(([, v]) => typeof v === 'string'));
+  d.fallback = (d.fallback || []).filter((x) => typeof x === 'string');
+  if (dropped.length) {
+    const copy = P.copyAside(FILE, 'before-repair');
+    console.error(`[start-up] providers.json: ${dropped.length} damaged connection(s) were left out: ${dropped.join(', ')}${copy ? ' (the file as it was is kept as ' + copy + ')' : ''}`);
+    P.addIssue({ id: 'providers-repaired', file: 'providers.json', kind: 'repaired', detail: dropped.length + ' connection(s): ' + dropped.join(', '), copy });
+  }
+  return d;
+}
 let db = blank();
-try { db = { ...blank(), ...JSON.parse(fs.readFileSync(FILE, 'utf8')) }; } catch (e) { if (e.code !== 'ENOENT') console.error('providers.json could not be read:', e.message); }
+{ const r = P.loadFile(FILE, { id: 'providers', validate: validDb }); if (r.value) db = cleanDb(r.value); }
+P.guard(FILE);
+if (db.connections.some((c) => c.key) && !fs.existsSync(path.join(DATA, 'vault.key')) && !P.issue('vault-key')) { console.error('[start-up] data/vault.key is missing but providers.json holds sealed API keys; no new key is made until the owner chooses'); P.addIssue({ id: 'vault-key', file: 'vault.key', kind: 'missing-key', frozen: true, error: 'the key file is missing' }); }
 
 function persist() {
   const t0 = Date.now(); let fd = null;
@@ -27,7 +53,7 @@ function persist() {
       else Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
     }
   }
-  try { const tmp = FILE + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(db, null, 1), { mode: 0o600 }); fs.renameSync(tmp, FILE); }
+  try { P.saveFile(FILE, JSON.stringify(db, null, 1), { id: 'providers' }); }
   finally { fs.closeSync(fd); try { fs.unlinkSync(LOCK); } catch {} }
 }
 const changed = () => { persist(); emit('providers'); };
@@ -51,23 +77,28 @@ export function resolve(id) {
 }
 export const isAlias = (id) => !!db.aliases[id];
 const toolTier = (m) => (m.ctx && m.ctx < MIN_CTX ? 'chat' : m.tier || 'unknown');
+// N19: why a model is "chat only" — never silent. ctx: its context window is below MIN_CTX (the bot's prompt and tools
+// would not fit) · probe: the tool test showed it does not call tools.
+export const tierWhy = (m) => (m.ctx && m.ctx < MIN_CTX ? 'ctx' : m.tier === 'chat' ? 'probe' : null);
+const chatWhy = (m) => { const w = tierWhy(m); return w ? { why: w, ctx: m.ctx || null, min: MIN_CTX } : null; };
+const whyFields = (m) => (tierWhy(m) ? { tierWhy: tierWhy(m) } : {});
 const ctxOf = (m) => m.ctx || knownCtx(m.id) || 128000;
 /** Everything the generic engine needs to call this model. The key is opened here and goes nowhere else. */
 export function target(r) {
   if (r.conn.kind === 'subscription') { // the CLI engine: no key and no address — the vendor's program holds the sign-in
     const { conn: c, model: m } = r, ad = adapter(c.cli), tier = toolTier(m);
     return { engine: 'cli', target: { cli: c.cli, model: m.id, label: c.label, onNeedsLogin: () => { if (c.status === 'ok') { c.status = 'needs-login'; changed(); } } },
-      caps: { connectors: false, thinking: !!ad?.caps.thinking, efforts: m.efforts?.length ? m.efforts : ['low', 'medium', 'high'], cache: true, images: m.images ?? !!ad?.caps.images, toolTier: tier === 'unknown' ? 'full' : tier, ctxWindow: ctxOf(m), usage: !!ad?.caps.usage, warm: !!ad?.caps.warm } };
+      caps: { connectors: false, thinking: !!ad?.caps.thinking, efforts: m.efforts?.length ? m.efforts : ['low', 'medium', 'high'], cache: true, images: m.images ?? !!ad?.caps.images, toolTier: tier === 'unknown' ? 'full' : tier, chatWhy: chatWhy(m), ctxWindow: ctxOf(m), usage: !!ad?.caps.usage, warm: !!ad?.caps.warm } };
   }
   const { conn: c, model: m } = r, p = catalogOf(c.provider) || catalogOf('custom'), local = c.kind === 'local' || isLocalUrl(c.baseUrl);
   const eff = effortOf(c.provider, c.apiMode, m.id), tier = toolTier(m);
   return {
     target: { apiMode: c.apiMode, baseUrl: c.baseUrl, apiKey: keyOf(c), model: m.id, provider: c.provider, quirks: p.quirks, label: c.label, price: m.price || null, local, ...(local ? { firstByteMs: 30 * 60000, idleMs: 10 * 60000 } : {}), ...(c.firstByteSec ? { firstByteMs: c.firstByteSec * 1000 } : {}) }, // a local server may load the model first; firstByteSec: the owner's own patience for this connection
-    caps: { connectors: false, thinking: eff.efforts.length > 0, efforts: eff.efforts, cache: c.apiMode !== 'chat' || !local, images: m.images ?? sees(c.provider, m.id), toolTier: tier === 'unknown' ? 'full' : tier, ctxWindow: ctxOf(m) },
+    caps: { connectors: false, thinking: eff.efforts.length > 0, efforts: eff.efforts, cache: c.apiMode !== 'chat' || !local, images: m.images ?? sees(c.provider, m.id), toolTier: tier === 'unknown' ? 'full' : tier, chatWhy: chatWhy(m), ctxWindow: ctxOf(m) },
   };
 }
 const pubConn = (c) => ({ id: c.id, provider: c.provider, label: c.label, kind: c.kind, baseUrl: c.baseUrl, apiMode: c.apiMode, hasKey: !!c.key, status: c.status, error: c.error || null, addedAt: c.addedAt, checkedAt: c.checkedAt || 0, firstByteSec: c.firstByteSec || null, ...(c.kind === 'subscription' ? { cli: c.cli, account: c.account || null, sandboxed: cliSandbox().sandboxed } : {}),
-  models: c.models.map((m) => ({ id: m.id, name: m.name, ctx: m.ctx || null, enabled: !!m.enabled, tier: toolTier(m), probedAt: m.probedAt || 0, price: m.price || null })), auxModel: c.auxModel || '' });
+  models: c.models.map((m) => ({ id: m.id, name: m.name, ctx: m.ctx || null, enabled: !!m.enabled, tier: toolTier(m), ...whyFields(m), probedAt: m.probedAt || 0, price: m.price || null })), auxModel: c.auxModel || '' });
 // What is known right now about each subscription provider's program: { cli, app, installed, version, minVersion,
 // tooOld, installHint: { command, url }, login: device | link | paste, experimental? }.
 export async function subscriptions() {
@@ -78,7 +109,7 @@ export async function subscriptions() {
 }
 export const publicState = (claude, subs = {}) => ({ catalog: publicCatalog().map((p) => (subs[p.id] ? { ...p, subscription: subs[p.id] } : p)), connections: db.connections.map(pubConn), claude, aux: auxView(), fallback: db.fallback.filter((id) => known(id)) });
 /** The enabled models of every connection, as rows of the flat model list of GET /api/state. */
-export const publicModels = () => db.connections.flatMap((c) => c.models.filter((m) => m.enabled).map((m) => ({ id: modelId(c, m), name: m.name, tier: priceClass(m.price, c.kind === 'local' || isLocalUrl(c.baseUrl)), provider: c.label, engine: c.kind === 'subscription' ? 'cli' : 'generic', toolTier: toolTier(m), ctx: m.ctx || null, connectors: false, ...(c.kind === 'subscription' ? subNote(c) : { note: c.label, noteEn: c.label }) })));
+export const publicModels = () => db.connections.flatMap((c) => c.models.filter((m) => m.enabled).map((m) => ({ id: modelId(c, m), name: m.name, tier: priceClass(m.price, c.kind === 'local' || isLocalUrl(c.baseUrl)), provider: c.label, engine: c.kind === 'subscription' ? 'cli' : 'generic', toolTier: toolTier(m), ...whyFields(m), ctx: m.ctx || null, connectors: false, ...(c.kind === 'subscription' ? subNote(c) : { note: c.label, noteEn: c.label }) })));
 // a model that runs through a vendor's program says so, with what it lacks, wherever models are listed
 const subNote = (c) => { const ad = adapter(c.cli), nu = ad?.caps.usage ? '' : ' · בלי ספירת טוקנים', nuE = ad?.caps.usage ? '' : ' · no token counts'; return { note: `${c.label} · דרך ${ad?.name || c.cli} · במנוי, בלי מחיר לשימוש · בלי קונקטורים של Claude${nu}`, noteEn: `${c.label} · through ${ad?.name || c.cli} · on the subscription, no per-use price · no Claude connectors${nuE}`, limits: { cost: false, usage: !!ad?.caps.usage, connectors: false, webSearch: false } }; };
 
@@ -262,7 +293,10 @@ export async function probe(id, model) {
   if (!m.ctxSet && localKind(r.conn) === 'ollama') { const s = await ollamaCtx(rootOf(r.conn), m.id); let ps = []; try { ps = (await getJson(rootOf(r.conn) + '/api/ps', {}, 3000)).models || []; } catch {} m.ctx = ps.find((x) => x.name === m.id)?.context_length || s.ctx || m.ctx; }
   const ctx = m.ctx || knownCtx(m.id) || null, small = !!ctx && ctx < MIN_CTX;
   m.tier = tools2; m.probedAt = Date.now(); changed();
-  return { tier: small ? 'chat' : tools2, ctx, details: { tools: tools2, calls, answer: String(res?.text || '').slice(0, 200), ms: Date.now() - t0, usage: res?.usage || null, images: tg.caps.images, efforts: tg.caps.efforts, ...(small ? { reason: en() ? `The context window (${ctx} tokens) is below the ${MIN_CTX} a bot needs.` : `חלון ההקשר (${ctx} טוקנים) קטן מ-${MIN_CTX} שבוט צריך.` } : {}), ...(error ? { error: explain(error, en()) } : {}) } };
+  // N19: "chat only" always comes with its reason, for the connection screen to show
+  const reason = small ? (en() ? `Chat only: its context window (${ctx} tokens) is below the ${MIN_CTX} a bot needs for its tools.` : `שיחה בלבד: חלון ההקשר שלו (${ctx} טוקנים) קטן מ-${MIN_CTX} שבוט צריך בשביל הכלים.`)
+    : tools2 === 'chat' ? (en() ? 'Chat only: in the test the model did not call the tools.' : 'שיחה בלבד: בבדיקה המודל לא הפעיל את הכלים.') : null;
+  return { tier: small ? 'chat' : tools2, ctx, ...(reason ? { tierWhy: small ? 'ctx' : 'probe', reason } : {}), details: { tools: tools2, calls, answer: String(res?.text || '').slice(0, 200), ms: Date.now() - t0, usage: res?.usage || null, images: tg.caps.images, efforts: tg.caps.efforts, ...(reason ? { reason } : {}), ...(error ? { error: explain(error, en()) } : {}) } };
 }
 
 // ---- subscription connections: the vendor's own program is signed in by the owner; here only its state is kept
@@ -369,6 +403,20 @@ export function migrate() {
     }
   }
   if (n) changed();
+  // Docs item 9: a pre-1.15 local model kept its API key in plain text in state.json. Once that key is sealed in the
+  // connection its alias points to (and providers.json is on disk), the plain copy goes — at the migration and at every
+  // start after it. A key whose connection has none yet is sealed into it first.
+  let scrub = 0, sealed = 0;
+  for (const l of state.settings.localModels || []) {
+    if (!l || typeof l !== 'object' || !('apiKey' in l)) continue;
+    const c = resolve('local:' + l.id)?.conn;
+    if (l.apiKey && l.apiKey !== 'local' && c && !c.key) { c.key = seal(l.apiKey); sealed++; }
+    if (!l.apiKey || l.apiKey === 'local' || c?.key) { delete l.apiKey; scrub++; }
+  }
+  if (sealed) changed(); // throws while providers.json is in recovery: then nothing is scrubbed (the key would be lost)
+  if (scrub) { save(); console.log(`[start-up] removed ${scrub} plain-text API key(s) of local models from state.json (they are sealed in the provider connections)`); }
   return n;
 }
+/** Recovery (persist.mjs): the owner chose to start providers.json again from what is in memory. */
+export const recovery = { file: FILE, validate: validDb, write: () => changed() };
 export const _test = { get db() { return db; }, reset() { db = blank(); }, mergeModels, FILE };

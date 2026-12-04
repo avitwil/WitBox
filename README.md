@@ -5,7 +5,7 @@
 <h1 align="center">WitBox</h1>
 <p align="center"><b>Simple on the outside. Brilliant on the inside.</b></p>
 <p align="center">
-  The easy, friendly bot-team experience of Grok Bot — running on the power of Claude Code,<br>
+  The easy, friendly bot-team experience of Grok Bot — running on the power of Claude Code, ChatGPT and Grok Build,<br>
   on your own machine, with your data staying with you.
 </p>
 <p align="center">
@@ -21,8 +21,8 @@
 
 ## What is WitBox?
 
-There are AI tools with a chat interface so simple and pleasant that you just want to keep using them. And there is
-Claude Code — one of the most capable agent engines available — which lives in a terminal.
+There are AI tools with a chat interface so simple and pleasant that you just want to keep using them. And there are
+Claude Code, ChatGPT and Grok Build — some of the most capable agent engines available — which live in a terminal.
 
 **WitBox puts the first on top of the second.** It is a self-hosted home for a *team* of personal AI bots: you talk to
 them like in a messaging app, they work on real computers, run on schedules, learn how you like things done, and show
@@ -157,7 +157,8 @@ bots running on a Claude model, and WitBox warns before a switch to another mode
 **By subscription too, not only by API key (experimental).** A ChatGPT plan (Plus/Pro), an xAI plan (SuperGrok /
 X Premium+) and a Google plan (AI Pro/Ultra) connect through each vendor's own official app: Codex CLI, Grok Build and
 Antigravity CLI. WitBox runs the official app, switches its built-in tools off and gives it WitBox's tools, and you
-sign in directly with the vendor using a link and a code. WitBox never sees or stores the account's credentials. You
+sign in directly with the vendor using a link and a code. WitBox never sees the account's password; the vendor's app keeps its sign-in tokens as plain files in
+`data/cli/<name>/` on your server (not encrypted, so treat backups of `data/` as secrets). You
 install the vendor's app on the server yourself (the screen shows the command). It runs in a sandbox, without access
 to your files or WitBox's data, on servers where bubblewrap works; where it does not, the app runs with the server
 user's permissions and the Providers screen says so ([details](docs/INSTALL.md#what-gets-installed-by-distribution)).
@@ -240,7 +241,7 @@ Google, for example) and the bot keeps working in that account.
 |---|---|---|---|---|---|
 | Where your data lives | **Your own machine** | The vendor's cloud | Your machine | Your machine | Your machine |
 | Interface | **Chat apps (Android / Windows / Linux / web) + dashboard** | Chat apps + dashboard | Terminal and messaging apps | Messaging apps | Terminal / IDE |
-| Engine | **Your choice per bot: Claude Code (Claude subscription), other vendors' subscriptions (experimental), any provider's API key, or a local model** | Grok | Many models (API keys) | Many models (API keys) | Claude Code |
+| Engine | **Your choice per bot: Claude Code (Claude subscription), ChatGPT (subscription, through Codex), Grok Build (xAI subscription), other vendors' subscriptions (experimental), any provider's API key, or a local model** | Grok | Many models (API keys) | Many models (API keys) | Claude Code |
 | A team of named bots | **Yes, with a main bot that delegates** | Yes | Sub-agents | Multiple agents | Sub-agents |
 | A computer for the bots | **On your server: a private VM with a desktop and user per bot, or a container per bot (experimental)** | One cloud computer per account | Terminal back-ends | Your own machine | Your own machine |
 | Continuous learning | **Yes — shared Brain + self-written skills** | — | Yes — built-in learning loop | File-based memory | Project memory files |
@@ -316,8 +317,9 @@ as `--flags`; see [docs/INSTALL.md](docs/INSTALL.md#6-windows).
 **3. Manual.** Download `install.sh` and `witbox-linux-x86_64.tar.gz` from the release page into one folder and run
 `./install.sh` there. WitBox itself is then not downloaded, but the installer still needs the internet: system
 packages, Node.js, the server's npm modules, noVNC (from GitHub) and, depending on your choices, Tailscale, the voice
-models and the bots' computer image ([the full list](docs/INSTALL.md#manual)). `./install.sh --help` lists every
-option, for example:
+models and the bots' computer image ([the full list](docs/INSTALL.md#manual)). Files next to `install.sh` are used as they are (nothing to compare
+them with); downloads are checked against the release's `SHA256SUMS`, and a file that cannot be verified stops the
+install. `./install.sh --help` lists every option, for example:
 
 ```bash
 ./install.sh --server-only --net builtin --pc containers --yes     # a server, no questions
@@ -336,7 +338,7 @@ data and your choices.
 | `--pc vm` \| `containers` \| `none` | The bots' computer: one shared Ubuntu **virtual machine** (20–40 minutes to build, in the background), a small **container** per bot (experimental; shares the server's kernel, so its isolation is weaker than a virtual machine's), or **none**. |
 
 **Then: the setup wizard.** A new server ends its install by printing a link to a setup wizard that opens in a
-browser on the server machine: language and your name, the network sign-in (link and QR code), your model providers
+browser on the server machine: language and your name, the network sign-in (a link; with the built-in network also a QR code), your model providers
 (subscription, API key or local model), the bots' computer and the apps. The same wizard in the terminal:
 `witbox setup` (or one section: `witbox setup model`; the terminal wizard and the installer's questions are in
 English only). Both can be opened again at any time; in the app it is under Settings → General → Setup wizard.
@@ -347,7 +349,7 @@ Manage the server with the `witbox` command:
 witbox status | setup | start | stop | restart | logs | url | net | login | build-vm | update | uninstall
 ```
 
-`build-vm` builds the virtual machine only (for containers: `witbox setup computer`). `update` runs the installer
+`build-vm` builds the virtual machine only (for containers: `witbox setup computer`). `update` downloads the latest `install.sh`, checks it against that release's `SHA256SUMS`, and runs it
 again over your install, including its root step.
 
 ## The apps
@@ -389,22 +391,26 @@ The short version; the full description, with what each protection does not cove
   Your tailnet's HTTPS reaches it through `tailscale serve`, or through WitBox's own tailnet device with the built-in
   network (experimental); Funnel is never enabled. A request must carry the Tailscale identity of the owner (detected
   on first start, shown in Settings → General); anyone else gets 403. A few helper listeners exist on the loopback
-  address only (the chat sidebar of the bots' desktops, the first-run wizard, the virtual machine's forwards).
+  address only (the chat sidebar of the bots' desktops, the first-run wizard, the virtual machine's forwards); the bots' virtual machine can reach that loopback too, so each of those listeners
+  asks for its own key.
   Programs running on the server machine as your own user are trusted by design.
 - **Bots cannot run commands on the server at all.** Every command runs on the bot's own computer, as an
   unprivileged user. The only related switch, per bot, gives it administrator rights (sudo) on *its own* computer.
-  On the server a bot's file tools are confined to its workspace and the Brain.
+  On the server a bot's file tools — and copying files to and from its computer — are confined to its workspace and
+  the Brain, and the server opens exactly the file it checked, so a link swapped in at the last moment is refused.
 - **Approvals.** Connector *write* actions (send mail, delete…) ask for approval by default: one card per task, with
   "allow all for this action", "always allow" and "deny". Text in chat is never treated as approval. Controlling one
   of your own devices is approved on that device.
 - **Each bot has one folder shared with its own desktop only** — **User files** (what you upload in chat),
   **Projects** (code it builds) and **Claude Code sessions** (read-only there). Links planted in the shared folder
   cannot lead it to other files.
-- **Secrets.** Vault passwords and provider keys are encrypted at rest (AES-256-GCM). A vault password or a value
+- **Secrets.** Vault passwords and provider keys are encrypted at rest (AES-256-GCM). Provider keys are never sent
+  back to an app; a vault password is shown only to you, in Settings → Vault, after a confirmation. A vault password or a value
   typed in the secure form is typed into the bot's browser by the server, only on the site address it belongs to; WitBox
   does not send it to the model and does not store it in the chat. Every use of the vault asks for your approval by
-  default, and the server submits the form itself right after typing (or empties the fields) while the page is held
-  back from the bot's browser tool.
+  default, and the server submits the form itself right after typing (or empties the fields). While a tab holds a typed secret the bot gets no
+  page content and no screenshots, in any tab, until the page has moved on and the value is found nowhere, or you
+  release it from the card in the chat. Chrome's own password manager is switched off on the bots' computers.
     The limit: a bot controls its own computer. One that sets out to attack its own browser between the typing and the
   submit, or a malicious page (its own scripts see their own form), cannot be fully prevented from getting the value.
   Keep vault approval on "ask", give a bot only the logins it needs, and use the hand-off card for accounts that matter.

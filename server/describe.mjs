@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { botDir, state } from './store.mjs';
+import { readJsonSafe, writeAtomic } from './persist.mjs';
 
 const MAX = 4000;
 const cache = new Map(); // botId -> { items: {id: [title, from]}, labels: {id: name}, dirty }
@@ -12,7 +13,8 @@ const file = (botId) => path.join(botDir(botId), 'known.json');
 function known(botId) {
   if (!cache.has(botId)) {
     let k = { items: {}, labels: {} };
-    try { k = { items: {}, labels: {}, ...JSON.parse(fs.readFileSync(file(botId), 'utf8')) }; } catch {}
+    const j = readJsonSafe(file(botId)); // damaged: logged, kept aside, started again (a cache of names)
+    if (j) k = { items: j.items && typeof j.items === 'object' && !Array.isArray(j.items) ? j.items : {}, labels: j.labels && typeof j.labels === 'object' && !Array.isArray(j.labels) ? j.labels : {} };
     cache.set(botId, k);
   }
   return cache.get(botId);
@@ -24,7 +26,7 @@ function persist(botId) {
     k.timer = null;
     const ids = Object.keys(k.items);
     if (ids.length > MAX) for (const id of ids.slice(0, ids.length - MAX)) delete k.items[id];
-    try { fs.writeFileSync(file(botId), JSON.stringify({ items: k.items, labels: k.labels }), { mode: 0o600 }); } catch {}
+    try { writeAtomic(file(botId), JSON.stringify({ items: k.items, labels: k.labels })); } catch {}
   }, 500);
 }
 

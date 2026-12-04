@@ -6,7 +6,7 @@
 // Every result is bounded (F6): one call can never hand the model more than about 50 KB of text.
 import fs from 'node:fs';
 import path from 'node:path';
-import { toolPaths, realOf, under, readChecked, writeChecked, walk } from './filegate.mjs';
+import { toolPaths, realOf, under, readChecked, writeChecked, statChecked, walk } from './filegate.mjs';
 import { safeFetch } from '../safefetch.mjs';
 
 const txt = (t) => ({ content: [{ type: 'text', text: String(t) }] });
@@ -18,6 +18,12 @@ const obj = (properties, required = []) => ({ type: 'object', properties, requir
 const htmlText = (h) => h.replace(/<(script|style|noscript|svg|head)[\s\S]*?<\/\1>/gi, ' ').replace(/<(br|\/p|\/div|\/li|\/h\d|\/tr)[^>]*>/gi, '\n').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/[ \t]+/g, ' ').replace(/\n\s*\n\s*/g, '\n\n').trim();
 
 const OUT_MAX = 50000; // characters of text one call returns at most
+// What Write and Edit refuse: a file name with control characters (a line break, a tab, an escape…) and a file larger
+// than WRITE_MAX — a bigger file is made on the bot's own computer and copied with pc_copy.
+export const WRITE_MAX = 2 * 1024 * 1024;
+const badName = (p) => (/[\u0000-\u001f\u007f]/.test(p) ? 'the file name contains a control character (a line break, a tab…); use a plain name' : null);
+const tooBig = (t) => (Buffer.byteLength(t) > WRITE_MAX ? `the content is ${Math.round(Buffer.byteLength(t) / 1024)} KB; files written here are limited to ${WRITE_MAX / 1048576} MB. Make a big file on your computer (pc_shell) and copy it with pc_copy` : null);
+const stopped = (w) => (w.cut ? `\n… [the search stopped after ${w.count} files — narrow the path (a sub-folder) or the pattern]` : '');
 const posix = (re) => re.replace(/\[\[:(\w+):\]\]/g, (m, c) => ({ space: '\\s', digit: '\\d', alpha: '[A-Za-z]', alnum: '[A-Za-z0-9]', upper: '[A-Z]', lower: '[a-z]', punct: '[!-\\/:-@\\[-`{-~]' }[c] || m));
 
 export function builtins(cwd, state = { todos: [] }) {
@@ -33,7 +39,7 @@ export function builtins(cwd, state = { todos: [] }) {
     Read: { safe: true, description: 'Read a file of your workspace. Text comes back with line numbers; an image (png, jpg, gif, webp) is shown to you. Use offset and limit for a long file.',
       schema: obj({ file_path: str, offset: { ...num, description: 'first line, from 1' }, limit: { ...num, description: 'number of lines (default 2000)' } }, ['file_path']),
       run: async (a, ctx) => {
-        const f = where('Read', a, ctx).P.file_path, st = fs.statSync(f.real); if (st.isDirectory()) return err('that is a folder; use Glob to list it');
+        const f = where('Read', a, ctx).P.file_path, st = statChecked(f.real); if (st.isDirectory()) return err('that is a folder; use Glob to list it');
         const mt = IMG[path.extname(f.real).toLowerCase()];
         if (mt) { if (st.size > 5e6) return err('the image is larger than 5 MB'); return { content: [{ type: 'image', data: readChecked(f.real, 5e6).buf.toString('base64'), mimeType: mt }] }; }
         if (st.size > 20e6) return err('the file is larger than 20 MB; read part of it on your computer');
@@ -44,37 +50,38 @@ export function builtins(cwd, state = { todos: [] }) {
         return txt((out.join('\n') || '(empty file)') + (i < lines.length ? `\n… [truncated: lines ${from}-${i} of ${lines.length} shown. Read the rest with offset=${i + 1} (and limit), or search it with Grep]` : ''));
       } },
     Write: { description: 'Create a file or replace its whole content.', schema: obj({ file_path: str, content: str }, ['file_path', 'content']),
-      run: async (a, ctx) => { const f = where('Write', a, ctx).P.file_path; if (typeof a.content !== 'string') return err('content must be text'); writeChecked(f.real, a.content); return txt(`Wrote ${f.abs} (${Buffer.byteLength(a.content)} bytes).`); } },
+      run: async (a, ctx) => { const f = where('Write', a, ctx).P.file_path; if (typeof a.content !== 'string') return err('content must be text'); const no = badName(f.abs) || tooBig(a.content); if (no) return err(no); writeChecked(f.real, a.content); return txt(`Wrote ${f.abs} (${Buffer.byteLength(a.content)} bytes).`); } },
     Edit: { description: 'Replace an exact piece of text in a file. old_string must appear exactly once, unless replace_all is true.', schema: obj({ file_path: str, old_string: str, new_string: str, replace_all: bool }, ['file_path', 'old_string', 'new_string']),
       run: async (a, ctx) => {
         const { old_string, new_string, replace_all } = a, f = where('Edit', a, ctx).P.file_path, cur = readChecked(f.real, 20e6).buf.toString('utf8'); if (!old_string) return err('old_string is empty'); if (old_string === new_string) return err('old_string and new_string are the same');
         const n = cur.split(old_string).length - 1;
         if (!n) return err('old_string was not found in the file (it must match exactly, including spaces and line breaks)');
         if (n > 1 && !replace_all) return err(`old_string appears ${n} times; add surrounding text to make it unique or set replace_all`);
-        writeChecked(f.real, replace_all ? cur.split(old_string).join(new_string) : cur.replace(old_string, () => new_string));
+        const next = replace_all ? cur.split(old_string).join(new_string) : cur.replace(old_string, () => new_string), big = tooBig(next); if (big) return err(big);
+        writeChecked(f.real, next);
         return txt(`Edited ${f.abs} (${replace_all ? n : 1} replacement${replace_all && n > 1 ? 's' : ''}).`);
       } },
     Glob: { safe: true, description: 'Find files by name pattern (e.g. "**/*.md", "projects/*/README*"), newest first. path = the folder to search in (default: your workspace).', schema: obj({ pattern: str, path: str }, ['pattern']),
       run: async (a, ctx) => {
         const { P, acc } = where('Glob', a, ctx), base = P.path;
-        if (!fs.statSync(base.real).isDirectory()) return err('path must be a folder');
+        if (!statChecked(base.real).isDirectory()) return err('path must be a folder');
         const w = walk(base.real, { allowed: acc.readable, skip: acc.skip, dirs: true }), out = [];
         for (const e of w.files) { if (!path.matchesGlob(e.rel, a.pattern)) continue; try { out.push([path.join(base.abs, e.rel) + (e.dir ? '/' : ''), fs.statSync(e.real).mtimeMs]); } catch {} if (out.length >= 2000) break; }
         out.sort((x, y) => y[1] - x[1]);
-        return txt(out.length ? out.slice(0, 200).map((x) => x[0]).join('\n') + (out.length > 200 ? `\n… [truncated: ${out.length - 200}${out.length >= 2000 ? '+' : ''} more files. Narrow the pattern or the path]` : '') + (w.cut ? '\n… [the folder is very large: only part of it was searched. Search a sub-folder]' : '') : 'No files found.');
+        return txt(out.length ? out.slice(0, 200).map((x) => x[0]).join('\n') + (out.length > 200 ? `\n… [truncated: ${out.length - 200}${out.length >= 2000 ? '+' : ''} more files. Narrow the pattern or the path]` : '') + stopped(w) : (w.cut ? `No files found among the first ${w.count} files: the search stopped there — narrow the path (a sub-folder) or the pattern.` : 'No files found.'));
       } },
     Grep: { safe: true, description: 'Search file contents with a regular expression. path = file or folder (default: your workspace); glob filters file names (e.g. "*.md"); output_mode: files_with_matches (default) | content (matching lines with line numbers) | count.', schema: obj({ pattern: str, path: str, glob: str, output_mode: { type: 'string', enum: ['files_with_matches', 'content', 'count'] }, '-i': bool, head_limit: num }, ['pattern']),
       run: async (a, ctx) => {
         const { P, acc } = where('Grep', a, ctx), base = P.path, mode = a.output_mode || 'files_with_matches', lim = Math.min(500, Math.max(1, Math.floor(a.head_limit || 100)));
         let re; try { re = new RegExp(posix(String(a.pattern)), a['-i'] ? 'i' : ''); } catch (e) { return err('the pattern is not a valid regular expression: ' + e.message); }
-        const st = fs.statSync(base.real), deadline = Date.now() + 25000;
+        const st = statChecked(base.real), deadline = Date.now() + 25000;
         const w = st.isDirectory() ? walk(base.real, { allowed: acc.readable, skip: acc.skip, deadline }) : { files: [{ rel: '', real: base.real }], cut: false };
-        const lines = []; let more = false, size = 0, late = w.cut;
+        const lines = []; let more = false, size = 0, late = w.cut, looked = 0;
         for (const e of w.files) {
           if (lines.length > lim || size > OUT_MAX) { more = true; break; }
           if (Date.now() > deadline) { late = true; break; }
           if (a.glob && e.rel && !path.matchesGlob(path.basename(e.rel), a.glob) && !path.matchesGlob(e.rel, a.glob)) continue;
-          let buf; try { buf = readChecked(e.real, 10e6).buf; } catch { continue; }
+          looked++; let buf; try { buf = readChecked(e.real, 10e6).buf; } catch { continue; }
           if (buf.subarray(0, 8000).includes(0)) continue;
           const shown = e.rel ? path.join(base.abs, e.rel) : base.abs, text = buf.toString('utf8');
           if (mode === 'files_with_matches') { if (re.test(text)) { lines.push(shown); size += shown.length; } continue; }
@@ -83,7 +90,7 @@ export function builtins(cwd, state = { todos: [] }) {
           if (mode === 'count' && n) { lines.push(`${shown}:${n}`); size += shown.length + 8; }
         }
         if (lines.length > lim) { more = true; lines.length = lim; }
-        return txt(lines.length ? lines.join('\n').slice(0, OUT_MAX) + (more ? '\n… [truncated: there are more matches. Raise head_limit (up to 500) or narrow the search]' : '') + (late ? '\n… [the search stopped early: the folder is very large. Search a sub-folder]' : '') : 'No matches.' + (late ? ' (the search stopped early: the folder is very large)' : ''));
+        return txt(lines.length ? lines.join('\n').slice(0, OUT_MAX) + (more ? '\n… [truncated: there are more matches. Raise head_limit (up to 500) or narrow the search]' : '') + (late ? `\n… [the search stopped after ${looked} files — narrow the path (a sub-folder) or the glob]` : '') : late ? `No matches in the first ${looked} files: the search stopped there — narrow the path (a sub-folder) or the glob.` : 'No matches.');
       } },
     WebFetch: { safe: true, description: 'Fetch a public web page or API address and get its content as text (HTML is reduced to its text). prompt = what you are looking for in it.', schema: obj({ url: str, prompt: str }, ['url']),
       run: async ({ url }) => {

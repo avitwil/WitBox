@@ -22,16 +22,22 @@ act in your accounts; no setting makes that risk-free. This page is meant to hel
   can therefore control WitBox. Do not run WitBox under an account you share.
 - **Loopback listeners.** A few helpers listen on 127.0.0.1 only: the channel of the chat sidebar inside the bots'
   desktops (port 47810; a per-bot token opens that one bot's conversation, cannot answer approvals), the first-run
-  wizard on a new install (a random port, a one-time key in the link, closed for good when setup is finished), and
-  the virtual machine's RDP, SSH and VNC forwards. None is reachable from another machine.
+  wizard on a new install (a random port, closed for good when setup is finished; the key in its link stays valid
+  until then, also across restarts, so keep that link to yourself), and the virtual machine's RDP, SSH and VNC
+  forwards. None is reachable from another machine on your network. The bots' virtual machine, though, reaches the
+  server's whole loopback (section 6), which is why each of these asks for its own key or token.
 
 ## 2. What a bot can and cannot do
 
 - **No commands on the server.** A bot's shell, browser and programs run on the bot's own computer, as an
   unprivileged user. There is no switch that lets a bot run commands on the server. The per-bot "admin rights"
   switch is sudo on the bot's *own* computer.
-- **Files on the server.** A bot's file tools are confined to its own workspace and the shared Brain. One folder per
-  bot is shared with that bot's desktop only (user files, projects, sessions).
+- **Files on the server.** A bot's file tools (Read, Write, Edit, Glob, Grep, on every engine: on the Claude engine
+  WitBox serves its own instead of Claude Code's) and its copy tool `pc_copy`, in both directions, are confined to its
+  own workspace and the shared Brain, under the same rules. A path is judged by where it really leads, and the server
+  then opens exactly the file it checked: folder by folder, never through a link, so a link that the bot's computer
+  swaps into its shared folders between the check and the use is refused. One folder per bot is shared with that
+  bot's desktop only (user files, projects, sessions).
 - **Approvals.** Write actions through connectors, sending from your phone (SMS, calls, replies), use of the vault,
   and control of one of your devices ask first by default. Text in a chat is never treated as an approval. Device
   control is approved on the device itself.
@@ -56,28 +62,58 @@ For the secure form and the vault, WitBox guarantees this much:
 
 - The value is never sent to the model by WitBox and is never stored in the chat history.
 - Vault passwords and provider API keys are encrypted at rest (AES-256-GCM) with a key that stays on the server
-  (`data/vault.key`), and are never sent back to a client app.
+  (`data/vault.key`); an API key saved by a version before 1.15 is moved out of `state.json` into an encrypted
+  connection at the first start. Provider API keys are never sent back to a client app: it only learns whether a key
+  is set. A vault password is shown only to the signed-in owner's own interface (Settings → Vault, the eye button),
+  on request and after a confirmation; the answer is not cached, and the field is emptied again when it is hidden or
+  closed.
 - A vault item is typed only when the page open in the bot's browser belongs to the site the item was saved for. The
   server reads the address itself: the host must be the saved one or a subdomain of it, over https (http only when
   the item was saved with `http://`), and on the saved port when the item names one. A look-alike address is
-  refused. An item whose "site" is not an address (for example "my bank") cannot be checked this way; the approval
-  card then shows you the page that is open.
+  refused. An item whose "site" is not an address (for example "my bank"), or is a whole public suffix (for example
+  `github.io` or `co.il`), cannot be checked this way; the approval card then says that the destination could not be
+  verified and shows you the page that is open.
 - By default every use of the vault asks for your approval, showing the saved site and the page that is open. This
   can be changed per bot (always / ask / never).
 - What "Continue and save to vault" stores belongs to the bot that asked for it only. Items you add yourself in
   Settings → Vault are available to every bot that is allowed to use the vault.
-- While a typed value is on the page, the tab is "held": the bot's browser tool and the helper on its computer refuse
-  to return or script that page's content, and screenshots of it are withheld. The server itself submits the form
-  right after typing (Enter, or a button the bot named). If the page still holds the value after that, the server
-  empties the fields it typed (unless you approved leaving it). Everything the browser tools return is also filtered
-  for the value and its simple encodings.
+- **The tab holds it.** From the moment the server types a secret, that tab "holds" it, and while any tab of the
+  bot's browser holds one, the bot gets no page content from any tab (its browser tool and the helper on its computer
+  refuse to read or script pages) and no screenshot of its desktop. The hold belongs to the tab, not to a field:
+  frames and shadow roots are covered, and a page that empties its field or copies the value elsewhere does not end
+  it. It ends only
+  - when the page moves on (its top document goes to another address, or is replaced) and the server finds none of
+    the values it typed in any field or in the text of any frame;
+  - right after the typing, when the page did not move on: the server empties the very fields it typed into, frame by
+    frame, and then finds the value nowhere. A field the page emptied itself, a copy elsewhere, a frame or a closed
+    shadow root that cannot be read: the hold stays;
+  - when you release it on the chat card ("The bot's browser tab still holds the password you typed": **Release**
+    empties the fields and closes the tab if the value is still there; **Keep protecting** leaves it held), or when
+    the tab is closed.
+
+  The server submits the form itself right after typing (Enter, or a button the bot named) and tells the bot what
+  really happened. A value you approved leaving in the page ("keep") stays there for 10 minutes at most; then it is
+  taken back and you are told.
+- **When the destination cannot be read** (a computer set up before the browser channel existed, Chrome running
+  without it, the focus not on a web page), the value is typed through the desktop after a card that says the
+  destination could not be verified. The server then looks at every tab for it and holds the tabs that have it; when
+  it cannot look, the whole browser is held (no page content, no screenshots) until a look finds the value nowhere or
+  you release it.
+- **Chrome's password manager is off** on the bots' computers (by policy): no "Save password?" bubble that could show
+  a typed password in a screenshot, no saved passwords, no address or card autofill, no leak check. Passwords a
+  profile saved before this are deleted once.
+- Tool results are also filtered for the typed values and their simple encodings (letter case, reversed, spaced,
+  base64, hex, URL encoding). Values shorter than 6 characters and very common ones ("123456", "password") are not
+  filtered, because they occur in ordinary text. A value is filtered for the turn it was typed in; a vault password of
+  8 characters or more for as long as the server runs.
 
 **The limit.** A bot controls its own computer and its own browser. These measures stop accidental and casual
 read-back (a model that "just checks the field", an injected instruction that asks for the field's value) and shrink
 the window to moments, but a bot that sets out to attack its own browser between the typing and the submit (talking
 to the browser's debugging port directly, replacing the helper, installing an extension, reading process memory) can
 obtain what was typed into *its* browser. So can a malicious or compromised page: its own scripts see their own
-form, and so does the site after the submit. That cannot be fully prevented. In that case the value would reach the
+form (they can keep a copy and then move on), and so does the site after the submit. A malicious page is outside this
+guarantee. That cannot be fully prevented. In that case the value would reach the
 model provider and the chat history. So: the secure form and the vault keep secrets away from a bot that behaves,
 and from the conversation; they are not a barrier against a bot that has been turned against you. For accounts that
 matter, prefer the hand-off card, keep vault approval on "ask", give each bot only the logins it needs, and use a
@@ -105,6 +141,10 @@ Its built-in tools are switched off and it gets WitBox's tools instead.
   runs as the server's user, with that user's access to files. Settings → Providers → the connection says which of
   the two applies (`sandboxed` in the API).
 - To refuse to run without the sandbox: `CLI_SANDBOX=require` in `data/config.env`, then `witbox restart`.
+- **The vendor's sign-in is a plain file.** Each program keeps its own sign-in (its tokens) in its own home,
+  `data/cli/<name>/` (for example `data/cli/codex/`), a folder only the server's account can open (mode 700). WitBox
+  does not encrypt these files, unlike API keys. They go wherever `data/` goes, so treat a backup or copy of `data/`
+  as a secret. A sign-in code you paste in the app passes through the server on its way to the program.
 - bubblewrap is installed by the installer's root step, not by the in-app update: on a server first installed
   before 1.18 run `witbox update` once.
 
@@ -125,8 +165,21 @@ the server's kernel updated when you use containers. Both kinds of computer have
 
 - A bot's conversation, with whatever it read while working, goes to the provider of the model that bot runs on, and
   to the services the bot uses. A local model keeps it on your machine.
-- The server checks GitHub for new releases. The apps talk only to your server.
-- There is no WitBox cloud and no telemetry.
+- The server checks GitHub for new releases. Its network connection (the system Tailscale or `witbox-net`) talks to
+  Tailscale's coordination and relay servers, as every Tailscale device does.
+- The apps talk to your server. Besides that, the built-in connection of the Android and desktop apps (Tailscale
+  inside the app) talks to Tailscale's coordination and relay servers too. Dictation in
+  the Android app uses Android's speech recognition, and in a browser that has a speech API the browser's own (in
+  Chrome, Google's service); only where there is none (Firefox, the desktop app) does the recording go to your server
+  to be transcribed. Your server transcribes and speaks locally (whisper.cpp with `--stt`, the local Hebrew voice),
+  unless a voice add-on you installed has taken over speech: that add-on uses its own service. Without a server voice
+  the device's own voice reads the answers.
+- There is no WitBox cloud, and WitBox itself sends no telemetry. The vendors' programs that run the bots are started
+  with their own opt-outs switched on: Claude Code with `DISABLE_TELEMETRY`, `DISABLE_ERROR_REPORTING` and
+  `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` (no usage telemetry, no error reports, no auto-update checks); Codex
+  with `analytics.enabled=false`; Grok Build with its telemetry, trace upload and error reporting off; Antigravity
+  with `--disable-telemetry`. Not covered: what a vendor records on its own servers about the requests themselves
+  (the model calls, the sign-in), and anything a vendor's program sends that it offers no switch for.
 
 ## Reporting a problem
 

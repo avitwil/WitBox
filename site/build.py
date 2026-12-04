@@ -92,7 +92,7 @@ def pre(code): return f'<pre><button class="copy" type="button">copy</button><co
 rows = [
  (('איפה המידע שלכם', 'Where your data lives'), ('על המחשב שלכם', 'Your own machine'), ('בענן של הספק', "The vendor's cloud"), ('על המחשב שלכם', 'Your machine'), ('על המחשב שלכם', 'Your machine'), ('על המחשב שלכם', 'Your machine')),
  (('ממשק', 'Interface'), ('אפליקציות שיחה ודשבורד: Android, Windows, Linux, דפדפן', 'Chat apps + dashboard: Android, Windows, Linux, web'), ('אפליקציות שיחה ודשבורד', 'Chat apps + dashboard'), ('טרמינל ואפליקציות מסרים', 'Terminal and messaging apps'), ('אפליקציות מסרים', 'Messaging apps'), ('טרמינל / IDE', 'Terminal / IDE')),
- (('מנוע', 'Engine'), ('לבחירתכם, לכל בוט: Claude Code (מנוי Claude), מנויים אחרים, מפתח API או מודל מקומי', 'Your choice per bot: Claude Code (Claude subscription), other subscriptions, an API key or a local model'), ('Grok', 'Grok'), ('מודלים רבים (מפתחות API)', 'Many models (API keys)'), ('מודלים רבים (מפתחות API)', 'Many models (API keys)'), ('Claude Code', 'Claude Code')),
+ (('מנוע', 'Engine'), ('לבחירתכם, לכל בוט: Claude Code (מנוי Claude), ChatGPT (מנוי, דרך Codex), Grok Build (מנוי xAI), מנויים אחרים, מפתח API או מודל מקומי', 'Your choice per bot: Claude Code (Claude subscription), ChatGPT (subscription, through Codex), Grok Build (xAI subscription), other subscriptions, an API key or a local model'), ('Grok', 'Grok'), ('מודלים רבים (מפתחות API)', 'Many models (API keys)'), ('מודלים רבים (מפתחות API)', 'Many models (API keys)'), ('Claude Code', 'Claude Code')),
  (('צוות בוטים', 'A team of bots'), ('כן, עם בוט ראשי שמחלק משימות', 'Yes, with a main bot that delegates'), ('כן', 'Yes'), ('תת-סוכנים', 'Sub-agents'), ('כמה סוכנים', 'Multiple agents'), ('תת-סוכנים', 'Sub-agents')),
  (('מחשב לבוטים', 'A computer for the bots'), ('על השרת שלכם: מכונה וירטואלית פרטית או קונטיינר לכל בוט; שולחן עבודה לכל בוט', 'On your server: a private VM or a container per bot; a desktop for each bot'), ('מחשב ענן אחד לחשבון', 'One cloud computer per account'), ('סביבות טרמינל', 'Terminal back-ends'), ('המחשב שלכם', 'Your own machine'), ('המחשב שלכם', 'Your own machine')),
  (('למידה מתמשכת', 'Continuous learning'), ('כן: מוח משותף וסקילים שנכתבים לבד', 'Yes: shared Brain + self-written skills'), None, ('כן: לולאת למידה מובנית', 'Yes: built-in learning loop'), ('זיכרון מבוסס קבצים', 'File-based memory'), ('קובצי זיכרון לפרויקט', 'Project memory files')),
@@ -119,8 +119,8 @@ home = f'''
   <div class="wordmark">WitBox</div>
   <div class="by">By Avi Twil</div>
   <h1>{t('הפשטות שאתם אוהבים.<br><em>המוח שחיכיתם לו.</em>', 'Simple on the outside.<br><em>Brilliant on the inside.</em>')}</h1>
-  {t('WitBox מביא את הנוחות של Grok Bot ומלביש אותה על מנועי סוכנים חזקים כמו Claude Code: צוות בוטים אישי עם ממשק שיחה קליל, שרץ על המחשב שלכם, לומד אתכם כל הזמן, והמידע נשאר אצלכם.',
-     'WitBox takes the effortless feel of Grok Bot and puts it on top of capable agent engines such as Claude Code: a personal team of bots with a light chat interface, running on your own machine, learning you as it goes — and your data stays with you.', 'p').replace('<p ', '<p class="sub" ')}
+  {t('WitBox מביא את הנוחות של Grok Bot ומלביש אותה על מנועי הסוכנים החזקים: Claude Code,‏ ChatGPT ו-Grok Build: צוות בוטים אישי עם ממשק שיחה קליל, שרץ על המחשב שלכם, לומד אתכם כל הזמן, והמידע נשאר אצלכם.',
+     'WitBox takes the effortless feel of Grok Bot and puts it on top of the most capable agent engines — Claude Code, ChatGPT and Grok Build: a personal team of bots with a light chat interface, running on your own machine, learning you as it goes — and your data stays with you.', 'p').replace('<p ', '<p class="sub" ')}
   <div class="cta"><a class="btn primary" href="download.html">{ic('dl')}{t('הורדה והתקנה', 'Download and install')}</a><a class="btn" href="{REPO}" rel="noopener">{ic('gh')}{t('קוד המקור ב-GitHub', 'Source on GitHub')}</a></div>
   <div class="chips"><span class="chip"><i></i>{t('נועד להתקנה על רשת Tailscale', 'Built to run on a Tailscale network')}</span><span class="chip">{t('קוד פתוח · MIT', 'Open source · MIT')}</span><span class="chip">{t('על המנויים, מפתחות ה-API או המודלים המקומיים שלכם', 'Runs on your own subscriptions, API keys or local models')}</span></div>
   <div class="heroshot">{shot('dashboard', 'WitBox dashboard')}</div>
@@ -129,7 +129,7 @@ home = f'''
 <section class="dilemma"><div class="wrap"><div class="box reveal">
   <div><h3>{t('ממשק שכיף לעבוד איתו', 'An interface you enjoy')}</h3>{t('שיחה פשוטה, מהירה ונקייה. בוטים עם שם ופרצוף, בלי תפריטים מיותרים ובלי טרמינל.', 'A simple, fast, clean conversation. Bots with a name and a face, no needless menus and no terminal.', 'p')}</div>
   <div class="plus">+</div>
-  <div><h3>{t('המנוע החזק ביותר', 'The strongest engine')}</h3>{t('מנוע סוכנים מאחורי כל בוט, Claude Code או ספק המודלים שתבחרו: הבנת הקשר רחבה, כלים אמיתיים וביצוע של משימות ארוכות מקצה לקצה.', 'An agent engine behind every bot, Claude Code or the model provider you choose: deep context, real tools and long tasks carried out end to end.', 'p')}</div>
+  <div><h3>{t('המנוע החזק ביותר', 'The strongest engine')}</h3>{t('מנוע סוכנים מאחורי כל בוט — Claude Code,‏ ChatGPT,‏ Grok Build או כל ספק מודלים שתבחרו: הבנת הקשר רחבה, כלים אמיתיים וביצוע של משימות ארוכות מקצה לקצה.', 'An agent engine behind every bot — Claude Code, ChatGPT, Grok Build or any model provider you choose: deep context, real tools and long tasks carried out end to end.', 'p')}</div>
   <div class="eq">{t('למה לבחור, אם אפשר לשלב? <span style="color:var(--acc2)">זה WitBox.</span>', 'Why choose when you can have both? <span style="color:var(--acc2)">That is WitBox.</span>')}</div>
 </div></div></section>
 
@@ -225,7 +225,7 @@ home = f'''
 
 <section id="compare"><div class="wrap">
   <div class="center reveal"><div class="kicker">{t('השוואה', 'Comparison')}</div><h2>{t('איפה WitBox עומד מול כלים דומים', 'How WitBox compares')}</h2>
-  {t('הפשטות של Grok Bot, הכוח של Claude Code, הלמידה של Hermes — והמידע אצלכם.', 'The simplicity of Grok Bot, the power of Claude Code, the learning of Hermes — and your data at home.', 'p').replace('<p ', '<p class="lead" ')}</div>
+  {t('הפשטות של Grok Bot, הכוח של Claude Code,‏ ChatGPT ו-Grok Build, הלמידה של Hermes — והמידע אצלכם.', 'The simplicity of Grok Bot, the power of Claude Code, ChatGPT and Grok Build, the learning of Hermes — and your data at home.', 'p').replace('<p ', '<p class="lead" ')}</div>
   {table}
   {t('ההשוואה מבוססת על התיעוד הציבורי של כל מוצר בנובמבר 2026. מוצרים משתנים, ולכן כדאי לבדוק באתרים שלהם. "—" פירושו שהיכולת אינה מוצגת כיכולת מרכזית בתיעוד של המוצר. כל שמות המוצרים הם סימני מסחר של בעליהם, ו-WitBox אינו קשור לאף אחד מהם.',
      'Based on each product\'s public documentation in November 2026. Products change, so check their sites. "—" means the feature is not presented as a headline capability in that product\'s documentation. All product names are trademarks of their owners; WitBox is not affiliated with any of them.', 'p').replace('<p ', '<p class="fine" ')}
@@ -249,7 +249,7 @@ home = f'''
 </div></div></section>
 </main>'''
 page('index.html', 'WitBox — הפשטות שאתם אוהבים. המוח שחיכיתם לו.', 'WitBox — Simple on the outside. Brilliant on the inside.',
-     'WitBox brings the simplicity of Grok Bot to capable agent engines such as Claude Code: a self-hosted team of personal AI bots with continuous learning, a widget dashboard and a computer for every bot. Your data stays with you. Created by Avi Twil.', home)
+     'WitBox brings the simplicity of Grok Bot to the most capable agent engines — Claude Code, ChatGPT and Grok Build: a self-hosted team of personal AI bots with continuous learning, a widget dashboard and a computer for every bot. Your data stays with you. Created by Avi Twil.', home)
 
 # ------------------------------------------------------------------ download
 def dl(i, he_h, en_h, he_p, en_p, btns, main=False, tag=None, extra=''):

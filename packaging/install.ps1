@@ -12,7 +12,7 @@
 #     $env:WITBOX_NET  = 'builtin' | 'system'          server: how it joins your Tailscale network (default builtin)
 #     $env:WITBOX_PC   = 'auto' | 'vm' | 'containers' | 'none'   server: the bots' computer (default auto)
 #     $env:WITBOX_LANG = 'he' | 'en'                   server: interface language
-#     $env:WITBOX_VERSION = '1.20.0'                   a specific release instead of the latest
+#     $env:WITBOX_VERSION = '1.19.0'                   a specific release instead of the latest
 # or save this file and run it with parameters:  .\install.ps1 -Mode both -Dir D:\Apps\WitBox -Net builtin -Pc auto
 # The whole script is one function, so a download that is cut off in the middle runs nothing.
 function Install-WitBox {
@@ -35,7 +35,7 @@ function Install-WitBox {
   Write-Host '  WitBox — your own team of AI bots.  by Avi Twil' -ForegroundColor White
   Write-Host ''
   if ($Repo -notmatch '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$') { throw "WITBOX_REPO must look like owner/name (got: $Repo)" }
-  if ($Version -and $Version -notmatch '^\d+\.\d+\.\d+$') { throw "WITBOX_VERSION must look like 1.20.0 (got: $Version)" }
+  if ($Version -and $Version -notmatch '^\d+\.\d+\.\d+$') { throw "WITBOX_VERSION must look like 1.19.0 (got: $Version)" }
   if (-not [Environment]::Is64BitOperatingSystem) { throw 'WitBox needs 64-bit Windows.' }
 
   if (-not $Mode) {

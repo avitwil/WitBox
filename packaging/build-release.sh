@@ -36,5 +36,6 @@ packaging/linux-packages.sh downloads/witbox-linux-x86_64 downloads/witbox-net-l
 # the winget manifest of this version (submit the three files to microsoft/winget-pkgs under manifests/a/AviTwil/WitBox/<version>/)
 WG="$DIST/winget/manifests/a/AviTwil/WitBox/$VER"; mkdir -p "$WG"
 SHA="$(sha256sum "$DIST/WitBox-Setup.exe" | awk '{print toupper($1)}')"
-for f in packaging/winget/*.yaml; do sed -e "s/{{VERSION}}/$VER/g" -e "s/{{SHA256}}/$SHA/g" -e "s/{{DATE}}/$(date -u +%F)/g" "$f" > "$WG/$(basename "$f")"; done
+# placeholders are filled on the manifest's lines only: comment lines keep their literal text ("{{VERSION}} … is filled")
+for f in packaging/winget/*.yaml; do sed -e "/^[[:space:]]*#/!{s/{{VERSION}}/$VER/g;s/{{SHA256}}/$SHA/g;s/{{DATE}}/$(date -u +%F)/g}" "$f" > "$WG/$(basename "$f")"; done
 echo "WitBox $VER release files:"; ls -la "$DIST"

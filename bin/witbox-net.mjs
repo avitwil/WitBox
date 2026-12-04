@@ -9,7 +9,7 @@ if (n.error && !n.mode) { console.error(n.error); process.exit(1); }
 const row = (k, v) => console.log((k + ':').padEnd(14) + v);
 const ONLY_LINK = process.argv[2] === 'link'; // the installer shows only the link and its QR code, inside its own text
 if (ONLY_LINK) { if (!n.authUrl) process.exit(1); }
-else if (n.mode !== 'builtin') { console.log('network: the system Tailscale (tailscale serve). Nothing to sign in here.\nTo let WitBox join the tailnet by itself, set NET_MODE=builtin in data/config.env and restart the server.'); process.exit(0); }
+else if (n.mode !== 'builtin') { console.log('network: the system Tailscale (tailscale serve). Nothing to sign in here.\nTo let WitBox join the tailnet by itself, run the installer again with --net builtin (from the install folder: ./install.sh --net builtin, with --dir when it is not /opt/witbox). Editing NET_MODE in data/config.env by hand is not enough.'); process.exit(0); }
 const WORDS = { 'needs-login': 'waiting for you to sign in', starting: n.waitingApproval ? 'waiting for the device to be approved in the Tailscale admin console' : 'starting', running: 'connected', error: 'error', stopped: 'stopped' };
 if (!ONLY_LINK) {
 row('network', 'built in (WitBox is its own tailnet device)');

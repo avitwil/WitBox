@@ -364,6 +364,70 @@ await test('F9: a silent provider is given up on at the first-byte timeout; with
   ok(ran.result.text === 'from the fallback' && ran.model === 'mock-mini' && Date.now() - t0 < 2500 && mock.requests.length === 2, 'failover after one silent request: ' + (Date.now() - t0) + ' ms');
 });
 
+// ---- 1.19 N12: undici's own 300 s limits must not cut the long patience; a stall is the same on every wire
+console.log('N12: transport patience and stalls');
+await test('N12: a slow but alive provider is not cut by undici\'s own limits (here shrunk to 400 ms) on any wire', async () => {
+  const K = Symbol.for('undici.globalDispatcher.1'); await (await fetch('data:,')).text(); const orig = globalThis[K];
+  // the stand-in for undici's defaults: a global dispatcher far less patient than the connection
+  globalThis[K] = new orig.constructor({ headersTimeout: 400, bodyTimeout: 400 });
+  try {
+    for (const w of WIRES) {
+      mock.requests.length = 0; mock.n = 0; mock.script = () => ({ text: 'slow-but-alive answer', headMs: 900, chunkMs: 700 });
+      let ev, err = null; try { ev = await collect(run(spec(w, { prompt: 'hi', target: { firstByteMs: 5000, idleMs: 5000, noRetry: true } }))); } catch (e) { err = e; }
+      ok(!err, `${w}: not cut: ${err?.message}`); eq(result(ev).text, 'slow-but-alive answer', w + ': the whole answer arrived');
+    }
+    // and the dispatcher carries limits just beyond our own patience, also for a local server's 30 minutes
+    const { _test: W } = await import('../server/engine/wire.mjs');
+    const d = await W.dispatcherFor({ firstByteMs: 30 * 60000, idleMs: 10 * 60000 }); ok(d && typeof d.dispatch === 'function', 'a dispatcher of its own');
+    ok(d !== await W.dispatcherFor({ firstByteMs: 1000, idleMs: 1000 }), 'one per patience');
+  } finally { await globalThis[K].close?.().catch?.(() => {}); globalThis[K] = orig; }
+});
+await test('N12: our own timers decide — first byte, a silent stream, a stall after text: the same on every wire, with env overrides', async () => {
+  for (const w of WIRES) {
+    mock.requests.length = 0; mock.n = 0; mock.script = () => ({ text: 'SHOWN-PART-1 and the rest', stall: true });
+    const seen = []; let err = null; const t0 = Date.now();
+    try { for await (const e of run(spec(w, { prompt: 'hi', target: { idleMs: 500, noRetry: true } }))) if (e.type === 'text_delta') seen.push(e.text); } catch (e) { err = e; }
+    ok(err?.kind === 'timeout' && !err.firstByte && Date.now() - t0 < 3000, `${w}: a stall after text is a timeout (${err?.message})`);
+    eq(seen.join(''), 'SHOWN-PART-1', w + ': what was streamed before the stall reached the caller');
+    eq(mock.requests.length, 1, w + ': text was shown — the same model is not asked again');
+  }
+  process.env.WITBOX_FIRST_BYTE_MS = '300'; process.env.WITBOX_IDLE_MS = '300';
+  try {
+    mock.script = () => ({ hang: true }); let err = null, t0 = Date.now();
+    try { await collect(run(spec('anthropic', { prompt: 'hi', target: { firstByteMs: 30 * 60000, idleMs: 10 * 60000, noRetry: true }, hasFallback: () => true }))); } catch (e) { err = e; }
+    ok(err?.firstByte && Date.now() - t0 < 2000, 'WITBOX_FIRST_BYTE_MS wins over a local connection\'s 30 minutes: ' + (Date.now() - t0) + ' ms');
+  } finally { delete process.env.WITBOX_FIRST_BYTE_MS; delete process.env.WITBOX_IDLE_MS; }
+});
+await test('N12: after a tool call, a silent provider is not asked twice when a fallback waits (the turn can move on)', async () => {
+  const log = []; mock.script = (rq) => (rq.n === 1 ? { calls: [{ name: 'mcp__bot__echo', args: { text: 'one' } }] } : { hang: true });
+  let err = null; const t0 = Date.now();
+  try { await collect(run(spec('chat', { prompt: 'go', tools: [echo(log)], target: { firstByteMs: 400 }, hasFallback: () => true }))); } catch (e) { err = e; }
+  ok(err?.firstByte && mock.requests.length === 2 && Date.now() - t0 < 2500, `step 2: one request, then the error goes up to the chain (${mock.requests.length} requests)`);
+  eq(log, [{ text: 'one' }], 'the tool of step 1 ran');
+});
+
+// ---- 1.19 N11: the Claude engine's text reaches the same checkpoint path; its SDK record completes a cut turn
+console.log('N11: Claude engine stream and SDK session record');
+await test('N11: SDK partial messages become the same text events the checkpoint saves (no real SDK call)', async () => {
+  const { _test: C } = await import('../server/engine/claude.mjs');
+  const sdk = [{ type: 'system', subtype: 'init', session_id: 'S1' }, { type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_start', content_block: { type: 'text', text: '' } } },
+    ...['Hello ', 'from ', 'Claude'].map((t) => ({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', delta: { type: 'text_delta', text: t } } })),
+    { type: 'stream_event', parent_tool_use_id: 'sub', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: 'SUBAGENT' } } }];
+  const ev = sdk.flatMap((m) => [...C.neutral(m)]);
+  eq(ev.map((e) => e.type), ['init', 'text_start', 'text_delta', 'text_delta', 'text_delta'], 'events'); eq(ev.filter((e) => e.type === 'text_delta').map((e) => e.text).join(''), 'Hello from Claude', 'text'); eq(ev[0].sessionId, 'S1', 'the session id that the chat message keeps (meta.sdkSession)');
+});
+await test('N11: reconcile — only ever more text, in order; a turn still in a tool is not "complete"; no file, no change', async () => {
+  const R = await import('../server/engine/claude-session.mjs'), root = path.join(TMP, 'cc'), dir = path.join(root, 'projects', '-w'); fs.mkdirSync(dir, { recursive: true });
+  const ts = Date.now(), at = (d) => new Date(ts + d).toISOString();
+  fs.writeFileSync(path.join(dir, 'abc.jsonl'), [{ type: 'assistant', timestamp: at(1000), message: { id: 'a', content: [{ type: 'text', text: 'Part one, complete.' }, { type: 'tool_use', id: 't', name: 'Read', input: {} }], stop_reason: 'tool_use' } },
+    { type: 'user', timestamp: at(1500), message: { content: [{ type: 'tool_result', tool_use_id: 't', content: 'x' }] } }].map((o) => JSON.stringify(o)).join('\n') + '\n');
+  eq(R.transcriptFile('abc', root), path.join(dir, 'abc.jsonl'), 'found under projects/*'); eq(R.transcriptFile('../x', root), null, 'an odd id is not a path');
+  let m = { ts, blocks: [{ type: 'text', text: 'Part' }, { type: 'tool', name: 'Read' }], meta: { sdkSession: 'abc' } };
+  eq(R.reconcile(m, { root }), { changed: true, complete: false }, 'more text, not complete'); eq(m.blocks.map((b) => b.text || b.type), ['Part one, complete.', 'tool'], 'the saved block grew in place');
+  m = { ts, blocks: [{ type: 'text', text: 'Part one, complete. And what WitBox saw later.' }], meta: { sdkSession: 'abc' } };
+  eq(R.reconcile(m, { root }).changed, false, 'never shorter'); eq(R.reconcile({ ts, blocks: [], meta: { sdkSession: 'nope' } }, { root }).changed, false, 'no record, no change');
+});
+
 await mock.close();
 console.log(`\n${fail ? 'FAILED' : 'ALL PASS'} — ${pass}/${pass + fail}` + (fail ? '\n  ' + failed.join('\n  ') : ''));
 fs.rmSync(TMP, { recursive: true, force: true });

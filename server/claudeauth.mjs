@@ -17,12 +17,14 @@ try { // KEY=value lines; only the two names the runtime reads for a long-lived 
 const bin = () => { try { const d = path.join(ROOT, 'server/node_modules/@anthropic-ai'); const p = fs.readdirSync(d).find((x) => x.startsWith('claude-agent-sdk-linux')); return p ? path.join(d, p, 'claude') : null; } catch { return null; } };
 let cache = { t: 0, v: { loggedIn: null } }, warned = '';
 
+// Claude Code's own opt-outs (the same as the engine's, engine/claude.mjs): no telemetry, no error reports.
+const QUIET = { DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' };
 export const current = () => cache.v;
 export function status({ fresh = false } = {}) {
   if (!fresh && Date.now() - cache.t < 10 * 60000) return Promise.resolve(cache.v);
   return new Promise((res) => {
     const b = bin(); if (!b) return res(cache.v);
-    execFile(b, ['auth', 'status'], { timeout: 30000, env: process.env }, (err, out) => {
+    execFile(b, ['auth', 'status'], { timeout: 30000, env: { ...process.env, ...QUIET } }, (err, out) => {
       let j = {}; try { j = JSON.parse(out); } catch {}
       const mode = process.env.CLAUDE_CODE_OAUTH_TOKEN ? 'token' : process.env.ANTHROPIC_API_KEY ? 'apikey' : j.authMethod === 'claude.ai' ? 'login' : j.authMethod || null;
       const v = { loggedIn: !!j.loggedIn, mode, email: j.email || '', plan: j.subscriptionType || '', expiresAt: mode === 'login' && j.loginExpiresAt ? Date.parse(j.loginExpiresAt) : null, connectors: mode === 'login' };
@@ -56,7 +58,7 @@ export function login() {
   loginCancel();
   const b = bin(); if (!b) return Promise.reject(Object.assign(new Error('the Claude runtime is not installed on this server'), { status: 400 }));
   // the server's own long-lived token must not answer for the new sign-in; and no browser is opened on the server machine
-  const env = { ...process.env, BROWSER: '/bin/false' }; delete env.CLAUDE_CODE_OAUTH_TOKEN; delete env.ANTHROPIC_API_KEY; delete env.DISPLAY; delete env.WAYLAND_DISPLAY;
+  const env = { ...process.env, ...QUIET, BROWSER: '/bin/false' }; delete env.CLAUDE_CODE_OAUTH_TOKEN; delete env.ANTHROPIC_API_KEY; delete env.DISPLAY; delete env.WAYLAND_DISPLAY;
   const p = spawn(b, ['auth', 'login'], { env, stdio: ['pipe', 'pipe', 'pipe'] });
   const me = (lg = { state: 'waiting', url: '', error: null, expiresAt: Date.now() + 10 * 60000, proc: p, sent: false });
   let out = '';

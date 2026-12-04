@@ -131,7 +131,7 @@ export function voiceMode(bot, { compact = false } = {}) {
     const m = e.detail.message;
     if (!open || e.detail.botId !== bot.id || !sentAt || m.ts < sentAt || (msgId && m.id !== msgId)) return;
     if (!msgId) { if (state !== 'think') return; msgId = m.id; }
-    const text = (m.blocks || []).filter((b) => b.type === 'text').map((b) => b.text).join('\n');
+    const text = (Array.isArray(m.blocks) ? m.blocks : []).filter((b) => b?.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n');
     const fin = m.status !== 'streaming';
     let rest = text.slice(spoken);
     for (;;) { const k = rest.search(/[.!?…:\n](\s|$)/); if (k < 0 || (k < 12 && !fin)) break; const piece = rest.slice(0, k + 1); if (cleanSpeech(piece)) queue.push({ text: piece, audio: prepare(piece) }); spoken += k + 1; rest = rest.slice(k + 1); }

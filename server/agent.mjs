@@ -6,7 +6,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { engineFor, providerOf, resolveLocal, freshLimit, tryChain } from './engine/index.mjs';
 import { def, txt, errOut, slim, CORE_BUILTINS } from './engine/tools.mjs';
-import { FILE_TOOLS, toolPaths } from './engine/filegate.mjs';
+import { FILE_TOOLS, toolPaths, openChecked, writeCheckedFrom } from './engine/filegate.mjs';
 import { ProviderError, explain, mask as maskKeys } from './engine/errors.mjs';
 import * as providers from './providers/store.mjs';
 import { auxRun, auxModel, autoPool, tierOf, builderModel } from './engine/aux.mjs';
@@ -24,6 +24,9 @@ import * as addons from './addons.mjs';
 import * as browser from './browser.mjs';
 import * as connectors from './connectors.mjs';
 import { hideValues } from './mask.mjs';
+import { toolBlock } from './blocks.mjs';
+import { readJsonSafe, writeAtomic } from './persist.mjs';
+import * as sdkSession from './engine/claude-session.mjs';
 
 const running = new Map();   // botId -> {abort, msg}
 const chains = new Map();    // botId -> Promise (turn queue)
@@ -31,8 +34,35 @@ const approvals = new Map(); // id -> { res, turn, connector }
 const secrets = new Map();   // id -> resolve(value)
 // Secret values that were typed for a bot (vault, secure form): kept in memory only, so that no tool result of that
 // bot ever carries one back to the model or into a log — in plain form or in a trivial re-encoding (mask.mjs).
-const typedBy = new Map(); // botId -> Set(value)
-const hideTyped = (turn, t) => { const v = typedBy.get(turn.bot.id); return v?.size ? hideValues(t, v) : String(t ?? ''); };
+// A value is kept for the turn it was typed in; a vault password of 8 characters or more for the whole session (it
+// stays the same). While a tab of the bot still holds a typed value, the values stay too (the browser is looked at for them).
+const typedBy = new Map(); // botId -> Map(value -> { session: bool, turn: message id })
+const typedVals = (botId) => [...(typedBy.get(botId)?.keys() || [])];
+// WitBox's own fixed sentences, never altered by the masking (a short typed value could occur inside one)
+const FIXED = () => [browser.HELD_MSG, 'password typed into the focused', 'user name typed into the focused', 'typed into the focused window', 'The secret was typed into the page', 'values were typed into the page'];
+const hideTyped = (turn, t) => { const v = typedBy.get(turn.bot.id); return v?.size ? hideValues(t, v.keys(), '[hidden]', { keep: FIXED() }) : String(t ?? ''); };
+browser.useValues((bot) => typedVals(bot.id)); // what the helper looks for in the bot's browser (browser.mjs, holds)
+function forgetTyped(botId) { // at the end of a turn: what was typed only for it is forgotten (unless a tab still holds it)
+  const m = typedBy.get(botId); if (!m) return;
+  const bot = getBot(botId); if (bot && browser.holding(bot)) return;
+  for (const [v, t] of [...m]) if (!t.session && !running.has(botId)) m.delete(v);
+}
+// A hold ended (the page moved on, the tab closed, the owner released it, a "keep" expired): its chat card says so.
+browser.onHoldEnd((bot, rec, why) => {
+  forgetTyped(bot.id); // the last hold is over: values of finished turns can go
+  if (why === 'expired') notify({ botId: bot.id, botName: bot.name, title: state.settings.language === 'en' ? `${bot.name}: a typed password was taken back` : `${bot.name}: סיסמה שהוקלדה נלקחה בחזרה`, body: state.settings.language === 'en' ? 'It was left in a page for 10 minutes without being submitted, so it was removed from the page.' : 'היא נשארה בדף 10 דקות בלי שהטופס נשלח, ולכן הוסרה מהדף.', priority: 'normal' });
+  if (!rec.card) return;
+  const m = messages(bot.id).find((x) => x.id === rec.card.msg), b = m?.blocks?.find((x) => x.id === rec.card.block);
+  if (!b) return;
+  b.status = why; b.ended = Date.now(); updateMessage(bot.id, m, { persist: m.status !== 'streaming' });
+});
+/** The owner's answer on a hold card: release (empty the fields; close the tab when the value is still there) or keep. */
+export async function holdAction(bot, action) {
+  if (action === 'keep') { browser.keepAll(bot); for (const m of messages(bot.id).slice(-60)) for (const b of m.blocks || []) if (b.type === 'hold' && ['pending', 'kept'].includes(b.status)) { b.status = 'protect'; updateMessage(bot.id, m, { persist: m.status !== 'streaming' }); } return { ok: true }; }
+  const r = await browser.releaseAll(bot);
+  for (const m of messages(bot.id).slice(-60)) for (const b of m.blocks || []) if (b.type === 'hold' && ['pending', 'kept', 'protect'].includes(b.status) && !browser.holding(bot)) { b.status = 'owner'; updateMessage(bot.id, m, { persist: m.status !== 'streaming' }); }
+  return { ok: !browser.holding(bot), results: r };
+}
 
 export const isRunning = (id) => running.has(id);
 export const botStatus = (id) => running.get(id)?.status || null;
@@ -301,11 +331,12 @@ function fileAccess(bot) {
   const home = realOf(botDir(bot.id)), share = realOf(shareDir(bot.id)), brain = realOf(BRAIN), mine = realOf(path.dirname(memFile(bot)));
   const readable = (r) => under(r, home) || under(r, share) || under(r, brain);
   const writeRule = (r) => { // → null when the path may be written, else the sentence the bot is told
+    if (/[\u0000-\u001f\u007f]/.test(r)) return 'The file name contains a control character (a line break, a tab…); use a plain name. Nothing was written.';
     if (under(r, path.join(share, 'projects')) || under(r, path.join(share, 'user-files')) || under(r, path.join(home, 'files'))) return null;
     if (under(r, brain)) {
-      const rel = path.relative(brain, r), top = rel.split(path.sep)[0];
-      if (top === 'Skills') return 'Skills are saved and changed only with mcp__bot__save_skill (it keeps the skill, its code and the skill list consistent). Nothing was written.';
-      if (!rel || rel.split(path.sep).some((x) => x.startsWith('.')) || path.basename(r) === 'Live.md' || (top === 'Bots' && !under(r, mine))) return 'That part of the Brain is not yours to write: another bot\'s own folder, a live memory file, or the vault\'s settings. Use mcp__bot__remember, your own Memory.md, or a shared note (User/, People/, Projects/, Knowledge/).';
+      const rel = path.relative(brain, r), top = rel.split(path.sep)[0].toLowerCase(); // protected names in any case: "skills/" is the same folder to the people and the apps that open the Brain
+      if (top === 'skills') return 'Skills are saved and changed only with mcp__bot__save_skill (it keeps the skill, its code and the skill list consistent). Nothing was written.';
+      if (!rel || rel.split(path.sep).some((x) => x.startsWith('.')) || path.basename(r).toLowerCase() === 'live.md' || (top === 'bots' && !under(r, mine))) return 'That part of the Brain is not yours to write: another bot\'s own folder, a live memory file, or the vault\'s settings. Use mcp__bot__remember, your own Memory.md, or a shared note (User/, People/, Projects/, Knowledge/).';
       return null;
     }
     if (path.dirname(r) === home) { const n = path.basename(r).toLowerCase(); return CONTROL_FILES.has(n) || n.startsWith('.') ? 'That file is kept by the server (your chat history, your session, files that are read as instructions); it cannot be written.' : null; }
@@ -361,13 +392,31 @@ function botTools(turn) {
   // No picture of the desktop while a page holds a typed secret: a password field shows dots, but a page script can unmask it.
   const shot = async () => (browser.holding(bot) && (await browser.heldTabs(bot)).length ? { type: 'text', text: 'No screenshot: ' + browser.HELD_MSG } : { type: 'image', data: (await vm.screenshot(bot.id)).toString('base64'), mimeType: 'image/jpeg' });
   // What became of a secret after it was typed (browser.type): said to the bot in words it can act on.
-  const settled = (r) => { let at = ''; try { at = new URL(r.url).origin; } catch {} return !r?.hold ? '' : r.hold === 'navigated' ? ` The form was submitted and the page moved on${at ? ' (now ' + at + ')' : ''}.` : r.hold === 'cleared' ? ' The form was submitted.' : r.hold === 'kept' ? ' It stays in the page, as the user approved: until the form is submitted you cannot read this page or get a screenshot. Submit it now (browser op click).' : ` ${r.submitted ? 'It was submitted, but the page did not move on within 8 seconds' : 'Nothing could submit it (no form field held the focus)'}, so the value was removed from the page again: a typed secret is never left in a page. If the form needs a button, call again with submit = the button's CSS selector; if the value must stay for more steps, call again with keep = the reason (the user is asked).`; };
+  // What became of a secret after it was typed (browser.type): said to the bot in words that are true and that it can act on.
+  const settled = (r) => {
+    let at = ''; try { at = new URL(r.url).origin; } catch {}
+    if (!r?.hold) return '';
+    if (r.hold === 'navigated') return ` ${r.submitted ? 'The form was submitted and the page moved on' : 'The page moved on'}${at ? ' (now ' + at + ')' : ''}.`;
+    if (r.hold === 'wiped') return ` ${r.submitted ? 'It was submitted, but the page did not move on within 8 seconds' : 'Nothing could submit it (no form field held the focus)'}, so the field was cleared again: a typed secret is never left in a page. If the form needs a button, call again with submit = the button's CSS selector; if the value must stay for more steps, call again with keep = the reason (the user is asked).`;
+    if (r.hold === 'kept') return ' It stays in the page, as the user approved: until the page moves on you cannot read any page of your browser or get a screenshot (at most 10 minutes; then it is removed). Submit it now (browser op click).';
+    return ` ${r.submitted ? 'It was submitted, but the page did not move on' : 'The page did not move on'}, and the value could not be verified as taken back out of it, so it is still protected: you cannot read any page of your browser or get a screenshot until the page moves on or the user releases it (they were asked). Submit the form (browser op click) or open another page.`;
+  };
+  // The owner's card for a tab that still holds a typed secret (non-blocking: the turn goes on, the bot is told).
+  const holdCard = (r, site, why) => {
+    const id = r?.id || '*', kept = r?.hold === 'kept';
+    turn.reveal?.();
+    const block = pushBlock(turn, { type: 'hold', id: uid(10), tab: id, site: site || '', why: kept ? 'kept' : why || r?.why || 'still', status: kept ? 'kept' : 'pending' });
+    browser.setCard(bot, id, { msg: turn.msg.id, block: block.id });
+    if (!kept) notify({ botId: bot.id, botName: bot.name, title: T(`הדפדפן של ${bot.name} עדיין מחזיק סיסמה שהוקלדה`, `${bot.name}'s browser still holds a typed password`), body: T('לשחרר או להמשיך להגן? הכרטיס נמצא בצ\'אט.', 'Release it or keep protecting? The card is in the chat.'), priority: 'high' });
+  };
+  const BLIND = ' Where it went could not be verified, so your browser is held: you cannot read any page or get a screenshot until a look at the browser finds the value nowhere, or the user releases it (they were asked).';
+  const blindHold = async (values, site) => { await new Promise((r) => setTimeout(r, 1200)); const bh = await browser.blindHold(bot, values, site); if (bh.held) holdCard({ id: bh.tabs[0] || '*', hold: 'held' }, site, 'unverified'); return bh; };
   const keepNote = (keep) => (keep ? T(`\n\nהבוט מבקש להשאיר את הערך שיוקלד בתוך הדף במקום לשלוח את הטופס מיד. כל עוד הוא שם, תוכנה בדף או במחשב של הבוט יכולה לקרוא אותו. הסיבה שהבוט נתן: ${String(keep).slice(0, 300)}`, `\n\nThe bot asks to leave the typed value in the page instead of submitting the form at once. While it is there, software in the page or on the bot's computer could read it. The bot's reason: ${String(keep).slice(0, 300)}`) : '');
   const he = state.settings.language !== 'en', T = (h, e) => (he ? h : e);
   // While the user holds the desktop (take-over) nothing the bot runs may look at it: every tool that could waits.
   const handsOff = async () => { if (vm.desktopInfo(bot.id).takeover) await vm.waitTakeoverEnd(bot.id); };
   // Values that were typed for the bot in this turn (vault, secure form) never come back to it in a tool result.
-  const typed = (v) => { if (String(v).length >= 4) { let s = typedBy.get(bot.id); if (!s) typedBy.set(bot.id, (s = new Set())); s.add(String(v)); } };
+  const typed = (v, { vault = false } = {}) => { v = String(v); if (v.length >= 4) { let s = typedBy.get(bot.id); if (!s) typedBy.set(bot.id, (s = new Map())); const was = s.get(v); s.set(v, { session: !!was?.session || (vault && v.length >= 8), turn: turn.msg?.id }); } };
   const hide = (t) => hideTyped(turn, t);
   const warn = (title, body) => { turn.reveal?.(); pushBlock(turn, { type: 'warn', title, body }); };
 
@@ -457,14 +506,15 @@ function botTools(turn) {
         const e = await browser.ensure(bot, a.op === 'open' ? a.url : '');
         if (!e.ok) return errOut(`Your browser cannot be reached this way: ${browser.why(e)}. Use mcp__bot__computer and mcp__bot__pc_shell instead.`);
         // a tab that holds a typed secret gives nothing back until its form is submitted (click and open still work)
+        // while ANY tab holds one, no page of this browser gives content back: same-site tabs can reach each other
         let held = false;
-        if (browser.holding(bot) && !['tabs', 'click', 'open'].includes(a.op)) { const ids = await browser.heldTabs(bot); if (ids.length) { const pi = await browser.pageInfo(bot); held = !pi.ok || ids.includes(pi.id); } }
+        if (browser.holding(bot) && !['tabs', 'click', 'open'].includes(a.op)) held = (await browser.heldTabs(bot)).length > 0;
         if (held && a.op !== 'info') return errOut(browser.HELD_MSG);
         const r = await browser.rpc(bot, { op: a.op, url: a.url, selector: a.selector, text: a.text, js: a.js, new: a.new }, { timeout: 60000, asBot: true });
         await handsOff();
         if (!r.ok) return errOut(r.held ? browser.HELD_MSG : r.error || browser.why(r));
         delete r.ok;
-        if (a.op === 'info' && r.focused && (held || r.held)) { let origin = ''; try { origin = new URL(r.focused.url).origin; } catch {} return txt(JSON.stringify({ origin, title: r.focused.title, tabs: r.tabs }) + '\n' + browser.HELD_MSG); }
+        if (a.op === 'info' && (held || r.held)) { let origin = ''; try { origin = new URL(r.focused?.url).origin; } catch {} return txt(JSON.stringify({ origin, title: r.focused?.title || '', tabs: r.tabs }) + '\n' + browser.HELD_MSG); }
         if (a.op === 'info') return txt(JSON.stringify(r.focused ? { url: r.focused.url, title: r.focused.title, tabs: r.tabs } : { focused: null, tabs: r.tabs }));
         return txt(hide(a.op === 'text' ? `${r.title}\n${r.url}\n\n${r.text}${r.cut ? '\n…[cut — ask for a selector]' : ''}` : a.op === 'eval' ? r.value + (r.cut ? '\n…[cut — return less]' : '') : JSON.stringify(r)));
       })),
@@ -472,11 +522,29 @@ function botTools(turn) {
     def('pc_copy', `Copy a file between ${OWN_PC ? 'your' : 'the shared'} PC and your workspace. direction "from_pc": pc_path → workspace_path. "to_pc": workspace_path → pc_path. PC paths are absolute Linux paths, e.g. ${OWN_PC ? '/home/bot/Documents/file.xlsx' : '/home/<you>/Documents/file.xlsx or /srv/shared/file.pdf'}.`,
       { direction: z.enum(['from_pc', 'to_pc']), pc_path: z.string(), workspace_path: z.string() },
       safe(async ({ direction, pc_path, workspace_path }) => {
+        // The workspace side goes through the same file gate as Write (from_pc) and Read (to_pc): the same rules, judged
+        // by the real path, and the file opened is exactly the one that was checked. The copy itself goes through a
+        // server-private temporary file, never straight into (or out of) a folder the bot's computer can write.
+        const from = direction === 'from_pc', g = canUseToolFor(turn).file(from ? 'Write' : 'Read', { file_path: workspace_path });
+        if (g.deny) return errOut(g.deny);
+        const real = g.ctx.paths.file_path.real;
         await vm.ensurePcUser(bot);
-        const local = botFile(bot.id, workspace_path);
-        fs.mkdirSync(path.dirname(local), { recursive: true });
-        const r = await vm.copyFile(bot, direction, pc_path, local);
-        return r.code === 0 ? txt('copied') : errOut(r.stderr || 'copy failed');
+        const tmpDir = path.join(DATA, 'tmp', 'pc-copy'); fs.mkdirSync(tmpDir, { recursive: true, mode: 0o700 });
+        const tmp = path.join(tmpDir, uid(12));
+        try {
+          if (from) {
+            const r = await vm.copyFile(bot, direction, pc_path, tmp);
+            if (r.code !== 0) return errOut(r.stderr || 'copy failed');
+            const fd = fs.openSync(tmp, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+            try { if (!fs.fstatSync(fd).isFile()) return errOut('that is not a file'); writeCheckedFrom(real, fd); } finally { fs.closeSync(fd); }
+          } else {
+            const fd = openChecked(real);
+            try { if (!fs.fstatSync(fd).isFile()) return errOut('that is a folder; copy a file'); fs.copyFileSync(`/proc/self/fd/${fd}`, tmp); } finally { fs.closeSync(fd); }
+            const r = await vm.copyFile(bot, direction, pc_path, tmp);
+            if (r.code !== 0) return errOut(r.stderr || 'copy failed');
+          }
+        } finally { fs.rmSync(tmp, { force: true }); }
+        return txt('copied');
       })),
 
     def('show_artifact', 'Show rich content to the user in a panel next to the chat. type: html (self-contained page/app/dashboard/chart) | sheet (CSV text → spreadsheet grid) | markdown (document) | svg | mermaid. Pass id to update an existing artifact.',
@@ -484,8 +552,8 @@ function botTools(turn) {
       safe(async ({ title, type, content, id }) => {
         const aid = (id && /^[\w-]+$/.test(id)) ? id : uid(10);
         const dir = path.join(botDir(bot.id), 'artifacts');
-        fs.writeFileSync(path.join(dir, aid + '.json'), JSON.stringify({ id: aid, title, type, updated: Date.now() }));
-        fs.writeFileSync(path.join(dir, aid + '.content'), content);
+        writeAtomic(path.join(dir, aid + '.content'), content, { mode: 0o666 }); // the content first: the .json is what lists the artifact
+        writeAtomic(path.join(dir, aid + '.json'), JSON.stringify({ id: aid, title, type, updated: Date.now() }), { mode: 0o666 });
         pushBlock(turn, { type: 'artifact', id: aid, title, kind: type, v: Date.now() });
         return txt(`Artifact shown to the user (id ${aid}).`);
       })),
@@ -602,7 +670,7 @@ function botTools(turn) {
         const f = path.join(botDir(bot.id), 'seen.json'), name = 'l:' + String(list || 'default').replace(/[^\p{L}\p{N}_-]/gu, '_').slice(0, 40), now = Date.now();
         // null-prototype maps: list names and keys come from the model and must never reach Object.prototype
         const nul = (o) => Object.assign(Object.create(null), o && typeof o === 'object' ? o : {});
-        let all = nul(); try { const j = JSON.parse(fs.readFileSync(f, 'utf8')); for (const k of Object.keys(j)) all[k] = nul(j[k]); } catch {}
+        let all = nul(); { const j = readJsonSafe(f); if (j) for (const k of Object.keys(j)) all[k] = nul(j[k]); } // damaged: logged and kept aside
         if (name === 'l:mail' && !all[name]) { try { const raw = fs.readFileSync(path.join(botDir(bot.id), 'email-state.json'), 'utf8'); let ids; try { ids = JSON.parse(raw).handled || []; } catch { ids = raw.match(/[0-9a-f]{12,}/g) || []; } all[name] = nul(Object.fromEntries(ids.map((k) => [String(k), now]))); } catch {} } // mail ids handled before 1.7 lived in a state file
         const cur = (all[name] ||= nul());
         for (const k of Object.keys(cur)) if (now - cur[k] > 60 * 864e5) delete cur[k];
@@ -611,7 +679,7 @@ function botTools(turn) {
         if (op !== 'check') {
           for (const k of ks) cur[k] = cur[k] || now;
           const ents = Object.entries(cur); if (ents.length > 4000) all[name] = nul(Object.fromEntries(ents.sort((a, b) => b[1] - a[1]).slice(0, 4000)));
-          fs.writeFileSync(f, JSON.stringify(all));
+          writeAtomic(f, JSON.stringify(all), { mode: 0o666 });
         }
         return txt(op === 'mark' ? `marked ${ks.length}` : JSON.stringify({ new: fresh, already_handled: ks.length - fresh.length }));
       })),
@@ -732,17 +800,20 @@ function botTools(turn) {
           const whyNot = page.ok ? T(`הפריט בכספת שמור עבור "${it.site}", שאינה כתובת של אתר. הדף הפתוח בדפדפן של הבוט: ${page.origin}`, `This login is saved for "${it.site}", which is not a site address. The page open in the bot's browser: ${page.origin}`) : T('לא ניתן לבדוק לאן זה יוקלד: החלון הפעיל בשולחן העבודה של הבוט אינו לשונית דפדפן שהשרת יכול לקרוא.', 'Where this will be typed could not be verified: the active window on the bot\'s desktop is not a browser tab the server can read.');
           if ((await askUser(turn, { title: T(`להקליד את ${what} של ${who} (${it.site})? היעד לא אומת`, `Type ${what} for ${who} (${it.site})? The destination was not verified`), detail: whyNot + keepNote(keep) })) === 'deny') return errOut('The user did not allow using this login.');
         }
-        if (field === 'password') typed(value);
+        if (field === 'password') typed(value, { vault: true });
         if (page.ok) { // the card may have been open for a while: read the address again, and type into that very tab
           const now = await browser.pageInfo(bot);
           if (!now.ok || now.id !== page.id || (m === 'match' && browser.siteMatch(it.site, now.url) !== 'match')) return now.ok && m === 'match' && browser.siteMatch(it.site, now.url) === 'mismatch' ? refuse(now) : errOut('The page changed while waiting. Nothing was typed; click the field again and retry.');
-          const r = await browser.type(bot, [{ value }], page.id, secret ? { secret: [0], submit: submit || !keep, keep: !!keep } : {});
+          const r = await browser.type(bot, [{ value }], page.id, secret ? { secret: [0], submit: submit || !keep, keep: !!keep, site: page.host } : {});
           if (!r.ok) return errOut((r.error || browser.why(r)) + '. Nothing was typed; click the field first.');
+          if (secret && ['held', 'kept'].includes(r.hold)) holdCard(r, page.host);
           return txt(field + ' typed into the focused field of ' + page.host + '.' + settled(r));
         }
+        // the destination could not be read: typed through the desktop, and the browser is held as if a tab had it
         await vm.typeSecret(bot.id, value);
         if (secret && !keep) await vm.desktopAction(bot.id, { action: 'key', keys: 'Return' });
-        return txt(field + ' typed into the focused field' + (secret && !keep ? ' and Enter was pressed.' : '.'));
+        const bh = secret ? await blindHold([value], it.site) : null;
+        return txt(field + ' typed into the focused window (the destination could not be verified)' + (secret && !keep ? ' and Enter was pressed.' : '.') + (bh?.held ? BLIND : ''));
       })),
 
     def('secure_input', 'Ask the user for a secret (password, API key, 2FA code) in a secure form: it is typed into the page (click the field first) and submitted for you (Enter, or submit = the button\'s selector); you never see it. fields = several values, typed in order. keep = why they must stay unsubmitted (the user is asked).',
@@ -775,10 +846,16 @@ function botTools(turn) {
         }
         if (now.ok) {
           const sec = fl.map((f, i) => (f.kind === 'password' || f.kind === 'code' ? i : -1)).filter((i) => i >= 0);
-          const r = await browser.type(bot, fl.map((f, i) => ({ value: vals[i], selector: f.selector })), now.id, sec.length ? { secret: sec, submit: submit || !keep, keep: !!keep } : {});
+          const r = await browser.type(bot, fl.map((f, i) => ({ value: vals[i], selector: f.selector })), now.id, sec.length ? { secret: sec, submit: submit || !keep, keep: !!keep, site: now.host } : {});
           if (!r.ok) return end('failed', errOut(`${r.error || browser.why(r)} (${r.typed || 0} of ${fl.length} values were typed). Click the first field and ask again${fl.some((f) => f.selector) ? ', or fix the selector' : ''}.`));
+          if (sec.length && ['held', 'kept'].includes(r.hold)) holdCard(r, now.host);
           after = settled(r);
-        } else { for (let i = 0; i < fl.length; i++) { if (i) await vm.desktopAction(bot.id, { action: 'key', keys: 'Tab' }); await vm.typeSecret(bot.id, vals[i]); } if (anySecret && !keep) { await vm.desktopAction(bot.id, { action: 'key', keys: 'Return' }); after = ' Enter was pressed to submit the form.'; } }
+        } else { // the destination could not be read: typed through the desktop, and the browser is held as if a tab had it
+          for (let i = 0; i < fl.length; i++) { if (i) await vm.desktopAction(bot.id, { action: 'key', keys: 'Tab' }); await vm.typeSecret(bot.id, vals[i]); }
+          if (anySecret && !keep) { await vm.desktopAction(bot.id, { action: 'key', keys: 'Return' }); after = ' Enter was pressed to submit the form.'; }
+          const sv = vals.filter((v, i) => v && (fl[i].kind === 'password' || fl[i].kind === 'code'));
+          if (sv.length && (await blindHold(sv, '')).held) after += BLIND;
+        }
         if (ans.save && canSave) { // a login of this bot only; one-time codes are never kept
           const pw = vals[fl.findIndex((f) => f.kind === 'password')], ui = fl.findIndex((f) => f.kind === 'email' || f.kind === 'text'), username = ui < 0 ? '' : vals[ui], site = browser.siteFor(now.url);
           if (pw && site) {
@@ -844,6 +921,7 @@ function botTools(turn) {
         const cut = (v, n) => String(v ?? '').trim().slice(0, n);
         const clean = {};
         for (const [k, n] of [['name', 40], ['title', 80], ['description', 400], ['instructions', 8000], ['tasks', 4000], ['emoji', 8]]) if (typeof f[k] === 'string') clean[k] = cut(f[k], n);
+        for (const k of ['name', 'title', 'emoji']) if (clean[k] != null) clean[k] = clean[k].replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').trim(); // one line of visible text (N14)
         if (Array.isArray(f.interests)) clean.interests = f.interests.map((x) => cut(x, 40)).filter(Boolean).slice(0, 12);
         if (typeof f.proactive === 'boolean') clean.proactive = f.proactive;
         const view = (b) => ({ id: b.id, name: b.name, title: b.title, description: b.description, instructions: b.instructions, tasks: b.tasks, interests: b.interests, proactive: !!b.proactive, main: state.settings.mainBotId === b.id, hidden: !!b.hidden });
@@ -971,7 +1049,7 @@ async function subRun(turn, prompt, { model, effort = 'high' }) {
   for await (const e of q) {
     if (e.type === 'result') res = e;
     else if (e.type === 'assistant') { if (e.text.trim()) out = e.text; show(); }
-    else if (e.type === 'tool_use') { const inp = { ...e.input }; for (const k of ['content', 'script']) if (typeof inp[k] === 'string' && inp[k].length > 400) inp[k] = inp[k].slice(0, 400) + '…'; turn.msg.blocks.push({ type: 'tool', id: e.id, name: e.name, input: inp, status: 'running', build: true }); show(); }
+    else if (e.type === 'tool_use') { turn.msg.blocks.push(toolBlock(e, { status: 'running', build: true }, { content: 400, script: 400 })); show(); }
     else if (e.type === 'tool_result') {
       const b = turn.msg.blocks.find((x) => x.type === 'tool' && x.id === e.id);
       if (b) { b.status = e.isError ? 'error' : 'done'; b.result = e.text.slice(0, 500); }
@@ -1018,6 +1096,7 @@ export async function stopAndWait(botId, ms = 6000) {
   if (!running.has(botId)) return; stopBot(botId);
   for (const t0 = Date.now(); running.has(botId) && Date.now() - t0 < ms;) await new Promise((r) => setTimeout(r, 100));
 }
+const RECOVERED_NOTE = () => (state.settings.language === 'en' ? 'Interrupted by a server restart. The text was recovered from the model\'s own record of the session; send the request again if something is missing.' : 'הופסק בגלל הפעלה מחדש של השרת. הטקסט שוחזר מהרישום של המודל עצמו לשיחה; שולחים את הבקשה שוב אם חסר משהו.');
 const RESTART_NOTE = () => (state.settings.language === 'en' ? 'Interrupted by a server restart. What was written so far is kept; send the request again to continue.' : 'הופסק בגלל הפעלה מחדש של השרת. מה שנכתב עד כה נשמר; שולחים את הבקשה שוב כדי להמשיך.');
 /** The server is going down on purpose (restart, update): every running turn ends now, with a note in its chat. */
 export async function stopAll(reason = 'restart', ms = 8000) {
@@ -1045,9 +1124,13 @@ export function closeInterrupted() {
   let n = 0;
   for (const bot of state.bots) {
     const list = messages(bot.id); let hit = false;
-    for (const m of list) if (m.role === 'assistant' && m.status === 'streaming') { closeMessage(m, RESTART_NOTE()); hit = true; n++; }
+    for (const m of list) if (m.role === 'assistant' && m.status === 'streaming') {
+      closeMessage(m, RESTART_NOTE()); hit = true; n++;
+      // N11: a turn on the Claude engine — its SDK session may hold more of the answer than the last checkpoint did
+      if (m.meta?.sdkSession) { try { const r = sdkSession.reconcile(m); if (r.changed) { m.meta.recovered = 'sdk'; if (r.complete) { m.status = 'done'; delete m.error; } else m.error = RECOVERED_NOTE(); } } catch (e) { console.error('session record', bot.id, e.message); } }
+    }
     // the log holds every saved state of a message, the last one wins: written out once, in its final form
-    if (hit) { try { const f = path.join(botDir(bot.id), 'messages.jsonl'), tmp = f + '.tmp'; fs.writeFileSync(tmp, list.map((m) => JSON.stringify(m)).join('\n') + '\n'); fs.renameSync(tmp, f); bot.unread = (bot.unread || 0) + 1; } catch (e) { console.error('chat log', bot.id, e.message); } }
+    if (hit) { try { const f = path.join(botDir(bot.id), 'messages.jsonl'); writeAtomic(f, list.map((m) => JSON.stringify(m)).join('\n') + '\n', { mode: 0o666 }); bot.unread = (bot.unread || 0) + 1; } catch (e) { console.error('chat log', bot.id, e.message); } }
   }
   if (n) { console.log(`[start-up] ${n} turn(s) that a server stop interrupted were closed with a note in their chats`); save(); }
   return n;
@@ -1099,15 +1182,20 @@ function buildOpts(bot, turn, ctx, prov, effort, abort, isolated) {
     model: prov.model, effort, cwd: botDir(bot.id), addDirs: [SHARED_DIR, shareDir(bot.id)],
     env: prov.env, toolTimeoutMs: 1800000, toolSearch: claude,
     disallowed: [...off].map((k) => 'mcp__' + k),
-    system: gen ? genericPrompt(sys, tier) : claude ? sys : editSections(sys, noConnectors), freshSystem: true,
+    system: gen ? genericPrompt(sys, tier) : fileNames(claude ? sys : editSections(sys, noConnectors)), freshSystem: true,
     ...(gen ? { sessionFile: path.join(botDir(bot.id), 'engine-session.jsonl'), summarize: async (text) => (await auxRun('draft', { prompt: text, system: 'You compress the earlier part of a conversation between a user and an AI agent so the agent can continue it. Write a faithful summary: what the user asked for, decisions and facts established, what was done and its results that still matter, what is still open. Plain text, at most 400 words. No preamble.', maxTurns: 1, builtins: [], tools: [], strictMcp: true, persist: false, cwd: DATA, effort: 'low' })).text } : {}),
     builtins, tools, toolServer: 'bot', gate, preTool: (name, input) => gate.file(name, input)?.deny || null,
+    // on the Claude engine the file tools are WitBox's own (engine/claude.mjs): they open exactly what the gate approved
+    ...(gen ? {} : { fileTools: ['Read', 'Write', 'Edit', 'Glob', 'Grep'].filter((t) => !prov.dropTools?.includes(t)) }),
     redact: (t) => hideTyped(turn, t),
     partial: true, abort, maxTurns: 200, persist: !isolated, strictMcp: !claude,
     // what the memory finds after the bot has already started working reaches it with the result of its next step
     afterTool: turn.lateMemory ? () => turn.lateMemory() : undefined,
   };
 }
+
+// On the Claude engine the file tools are served on the bot's tool server: the prompt names them as the model sees them.
+const fileNames = (sys) => sys.replace('use Read / Write / Edit / Glob / Grep.', 'use mcp__bot__Read / Write / Edit / Glob / Grep.');
 
 // Claude connectors (Gmail, Drive…) attach asynchronously — wait for them so their tools exist on the first step.
 async function waitConnectors(q, target, prov, abort, voice) {
@@ -1166,8 +1254,19 @@ async function runTurn(bot, text, ctx) {
   running.set(bot.id, { abort, msg, status: 'thinking', get hidden() { return turn.hidden; } });
   // The message is on disk from its first moment and again every few seconds while it grows (and at once when a card
   // appears): a server that stops in the middle leaves a trace that start-up can close (closeInterrupted).
-  let savedAt = 0, savedLen = -1;
-  const checkpoint = (force) => { if (turn.hidden) return; const len = msg.blocks.length + msg.blocks.reduce((n, b) => n + (b.text?.length || 0) + (b.status?.length || 0), 0); if (!force && (len === savedLen || Date.now() - savedAt < 4000)) return; savedAt = Date.now(); savedLen = len; persistMessage(bot.id, msg); };
+  // N11: the throttle has a trailing edge. Without it a fast model (Claude streams a whole answer in a few seconds, in
+  // big pieces) left on disk only what it had written at the first checkpoint: the deltas that came inside the 2 s
+  // window never triggered another write, and a kill -9 then lost the answer the chat note said was kept.
+  let savedAt = 0, savedLen = -1, trailing = null;
+  const CHECKPOINT_MS = 2000;
+  const checkpoint = (force) => {
+    if (turn.hidden) return; const len = msg.blocks.length + msg.blocks.reduce((n, b) => n + (b.text?.length || 0) + (b.status?.length || 0), 0);
+    if (!force && len === savedLen) return;
+    const wait = CHECKPOINT_MS - (Date.now() - savedAt);
+    if (!force && wait > 0) { trailing ||= setTimeout(() => { trailing = null; if (running.get(bot.id)?.msg === msg) checkpoint(false); }, wait); return; }
+    if (trailing) { clearTimeout(trailing); trailing = null; }
+    savedAt = Date.now(); savedLen = len; persistMessage(bot.id, msg);
+  };
   turn.checkpoint = checkpoint;
   turn.reveal = () => { if (turn.hidden) { turn.hidden = false; turn.revealed = true; messages(bot.id).push(msg); updateMessage(bot.id, msg); checkpoint(true); } };
   if (!turn.hidden) { messages(bot.id).push(msg); updateMessage(bot.id, msg); checkpoint(true); }
@@ -1210,23 +1309,60 @@ async function runTurn(bot, text, ctx) {
     // a bot without a model (its connection was removed and nothing of the same kind was left) says so at once
     if (!choice.model) throw new Error(state.settings.language === 'en' ? `${bot.name} has no model${bot.noModel?.connection ? ': the connection "' + bot.noModel.connection + '" that provided it was removed' : ''}. Choose a model in the bot's settings.` : `ל${bot.name} אין מודל${bot.noModel?.connection ? ': החיבור "' + bot.noModel.connection + '" שסיפק אותו הוסר' : ''}. בוחרים מודל בהגדרות הבוט.`);
     const isolated = source === 'routine';
-    let acted = false; // a tool ran: from here on the turn is never started over on another model
+    let acted = false; // a tool ran: from here on the turn is never started over — a fallback model continues it
+    let lastProv = null, lastFail = null;
     // One attempt of the turn on one model. Everything that depends on the model is decided here, so a fallback model
     // (which may be on another engine) starts clean.
+    // N12 — what a fallback does with what the user already saw. Decision: NOTHING THE USER SAW IS REPLACED, on any wire
+    // and at any step. A model that fails before anything reached the chat is replaced silently (the fallback answers
+    // as if it had been asked first). A model that fails after text streamed or a tool ran (a mid-stream stall, a
+    // later step that never answers) is CONTINUED: its text and tool steps stay, a notice says who stopped and who
+    // carries on, and the fallback gets the turn so far — on the generic engine the same session (every finished step,
+    // exactly), elsewhere a recap of the steps — plus the unfinished text, and is told not to repeat what was done.
+    // Without a fallback the turn ends as an error, the shown text kept.
     const attempt = async (modelId, n) => {
       const prov = warmS ? warmS.prov : providerOf(modelId), caps = engineFor(prov).caps;
-      if (n > 0) { msg.blocks.length = 0; streamBlock = null; finalText = ''; mem.given = false; msg.meta.fallbackFrom = choice.model; msg.meta.model = modelId; setStatus(turn, 'thinking'); }
+      const before = lastProv; lastProv = prov;
+      const shown = n > 0 && msg.blocks.some((b) => (b.type !== 'text' && b.type !== 'notice') || (b.text || '').trim());
+      let handover = null;
+      if (n > 0 && !shown) { msg.blocks.length = 0; streamBlock = null; finalText = ''; mem.given = false; msg.meta.fallbackFrom = choice.model; msg.meta.model = modelId; setStatus(turn, 'thinking'); }
+      else if (shown) {
+        const en = state.settings.language === 'en', from = before?.engineName || msg.meta.model || choice.model, to = prov.engineName || modelId;
+        const clip = (t, k) => { t = String(t || ''); return t.length <= k ? t : t.slice(0, Math.floor(k * 0.7)) + ' … ' + t.slice(-Math.floor(k * 0.25)); };
+        const partial = streamBlock && (streamBlock.text || '').trim() ? streamBlock.text : '';
+        const steps = msg.blocks.filter((b) => b !== streamBlock && b.type !== 'notice').map((b) => (b.type === 'text' ? (b.text.trim() ? `- You wrote: «${clip(b.text, 1500)}»` : '') : b.type === 'tool' ? `- Called ${b.name} ${clip(JSON.stringify(b.input ?? {}), 300)} → ${b.status}${b.result ? ': ' + clip(b.result, 500) : ''}` : '')).filter(Boolean).join('\n');
+        const why = lastFail ? ` (${lastFail.kind || 'error'}: ${String(lastFail.message || '').slice(0, 120)})` : '';
+        // the same session, exactly, when both models are on the generic engine (its transcript is neutral)
+        const same = !isolated && before?.engine === 'generic' && prov.engine === 'generic' && bot.sessionId && bot.sessionProvider === before.provider;
+        handover = { resume: same ? bot.sessionId : null, note: `[Note from WitBox: the model that started this turn (${from}) stopped in the middle of it${why}. You are taking over the same turn.\n${!same && steps ? 'What was already done in this turn — these actions happened, do not repeat them:\n' + steps + '\n' : ''}${partial ? 'The user already saw this unfinished answer; it stays in the chat, so do not repeat it — carry on from where it stops: «' + clip(partial, 3000) + '»\n' : ''}Continue from there and finish the task.]` };
+        msg.blocks.push({ type: 'notice', kind: 'fallback', title: en ? `${from} stopped answering — ${to} continues` : `${from} הפסיק לענות — ${to} ממשיך`, body: en ? 'What was already written and done stays above; the next model carries on from there.' : 'מה שכבר נכתב ונעשה נשאר למעלה; המודל הבא ממשיך משם.' });
+        streamBlock = null; finalText = ''; if (!same) mem.given = false;
+        msg.meta.fallbackFrom = choice.model; msg.meta.model = modelId; msg.meta.continued = true; setStatus(turn, 'thinking'); updateMessage(bot.id, msg); checkpoint(true);
+      }
       // The connectors of the Claude account exist only on the Claude engine. A routine that was written around one must
       // say so plainly instead of running without it and reporting nothing.
       if (source === 'routine' && !caps.connectors) {
         const need = ctx.needsConnector || connectorNeed(text + ' ' + (ctx.routineName || ''));
         if (need && !connectors.list().some((c) => new RegExp(c.title.split(/\s+/)[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i').test(need))) { const en = state.settings.language === 'en', why = prov.provider === 'claude' ? (en ? 'this server is signed in to Claude with a token, not with a claude.ai sign-in' : 'השרת מחובר ל-Claude עם אסימון ולא בהתחברות claude.ai') : (en ? `the bot runs on ${prov.engineName || modelId}` : `הבוט רץ על ${prov.engineName || modelId}`); throw new Error(en ? `The routine "${ctx.routineName}" needs the Claude connector ${need}, and Claude connectors work only on a Claude model with a claude.ai sign-in — ${why}. Choose a Claude model for this bot or for this routine.` : `השגרה "${ctx.routineName}" צריכה את הקונקטור ${need} של Claude, וקונקטורים של Claude עובדים רק על מודל של Claude עם התחברות claude.ai — ${why}. בוחרים מודל של Claude לבוט הזה או לשגרה הזו.`); }
       }
+      // N19: a model that runs without tools ("chat only": a small context window, or it failed the tool test) is never
+      // silent about it: the first turn of a bot on such a model says why, once (again after the model changes).
+      if ((prov.engine === 'generic' || prov.engine === 'cli') && caps.toolTier === 'chat' && source !== 'routine') {
+        if (bot.chatOnlyNote !== modelId) {
+          const en = state.settings.language === 'en', name = prov.engineName || modelId, w = caps.chatWhy || {}, k = (x) => (x >= 1000 ? Math.round(x / 1000) + 'K' : String(x || '?'));
+          const body = w.why === 'ctx'
+            ? (en ? `Its context window (${k(w.ctx)} tokens) is below the ${k(w.min)} a bot needs to carry its prompt and tools, so on this model the bot can only talk: no files, computer, web, memory or other tools. Choose a model with a larger window in the bot's settings.` : `חלון ההקשר שלו (${k(w.ctx)} טוקנים) קטן מ-${k(w.min)} שבוט צריך בשביל ההנחיות והכלים, ולכן על המודל הזה הבוט יכול רק לשוחח: בלי קבצים, מחשב, אינטרנט, זיכרון או כלים אחרים. בוחרים מודל עם חלון גדול יותר בהגדרות הבוט.`)
+            : (en ? 'In the tool test this model did not call tools, so on it the bot can only talk: no files, computer, web, memory or other tools. Choose another model in the bot\'s settings, or test this one again in Settings → Providers.' : 'בבדיקת הכלים המודל הזה לא הפעיל כלים, ולכן עליו הבוט יכול רק לשוחח: בלי קבצים, מחשב, אינטרנט, זיכרון או כלים אחרים. בוחרים מודל אחר בהגדרות הבוט, או בודקים אותו שוב בהגדרות ← ספקים.');
+          msg.blocks.push({ type: 'notice', kind: 'chat-only', title: en ? `Tools are off: ${name} is a chat-only model` : `הכלים כבויים: ${name} הוא מודל לשיחה בלבד`, body });
+          bot.chatOnlyNote = modelId; save(); updateMessage(bot.id, msg);
+        }
+      } else if (bot.chatOnlyNote && !isolated) delete bot.chatOnlyNote;
       // Keep sessions lean (quota): continue the same session only while it is recent and small; otherwise
       // start a fresh one with a short recap — long-term continuity comes from the Brain, not from a huge context.
-      const fresh = warmS ? warmS.fresh && !warmS.used : sessionFresh(bot, prov);
-      const resume = !isolated && !fresh ? bot.sessionId : undefined;
-      let prompt = prompt0;
+      const fresh = handover?.resume ? false : warmS ? warmS.fresh && !warmS.used : sessionFresh(bot, prov);
+      const resume = handover?.resume || (!isolated && !fresh ? bot.sessionId : undefined);
+      // continuing in the same session: the request is already in it, the model is told only what happened
+      let prompt = handover ? (handover.resume ? handover.note : handover.note + '\n\n' + prompt0) : prompt0;
       if (!isolated && fresh) {
         // The recap of a fresh session grows with the model's window (about 1.5% of it, 3,500 to 12,000 characters),
         // is filled from the newest message back, and keeps the user's last request whole: one long answer can no
@@ -1246,11 +1382,11 @@ async function runTurn(bot, text, ctx) {
       if (!isolated) bot.lastTurnTs = Date.now();
       const baseOpts = warmS ? null : buildOpts(bot, turn, ctx, prov, choice.effort, abort, isolated);
       if (baseOpts) {
-        baseOpts.hasFallback = () => n < chain.length - 1 && !acted; // a silent provider is not asked twice when another model is waiting
+        baseOpts.hasFallback = () => n < chain.length - 1; // a silent provider is not asked twice when another model is waiting (also after a tool ran: the fallback continues the turn)
         baseOpts.notify = (e) => { const who = e.type === 'waiting' ? String(e.provider || prov.engineName || '') || '…' : null, r = running.get(bot.id); if (!r || (r.waitingFor || null) === who) return; r.waitingFor = who; emit('status', { botId: bot.id, status: turn.status, waitingFor: who || '' }); };
       }
       const onEvent = (e) => {
-        if (e.type === 'init') { if (!isolated) { bot.sessionId = e.sessionId; bot.sessionProvider = prov.provider; save(); if (prov.provider === 'claude') setTimeout(() => linkSession(bot), 4000); } }
+        if (e.type === 'init') { if (!isolated) { bot.sessionId = e.sessionId; bot.sessionProvider = prov.provider; if (engineFor(prov).id === 'claude' && e.sessionId) msg.meta.sdkSession = e.sessionId; save(); if (prov.provider === 'claude') setTimeout(() => linkSession(bot), 4000); } }
         else if (e.type === 'text_start') { streamBlock = { type: 'text', text: '' }; msg.blocks.push(streamBlock); }
         else if (e.type === 'text_delta') { if (streamBlock) { streamBlock.text += e.text; setStatus(turn, 'writing'); soon(); } }
         else if (e.type === 'thinking') setStatus(turn, 'thinking');
@@ -1261,9 +1397,8 @@ async function runTurn(bot, text, ctx) {
           soon();
         } else if (e.type === 'tool_use') {
           acted = true;
-          const inp = { ...e.input }; if (typeof inp.content === 'string' && inp.content.length > 600) inp.content = inp.content.slice(0, 600) + '…';
-          const blk = { type: 'tool', id: e.id, name: e.name, input: inp, status: 'running' };
-          if (e.name.startsWith('mcp__') && !e.name.startsWith('mcp__bot__')) { const d = describe(bot.id, e.name, e.input || {}); blk.label = d.label; if (d.item) blk.item = d.item; }
+          const blk = toolBlock(e, { status: 'running' }, { content: 600 }); // only plain, bounded JSON is stored and shown (server/blocks.mjs)
+          if (blk.name.startsWith('mcp__') && !blk.name.startsWith('mcp__bot__')) { const d = describe(bot.id, blk.name, e.input && typeof e.input === 'object' ? e.input : {}); blk.label = d.label; if (d.item) blk.item = d.item; }
           msg.blocks.push(blk);
           setStatus(turn, e.name.includes('computer') ? 'computer' : 'working');
           soon();
@@ -1300,20 +1435,28 @@ async function runTurn(bot, text, ctx) {
       } else {
         try { result = await exec({ ...baseOpts, ...(resume ? { resume } : {}) }); }
         catch (e) {
-          if (resume && !abort.signal.aborted && msg.blocks.length === 0 && !(e instanceof ProviderError)) { bot.sessionId = null; save(); result = await exec(baseOpts); } else throw e;
+          if (resume && !abort.signal.aborted && msg.blocks.every((b) => b.type === 'notice') && !(e instanceof ProviderError)) {
+            if (e.code === 'SESSION_DAMAGED') { // N5: the saved conversation is damaged — a fresh one, told so and given the latest messages, and the chat says it
+              console.error(`bot ${bot.id}: ${e.message}; starting a fresh conversation`);
+              const recent = messages(bot.id).filter((m) => m.id !== msg.id && (m.role === 'user' || m.role === 'assistant')).slice(-8).map((m) => `${m.role === 'user' ? 'User' : bot.name}: ${(m.blocks || []).filter((x) => x.type === 'text').map((x) => x.text).join(' ').trim().slice(0, 500)}`).filter((l) => !/:\s*$/.test(l));
+              prompt = `[Note: the saved record of this conversation was damaged and could not be continued, so this is a fresh session.${recent.length ? ' The latest messages of the chat:\n' + recent.join('\n') : ''}\n]\n\n` + prompt;
+              try { addMessage(bot.id, { role: 'notice', status: 'done', blocks: [], meta: { sessionDamaged: true } }); } catch {}
+            }
+            bot.sessionId = null; save(); result = await exec(baseOpts);
+          } else throw e;
         }
       }
       // An answer with nothing in it — no text, no tool call — is a failure of the model, not an answer: the next
       // model of the chain is tried, and when there is none the chat says so instead of showing an empty bubble.
       // (A routine may answer nothing: that is its "nothing to report".)
-      if (result && result.subtype === 'success' && !result.isError && source !== 'routine' && !acted && !abort.signal.aborted && !running.get(bot.id)?.interrupted && !String(result.text || finalText || '').trim() && !msg.blocks.some((b) => b.type !== 'text' || b.text.trim()))
+      if (result && result.subtype === 'success' && !result.isError && source !== 'routine' && !acted && !abort.signal.aborted && !running.get(bot.id)?.interrupted && !String(result.text || finalText || '').trim() && !msg.blocks.some((b) => (b.type !== 'text' && b.type !== 'notice') || b.text.trim()))
         throw new ProviderError('the model returned an empty answer', { kind: 'empty', provider: prov.engineName || '' });
       return result;
     };
     // The bot's own fallback model, then the owner's global chain: tried when the model fails with a rate limit, a
-    // used-up quota or an outage, as long as nothing was done yet. A warm voice session stays on its model.
+    // used-up quota or an outage (also in the middle of a turn: it then continues it). A warm voice session stays on its model.
     const chain = warmS ? [choice.model] : [...new Set([choice.model, ...(bot.fallbackModel ? [bot.fallbackModel] : []), ...providers.fallbackChain()])];
-    const ran = await tryChain(chain, attempt, { produced: () => acted || abort.signal.aborted || !!running.get(bot.id)?.interrupted });
+    const ran = await tryChain(chain, async (m, i) => { try { return await attempt(m, i); } catch (e) { lastFail = e; throw e; } }, { produced: () => abort.signal.aborted || !!running.get(bot.id)?.interrupted }); // after a tool ran the next model continues the turn (see attempt)
     let result = ran.result;
     if (ran.tried.length) msg.meta.failed = ran.tried.map((t) => ({ model: t.model, kind: t.kind }));
     if (result && running.get(bot.id)?.interrupted) { msg.status = 'stopped'; result = null; }
@@ -1335,10 +1478,12 @@ async function runTurn(bot, text, ctx) {
   } finally {
     mem.abort.abort();
     if (pendingEmit) clearTimeout(pendingEmit);
+    if (trailing) { clearTimeout(trailing); trailing = null; }
     if (running.get(bot.id)?.ending === 'restart' && msg.status !== 'done') { msg.status = 'error'; msg.error = RESTART_NOTE(); msg.meta.interrupted = 'restart'; turn.reveal?.(); }
     if (!getBot(bot.id)) { running.delete(bot.id); emit('status', { botId: bot.id, status: null }); return { text: finalText, message: msg, noop: true }; } // the bot was deleted while it worked: nothing is written for it any more
     msg.blocks.forEach((b) => { if (b.type === 'tool' && b.status === 'running') b.status = msg.status === 'done' ? 'done' : 'stopped'; if ((b.type === 'approval' || b.type === 'secret' || b.type === 'login' || b.type === 'takeover') && b.status === 'pending') b.status = 'cancelled'; });
     running.delete(bot.id);
+    forgetTyped(bot.id);
     const allText = msg.blocks.filter((b) => b.type === 'text').map((b) => b.text).join('').trim();
     const noop = turn.hidden && msg.status === 'done' && !turn.notified && (!allText || /^NOOP\.?$/i.test(allText));
     wasNoop = noop;

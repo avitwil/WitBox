@@ -171,17 +171,26 @@ export async function openArtifact(botId, id) {
 }
 
 // ---------------------------------------------------------------- a bot's file, opened from a link or a picture in the chat
-// The file is never opened as a page of the app: an image is shown as an image, text is shown as text (an .html file
-// shows its source), and anything else is offered as a download.
+// The file is never opened as a page of the app: an image is shown as an image, text is shown as text, an .html file is
+// shown as a preview in a sandboxed frame (no script, an origin of its own; it may load only its own pictures and style
+// sheets from the bot's folder — see previewCsp in server/index.mjs) or, on request, as its source; anything else is
+// offered as a download.
 const TEXT_EXT = /\.(txt|md|markdown|log|json|jsonl|csv|tsv|ya?ml|toml|ini|conf|env|xml|html?|svg|css|js|mjs|cjs|ts|tsx|jsx|py|sh|bash|zsh|rb|go|rs|java|kt|c|h|cpp|hpp|cs|php|sql|tex|srt|vtt)$/i;
-export async function openFile(botId, filePath) {
+export async function openFile(botId, filePath, { source = false } = {}) {
   const name = String(filePath).split('/').pop() || 'file', url = `/api/bots/${encodeURIComponent(botId)}/file?path=${encodeURIComponent(filePath)}`;
   const dl = h('a', { class: 'iconbtn', href: url, download: name, title: T('הורד', 'Download'), 'aria-label': T('הורד', 'Download') }, icon('dl'));
-  const head = (sub) => h('header', { class: 'head' }, h('div', { class: 'ttl' }, h('b', { dir: 'ltr' }, name), h('small', {}, sub || T('קובץ של הבוט', "The bot's file"))), dl, ibtn('x', T('סגור', 'Close'), closePanel));
+  const page = /\.html?$/i.test(name);
+  const flip = page ? (source ? ibtn('eye', T('הצג תצוגה מקדימה', 'Show the preview'), () => openFile(botId, filePath)) : ibtn('kbd', T('הצג את קוד המקור', 'Show the source'), () => openFile(botId, filePath, { source: true }))) : null;
+  const head = (sub) => h('header', { class: 'head' }, h('div', { class: 'ttl' }, h('b', { dir: 'ltr' }, name), h('small', {}, sub || T('קובץ של הבוט', "The bot's file"))), flip, dl, ibtn('x', T('סגור', 'Close'), closePanel));
   const show = (body, sub) => showPanel('file', botId, head(sub), body);
   const only = (text) => h('div', { class: 'artbody' }, h('div', { class: 'empty', style: { height: 'auto', padding: '40px 0' } }, h('span', { class: 'fi' }, icon('file')), h('p', {}, text), h('a', { class: 'btn primary', href: url, download: name }, icon('dl'), T('הורד את הקובץ', 'Download the file'))));
   if (/\.(png|jpe?g|gif|webp)$/i.test(name)) return show(h('div', { class: 'artbody fileimg' }, h('img', { src: url + '&inline=1', alt: name })), T('תמונה', 'Image'));
   if (!TEXT_EXT.test(name)) return show(only(T('אי אפשר להציג קובץ מהסוג הזה כאן.', 'This kind of file cannot be shown here.')));
+  if (page && !source) { // the report as it looks: a frame with every sandbox restriction (no script, no forms, no navigation of the app)
+    const frame = h('iframe', { class: 'artframe fileframe', title: name, src: `/api/bots/${encodeURIComponent(botId)}/view/${String(filePath).split('/').map(encodeURIComponent).join('/')}` });
+    frame.setAttribute('sandbox', ''); frame.setAttribute('referrerpolicy', 'no-referrer');
+    return show(frame, T('תצוגה מקדימה מוגנת · סקריפטים לא רצים', 'Safe preview · scripts do not run'));
+  }
   show(h('div', { class: 'artbody muted small' }, T('טוען…', 'Loading…')));
   try {
     const r = await fetch(url, { headers: { 'X-CB': '1' } });

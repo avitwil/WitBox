@@ -52,6 +52,10 @@ that is still being written is left out until it is complete, and an element the
 | Actions | `btn` `buttons` `choices` `options`/`option` `confirm` `form` with `input` `select` `toggle` `slider` `stepper` `date` `textarea` |
 | Feedback | `empty` `status` |
 
+`avatar "Dana Levi" "https://…/dana.png" sub="Designer"` shows a face (or the initials when there is no picture) next to a
+name. The picture can be the first or the second value, or `src=`; an address is always the picture, never the name, and
+a picture from another site waits for a press like every other image in an answer.
+
 `icon=` takes one of the built-in line icons (`sun`, `calendar`, `cart`, `plane`, …) or an emoji. `tone=` is
 `ok`, `warn`, `bad`, `info`, `accent` or `muted`, or one of three plain colours: `purple`, `pink`, `orange`. Common
 synonyms are understood too (`good`, `success`, `green`, `warning`, `error`, `danger`, `red`, `blue`, `primary`, `gray`).

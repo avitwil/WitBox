@@ -19,9 +19,11 @@ printf '[Desktop Entry]\nType=Application\nName=No screen blanking\nExec=sh -c "
 [ -x /opt/google/chrome/chrome ] || { echo "Google Chrome is missing"; exit 1; }
 chown root:root /opt/google/chrome/chrome-sandbox; chmod 4755 /opt/google/chrome/chrome-sandbox
 rm -f /etc/apt/sources.list.d/google-chrome.list   # the image is rebuilt to update Chrome; a bot's "apt update" must not depend on it
+# No password manager (no "Save password?" bubble that could show a typed password), no autofill of addresses or cards,
+# no leak check — the same policies as vm/pc-setup.sh.
 install -d -m 755 /etc/opt/chrome/policies/managed
 cat > /etc/opt/chrome/policies/managed/witbox.json <<'POL'
-{"DefaultBrowserSettingEnabled": false, "PromotionalTabsEnabled": false, "BrowserSignin": 0, "SigninInterceptionEnabled": false, "MetricsReportingEnabled": false, "PrivacySandboxPromptEnabled": false, "SuppressUnsupportedOSWarning": true}
+{"DefaultBrowserSettingEnabled": false, "PromotionalTabsEnabled": false, "BrowserSignin": 0, "SigninInterceptionEnabled": false, "MetricsReportingEnabled": false, "PrivacySandboxPromptEnabled": false, "SuppressUnsupportedOSWarning": true, "PasswordManagerEnabled": false, "PasswordLeakDetectionEnabled": false, "PasswordSharingEnabled": false, "PasswordManagerPasskeysEnabled": false, "AutofillAddressEnabled": false, "AutofillCreditCardEnabled": false}
 POL
 chmod 644 /etc/opt/chrome/policies/managed/witbox.json
 # one profile per bot (~/.witbox/chrome) and the bot's private channel to its own browser: the launcher and the helper are

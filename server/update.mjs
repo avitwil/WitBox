@@ -10,6 +10,7 @@ import { Readable } from 'node:stream';
 import { ROOT, DATA, state, emit } from './store.mjs';
 import * as devices from './devices.mjs';
 import { guard } from './safe.mjs';
+import { readJsonSafe, writeAtomic } from './persist.mjs';
 
 const REPO = process.env.WITBOX_REPO || 'avitwil/WitBox';
 const PKG = 'witbox-linux-x86_64.tar.gz';
@@ -20,8 +21,10 @@ const APP_FILES = ['WitBox.apk', 'WitBox-full.apk', 'WitBox-wear.apk', 'WitBox-w
   'witbox-net-linux-x86_64', 'witbox-net-windows-x64.exe']; // the last two: the desktop app's built-in connection, updated together with the app
 export const VERSION = (() => { try { return fs.readFileSync(path.join(ROOT, 'VERSION'), 'utf8').trim(); } catch { return 'dev'; } })();
 
-const memo = (() => { try { return JSON.parse(fs.readFileSync(MEMO, 'utf8')); } catch { return {}; } })(); // { latest, notes, url, assets, checkedAt, notified, last:{from,to,at} }
-const saveMemo = () => { try { fs.writeFileSync(MEMO, JSON.stringify(memo)); } catch {} };
+const memo = readJsonSafe(MEMO, { fallback: () => ({}) }); // { latest, notes, url, assets, checkedAt, notified, last:{from,to,at} } — damaged: logged, kept aside, started again
+for (const k of ['assets', 'notes', 'last']) if (memo[k] != null && (typeof memo[k] !== 'object' || Array.isArray(memo[k]))) delete memo[k];
+for (const k of ['latest', 'url', 'notified']) if (memo[k] != null && typeof memo[k] !== 'string') delete memo[k];
+const saveMemo = () => { try { writeAtomic(MEMO, JSON.stringify(memo), { mode: 0o644 }); } catch (e) { console.error('update.json could not be written:', e.message); } };
 const job = { phase: 'idle', pct: 0, error: null }; // idle | checking | downloading | verifying | installing | restarting | failed
 
 const nums = (v) => String(v || '').replace(/^v/, '').split(/[.\-+]/).slice(0, 3).map((x) => parseInt(x, 10) || 0);
@@ -147,8 +150,23 @@ export async function install() {
 }
 
 // systemd brings the service back by itself (Restart=always); a server started by hand starts its own successor.
-function restart() {
-  if (!process.env.INVOCATION_ID) spawn('sh', ['-c', 'sleep 2; exec "$0" index.mjs', process.execPath], { cwd: path.join(ROOT, 'server'), detached: true, stdio: 'ignore' }).unref();
+// The successor writes to the same log as this server (N18), and waits for this one to finish: it cannot take the
+// data folder's lock (persist.mjs) until this process has saved, stopped writing and exited.
+/** Where this process's output goes, when that is a file (`witbox start` appends to data/server.log). */
+export function logFile() {
+  for (const fd of [1, 2]) { try { const p = fs.readlinkSync('/proc/self/fd/' + fd); if (p.startsWith('/') && fs.statSync(p).isFile()) return p; } catch {} }
+  return path.join(DATA, 'server.log');
+}
+export function successorCommand() {
+  return { cmd: 'sh', args: ['-c', 'sleep 1; exec "$@"', 'sh', process.execPath, ...process.execArgv, 'index.mjs'], opts: { cwd: path.join(ROOT, 'server'), detached: true, env: { ...process.env, WITBOX_LOCK_WAIT: String(Math.max(90, Number(process.env.WITBOX_LOCK_WAIT) || 0)) } } };
+}
+export function restart() {
+  if (!process.env.INVOCATION_ID) {
+    const log = logFile(); let fd = 'ignore'; try { fd = fs.openSync(log, 'a'); } catch (e) { console.error('the log file could not be opened for the restarted server:', e.message); }
+    const s = successorCommand(); spawn(s.cmd, s.args, { ...s.opts, stdio: ['ignore', fd, fd] }).unref();
+    if (typeof fd === 'number') try { fs.closeSync(fd); } catch {}
+    console.log(`restarting: the new server writes to ${typeof fd === 'number' ? log : '(nowhere)'} and starts when this one has stopped`);
+  }
   process.kill(process.pid, 'SIGTERM');
 }
 

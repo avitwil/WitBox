@@ -23,6 +23,34 @@ async function refresh() {
   Object.assign(S, st);
   if (!localStorage.cbLang && st.settings.language) S.lang = st.settings.language;
   document.documentElement.lang = S.lang; document.documentElement.dir = S.lang === 'he' ? 'rtl' : 'ltr';
+  renderRecovery();
+}
+// Damaged data files (server/persist.mjs): a banner over the app until the owner acts — what happened, what was loaded,
+// where the damaged file is, and the choices. A file in recovery blocks every change until it is resolved.
+function renderRecovery() {
+  let el = document.getElementById('recovery');
+  const list = Array.isArray(S.recovery) ? S.recovery : [];
+  if (!list.length) { el?.remove(); return; }
+  if (!el) { el = h('div', { id: 'recovery', class: 'recovery', role: 'alert' }); document.body.prepend(el); }
+  const when = (t) => (t ? new Date(t).toLocaleString(S.lang === 'he' ? 'he-IL' : 'en-GB', { dateStyle: 'short', timeStyle: 'short' }) : '');
+  const act = (it, action) => async () => {
+    if (action === 'fresh' && !(await confirmDlg(T(`להתחיל את ${it.file} מחדש? מה שהיה בו לא ייטען (הקובץ הפגום נשאר שמור בשם ${it.copy || '—'}).`, `Start ${it.file} fresh? What it held is not loaded (the damaged file stays kept as ${it.copy || '—'}).`)))) return;
+    try { const r = await post('/recovery', { id: it.id, action }); if (r.restarting) toast(T('הקובץ תקין. השרת עולה מחדש…', 'The file reads well. The server is restarting…')); S.recovery = r.issues; renderRecovery(); if (action === 'fresh') { await refresh(); render(); } } catch (e) { toast(e.message); }
+  };
+  el.replaceChildren(...list.map((it) => {
+    const file = h('bdi', { dir: 'ltr' }, it.file), copy = it.copy ? h('bdi', { dir: 'ltr', class: 'path' }, it.copy) : null;
+    const text = {
+      restored: [T('נפגם — נטען הגיבוי מ-', 'was damaged — loaded the backup from ') + when(it.fromAt) + '.', T(' שינויים מאוחרים יותר חסרים. הקובץ הפגום נשמר בשם ', ' Later changes are missing. The damaged file is kept as ')],
+      recovery: [T('לא ניתן לקרוא ואין גיבוי תקין — WitBox במצב שחזור ושום דבר לא נשמר עליו.', 'could not be read and no backup works — WitBox is in recovery and saves nothing over it.'), T(' הקובץ הפגום: ', ' The damaged file: ')],
+      repaired: [T('הכיל רשומות פגומות שהושמטו: ', 'had damaged entries that were left out: ') + (it.detail || ''), T('. הקובץ כפי שהיה נשמר בשם ', '. The file as it was is kept as ')],
+      'missing-key': [T('מפתח הכספת חסר או פגום — סיסמאות ומפתחות API שמורים לא נפתחים.', 'The vault key is missing or damaged — saved passwords and API keys cannot be opened.'), ''],
+      reset: [T('לא ניתן היה לקרוא; התחלנו בלעדיו.', 'could not be read; started without it.'), T(' הקובץ הפגום: ', ' The damaged file: ')],
+    }[it.kind] || [it.error || '', ''];
+    const btns = it.frozen
+      ? [h('button', { class: 'btn sm primary', onclick: act(it, 'reload') }, T('החזרתי את הקובץ — טען מחדש', 'I put the file back — reload')), h('button', { class: 'btn sm', onclick: act(it, 'fresh') }, T('להתחיל מחדש', 'Start fresh'))]
+      : [h('button', { class: 'btn sm', onclick: act(it, 'dismiss') }, T('הבנתי', 'Got it'))];
+    return h('div', { class: 'recov ' + (it.frozen ? 'bad' : 'warn') }, h('span', { class: 'grow' }, '⚠ ', h('b', {}, file), ' ', text[0], copy ? text[1] : '', copy), ...btns);
+  }));
 }
 function connect() {
   const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws/ui');
@@ -45,6 +73,7 @@ function onEvent(e) {
       break;
     }
     case 'message': {
+      if (!e.message || typeof e.message !== 'object') break;
       const arr = msgs.get(e.botId) || msgs.set(e.botId, []).get(e.botId);
       const i = arr.findIndex((m) => m.id === e.message.id);
       if (i >= 0) arr[i] = e.message; else arr.push(e.message);
@@ -57,6 +86,7 @@ function onEvent(e) {
     }
     case 'claude': S.claude = e.claude; if (route.name === 'settings') renderMain(); break;
     case 'providers': Prov.loadProviders(); provSync(); break;
+    case 'recovery': S.recovery = e.issues; renderRecovery(); break;
     case 'update': S.update = e.update; window.dispatchEvent(new CustomEvent('cb-update')); break;
     case 'net': window.dispatchEvent(new CustomEvent('cb-net', { detail: e.net })); break; // the built-in network changed state (web/net.js)
     case 'status': { const b = botById(e.botId); if (b) { const was = b.status; b.status = e.status; b.statusText = e.statusText || e.detail || ''; b.waitingFor = e.waitingFor || e.provider || ''; if (e.status !== was) b._since = Date.now(); if (was && !e.status) { b._doneAt = Date.now(); setTimeout(() => { renderSidebar(); if (route.name === 'bot' && route.id === b.id) renderChatHead(); }, 2700); } renderSidebarSoon(); if (route.name === 'dashboard') Dash.update(); if (route.name === 'bot' && route.id === e.botId) { renderStatus(); if (was !== e.status) renderChatHead(); } } break; }
@@ -73,11 +103,12 @@ function webNotify(n) {
   toast(`${n.botName}: ${n.title}`, 5000);
   if (document.hidden && window.Notification?.permission === 'granted') { const x = new Notification(`${n.botName} — ${n.title}`, { body: n.body, icon: '/assets/icon-192.png' }); x.onclick = () => { window.focus(); location.hash = n.url.replace(/^\/#/, '#'); }; }
 }
-const preview = (m) => { const t = (window.WitUI ? window.WitUI.flatten : String)((m.blocks || []).filter((b) => b.type === 'text').map((b) => b.text).join(' ')).replace(/\s+/g, ' ').trim(); if (t) return (m.role === 'user' ? T('את/ה: ', 'You: ') : '') + t.slice(0, 80); const last = (m.blocks || []).at(-1); return last?.type === 'tool' ? T('עובד…', 'Working…') : last?.type === 'artifact' ? '▣ ' + last.title : last?.type === 'file' ? '📎 ' + last.name : ''; };
+const preview = (m) => { try { return preview0(m); } catch { return ''; } }; // a message that cannot be summarised never breaks the sidebar
+const preview0 = (m) => { const t = (window.WitUI ? window.WitUI.flatten : String)((Array.isArray(m.blocks) ? m.blocks : []).filter((b) => b?.type === 'text' && typeof b.text === 'string').map((b) => b.text).join(' ')).replace(/\s+/g, ' ').trim(); if (t) return (m.role === 'user' ? T('את/ה: ', 'You: ') : '') + t.slice(0, 80); const last = (m.blocks || []).at(-1); return last?.type === 'tool' ? T('עובד…', 'Working…') : last?.type === 'artifact' ? '▣ ' + last.title : last?.type === 'file' ? '📎 ' + last.name : ''; };
 async function loadMsgs(id) {
   if (loaded.has(id)) return;
   const r = await api(`/bots/${id}/messages?limit=120`);
-  msgs.set(id, r.messages); loaded.add(id);
+  msgs.set(id, (Array.isArray(r.messages) ? r.messages : []).filter((m) => m && typeof m === 'object')); loaded.add(id);
 }
 
 // ---------------------------------------------------------------- router
@@ -249,7 +280,7 @@ function renderChat() {
 function renderMsgList() {
   const b = botById(route.id); if (!b || !$inner || !$inner.isConnected) return renderChat();
   const list = msgs.get(b.id) || [];
-  $inner.replaceChildren(...(list.length ? list.map((m) => msgEl(m)) : [emptyState(b, (t) => $main._fill?.(t))]));
+  $inner.replaceChildren(...(list.length ? list.map((m) => safeMsgEl(m)) : [emptyState(b, (t) => $main._fill?.(t))]));
   renderStatus(); $main._updSend?.();
   if (stick) requestAnimationFrame(() => { $msgs.scrollTop = $msgs.scrollHeight; });
 }
@@ -274,7 +305,7 @@ function waitText(b) {
   if (b.waitingFor) return T(`ממתין ל-${b.waitingFor}…`, `Waiting for ${b.waitingFor}…`);
   if (!['thinking', 'working'].includes(b.status)) return '';
   const last = (msgs.get(b.id) || []).at(-1);
-  if (!last || last.role !== 'assistant' || last.status !== 'streaming' || (last.blocks || []).some((x) => (x.type === 'text' && x.text) || x.type === 'tool')) return '';
+  if (!last || last.role !== 'assistant' || last.status !== 'streaming' || (Array.isArray(last.blocks) ? last.blocks : []).some((x) => (x?.type === 'text' && x.text) || x?.type === 'tool')) return '';
   const quiet = Date.now() - Math.max(last.ts || 0, b._since || 0); if (quiet < 10000) return '';
   const id = last.meta?.model || (b.modelMode === 'manual' ? b.model : ''), info = id ? Prov.modelInfo(id) : null, who = info ? info.group || info.name : '';
   return who ? T(`ממתין ל-${who}…`, `Waiting for ${who}…`) : T('ממתין לספק המודל…', 'Waiting for the model provider…');
@@ -284,7 +315,7 @@ function upsertMsg(m, isNew) {
   document.getElementById('emptystate')?.remove();
   const old = $inner.querySelector(`[data-id="${m.id}"]`);
   const open = old ? [...old.querySelectorAll('.tooldetail')].map((d) => d.dataset.k) : [];
-  const el = msgEl(m, open);
+  const el = safeMsgEl(m, open);
   if (old) old.replaceWith(el); else $inner.append(el);
   if (stick) $msgs.scrollTop = $msgs.scrollHeight;
 }
@@ -331,19 +362,36 @@ function turnUsage(meta) {
   return parts.length ? h('span', {}, parts.flatMap((x, i) => (i ? [' · ', x] : [x]))) : null;
 }
 
+// One item of the chat that cannot be drawn (a block of an unexpected shape) is replaced by a short note; the rest of
+// the message, and every other message, is drawn as usual.
+const brokenEl = (what) => h('div', { class: 'tiny brokenblk', role: 'note', style: { padding: '2px 6px', opacity: '.75' } }, '⚠ ' + (what === 'msg' ? T('לא ניתן להציג את ההודעה הזו', 'Could not display this message') : T('לא ניתן להציג את הפריט הזה', 'Could not display this item')));
+function safeMsgEl(m, openKeys) {
+  try { return msgEl(m, openKeys); } catch (err) { console.warn('message not drawn', m?.id, err); return h('div', { class: 'msg ' + (m?.role === 'user' ? 'user' : 'bot'), 'data-id': typeof m?.id === 'string' ? m.id : '' }, brokenEl('msg')); }
+}
 function msgEl(m, openKeys = []) {
   const bot = botById(route.id);
   const el = h('div', { class: 'msg ' + (m.role === 'user' ? 'user' : 'bot'), 'data-id': m.id });
-  { const list = msgs.get(route.id) || [], i = list.findIndex((x) => x.id === m.id), prev = i > 0 ? list[i - 1] : i < 0 ? list[list.length - 1] : null;
+  // a marker the server puts where it could not read part of the chat (N5): said in the owner's language
+  if (m.role === 'notice') {
+    const n = Number(m.meta?.damaged) || 0;
+    el.className = 'msg notice';
+    el.append(h('div', { class: 'cutchip', role: 'note' }, '⚠ ', m.meta?.sessionDamaged
+      ? T('השיחה השמורה של הבוט נפגמה; התחילה שיחה חדשה עם סיכום ההודעות האחרונות.', "The bot's saved conversation was damaged; a fresh one started with a recap of the latest messages.")
+      : n === 1 ? T('שורה פגומה אחת ביומן הצ׳אט דולגה.', 'One damaged line of the chat log was skipped.') : T(`${n} שורות פגומות ביומן הצ׳אט דולגו.`, `${n} damaged lines of the chat log were skipped.`)));
+    return el;
+  }
+  { const list = msgs.get(route.id) || [], i = list.findIndex((x) => x?.id === m.id), prev = i > 0 ? list[i - 1] : i < 0 ? list[list.length - 1] : null;
     if (!prev || m.ts - prev.ts > 20 * 60000) { const d = new Date(m.ts), today = d.toDateString() === new Date().toDateString(); el.append(h('div', { class: 'tsep' }, (today ? T('היום', 'Today') : d.toLocaleDateString(S.lang === 'he' ? 'he-IL' : 'en-GB', { day: 'numeric', month: 'short' })) + ' ' + d.toLocaleTimeString(S.lang === 'he' ? 'he-IL' : 'en-GB', { hour: '2-digit', minute: '2-digit' }))); } }
   if (m.from) { const fb = S.bots.find((q) => q.name === m.from); el.append(h('div', { class: 'from' }, T('הודעה מאת', 'Message from'), fb ? avatar(fb) : null, h('b', { dir: 'auto' }, m.from))); }
   if (m.meta?.routine) el.append(h('div', { class: 'from' }, '⚡ ' + T('שגרה', 'Routine') + ': ' + m.meta.routine));
   let group = null;
-  const blocks = m.blocks || [];
+  const blocks = Array.isArray(m.blocks) ? m.blocks : [];
   // a turn cut off by a server restart: the server marks the message (status "interrupted", or meta.interrupted); nothing in it is still waiting for an answer
   const cut = m.status === 'interrupted' || !!m.meta?.interrupted;
   const shownFrom = el.childNodes.length;
-  blocks.forEach((b0, idx) => {
+  blocks.forEach((b0, idx) => { try { drawBlock(b0, idx); } catch (err) { console.warn('chat item not drawn', err); group = null; el.append(brokenEl('item')); } });
+  function drawBlock(b0, idx) {
+    if (!b0 || typeof b0 !== 'object') throw new TypeError('not a block');
     const b = cut && b0.status === 'pending' ? { ...b0, status: 'cancelled' } : b0;
     if (b.type !== 'tool') group = null;
     if (b.type === 'text') { if (!b.text?.trim()) return; el.append(m.role === 'user' ? plainEl(b.text, 'bubble') : h('div', { class: 'bubble' + (/```ui/.test(b.text) ? ' hasui' : '') }, mdEl(b.text, { key: m.id + ':' + idx, streaming: m.status === 'streaming', onAction: uiAction }))); }
@@ -401,6 +449,22 @@ function msgEl(m, openKeys = []) {
         pend ? h('div', { class: 'btns' }, h('button', { class: 'btn primary sm', onclick: () => openComputer(route.id, { takeover: true }) }, T('פתח והמשך שם', 'Open and continue there')), h('button', { class: 'btn sm', onclick: done }, T('סיימתי', "I'm done")))
           : h('span', { class: 'pill ' + (b.status === 'done' ? 'ok' : 'bad') }, b.status === 'done' ? T('הוחזר לבוט', 'Handed back') : T('בוטל', 'Cancelled'))));
     }
+    else if (b.type === 'hold') {
+      // a tab of the bot's browser still holds a secret that was typed for it: the owner releases it or keeps protecting
+      const live = ['pending', 'kept', 'protect'].includes(b.status);
+      const act = (a) => post(`/bots/${route.id}/hold`, { action: a }).then((r) => { if (a === 'release' && !r.ok) toast(T('הערך עדיין בדף; הלשונית תיסגר בבדיקה הבאה', 'The value is still in the page; the tab is closed at the next check')); }).catch((e) => toast(e.message));
+      const why = { kept: T('אישרת להשאיר את הערך בדף. ההגנה נגמרת כשהדף ממשיך הלאה, או אחרי 10 דקות (אז הערך מוסר מהדף).', 'You approved leaving the value in the page. The protection ends when the page moves on, or after 10 minutes (the value is then removed from the page).'),
+        unverified: T('לא ניתן היה לבדוק לאן זה הוקלד, ולכן כל הדפדפן של הבוט מוגן.', 'Where it was typed could not be verified, so the whole browser of the bot is protected.'),
+        echo: T('הדף החדש מציג שוב את הערך שהוקלד.', 'The new page shows the typed value again.'),
+        moved: T('הדף לא המשיך הלאה, והשדה שהוקלד בו התרוקן או הועתק על ידי הדף עצמו.', 'The page did not move on, and the field it was typed into was emptied or copied by the page itself.'),
+        expired: T('הערך נשאר בדף 10 דקות ולא ניתן היה לוודא שהוסר.', 'The value stayed in the page for 10 minutes and could not be verified as removed.') }[b.why] || T('הדף לא המשיך הלאה ולא ניתן היה לוודא שהערך הוסר ממנו.', 'The page did not move on and the value could not be verified as removed from it.');
+      const done = { navigated: T('הדף המשיך הלאה; ההגנה הסתיימה', 'The page moved on; protection ended'), closed: T('הלשונית נסגרה', 'The tab was closed'), owner: T('שוחרר', 'Released'), expired: T('הוסר מהדף אחרי 10 דקות', 'Removed from the page after 10 minutes'), verified: T('הערך לא נמצא בדפדפן; ההגנה הסתיימה', 'The value is nowhere in the browser; protection ended') }[b.status];
+      el.append(h('div', { class: 'ask ' + (b.status === 'pending' ? 'pending' : '') }, h('b', { dir: 'auto' }, '🔒 ' + (b.status === 'kept' ? T('הסיסמה שהוקלדה נשארת בדף בדפדפן של הבוט', "The typed password stays in a page of the bot's browser") : T('לשונית בדפדפן של הבוט עדיין מחזיקה את הסיסמה שהוקלדה', "The bot's browser tab still holds the password you typed"))),
+        b.site && b.why !== 'unverified' ? h('div', { class: 'asksite' }, icon('shield', 14), h('bdi', { dir: 'ltr' }, b.site)) : h('div', { class: 'asksite unk' }, T('היעד לא אומת', 'The destination could not be verified') + (b.site ? ' · ' + T('נשמר עבור ', 'saved for ') + b.site : '')),
+        h('div', { class: 'askdetail', dir: 'auto' }, why + ' ' + T('עד שתחליט, הבוט לא יכול לקרוא אף דף בדפדפן שלו ולא לראות את המסך.', 'Until it ends, the bot cannot read any page of its browser or see the screen.')),
+        live ? h('div', { class: 'btns' }, h('button', { class: 'btn primary sm', title: T('השדות מתרוקנים; אם הערך עדיין בדף, הלשונית נסגרת', 'The fields are emptied; if the value is still in the page, the tab is closed'), onclick: () => act('release') }, T('שחרר', 'Release')), b.status !== 'protect' ? h('button', { class: 'btn sm', onclick: () => act('keep') }, T('המשך להגן', 'Keep protecting')) : h('span', { class: 'pill' }, T('מוגן', 'Protected')))
+          : h('span', { class: 'pill ' + (b.status === 'owner' || b.status === 'navigated' || b.status === 'verified' ? 'ok' : '') }, done || b.status)));
+    }
     else if (b.type === 'warn') el.append(h('div', { class: 'ask warnblk' }, h('b', { dir: 'auto' }, '⚠ ' + b.title), h('div', { class: 'small', dir: 'auto', style: { marginTop: '4px' } }, b.body)));
     else if (b.type === 'secret') {
       const fields = b.fields?.length ? b.fields : [{ name: 'value', label: b.label, kind: 'password' }], multi = fields.length > 1;
@@ -411,7 +475,7 @@ function msgEl(m, openKeys = []) {
         ins.forEach((inp, i) => inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (ins[i + 1]) ins[i + 1].focus(); else send(false); } }));
         el.append(h('div', { class: 'ask pending' }, h('b', { dir: 'auto' }, '🔒 ' + b.label),
           b.site ? h('div', { class: 'asksite' }, icon('shield', 14), h('bdi', { dir: 'ltr' }, b.origin || b.site), h('span', { class: 'tiny' }, T('הדף הפתוח בדפדפן של הבוט', "the page open in the bot's browser")))
-            : b.fields ? h('div', { class: 'asksite unk' }, T('לא ניתן לזהות לאיזה אתר זה יוקלד', 'The site this will be typed into could not be identified')) : null,
+            : h('div', { class: 'asksite unk' }, T('לא ניתן לאמת לאן זה יוקלד: הערכים יוקלדו בחלון הפעיל במחשב של הבוט', 'Where this will be typed could not be verified: the values go to the active window on the bot\'s computer')),
           h('div', { class: 'tiny', style: { margin: '2px 0 8px' } }, T('הערכים מוקלדים ישירות בדף במחשב של הבוט. הבוט לא רואה אותם.', "The values are typed straight into the page on the bot's computer. The bot never sees them.")),
           ...fields.map((f, i) => (multi ? h('label', { class: 'askfield' }, h('span', { class: 'tiny', dir: 'auto' }, f.label), ins[i]) : ins[i])),
           h('div', { class: 'btns', style: { marginTop: '10px' } }, h('button', { class: 'btn primary sm', onclick: () => send(false) }, multi || b.fields ? T('המשך', 'Continue') : T('שלח', 'Submit')),
@@ -420,9 +484,9 @@ function msgEl(m, openKeys = []) {
       }
       else el.append(h('div', { class: 'tool' }, '🔒 ', b.label, b.site ? ' · ' : '', b.site ? h('bdi', { dir: 'ltr' }, b.origin || b.site) : null, ' — ', b.status === 'done' ? T('הוזן', 'entered') + (b.saved ? ' · ' + T('נשמר בכספת', 'saved to vault') : '') : b.status === 'failed' ? T('לא הוקלד', 'not typed') : T('בוטל', 'cancelled')));
     }
-  });
+  }
   if (m.role === 'assistant') {
-    if (m.status === 'streaming' && !blocks.some((b) => b.type === 'text' && b.text) && !blocks.some((b) => b.type === 'tool' && b.status === 'running')) el.append(h('div', { class: 'typing' }, h('i'), h('i'), h('i')));
+    if (m.status === 'streaming' && !blocks.some((b) => b?.type === 'text' && b.text) && !blocks.some((b) => b?.type === 'tool' && b.status === 'running')) el.append(h('div', { class: 'typing' }, h('i'), h('i'), h('i')));
     if (m.status === 'error' && !cut) el.append(h('div', { class: 'err', dir: 'auto' }, '⚠ ' + (m.error || T('שגיאה', 'Error'))));
     if (m.status === 'stopped') el.append(h('div', { class: 'tiny', style: { padding: '0 6px' } }, T('נעצר', 'Stopped')));
     if (cut) el.append(h('div', { class: 'cutchip', role: 'status' }, icon('refresh', 14), T('נקטע בהפעלה מחדש של השרת', 'Interrupted by a server restart')), h('div', { class: 'tiny', style: { padding: '0 6px' } }, T('מה שנכתב עד כה נשמר. כדי להמשיך שלח את הבקשה שוב.', 'What was written so far is kept. Send the request again to continue.')));

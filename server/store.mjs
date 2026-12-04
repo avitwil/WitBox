@@ -3,11 +3,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
+import { cleanMessage } from './blocks.mjs';
+import * as persist from './persist.mjs';
 
 export const ROOT = path.resolve(import.meta.dirname, '..');
 export const VERSION = (() => { try { return fs.readFileSync(path.join(ROOT, 'VERSION'), 'utf8').trim() || 'dev'; } catch { return 'dev'; } })();
 export const DATA = process.env.WITBOX_DATA ? path.resolve(process.env.WITBOX_DATA) : path.join(ROOT, 'data');
 fs.mkdirSync(DATA, { recursive: true });
+// one server per data folder: the server takes the folder first (lock.mjs, imported before this module by index.mjs)
 // Install-time settings (data/config.env, KEY=VALUE lines written by the installer): VM size, language, …
 export const CONFIG = (() => { const c = {}; try { for (const l of fs.readFileSync(path.join(DATA, 'config.env'), 'utf8').split('\n')) { const m = /^\s*([A-Z0-9_]+)=(.*)$/.exec(l); if (m) c[m[1]] = m[2].trim().replace(/^["']|["']$/g, ''); } } catch {} return c; })();
 export const BOTS_DIR = path.join(DATA, 'bots');
@@ -60,13 +63,22 @@ export function memFile(bot) { const d = path.join(BRAIN, 'Bots', botSlug(bot));
 export const tz = () => { const z = state.settings.timezone; const sys = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; if (!z || z === 'auto') return sys; try { new Intl.DateTimeFormat('en', { timeZone: z }); return z; } catch { return sys; } };
 export function journal(line) { const d = new Date().toLocaleDateString('sv-SE', { timeZone: tz() }); const f = path.join(BRAIN, 'Journal', d + '.md'); if (!fs.existsSync(f)) fs.writeFileSync(f, `# ${d}\n\n`); fs.appendFileSync(f, line + '\n'); }
 
-export let state = defaults();
-if (fs.existsSync(STATE_FILE)) {
-  try {
-    const s = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'));
-    state = { ...defaults(), ...s, settings: { ...defaults().settings, ...(s.settings || {}) } };
-  } catch (e) { console.error('state load failed', e); }
+// The whole file must be an object, and its collections of the right kind: a state.json whose "bots" is not a list is
+// damaged, and is never "repaired" into an empty team (that would be written back over the owner's bots).
+const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+export function validState(s) {
+  if (!isObj(s)) return 'the top level is not an object';
+  for (const k of ['bots', 'routines', 'inbox']) if (s[k] != null && !Array.isArray(s[k])) return k + ' is not a list';
+  for (const k of ['devices', 'dashboard', 'settings']) if (s[k] != null && !isObj(s[k])) return k + ' is not an object';
+  return true;
 }
+export const STATE_PATH = STATE_FILE;
+export let state = defaults();
+const loaded = persist.loadFile(STATE_FILE, { id: 'state', validate: validState });
+if (loaded.value) { const s = loaded.value; state = { ...defaults(), ...s, settings: { ...defaults().settings, ...(s.settings || {}) } }; }
+persist.guard(STATE_FILE);
+/** state.json could not be read and nothing was loaded: the server runs on defaults and writes nothing (persist.mjs). */
+export const inRecovery = () => persist.isFrozen('state');
 // Whatever the file held, the rest of the server gets the shapes it expects: a damaged entry is repaired or dropped
 // with a line in the log, instead of an exception on every request (or at every start).
 function sanitizeState() {
@@ -84,7 +96,7 @@ function sanitizeState() {
   state.bots = state.bots.filter((b) => { if (!obj(b) || typeof b.id !== 'string' || !/^[\w-]{1,40}$/.test(b.id) || ids.has(b.id)) { fixed.push('a bot without a usable id (dropped)'); return false; } ids.add(b.id); return true; });
   for (const b of state.bots) {
     const before = JSON.stringify([b.name, b.model, b.interests, b.allowTools]);
-    b.name = str(b.name, '', 60).trim() || 'Bot'; b.model = str(b.model, '', 200);
+    b.name = str(b.name, '', 60).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ').trim() || 'Bot'; b.model = str(b.model, '', 200);
     for (const k of ['title', 'description', 'instructions', 'tasks', 'rules', 'emoji']) b[k] = str(b[k], '', 20000);
     b.interests = Array.isArray(b.interests) ? b.interests.filter((x) => typeof x === 'string') : [];
     b.allowTools = Array.isArray(b.allowTools) ? b.allowTools.filter((x) => typeof x === 'string') : [];
@@ -95,7 +107,11 @@ function sanitizeState() {
     if (JSON.stringify([b.name, b.model, b.interests, b.allowTools]) !== before) fixed.push('bot ' + b.id);
   }
   if (s.mainBotId != null && !ids.has(s.mainBotId)) s.mainBotId = state.bots[0]?.id || null;
-  if (fixed.length) console.error('[start-up] state.json had invalid entries that were repaired: ' + [...new Set(fixed)].slice(0, 20).join(', '));
+  if (fixed.length) {
+    const what = [...new Set(fixed)].slice(0, 20).join(', '), copy = persist.copyAside(STATE_FILE, 'before-repair');
+    console.error('[start-up] state.json had invalid entries that were repaired: ' + what + (copy ? ' (the file as it was is kept as ' + copy + ')' : ''));
+    persist.addIssue({ id: 'state-repaired', file: 'state.json', kind: 'repaired', detail: what, copy });
+  }
   return fixed.length;
 }
 const repaired = sanitizeState();
@@ -108,7 +124,12 @@ for (const b of state.bots) {
 }
 fs.mkdirSync(path.join(DATA, 'pcshare'), { recursive: true });
 let saveTimer = null;
-const writeState = () => { const tmp = STATE_FILE + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(state, null, 1), { mode: 0o600 }); fs.renameSync(tmp, STATE_FILE); };
+let saidFrozen = false;
+const writeState = () => {
+  if (persist.isFrozen('state')) { if (!saidFrozen) { saidFrozen = true; console.error('state.json is in recovery: changes are kept in memory only until the owner chooses what to do'); } return; }
+  if (persist.isClosed()) return; // this server has handed the data folder over: nothing more is written
+  persist.saveFile(STATE_FILE, JSON.stringify(state, null, 1), { id: 'state' });
+};
 export function save() {
   if (saveTimer) return;
   saveTimer = setTimeout(() => { saveTimer = null; try { writeState(); } catch (e) { console.error('state.json could not be written:', e.message); } }, 150);
@@ -205,15 +226,21 @@ const msgFile = (id) => path.join(botDir(id), 'messages.jsonl');
 const cache = new Map(); // botId -> array
 export function messages(botId) {
   if (!cache.has(botId)) {
-    let arr = [];
-    try {
-      arr = fs.readFileSync(msgFile(botId), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
-      // collapse updates: last write of an id wins
-      const m = new Map();
-      for (const x of arr) m.set(x.id, x);
-      arr = [...m.values()];
-    } catch {}
-    cache.set(botId, arr);
+    // one line per record: a damaged line costs that line, never the chat. Where lines were skipped the chat shows a
+    // marker (role "notice", meta.damaged = how many; the app words it in the owner's language).
+    const f = msgFile(botId), { items, bad, badAt } = persist.readJsonl(f);
+    const m = new Map(); let lastTs = 0;
+    items.forEach((x0, i) => {
+      if (bad && badAt[0] === i) { const at = badAt.filter((k) => k === i).length; badAt.splice(0, at); m.set('damaged-' + i, { id: 'damaged-' + i, role: 'notice', ts: lastTs || (typeof x0.ts === 'number' ? x0.ts : 0), status: 'done', blocks: [], meta: { damaged: at } }); }
+      const x = cleanMessage(x0); if (!x) return; // repaired on read: odd shapes never reach the app (server/blocks.mjs)
+      if (typeof x.id !== 'string' && typeof x.id !== 'number') x.id = 'line-' + i;
+      if (typeof x.ts !== 'number' || !Number.isFinite(x.ts)) x.ts = lastTs; lastTs = x.ts;
+      if (typeof x.role !== 'string') x.role = 'assistant';
+      m.set(x.id, x); // collapse updates: last write of an id wins
+    });
+    if (badAt.length) m.set('damaged-end', { id: 'damaged-end', role: 'notice', ts: lastTs, status: 'done', blocks: [], meta: { damaged: badAt.length } });
+    if (bad) { const c = persist.copyAside(f, 'damaged'); console.error(`chat of bot ${botId}: ${bad} damaged line(s) in messages.jsonl were skipped${c ? ' (the file as it was is kept as ' + c + ')' : ''}`); }
+    cache.set(botId, [...m.values()]);
   }
   return cache.get(botId);
 }

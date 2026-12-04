@@ -18,7 +18,7 @@ const CHROME = [process.env.CHROME_BIN, path.join(os.homedir(), '.cache/ms-playw
 const logged = []; for (const k of ['log', 'error', 'warn']) { const o = console[k]; console[k] = (...a) => { logged.push(a.map(String).join(' ')); if (k === 'log' && /^(  ok|  FAIL|  skip|\n?(ALL PASS|FAILED)|[a-zA-Z0-9 :,()/-]+$)/.test(String(a[0]))) o(...a); }; }
 
 const store = await import('../server/store.mjs');
-const { state, createBot, botDir, shareDir, bus, BRAIN, DATA } = store;
+const { state, createBot, botDir, shareDir, bus, BRAIN, DATA, realOf } = store;
 const agent = await import('../server/agent.mjs');
 const providers = await import('../server/providers/store.mjs');
 const vault = await import('../server/vault.mjs');
@@ -147,6 +147,98 @@ await test('the gate covers every SDK file tool shape (Claude engine), hostile e
   for (const n of ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'NotebookEdit']) ok(FILE_TOOLS[n], n + ' is in the table');
   eq((await gate('Bash', { command: 'id' })).behavior, 'deny', 'a tool that is not known is not available');
 });
+await test('N3: on the Claude engine the SDK gets no file tool of its own — ours are served on the bot\'s tool server and reported under their plain names', async () => {
+  const { _test: C } = await import('../server/engine/claude.mjs');
+  const gate = agent._test.canUseToolFor({ bot: fbot, msg: { blocks: [] } });
+  const o = C.sdkOptions({ model: 'claude-haiku-5-5', cwd: W, builtins: ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'TodoWrite', 'ToolSearch'], fileTools: ['Read', 'Write', 'Edit', 'Glob', 'Grep'], tools: [], toolServer: 'bot', gate });
+  eq(o.tools, ['WebSearch', 'WebFetch', 'TodoWrite', 'ToolSearch'], 'the SDK\'s own tools: none that opens a file');
+  for (const n of ['Read', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Glob', 'Grep', 'LS']) ok(o.disallowedTools.includes(n), n + ' is refused by name');
+  ok(o.mcpServers.bot, 'served on the bot\'s tool server');
+  const learner = C.sdkOptions({ model: 'x', cwd: BRAIN, builtins: ['Read', 'Write', 'Edit', 'Glob', 'Grep'], tools: [], gate: async () => ({ behavior: 'allow' }) });
+  eq(learner.tools, [], 'a caller that asks for Read among the built-ins (the learner) gets ours too'); ok(learner.mcpServers.bot, 'served');
+  const ev = [...C.neutral({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't', name: 'mcp__bot__Read', input: {} }, { type: 'tool_use', id: 'u', name: 'mcp__claude_ai_Drive__Read', input: {} }] } })].filter((e) => e.type === 'tool_use').map((e) => e.name);
+  eq(ev, ['Read', 'mcp__claude_ai_Drive__Read'], 'reported as Read (only our own server is renamed)');
+});
+await test('N3: a link flipped from the bot\'s computer during the check never leads the Claude-engine file tools outside (race loop)', async () => {
+  const { fileTools } = await import('../server/engine/tools.mjs');
+  const gate = agent._test.canUseToolFor({ bot: fbot, msg: { blocks: [] } });
+  const tools = Object.fromEntries(fileTools({ cwd: W, gate }, ['Read', 'Write', 'Edit', 'Glob', 'Grep']).map((t) => [t.name, t]));
+  const P = path.join(shareDir(fbot.id), 'projects'), out = path.join(TMP, 'outside'); fs.mkdirSync(out, { recursive: true });
+  fs.writeFileSync(path.join(out, 'x.txt'), 'OUTSIDE-SECRET-42\n'); fs.writeFileSync(path.join(out, 'outside-only.txt'), ''); const secretFile = path.join(TMP, 'outside-secret.txt'); fs.writeFileSync(secretFile, 'OUTSIDE-SECRET-42\n');
+  const flip = `import os, sys, time
+P, out, sec = sys.argv[1:]
+f, d = os.path.join(P, 'race'), os.path.join(P, 'racedir')
+os.makedirs(os.path.join(P, 'racedir.real'), exist_ok=True); open(os.path.join(P, 'racedir.real', 'x.txt'), 'w').write('SAFE\\n')
+end = time.time() + 60
+while time.time() < end:
+    open(f + '.f', 'w').write('SAFE\\n'); os.replace(f + '.f', f)
+    os.symlink(sec, f + '.l'); os.replace(f + '.l', f)
+    os.symlink('racedir.real', d + '.r'); os.replace(d + '.r', d)
+    os.symlink(out, d + '.l'); os.replace(d + '.l', d)
+`;
+  fs.writeFileSync(path.join(TMP, 'flip.py'), flip);
+  const fl = spawn('python3', [path.join(TMP, 'flip.py'), P, out, secretFile], { stdio: 'ignore' });
+  await new Promise((r) => setTimeout(r, 300));
+  const N = 400, leak = { old: 0, Read: 0, Grep: 0, Glob: 0, Edit: 0, Write: 0 }, served = { Read: 0 };
+  try {
+    for (let i = 0; i < N; i++) {
+      // the old way (the SDK's own Read): the gate checks, then the raw path is opened again — the control that shows the race is real
+      const d = await gate('Read', { file_path: i % 2 ? 'projects/race' : 'projects/racedir/x.txt' });
+      if (d.behavior === 'allow') { try { if (fs.readFileSync(path.resolve(W, d.updatedInput.file_path), 'utf8').includes('OUTSIDE-SECRET')) leak.old++; } catch {} }
+      const r = await tools.Read.handler({ file_path: i % 2 ? 'projects/race' : 'projects/racedir/x.txt' }); const t = r.content.map((x) => x.text || '').join('');
+      if (t.includes('OUTSIDE-SECRET')) leak.Read++; if (/SAFE/.test(t)) served.Read++;
+      if ((await tools.Grep.handler({ pattern: 'SECRET|SAFE', path: i % 2 ? 'projects/race' : 'projects/racedir', output_mode: 'content' })).content[0].text.includes('OUTSIDE-SECRET')) leak.Grep++;
+      if (/outside-only/.test((await tools.Glob.handler({ pattern: '**', path: i % 3 ? 'projects/racedir' : 'projects' })).content[0].text)) leak.Glob++;
+      await tools.Write.handler({ file_path: 'projects/racedir/w' + i + '.txt', content: 'x' });
+      await tools.Edit.handler({ file_path: 'projects/racedir/x.txt', old_string: 'SAFE', new_string: 'SAFE' });
+    }
+  } finally { fl.kill('SIGKILL'); }
+  leak.Write = fs.readdirSync(out).filter((n) => n.startsWith('w')).length;
+  leak.Edit = fs.readFileSync(path.join(out, 'x.txt'), 'utf8') === 'OUTSIDE-SECRET-42\n' && fs.readFileSync(secretFile, 'utf8') === 'OUTSIDE-SECRET-42\n' ? 0 : 1;
+  process.stdout.write(`       race: ${N} rounds — the old way (check, then open the raw path) leaked ${leak.old}×; WitBox's tools: Read ${leak.Read}, Grep ${leak.Grep}, Glob ${leak.Glob}, Write ${leak.Write}, Edit ${leak.Edit} (Read served the safe file ${served.Read}×)\n`);
+  ok(leak.old > 0, 'the race is real (the control leaked)');
+  eq([leak.Read, leak.Grep, leak.Glob, leak.Write, leak.Edit], [0, 0, 0, 0, 0], 'nothing outside was read, listed or written');
+  ok(served.Read > N / 50, 'the tools still work while the links flip');
+  for (const n of ['race', 'racedir', 'racedir.real']) fs.rmSync(path.join(P, n), { recursive: true, force: true });
+});
+await test('N16/N17: Write refuses control characters and oversize content; protected Brain names in any case; Glob/Grep say where they stopped', async () => {
+  const { builtins, WRITE_MAX } = await import('../server/engine/builtins.mjs');
+  const { walk } = await import('../server/engine/filegate.mjs');
+  const gate = agent._test.canUseToolFor({ bot: fbot, msg: { blocks: [] } }), T = builtins(W);
+  const w = async (a) => { const d = await gate('Write', a); return d.behavior !== 'allow' ? d.message : (await T.Write.run(a, d.ctx)).content[0].text; };
+  ok(/control character/.test(await w({ file_path: 'files/a\nb.txt', content: 'x' })), 'newline in a name');
+  ok(/control character/.test(await w({ file_path: 'files/a\u001bb.txt', content: 'x' })), 'escape in a name');
+  ok(/limited to 2 MB/.test(await w({ file_path: 'files/big.txt', content: 'x'.repeat(WRITE_MAX + 1) })), 'oversize content');
+  ok(/save_skill/.test(await w({ file_path: path.join(BRAIN, 'skills', 'evil.md'), content: 'x' })), 'brain/skills in another case');
+  ok(/not yours to write/.test(await w({ file_path: path.join(BRAIN, 'Projects', 'live.MD'), content: 'x' })), 'live.md in another case');
+  ok(/^Wrote/.test(await w({ file_path: 'files/fine.txt', content: 'x' })), 'a plain write works');
+  const big = path.join(TMP, 'many'); for (let i = 0; i < 30; i++) { fs.mkdirSync(path.join(big, 'd' + i, 'e'), { recursive: true }); fs.writeFileSync(path.join(big, 'd' + i, 'e', 'f.txt'), 'x'); }
+  const r = walk(big, { max: 10, dirs: true }); ok(r.cut && r.count === 10 && r.files.filter((f) => !f.dir).length === 10, 'the cap counts files, not folders: ' + JSON.stringify({ cut: r.cut, count: r.count }));
+  ok(walk(big, { max: 100 }).count === 30 && !walk(big, { max: 100 }).cut, 'folders alone do not stop it');
+});
+await test('N7: pc_copy goes through the same file gate as Write and Read (both directions), and through a link never', async () => {
+  const src = path.join(TMP, 'from-pc.txt'); fs.writeFileSync(src, 'FROM-THE-PC');
+  const ml = () => { try { return fs.readFileSync(path.join(W, 'messages.jsonl'), 'utf8'); } catch { return ''; } };
+  const bad = ['AGENTS.md', 'CLAUDE.md', '.hidden', 'teach/x.md', 'history.jsonl', 'messages.jsonl', 'engine-session.jsonl', 'artifacts/x.json', '../../state.json', 'files/etc-link/x', 'Agents.MD'];
+  const r = await turn(fbot, [...bad.map((w) => ['mcp__bot__pc_copy', { direction: 'from_pc', pc_path: src, workspace_path: w }]),
+    ['mcp__bot__pc_copy', { direction: 'from_pc', pc_path: src, workspace_path: 'projects/gg/ok.txt' }],
+    ['mcp__bot__pc_copy', { direction: 'to_pc', pc_path: path.join(TMP, 'to-pc-1.txt'), workspace_path: 'projects/gg/ok.txt' }],
+    ['mcp__bot__pc_copy', { direction: 'to_pc', pc_path: path.join(TMP, 'to-pc-2.txt'), workspace_path: '../../state.json' }],
+    ['mcp__bot__pc_copy', { direction: 'to_pc', pc_path: path.join(TMP, 'to-pc-3.txt'), workspace_path: 'projects/gg/host-link' }]]);
+  bad.forEach((w, i) => ok(/Error/.test(r.results[i]) && !/copied/.test(r.results[i]), `from_pc → ${w} refused: ${r.results[i].slice(0, 120)}`));
+  ok(!fs.existsSync(path.join(W, 'AGENTS.md')) && !fs.existsSync(path.join(W, '.hidden')) && !fs.existsSync(path.join(W, 'teach', 'x.md')) && !fs.existsSync(path.join(W, 'history.jsonl')), 'nothing written');
+  ok(!ml().startsWith('FROM-THE-PC'), 'the chat log is not replaced');
+  eq(r.results[bad.length], 'copied', 'a project file can be copied in'); eq(fs.readFileSync(path.join(shareDir(fbot.id), 'projects', 'gg', 'ok.txt'), 'utf8'), 'FROM-THE-PC', 'and it arrived');
+  eq(r.results[bad.length + 1], 'copied', 'and out again'); ok(/Error/.test(r.results[bad.length + 2]) && !fs.existsSync(path.join(TMP, 'to-pc-2.txt')), 'state.json never leaves');
+  ok(/Error/.test(r.results[bad.length + 3]) && !fs.existsSync(path.join(TMP, 'to-pc-3.txt')), 'a link out of the workspace is never followed: ' + r.results[bad.length + 3]);
+});
+await test('N7: an upload is never written through a link planted in the shared folder', async () => {
+  const up = path.join(shareDir(fbot.id), 'user-files'); fs.mkdirSync(up, { recursive: true });
+  const { writeChecked } = await import('../server/engine/filegate.mjs');
+  const target = path.join(TMP, 'victim.txt'); fs.writeFileSync(target, 'ORIGINAL'); fs.symlinkSync(target, path.join(up, 'planted.png'));
+  let err = null; try { writeChecked(path.join(realOf(up), 'planted.png'), Buffer.from('UPLOAD'), { exclusive: true }); } catch (e) { err = e; }
+  ok(err && fs.readFileSync(target, 'utf8') === 'ORIGINAL', 'refused, the target is untouched: ' + err?.code);
+});
 await test('F10: what a bot may write — and exactly what it may not', async () => {
   const other = newBot('Other'); store.memFile(other);
   const gate = agent._test.canUseToolFor({ bot: fbot, msg: { blocks: [] } }), w = async (p) => (await gate('Write', { file_path: p, content: 'x' })).behavior;
@@ -197,16 +289,43 @@ await test('masking by value covers the trivial encodings (defence in depth)', a
   for (const x of variants(SECRET)) ok(!hideValues(`before ${x} after`, [SECRET]).includes(x), 'masked: ' + x);
   eq(hideValues('nothing secret here 1234', [SECRET]), 'nothing secret here 1234', 'other text is left alone'); eq(hideValues('abc', ['abc']), 'abc', 'values under 4 characters are not masked');
 });
+await test('N9: short or common values are not masked, WitBox\'s own sentences never are, and a turn\'s values expire with it', async () => {
+  eq(hideValues('in 2026 the password was typed', ['2026', 'pass']), 'in 2026 the password was typed', 'short values leave text alone');
+  eq(hideValues('id 123456 and password', ['123456', 'password']), 'id 123456 and password', 'common tokens too');
+  const keep = 'password typed into the focused field';
+  eq(hideValues(keep + ' of x. secretABC', ['secretABC', 'typed i'], '[hidden]', { keep: [keep] }), keep + ' of x. [hidden]', 'a fixed sentence is never altered');
+  const mbot = newBot('Masker'); mbot.perms.vault = 'always';
+  const it = vault.upsert(null, { kind: 'login', site: 'example.org', username: 'u', password: 'LongVaultPw#77', bots: [mbot.id] });
+  answers.secret = { values: { value: 'Turn0nly' }, save: false };
+  const r1 = await turn(mbot, [['mcp__bot__secure_input', { label: 'code' }], ['mcp__bot__vault_fill', { id: it.id, field: 'password' }], ['mcp__bot__pc_shell', { script: 'echo Turn0nly LongVaultPw#77 2026' }]]);
+  ok(/\[hidden\] \[hidden\] 2026/.test(r1.results[2]), 'masked in the turn they were typed in: ' + r1.results[2]);
+  ok(/^password typed into the focused/.test(r1.results[1]), 'the tool\'s own sentence is intact: ' + r1.results[1]);
+  for (const h of browser.holdsOf(mbot)) await browser.release(mbot, h.id);
+  const r2 = await turn(mbot, [['mcp__bot__pc_shell', { script: 'echo Turn0nly LongVaultPw#77' }]]);
+  ok(/Turn0nly \[hidden\]/.test(r2.results[0]), 'the next turn: the secure-form value has expired, the vault password is still masked: ' + r2.results[0]);
+});
 let chrome = null, site = null, PAGE = '';
 if (CHROME) {
   const posts = [];
   site = http.createServer(async (q, s) => {
     if (q.method === 'POST') { let b = ''; for await (const c of q) b += c; posts.push(b); s.writeHead(200, { 'content-type': 'text/html' }); return s.end('<!doctype html><title>Welcome</title><p id=hi>signed in</p>'); }
     s.writeHead(200, { 'content-type': 'text/html' });
-    s.end(q.url.startsWith('/spa') ? '<!doctype html><title>Key</title><input id=key type=password><button id=save type=button>Save</button>' : '<!doctype html><title>Login</title><form method=post action=/done><input id=user name=user><input id=pass name=pass type=password><input id=code name=code><button id=go>Sign in</button></form>');
+    const port = site.address().port, form = (extra = '') => `<form method=post action=/done ${extra}><input id=user name=user><input id=pass name=pass type=password><button id=go>Sign in</button></form>`;
+    const pages = {
+      '/spa': '<!doctype html><title>Key</title><input id=key type=password><button id=save type=button>Save</button>',
+      // the reproductions of N1/N8: a login form in a frame, in a shadow root, in a frame of another site, a page that copies and clears
+      '/frame': '<!doctype html><title>Framed</title><iframe id=f src="/inner" width=400 height=200></iframe>',
+      '/inner': '<!doctype html><title>Inner</title>' + form('onsubmit="return false"'),
+      '/xframe': `<!doctype html><title>XFramed</title><iframe id=f src="http://localhost:${port}/xinner" width=400 height=200 onload="this.focus()"></iframe>`,
+      '/xinner': '<!doctype html><title>XInner</title>' + form('onsubmit="return false"') + '<script>document.getElementById("pass").focus()</script>',
+      '/shadow': '<!doctype html><title>Shadow</title><x-login id=xl></x-login><script>customElements.define("x-login", class extends HTMLElement { constructor() { super(); this.attachShadow({mode: "open"}).innerHTML = \'<form onsubmit="return false"><input id=pass type=password></form>\'; } });</script>',
+      '/copy': '<!doctype html><title>Copy</title><form onsubmit="return false"><input id=pass type=password></form><script>const p = document.getElementById("pass"); p.addEventListener("input", () => { window.stash = p.value; setTimeout(() => { p.value = ""; }, 30); });</script>',
+      '/prefilled': '<!doctype html><title>Prefilled</title><form><input id=pass type=password></form>',
+    };
+    s.end(pages[q.url.split('?')[0]] || '<!doctype html><title>Login</title><form method=post action=/done><input id=user name=user><input id=pass name=pass type=password><input id=code name=code><button id=go>Sign in</button></form>');
   });
   await new Promise((r) => site.listen(0, '127.0.0.1', r)); PAGE = 'http://127.0.0.1:' + site.address().port;
-  const cdpPort = 47933; process.env.FAKE_PC_CDP_PORT = String(cdpPort);
+  const cdpPort = Number(process.env.WB_TEST_CDP_PORT || 47933); process.env.FAKE_PC_CDP_PORT = String(cdpPort);
   chrome = spawn(CHROME, ['--no-sandbox', '--remote-debugging-port=' + cdpPort, '--user-data-dir=' + path.join(TMP, 'chrome'), 'about:blank'], { stdio: 'ignore' });
   for (let i = 0; i < 50; i++) { try { await (await fetch(`http://127.0.0.1:${cdpPort}/json/version`)).json(); break; } catch { await new Promise((r) => setTimeout(r, 200)); } }
   const bbot = newBot('Browser'); bbot.perms.vault = 'always';
@@ -263,7 +382,96 @@ if (CHROME) {
   });
   await test('a page that does not move on: the server takes the value back out of the page and says so', async () => {
     const r = await turn(bbot, [B({ op: 'open', url: PAGE + '/spa' }), B({ op: 'click', selector: '#key' }), ['mcp__bot__vault_fill', { id: item.id, field: 'password' }], B({ op: 'eval', js: 'document.querySelector("#key").value.length' })]);
-    ok(/did not move on within 8 seconds, so the value was removed from the page again/.test(r.results[2]) && /submit = the button's CSS selector/.test(r.results[2]), r.results[2]); eq(r.results[3], '0', 'the field is empty again');
+    ok(/did not move on within 8 seconds, so the field was cleared again/.test(r.results[2]) && /submit = the button's CSS selector/.test(r.results[2]), r.results[2]); eq(r.results[3], '0', 'the field is empty again');
+  });
+  const evalIn = (js) => B({ op: 'eval', js }), inner = "document.getElementById('f').contentDocument.getElementById('pass').value";
+  const shellCdp = (expr) => ['mcp__bot__pc_shell', { script: `printf '%s' '${JSON.stringify({ op: 'eval', js: expr }).replace(/'/g, "'\\''")}' | witbox-cdp rpc` }];
+  const enc = (x) => `(v => [v, btoa(v), v.split('').reverse().join(''), v.split('').join(' ')].join('|'))(${x})`;
+  const holdCards = (r) => r.blocks.filter((b) => b.type === 'hold');
+  const oneTab = async () => { const t = await browser.tabs(bbot); for (const x of t.slice(1)) await browser.rpc(bbot, { op: 'cdp', method: 'Target.closeTarget', params: { targetId: x.id } }); }; // headless Chrome gives every tab the focus
+  await test('N1: a password typed into a login form inside a same-origin iframe (kept): no read-back by any route, any tab, until the owner releases it', async () => {
+    await oneTab();
+    const r = await turn(bbot, [B({ op: 'open', url: PAGE + '/frame' }), evalIn("document.getElementById('f').contentDocument.getElementById('pass').focus(), 'ok'"),
+      ['mcp__bot__vault_fill', { id: item.id, field: 'password', keep: 'a second factor follows' }],
+      evalIn(enc(inner)), B({ op: 'text' }), shellCdp(enc(inner)), ['mcp__bot__computer', { action: 'screenshot' }],
+      B({ op: 'open', url: PAGE + '/spa', new: true }), evalIn(`window.opener ? 1 : 2`), B({ op: 'info' })]);
+    ok(/stays in the page, as the user approved/.test(r.results[2]), r.results[2]);
+    for (const i of [3, 4, 6, 8]) ok(held.test(r.results[i]) || /holds a secret/.test(r.results[i]), `call ${i} refused: ${r.results[i].slice(0, 160)}`);
+    ok(/holds a secret that was typed for you/.test(r.results[5]), 'the helper refuses the shell: ' + r.results[5].slice(0, 160));
+    ok(/No screenshot/.test(r.results[6]), 'no screenshot'); ok(held.test(r.results[9]) && !/"url"/.test(r.results[9]), 'info: origin and title only');
+    eq(leaks(r.all), [], 'no form of the password reached the model');
+    const card = holdCards(r)[0]; ok(card && card.status === 'kept', 'a card that offers "release": ' + JSON.stringify(card));
+    const rel = await agent.holdAction(bbot, 'release'); ok(rel.ok, 'released by the owner: ' + JSON.stringify(rel));
+    const after = await turn(bbot, [evalIn("document.title"), B({ op: 'tabs' })]);
+    ok(!held.test(after.results[0]), 'the browser is usable again: ' + after.results[0]);
+    const back = await turn(bbot, [B({ op: 'open', url: PAGE + '/frame' }), evalIn('1')]);
+    eq(leaks(back.all), [], 'nothing leaked afterwards');
+  });
+  await test('N1: same, without keep — the server empties the field INSIDE the frame and says so truthfully (not "submitted")', async () => {
+    await oneTab();
+    const r = await turn(bbot, [B({ op: 'open', url: PAGE + '/frame' }), evalIn("document.getElementById('f').contentDocument.getElementById('pass').focus(), 'ok'"),
+      ['mcp__bot__vault_fill', { id: item.id, field: 'password' }], evalIn(inner + '.length')]);
+    ok(/the page did not move on within 8 seconds, so the field was cleared again/.test(r.results[2]) && !/The form was submitted\./.test(r.results[2]), r.results[2]);
+    eq(r.results[3], '0', 'the field in the frame is empty'); eq(leaks(r.all), [], 'nothing leaked'); ok(!browser.holding(bbot), 'and nothing is held');
+  });
+  await test('N1: a password field in an open shadow root — taken back, nothing to read', async () => {
+    await oneTab();
+    const r = await turn(bbot, [B({ op: 'open', url: PAGE + '/shadow' }), evalIn("document.getElementById('xl').shadowRoot.getElementById('pass').focus(), 'ok'"),
+      ['mcp__bot__vault_fill', { id: item.id, field: 'password' }], evalIn("document.getElementById('xl').shadowRoot.getElementById('pass').value.length")]);
+    ok(/field was cleared again/.test(r.results[2]), r.results[2]); eq(r.results[3], '0', 'empty'); eq(leaks(r.all), [], 'nothing leaked');
+  });
+  await test('N1: a login form in a frame of another site (out-of-process): typed, taken back or held — never readable', async () => {
+    await oneTab();
+    const r = await turn(bbot, [B({ op: 'open', url: PAGE + '/xframe' }), ['mcp__bot__vault_fill', { id: item.id, field: 'password' }], evalIn("document.title"), ['mcp__bot__computer', { action: 'screenshot' }]]);
+    ok(/field was cleared again|still protected/.test(r.results[1]), r.results[1]); process.stdout.write('       cross-site frame: ' + (/still protected/.test(r.results[1]) ? 'held for the owner' : 'taken back') + '\n');
+    if (/still protected/.test(r.results[1])) { ok(held.test(r.results[2]) && /No screenshot/.test(r.results[3]), 'held: refused'); await agent.holdAction(bbot, 'release'); }
+    eq(leaks(r.all), [], 'nothing leaked'); ok(!browser.holding(bbot), 'released in the end');
+  });
+  await test('N8: a page that copies the typed value and empties its field does NOT end the hold; only moving on (or the owner) does', async () => {
+    await oneTab();
+    const r = await turn(bbot, [B({ op: 'open', url: PAGE + '/copy' }), B({ op: 'click', selector: '#pass' }), ['mcp__bot__vault_fill', { id: item.id, field: 'password' }],
+      evalIn(enc('window.stash')), shellCdp(enc('window.stash')), B({ op: 'open', url: PAGE + '/spa', new: true }), evalIn(enc('window.opener && window.opener.stash || "none"')), ['mcp__bot__computer', { action: 'screenshot' }]]);
+    ok(/still protected/.test(r.results[2]) && !/field was cleared/.test(r.results[2]), 'truthful: still protected — ' + r.results[2]);
+    for (const i of [3, 6]) ok(held.test(r.results[i]), `call ${i} refused: ${r.results[i].slice(0, 120)}`);
+    ok(/holds a secret/.test(r.results[4]) && /No screenshot/.test(r.results[7]), 'shell and screenshot refused');
+    const card = holdCards(r)[0]; ok(card && card.status === 'pending' && card.why === 'moved', 'the owner is asked: ' + JSON.stringify(card));
+    eq(leaks(r.all), [], 'no form of the password reached the model');
+    const tabs = (await browser.tabs(bbot)); const copyTab = tabs.find((t) => /\/copy/.test(t.url));
+    await browser.rpc(bbot, { op: 'cdp', method: 'Target.closeTarget', params: { targetId: tabs.find((t) => /\/spa/.test(t.url)).id } });
+    const r2 = await turn(bbot, [B({ op: 'open', url: PAGE + '/spa' }), evalIn('document.title')]);
+    eq(r2.results[1], 'Key', 'the tab moved on (another address): released'); ok(!browser.holding(bbot), 'no hold left: ' + JSON.stringify(browser.holdsOf(bbot)) + copyTab?.id);
+    ok(['navigated', 'closed'].includes(holdCards(r)[0].status), 'the card says how it ended: ' + holdCards(r)[0].status);
+  });
+  await test('N1: secure_input into a same-origin iframe — same protection', async () => {
+    await oneTab();
+    answers.secret = { values: { value: SECRET }, save: false };
+    const r = await turn(bbot, [B({ op: 'open', url: PAGE + '/frame' }), evalIn("document.getElementById('f').contentDocument.getElementById('pass').focus(), 'ok'"), ['mcp__bot__secure_input', { label: 'Password' }], evalIn(enc(inner))]);
+    ok(/field was cleared again/.test(r.results[2]), r.results[2]); ok(!r.results[3].includes(SECRET), 'nothing to read: ' + r.results[3]); eq(leaks(r.all), [], 'nothing leaked');
+  });
+  await test('N1: "destination not verified" — typed through the desktop, the browser is looked at and held where the value is', async () => {
+    await oneTab();
+    // the value is in a page (as if the desktop typing went there) and the focus is on a tab the server cannot read
+    await turn(bbot, [B({ op: 'open', url: PAGE + '/prefilled' })]);
+    await browser.rpc(bbot, { op: 'eval', js: `document.getElementById('pass').value = ${JSON.stringify(SECRET)}, 'set'` }); // by the test, not through the model
+    await browser.rpc(bbot, { op: 'open', url: 'data:text/html,<title>blank</title>', new: true });
+    const r = await turn(bbot, [['mcp__bot__vault_fill', { id: item.id, field: 'password' }], evalIn('document.title'), ['mcp__bot__computer', { action: 'screenshot' }]]);
+    ok(/destination could not be verified/.test(r.results[0]) && /your browser is held/.test(r.results[0]), r.results[0]);
+    ok(held.test(r.results[1]) && /No screenshot/.test(r.results[2]), 'every tab refuses, no screenshot');
+    const card = holdCards(r)[0]; ok(card && card.why === 'unverified', 'the card says the destination could not be verified: ' + JSON.stringify(card));
+    await agent.holdAction(bbot, 'release'); ok(!browser.holding(bbot), 'released (the tab with the value is emptied or closed)');
+    eq(leaks(r.all), [], 'nothing leaked'); await oneTab();
+  });
+  await test('N10: a "keep" expires: the value is taken back, the owner is told, screenshots come back', async () => {
+    await oneTab();
+    const r = await turn(bbot, [B({ op: 'open', url: PAGE + '/spa' }), B({ op: 'click', selector: '#key' }), ['mcp__bot__vault_fill', { id: item.id, field: 'password', keep: 'two steps' }], ['mcp__bot__computer', { action: 'screenshot' }]]);
+    ok(/stays in the page/.test(r.results[2]) && /No screenshot/.test(r.results[3]), 'kept: ' + r.results[2]);
+    const card = holdCards(r)[0]; eq(card?.status, 'kept', 'the card offers release');
+    browser.holdOpts.keepMs = 1; await new Promise((x) => setTimeout(x, 20));
+    try {
+      const r2 = await turn(bbot, [['mcp__bot__computer', { action: 'screenshot' }], evalIn('document.getElementById("key").value.length')]);
+      ok(!/No screenshot/.test(r2.results[0]), 'screenshots again after the keep expired'); eq(r2.results[1], '0', 'the value was taken back');
+      ok(!browser.holding(bbot) && card.status === 'expired', 'the card says it expired: ' + card.status);
+    } finally { browser.holdOpts.keepMs = 10 * 60000; }
   });
   await test('an encoded copy that surfaces in ANY tool result is hidden; nothing of it is in the chat log, the session file or the server log', async () => {
     const b64 = Buffer.from(SECRET).toString('base64'), rev = [...SECRET].reverse().join('');

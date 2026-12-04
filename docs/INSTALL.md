@@ -41,7 +41,10 @@ irm https://witbox.avitwil.io/install.ps1 | iex
 ```
 
 Both ask what to install (server, app or both) and where, download the latest release from GitHub and check every
-file against the release's `SHA256SUMS` before using it.
+file they download from it against the release's `SHA256SUMS` before using it. They fail closed: a file that does not
+match, is not listed, or comes from a release without `SHA256SUMS` is deleted and the install stops (only the app's
+optional network helper is then left out instead). `witbox update` checks the `install.sh` it downloads against the
+`SHA256SUMS` of the same release before running it.
 
 ### Manual
 Download `install.sh` and `witbox-linux-x86_64.tar.gz` from the release page into one folder and run `./install.sh`
@@ -58,6 +61,14 @@ server install fetches:
 | `uv` and the Hebrew voice models | astral.sh, huggingface.co | only with the local voice (`--voice`; the default when the language is Hebrew) |
 | whisper.cpp (source) and its speech model | github.com, huggingface.co | only with `--stt` |
 | The bots' computer: an Ubuntu image and the programs in it | cloud-images.ubuntu.com (virtual machine) or docker.io (containers), then Ubuntu's package repositories and the programs' own sites (Chrome from Google, the icon theme from GitHub) | when the computer is built (section 4) |
+
+What is checked: WitBox's own release files (against the release's `SHA256SUMS`, as above), Node.js (against
+nodejs.org's `SHASUMS256.txt`), the Node modules (npm checks them against the hashes in `package-lock.json`) and the
+system packages (by your package manager). **Not checked beyond HTTPS:** noVNC (the fixed version 1.6.0, from
+GitHub's source archive), the Tailscale and `uv` install scripts (run as downloaded), the Python packages of the
+voice (fixed versions, from PyPI), the voice and speech models from huggingface.co, and the whisper.cpp source.
+Files you put next to `install.sh` yourself are used as they are — there is nothing to compare them with; the
+installer says so. Check them first: `sha256sum -c --ignore-missing SHA256SUMS` in that folder.
 
 So an install on a machine without internet access does not work. The command-line apps of other vendors (Codex CLI,
 Grok Build, Antigravity) are **not** installed by WitBox: when you connect such a subscription, the Providers screen
@@ -113,8 +124,8 @@ its virtual machine.
 **The Update button is not the installer.** The blue Update button in the app (and Settings → Updates) replaces
 WitBox's own files and the server's Node modules, and restarts the server. It does not run the root block, so it
 installs no system packages and does not touch the services or the `witbox` command in `/usr/local/bin`. Run the
-installer once more — `witbox update` does it: it downloads the latest `install.sh` and runs it over your install,
-keeping your data and choices — in these cases:
+installer once more — `witbox update` does it: it downloads the latest `install.sh`, checks it against that
+release's `SHA256SUMS` and runs it over your install, keeping your data and choices — in these cases:
 
 - **A server first installed before 1.18.** Its `witbox` command is an old copy without `witbox setup` and
   `witbox net`, and `bubblewrap` was not among the packages, so the sandbox for other vendors' command-line apps is
@@ -164,16 +175,19 @@ conservative choice.
 
 **What listens where.** The server itself listens on a private unix socket (`data/server.sock`, mode 600) and on no
 network interface. Besides it there are a few listeners on the loopback address (127.0.0.1), reachable only from the
-server machine itself: the channel of the chat sidebar inside the bots' desktops (port 47810, opens only one bot's
-own conversation, by a per-bot token), the setup wizard of a new install (a random port, closed when setup is
-finished), and, with the virtual machine, its RDP, SSH and VNC forwards. With `system`, `tailscale serve` forwards
+server machine itself — and from the bots' virtual machine, which reaches the server's whole loopback through its
+virtual network (`10.0.2.2`), so each listener asks for its own key or token (containers reach only the sidebar
+port; see [SECURITY.md](SECURITY.md), section 6): the channel of the chat sidebar inside the bots' desktops (port 47810, opens only one bot's
+own conversation, by a per-bot token), the setup wizard of a new install (a random port, opened by the key in its
+link, closed when setup is finished), and, with the virtual machine, its RDP, SSH and VNC forwards. With `system`, `tailscale serve` forwards
 your tailnet's HTTPS to the socket; with `builtin`, `witbox-net` listens on the tailnet address of its own device and
 does the same. No port is reachable from the local network or from the internet.
 
 **What you do in Tailscale, and only you can do it:**
 
-1. **Approve the machine.** The installer (and the setup wizard, and `witbox net`) shows a sign-in link with a QR code.
-   Open it on any device and sign in to your Tailscale account; a free one is enough. Whoever opens this link decides
+1. **Approve the machine.** The installer (and the setup wizard, and `witbox net`) shows a sign-in link; with the
+   built-in network it also comes as a QR code, and with `--net system` the installer prints the bare link that
+   `tailscale up` gives. Open it on any device and sign in to your Tailscale account; a free one is enough. Whoever opens this link decides
    which network the server joins, so do not share it. If your network requires device approval, also approve the
    new device on the [Machines page](https://login.tailscale.com/admin/machines).
 2. **Switch on HTTPS, once per network.** On the [DNS page](https://login.tailscale.com/admin/dns) turn on MagicDNS
@@ -205,9 +219,10 @@ so a kernel vulnerability matters more than with the virtual machine. What each 
 ## 5. After the install: the setup wizard
 
 A new server prints, at the end of its install, a link like `http://127.0.0.1:41873/setup?t=…`. It opens only on the
-server machine itself and only with that key; the address is closed for good when you finish. The port
-(41873 here) is only an example: it is chosen at random and changes every time the server starts, so use the link
-that was printed last (`witbox setup url` prints the current one).
+server machine itself and only with that key; the address is closed for good when you finish. The key stays the same
+until then, also across restarts, so do not share the link. The port (41873 here) is only an example: it is chosen at
+random and changes every time the server starts, so use the link that was printed last (`witbox setup url` prints
+the current one).
 
 The wizard has six steps: language and name, the network, **model providers**, the bots' computer, the apps,
 finish. You can move between them freely from the list at the side and come back to any of them later. A **Skip**
@@ -253,10 +268,11 @@ irm https://witbox.avitwil.io/install.ps1 | iex
 | Symptom | What to do |
 |---|---|
 | The installer says root rights are needed and there is no way to ask | No terminal and no graphical prompt: run `sudo bash install.sh --root-steps user=$USER dir=/opt/witbox net=… pc=… service=systemd`, then the installer again with `--root-done`. |
-| `witbox url` says "not connected yet" | `witbox net` (built in) shows the sign-in link; with the system Tailscale: `sudo tailscale up`, then `witbox restart`. |
+| `witbox url` says "(not connected yet — run: witbox net)" (built-in network) or "(Tailscale is not connected)" (system Tailscale) | Built in: `witbox net` shows the sign-in link. System Tailscale: `sudo tailscale up`, then `witbox restart`. |
 | The address opens but the browser warns, or the apps do not connect | HTTPS is not on for your network: step 2 of section 3. |
-| "This link is no longer active" in the wizard | Setup was finished or the server restarted: `witbox setup url`, or open WitBox at its address. |
-| A plain page "WitBox setup: this link is not valid…" or "…open the link the installer printed…" (403, in English) | The key in the link is old or missing (the server restarted, or the link was opened without its `?t=…` part, or in another browser). Run `witbox setup url` on the server and open the link it prints. |
+| "This link is no longer active" in the wizard | Setup was finished (open WitBox at its address), or the server refused the page's key: `witbox setup url` prints the current link. |
+| The wizard says "The server is not answering", or stops changing | The server is stopped, or it restarted and the wizard now has another port, so the old link no longer connects. `witbox status`; then `witbox setup url` prints the new link (the key is the same). |
+| A plain page "WitBox setup: this link is not valid…" or "…open the link the installer printed…" (403, in English) | The link was opened without its `?t=…` part, or with a key that is not this server's (a typo, a link from an earlier install), or the page was opened in another browser without the full link. A restart does not change the key. Run `witbox setup url` on the server and open the link it prints. |
 | Other vendors' apps run "not sandboxed" (Settings → Providers) | bubblewrap is missing or cannot start here. Run `witbox update` (installs it), then `witbox restart`. See section 2. |
 | `witbox setup` or `witbox net` says "usage: …" | The `witbox` command is from before 1.18: run `witbox update` once. |
 | The bots' computer is "not built" | `witbox setup computer` builds it and shows why if it cannot. No `/dev/kvm`: run the installer with `--pc containers`. (`witbox build-vm` builds the virtual machine only; it is not for containers.) |

@@ -9,6 +9,7 @@ import { isRunning } from './agent.mjs';
 import { INBOX } from './memory.mjs';
 import { flatten } from './witui.mjs';
 import { guard } from './safe.mjs';
+import { writeAtomic } from './persist.mjs';
 
 const timers = new Map();
 const busy = new Set();
@@ -157,7 +158,7 @@ When done, reply with one line: "TIDIED: <characters before> → <characters aft
     const after = fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '';
     // never leave a bot without its memory: an empty, headings-only or implausibly short rewrite is thrown away
     const facts = after.split('\n').filter((l) => /^\s*[-*•]\s+\S/.test(l)).length;
-    if (!after.trim() || !facts || after.length < Math.min(250, before.length * 0.04)) { fs.writeFileSync(f, before); throw new Error('the rewrite came back empty; the memory was left as it was'); }
+    if (!after.trim() || !facts || after.length < Math.min(250, before.length * 0.04)) { writeAtomic(f, before, { mode: 0o666 }); throw new Error('the rewrite came back empty; the memory was left as it was'); }
     const b = getBot(bot.id);
     if (b) {
       b.memTidyTs = Date.now();

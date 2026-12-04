@@ -24,6 +24,12 @@ fi
 if [ -d "$OLD" ] && [ ! -L "$OLD" ] && [ ! -d "$OLD/Default" ]; then rm -rf "$OLD"; fi
 [ -e "$OLD" ] || [ -L "$OLD" ] || ln -s "$P" "$OLD"
 [ -e "$P/First Run" ] || : > "$P/First Run"
+# Passwords a profile saved before Chrome's password manager was switched off by policy (vm/pc-setup.sh,
+# vm/container/provision.sh) are removed once, while Chrome is not running: WitBox types logins from its vault.
+if [ ! -e "$W/passwords-cleared" ] && ! pgrep -u "$(id -u)" -x chrome >/dev/null 2>&1; then
+  for d in "$P"/Default "$P"/Profile*; do [ -d "$d" ] && rm -f "$d/Login Data" "$d/Login Data-journal" "$d/Login Data For Account" "$d/Login Data For Account-journal"; done
+  : > "$W/passwords-cleared"
+fi
 # --hide-crash-restore-bubble: the server closes and reopens Chrome around a sign-in; no "restore pages?" bubble then
 set -- --user-data-dir="$P" --no-first-run --no-default-browser-check --hide-crash-restore-bubble "$@"
 if [ ! -e "$W/chrome-plain" ] && port="$(/usr/local/bin/witbox-cdp port 2>/dev/null)" && [ -n "$port" ]; then set -- --remote-debugging-port="$port" "$@"; fi

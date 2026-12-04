@@ -24,14 +24,21 @@ import * as netw from './net.mjs';
 import * as vm from './pc.mjs';
 import * as providers from './providers/store.mjs';
 import * as claudeauth from './claudeauth.mjs';
+import * as persist from './persist.mjs';
 
 const FILE = path.join(DATA, 'setup.json'), CFG = path.join(DATA, 'config.env'), WEB = path.join(ROOT, 'web');
 const STEPS = ['profile', 'network', 'providers', 'computer', 'apps'];
 const fail = (msg, status = 400) => Object.assign(new Error(msg), { status });
 const en = () => state.settings.language === 'en';
 
-let marker = (() => { try { const j = JSON.parse(fs.readFileSync(FILE, 'utf8')); return j && typeof j === 'object' ? j : null; } catch { return null; } })();
-const persist = () => { fs.writeFileSync(FILE + '.new', JSON.stringify(marker, null, 1), { mode: 0o600 }); fs.renameSync(FILE + '.new', FILE); };
+// setup.json: { done, token, … }. Damaged: a backup, else RECOVERY — the wizard's loopback listener is not opened
+// (that needs a good marker) and the file is not overwritten until the owner chooses.
+export const validMarker = (j) => (!!j && typeof j === 'object' && !Array.isArray(j) ? true : 'the top level is not an object');
+let marker = persist.loadFile(FILE, { id: 'setup', validate: validMarker }).value;
+persist.guard(FILE);
+/** Recovery (persist.mjs): start setup.json again — as a finished setup (no wizard; the token is gone with the damaged file). */
+export const recovery = { file: FILE, validate: validMarker, write: () => { marker = { done: true, doneAt: Date.now(), steps: {} }; saveMarker(); } };
+const saveMarker = () => persist.saveFile(FILE, JSON.stringify(marker, null, 1), { id: 'setup' });
 /** A fresh install whose wizard was not finished yet. */
 export const pending = () => !!marker && marker.done === false && typeof marker.token === 'string' && marker.token.length >= 24;
 export const brief = () => ({ pending: pending() });
@@ -60,7 +67,7 @@ function setConfig(pairs) {
   let lines = []; try { lines = fs.readFileSync(CFG, 'utf8').split('\n'); } catch {}
   while (lines.length && !lines[lines.length - 1]) lines.pop();
   for (const [k, v] of Object.entries(pairs)) { const i = lines.findIndex((l) => l.startsWith(k + '=')); if (i >= 0) lines[i] = `${k}=${v}`; else lines.push(`${k}=${v}`); CONFIG[k] = String(v); }
-  fs.writeFileSync(CFG + '.new', lines.join('\n') + '\n'); fs.renameSync(CFG + '.new', CFG);
+  persist.writeAtomic(CFG, lines.join('\n') + '\n', { mode: 0o644 });
 }
 
 // ---- the network -----------------------------------------------------------------------------------------------------
@@ -101,7 +108,7 @@ function canBuild() {
 }
 export function buildComputer({ force = false } = {}) {
   if (job.state === 'running') return job;
-  const cb = canBuild(); if (!cb.ok) throw fail(cb.why === 'no-kvm' ? 'this machine cannot run a virtual machine (no /dev/kvm)' : 'no computer for the bots was chosen at install');
+  const cb = canBuild(); if (!cb.ok) throw fail(cb.why === 'no-kvm' ? (en() ? 'this machine cannot run a virtual machine (no /dev/kvm)' : 'המחשב הזה לא יכול להריץ מכונה וירטואלית (אין /dev/kvm)') : (en() ? 'no computer for the bots was chosen at install' : 'בהתקנה לא נבחר מחשב לבוטים'));
   const C = vm.BACKEND === 'containers', script = path.join(ROOT, 'vm', C ? 'container/build.sh' : 'build-vm.sh');
   // a user just added to the kvm group has it only in new sessions; `sg` gives it to this one program
   const [cmd, args] = C ? [script, []] : kvmUsable() ? [script, force ? ['--force'] : []] : ['sg', ['kvm', '-c', `'${script.replace(/'/g, "'\\''")}'${force ? ' --force' : ''}`]];
@@ -170,7 +177,7 @@ function finish() {
     const claude = claudeauth.current(), pick = v && (v === 'auto' ? claude.loggedIn : botModels().some((m) => m.id === v)) ? v : claude.loggedIn ? 'auto' : (botModels().find((m) => m.engine !== 'claude') || {}).id;
     if (pick) applyModel(pick);
   }
-  marker = { done: true, doneAt: Date.now(), steps: marker?.steps || {} }; persist(); // the token is gone with the old marker
+  marker = { done: true, doneAt: Date.now(), steps: marker?.steps || {} }; saveMarker(); // the token is gone with the old marker
   emit('settings'); emit('bots');
   setImmediate(closeLocal);
 }
@@ -182,23 +189,23 @@ export async function api(req, res, url, { json, readJson }) {
     if (p === '/' && M === 'GET') return json(res, 200, await view(!req.headers['x-forwarded-for']));
     if (M !== 'POST') return json(res, 404, { error: 'not found' });
     const b = await readJson(req);
-    const memo = (id, s) => { marker ||= { done: true, steps: {} }; (marker.steps ||= {})[id] = s; persist(); };
+    const memo = (id, s) => { marker ||= { done: true, steps: {} }; (marker.steps ||= {})[id] = s; saveMarker(); };
     if (p === '/profile') {
       if (b.language === 'he' || b.language === 'en') { state.settings.language = b.language; if (!state.settings.voiceLang || /^(he-IL|en-US)$/.test(state.settings.voiceLang)) state.settings.voiceLang = b.language === 'en' ? 'en-US' : 'he-IL'; }
       if (typeof b.userName === 'string') state.settings.userName = b.userName.replace(/[\r\n"]/g, ' ').trim().slice(0, 60);
       save(); emit('settings'); if (b.done !== false) memo('profile', 'done');
     } else if (p === '/step') {
-      if (!STEPS.includes(b.id) || !['skipped', 'done', 'todo'].includes(b.state)) throw fail('unknown step');
+      if (!STEPS.includes(b.id) || !['skipped', 'done', 'todo'].includes(b.state)) throw fail(en() ? 'unknown step' : 'שלב לא מוכר');
       memo(b.id, b.state);
     } else if (p === '/model') {
       const id = String(b.model || '');
       if (id === 'auto') { if (!(await claudeauth.status()).loggedIn) throw fail(en() ? 'Automatic choice needs the Claude subscription.' : 'בחירה אוטומטית צריכה את המנוי של Claude.'); }
       else if (!botModels().some((m) => m.id === id)) throw fail(en() ? 'Unknown model, or one that cannot run a bot.' : 'מודל לא מוכר, או כזה שלא יכול להריץ בוט.');
-      if (mainBot()) applyModel(id); else { marker ||= { done: true, steps: {} }; marker.defaultModel = id; persist(); }
+      if (mainBot()) applyModel(id); else { marker ||= { done: true, steps: {} }; marker.defaultModel = id; saveMarker(); }
     } else if (p === '/computer') {
       const C = vm.BACKEND === 'containers', cores = os.cpus().length, mem = Math.round(os.totalmem() / 2 ** 30), set = {};
-      if (b.cpus != null) { const n = Math.round(Number(b.cpus)); if (!(n >= 1 && n <= cores)) throw fail(`cpus must be 1-${cores}`); set[C ? 'CONTAINER_CPUS' : 'VM_CPUS'] = n; }
-      if (b.memGb != null) { const n = Math.round(Number(b.memGb)); if (!(n >= 1 && n <= mem)) throw fail(`memGb must be 1-${mem}`); set[C ? 'CONTAINER_MEM_GB' : 'VM_RAM_GB'] = n; }
+      if (b.cpus != null) { const n = Math.round(Number(b.cpus)); if (!(n >= 1 && n <= cores)) throw fail(en() ? `cpus must be 1-${cores}` : `מספר הליבות חייב להיות בין 1 ל-${cores}`); set[C ? 'CONTAINER_CPUS' : 'VM_CPUS'] = n; }
+      if (b.memGb != null) { const n = Math.round(Number(b.memGb)); if (!(n >= 1 && n <= mem)) throw fail(en() ? `memGb must be 1-${mem}` : `הזיכרון (memGb) חייב להיות בין 1 ל-${mem} GB`); set[C ? 'CONTAINER_MEM_GB' : 'VM_RAM_GB'] = n; }
       if (Object.keys(set).length) setConfig(set);
     } else if (p === '/computer/build') buildComputer({ force: b.force === true });
     else if (p === '/finish') {
@@ -254,7 +261,7 @@ export function start(h) {
   srv.on('upgrade', (req, socket) => socket.destroy()); // no websockets here: the wizard asks again every two seconds
   srv.on('error', (e) => console.error('setup: the local setup address could not be opened:', e.message));
   srv.listen(Number(process.env.WITBOX_SETUP_PORT) || 0, '127.0.0.1', () => { // loopback only; a random free port
-    local = srv; marker.port = srv.address().port; persist();
+    local = srv; marker.port = srv.address().port; saveMarker();
     console.log(`setup: a fresh install. The setup wizard is at http://127.0.0.1:${marker.port}/setup (on this machine only; the full link with its key: witbox setup url)`);
   });
 }

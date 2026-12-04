@@ -38,11 +38,13 @@ if [ -x /opt/google/chrome/chrome ]; then
     if [ -z "$p" ] && [ -f /opt/google/chrome/apparmor.d/google-chrome-stable ]; then cp /opt/google/chrome/apparmor.d/google-chrome-stable /etc/apparmor.d/ && p=/etc/apparmor.d/google-chrome-stable; fi
     [ -n "$p" ] && apparmor_parser -r "$p" && echo "loaded AppArmor profile $p"
   fi
-  # No sign-in, default-browser, privacy-sandbox, promotional or "what's new" screens.
+  # No sign-in, default-browser, privacy-sandbox, promotional or "what's new" screens. No password manager at all: no
+  # "Save password?" bubble (its eye icon would show a typed vault password in a screenshot), no saved passwords, no
+  # autofill of addresses or cards, no leak check (it sends password hashes out). Keep in step with vm/container/provision.sh.
   install -d -m 755 /etc/opt/chrome/policies/managed
   rm -f /etc/opt/chrome/policies/managed/claudebot.json   # the same file under the project's old name
   cat > /etc/opt/chrome/policies/managed/witbox.json <<'EOF'
-{"DefaultBrowserSettingEnabled": false, "PromotionalTabsEnabled": false, "BrowserSignin": 0, "SigninInterceptionEnabled": false, "MetricsReportingEnabled": false, "PrivacySandboxPromptEnabled": false, "SuppressUnsupportedOSWarning": true}
+{"DefaultBrowserSettingEnabled": false, "PromotionalTabsEnabled": false, "BrowserSignin": 0, "SigninInterceptionEnabled": false, "MetricsReportingEnabled": false, "PrivacySandboxPromptEnabled": false, "SuppressUnsupportedOSWarning": true, "PasswordManagerEnabled": false, "PasswordLeakDetectionEnabled": false, "PasswordSharingEnabled": false, "PasswordManagerPasskeysEnabled": false, "AutofillAddressEnabled": false, "AutofillCreditCardEnabled": false}
 EOF
   chmod 644 /etc/opt/chrome/policies/managed/witbox.json
   # The first-run terms-of-service dialog has no policy; it is skipped by --no-first-run or by a "First Run" file in the

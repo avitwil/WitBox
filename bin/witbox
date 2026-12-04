@@ -27,7 +27,7 @@ case "${1:-status}" in
     case "$(cfg PC_BACKEND)" in
       containers) printf "bots' computer:   containers%s\n" "$(podman image exists "$(v="$(cfg CONTAINER_IMAGE)"; echo "${v:-localhost/witbox-desktop:latest}")" 2>/dev/null || echo ' (image not built — run: witbox setup computer)')" ;;
       none)       printf "bots' computer:   none\n" ;;
-      *)          printf 'shared computer:  %s%s\n' "$(systemctl is-active witbox-vm 2>/dev/null)" "$([ -f "$DATA/vm_ready" ] || echo ' (not built — run: witbox build-vm)')" ;;
+      *)          printf 'shared computer:  %s%s\n' "$(systemctl is-active witbox-vm 2>/dev/null)" "$([ -f "$DATA/vm_ready" ] || echo ' (not built — run: witbox setup computer)')" ;;
     esac
     printf 'claude account:   %s\n' "$("$CLAUDE_BIN" auth status 2>/dev/null | grep -q '"loggedIn": *true' && echo 'signed in' || echo 'not signed in (witbox setup model connects Claude or another provider)')"
     printf 'address:          %s\n' "$(url)"
@@ -60,7 +60,20 @@ case "${1:-status}" in
     else rm -f "$DATA/claude.env"; "$CLAUDE_BIN" auth login || exit 1; fi
     if unit; then sudo systemctl restart witbox; else proc_stop; proc_start; fi ;;
   build-vm) shift; if [ -w /dev/kvm ]; then "$DIR/vm/build-vm.sh" "$@"; else sg kvm -c "$DIR/vm/build-vm.sh $*"; fi && sudo systemctl start witbox-vm ;;
-  update)  curl -fsSL "https://github.com/${WITBOX_REPO:-avitwil/WitBox}/releases/latest/download/install.sh" -o /tmp/witbox-install.sh && bash /tmp/witbox-install.sh --dir "$DIR" --yes ;;
+  update) # the latest release's install.sh, checked against the SHA256SUMS of the same release before it runs
+    REPO="${WITBOX_REPO:-avitwil/WitBox}"
+    TAG="$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest" 2>/dev/null | sed -n 's|.*/releases/tag/||p')"
+    if [ -n "$TAG" ]; then BASE="https://github.com/$REPO/releases/download/$TAG"; else BASE="https://github.com/$REPO/releases/latest/download"; fi
+    T="$(mktemp -d "${TMPDIR:-/tmp}/witbox-update.XXXXXX")" || { echo "could not create a temporary folder"; exit 1; }
+    trap 'rm -rf "$T"' EXIT
+    curl -fsSL --retry 3 -o "$T/install.sh" "$BASE/install.sh" || { echo "could not download install.sh from $BASE"; exit 1; }
+    if curl -fsSL --retry 3 -o "$T/SHA256SUMS" "$BASE/SHA256SUMS" 2>/dev/null; then
+      WANT="$(awk '$2 == "install.sh" || $2 == "*install.sh" {print $1}' "$T/SHA256SUMS" | head -n1)"
+      [ -n "$WANT" ] || { echo "install.sh is not listed in the release's SHA256SUMS — not run"; exit 1; }
+      [ "$(sha256sum "$T/install.sh" | awk '{print $1}')" = "$WANT" ] || { echo "install.sh does not match the release's SHA256SUMS (corrupted or tampered with) — not run"; exit 1; }
+      echo "install.sh ${TAG:-(latest)} verified against the release's SHA256SUMS"
+    else echo "the release ${TAG:-(latest)} publishes no SHA256SUMS — install.sh could not be verified, not run"; exit 1; fi
+    bash "$T/install.sh" --dir "$DIR" --yes ;;
   uninstall) bash "$DIR/install.sh" --dir "$DIR" --uninstall ;;
   *) echo "usage: witbox status|setup [model|network|computer|language|url]|start|stop|restart|logs|url|net [logout|restart]|login [--year]|build-vm|update|uninstall"; exit 2 ;;
 esac

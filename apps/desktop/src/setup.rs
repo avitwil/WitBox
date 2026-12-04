@@ -82,7 +82,7 @@ impl Choices {
         self.what != "server"
     }
 
-    /// Arguments for `install.sh` (the contract of 1.20). `dir` is the folder on the
+    /// Arguments for `install.sh` (the contract since 1.18). `dir` is the folder on the
     /// machine that runs the script (inside WSL that is not the Windows app folder).
     pub fn install_args(&self, dir: &str) -> Vec<String> {
         let mut a: Vec<String> = vec![
@@ -105,7 +105,7 @@ impl Choices {
         a
     }
 
-    /// Arguments an installer from before 1.20 understands (no modes, no progress).
+    /// Arguments an installer from before 1.18 understands (no modes, no progress).
     pub fn legacy_args(&self, dir: &str) -> Vec<String> {
         let mut a: Vec<String> = vec!["--dir".into(), dir.into(), "--lang".into(), self.lang.clone(), "--yes".into()];
         a.push(if self.voice { "--voice" } else { "--no-voice" }.into());

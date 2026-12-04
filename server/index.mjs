@@ -1,4 +1,5 @@
 // WitBox server. Listens on 127.0.0.1 only; exposed to the tailnet exclusively through `tailscale serve`.
+import './lock.mjs'; // first: the data folder is this server's before anything reads it
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import net from 'node:net';
@@ -29,6 +30,9 @@ import * as claudeauth from './claudeauth.mjs';
 import * as providers from './providers/store.mjs';
 import * as netw from './net.mjs';
 import * as setup from './setup.mjs';
+import * as persist from './persist.mjs';
+import { inRecovery, STATE_PATH, validState } from './store.mjs';
+import { openChecked, writeChecked } from './engine/filegate.mjs';
 
 await addons.loadAddons();
 try { providers.migrate(); } catch (e) { console.error('provider migration failed:', e.message); } // local models and the OpenAI add-on's key become connections
@@ -61,18 +65,33 @@ const readJson = async (req, limit = 2 * 1024 * 1024) => {
 //   · anything else is a download.
 // Every response says nosniff, so a browser never second-guesses the type.
 const INERT = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.wav': 'audio/wav', '.mp4': 'video/mp4', '.webm': 'video/webm', '.pdf': 'application/pdf',
-  '.txt': 'text/plain; charset=utf-8', '.md': 'text/plain; charset=utf-8', '.csv': 'text/plain; charset=utf-8', '.log': 'text/plain; charset=utf-8', '.json': 'text/plain; charset=utf-8' };
+  '.txt': 'text/plain; charset=utf-8', '.md': 'text/plain; charset=utf-8', '.csv': 'text/plain; charset=utf-8', '.log': 'text/plain; charset=utf-8', '.json': 'text/plain; charset=utf-8',
+  '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf', '.otf': 'font/otf' }; // a style sheet or a font is never a page or a script
 const PREVIEW = { '.html': 'text/html; charset=utf-8', '.htm': 'text/html; charset=utf-8', '.svg': 'image/svg+xml' };
 const SANDBOX_CSP = "sandbox; default-src 'none'; img-src data: blob:; media-src data: blob:; style-src 'unsafe-inline'";
-function sendFile(res, file, { download, req, untrusted = false, csp = null } = {}) {
-  let st; try { st = fs.statSync(file); } catch { res.writeHead(404); return res.end('not found'); }
-  if (st.isDirectory()) { res.writeHead(404); return res.end('not found'); }
+// An HTML report opened through the bot's view route (/api/bots/<id>/view/<path>) may also load its own pictures, style
+// sheets, fonts and media from that bot's folder — through that route only (a CSP source path that ends in "/" matches
+// by prefix; the browser resolves "../" before it is checked, and the route itself never leaves the bot's folder).
+// Still no script, no form, no frame, no connection, and an origin of its own (sandbox without allow-same-origin).
+function previewCsp(req, botId) {
+  const host = String(req?.headers.host || '');
+  if (!/^(?:[\w.-]+|\[[0-9a-f:.]+\])(?::\d{1,5})?$/i.test(host)) return SANDBOX_CSP;
+  const src = `${req.socket?.encrypted || req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http'}://${host}/api/bots/${encodeURIComponent(botId)}/view/`;
+  return `sandbox; default-src 'none'; style-src ${src} 'unsafe-inline'; img-src ${src} data: blob:; font-src ${src}; media-src ${src} data: blob:; form-action 'none'; base-uri 'none'`;
+}
+function sendFile(res, file, { download, req, untrusted = false, csp = null, previewFor = null } = {}) {
+  // A bot's file (untrusted) lies in a folder the bot's computer can write: it is opened exactly where it was checked
+  // (engine/filegate.mjs — a link swapped in meanwhile is refused), and the open descriptor is what is sent.
+  let st, fd = null;
+  try { if (untrusted) { fd = openChecked(file); st = fs.fstatSync(fd); } else st = fs.statSync(file); } catch { if (fd != null) fs.closeSync(fd); res.writeHead(404); return res.end('not found'); }
+  if (st.isDirectory() || (untrusted && !st.isFile())) { if (fd != null) fs.closeSync(fd); res.writeHead(404); return res.end('not found'); }
+  const stream = (o = {}) => (fd != null ? fs.createReadStream(null, { fd, ...o }) : fs.createReadStream(file, o));
   const ext = path.extname(file).toLowerCase();
   const h = { 'content-type': MIME[ext] || 'application/octet-stream', 'content-length': st.size, 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' };
   if (untrusted) {
     h['cache-control'] = 'private, no-cache';
     if (INERT[ext]) { h['content-type'] = INERT[ext]; if (ext !== '.pdf') h['content-security-policy'] = SANDBOX_CSP; }
-    else if (PREVIEW[ext] && !download) { h['content-type'] = PREVIEW[ext]; h['content-security-policy'] = SANDBOX_CSP; }
+    else if (PREVIEW[ext] && !download) { h['content-type'] = PREVIEW[ext]; h['content-security-policy'] = previewFor && ext !== '.svg' ? previewCsp(req, previewFor) : SANDBOX_CSP; }
     else { h['content-type'] = 'application/octet-stream'; download = true; }
   } else if (csp) h['content-security-policy'] = csp;
   if (download) h['content-disposition'] = `attachment; filename*=UTF-8''${encodeURIComponent(path.basename(file))}`;
@@ -80,12 +99,13 @@ function sendFile(res, file, { download, req, untrusted = false, csp = null } = 
   h['accept-ranges'] = 'bytes';
   if (rg && (rg[1] || rg[2])) {
     const start = rg[1] ? Number(rg[1]) : Math.max(0, st.size - Number(rg[2])), end = rg[1] && rg[2] ? Math.min(Number(rg[2]), st.size - 1) : st.size - 1;
-    if (start > end || start >= st.size) { res.writeHead(416, { 'content-range': `bytes */${st.size}` }); return res.end(); }
+    if (start > end || start >= st.size) { if (fd != null) fs.closeSync(fd); res.writeHead(416, { 'content-range': `bytes */${st.size}` }); return res.end(); }
     h['content-length'] = end - start + 1; h['content-range'] = `bytes ${start}-${end}/${st.size}`;
-    res.writeHead(206, h); return fs.createReadStream(file, { start, end }).pipe(res);
+    res.writeHead(206, h); return stream({ start, end }).pipe(res);
   }
   res.writeHead(200, h);
-  fs.createReadStream(file).pipe(res);
+  if (req?.method === 'HEAD') { if (fd != null) fs.closeSync(fd); return res.end(); }
+  stream().pipe(res);
 }
 // The policy of the app's own pages: scripts only as files from this server (no inline script, no eval), styles from
 // this server (inline style attributes allowed), no plugins, no framing by another site; pictures from this server,
@@ -125,11 +145,12 @@ async function fullState() {
     update: update.status(),
     claude: claudeauth.current(),
     setup: setup.brief(), // {pending}: a fresh install whose setup wizard was not finished; the app then opens /setup
+    recovery: persist.listIssues(), // damaged data files: what was loaded instead, or what waits for the owner (persist.mjs; the app shows a banner)
   };
 }
 
 // Settings as a client sees them: the key of a local model (the pre-1.15 list) stays on the server.
-const publicSettings = () => ({ ...state.settings, localModels: (state.settings.localModels || []).map(({ apiKey, ...m }) => ({ ...m, apiKey: '', hasKey: !!apiKey })) });
+const publicSettings = () => ({ ...state.settings, localModels: (state.settings.localModels || []).map(({ apiKey, ...m }) => ({ ...m, apiKey: '', hasKey: !!apiKey || !!providers.resolve('local:' + m.id)?.conn.key })) });
 // The flat model list of the app: Claude through the subscription, then every enabled model of every connection.
 // A model of an add-on that became a connection is listed once, as the connection's (unless the old path is switched on).
 function allModels() {
@@ -157,14 +178,14 @@ const knownModel = (id) => typeof id === 'string' && allModels().some((m) => m.i
 const zone = V.test((z) => z === 'auto' || (() => { try { new Intl.DateTimeFormat('en', { timeZone: z }); return true; } catch { return false; } })(), 'must be "auto" or a time zone name such as Asia/Jerusalem');
 const SETTINGS_SPEC = {
   autoModels: V.list(V.str(200), 60), localModels: V.list(V.obj({ id: V.str(80), name: V.str(120), baseUrl: V.str(500), model: V.str(200), apiKey: V.str(500), hasKey: V.bool() }), 30),
-  language: V.oneOf(['he', 'en']), userName: V.str(80), voiceLang: V.str(20), voiceRate: V.num(0.25, 4), voiceName: V.nullable(V.str(120)), mainBotId: V.nullable(V.str(40)), builderModel: V.nullable(V.str(200)),
-  groups: V.list(V.str(60), 60), timezone: V.all(V.str(80), zone), approvalMode: V.oneOf(['auto', 'normal', 'strict']), askRules: V.list(V.str(600), 60), allowRules: V.list(V.str(600), 60),
+  language: V.oneOf(['he', 'en']), userName: V.str(80, { line: true }), voiceLang: V.str(20), voiceRate: V.num(0.25, 4), voiceName: V.nullable(V.str(120)), mainBotId: V.nullable(V.str(40)), builderModel: V.nullable(V.str(200)),
+  groups: V.list(V.str(60, { line: true }), 60), timezone: V.all(V.str(80), zone), approvalMode: V.oneOf(['auto', 'normal', 'strict']), askRules: V.list(V.str(600), 60), allowRules: V.list(V.str(600), 60),
   devView: V.bool(), updateCheck: V.bool(), legacyTranslate: V.bool(),
 };
 const BOT_SPEC = {
-  name: V.str(60, { min: 1 }), title: V.str(120), description: V.str(2000), instructions: V.str(30000), interests: V.list(V.str(80), 30), tasks: V.str(12000), emoji: V.str(16), shape: V.nullable(V.str(30)), color: V.str(40),
+  name: V.str(60, { min: 1, line: true }), title: V.str(120, { line: true }), description: V.str(2000), instructions: V.str(30000), interests: V.list(V.str(80), 30), tasks: V.str(12000), emoji: V.str(16), shape: V.nullable(V.str(30)), color: V.str(40),
   modelMode: V.oneOf(['auto', 'manual']), model: V.str(200), effortMode: V.oneOf(['auto', 'manual']), effort: V.oneOf(EFFORTS), proactive: V.bool(), connectors: V.nullable(V.list(V.str(120), 200)), rules: V.str(12000),
-  hidden: V.bool(), allowTools: V.list(V.str(300), 400), learning: V.bool(), pcSudo: V.bool(), pinned: V.bool(), group: V.nullable(V.str(60)), perms: V.obj({ devices: V.oneOf(['always', 'ask', 'never']), vault: V.oneOf(['always', 'ask', 'never']) }),
+  hidden: V.bool(), allowTools: V.list(V.str(300), 400), learning: V.bool(), pcSudo: V.bool(), pinned: V.bool(), group: V.nullable(V.str(60, { line: true })), perms: V.obj({ devices: V.oneOf(['always', 'ask', 'never']), vault: V.oneOf(['always', 'ask', 'never']) }),
 };
 const VAULT_SPEC = { kind: V.oneOf(['login', 'contact']), site: V.str(500), username: V.str(500), password: V.str(2000), note: V.str(500), label: V.str(500), name: V.str(500), phone: V.str(500), email: V.str(500), address: V.str(500), bots: V.nullable(V.list(V.str(40), 200)) };
 // A bot's model is changed: what that does to its access to the connectors of the Claude account — the app warns with it.
@@ -189,6 +210,12 @@ async function api(req, res, url) {
   const seg = p.split('/').filter(Boolean);
   const M = req.method;
   if (M !== 'GET' && M !== 'HEAD' && req.headers['x-cb'] !== '1' && seg[0] !== 'hooks') return json(res, 403, { error: 'missing X-CB header' });
+  // ---- damaged data files (persist.mjs): what happened, and the owner's choice
+  if (p === '/recovery' && M === 'GET') return json(res, 200, { issues: persist.listIssues() });
+  if (p === '/recovery' && M === 'POST') return json(res, 200, await recoveryAction(await readJson(req)));
+  // state.json could not be read and nothing was loaded: nothing may change (it would be lost, or written over the
+  // owner's file) until the owner chooses — start fresh, or put the file back and reload
+  if (M !== 'GET' && M !== 'HEAD' && inRecovery()) return json(res, 409, { error: state.settings.language === 'en' ? 'WitBox is in recovery: state.json could not be read, so nothing is saved until you choose what to do (see the banner at the top of the app).' : 'WitBox במצב שחזור: לא ניתן היה לקרוא את state.json, ולכן שום דבר לא נשמר עד שתבחרו מה לעשות (ראו את ההודעה בראש האפליקציה).', recovery: true });
 
   if (p === '/state' && M === 'GET') return json(res, 200, await fullState());
   // ---- the built-in network (server/net.mjs): its state, and for the owner: start it again, or leave the tailnet
@@ -279,11 +306,17 @@ async function api(req, res, url) {
   if (p === '/connectors' && M === 'GET') return json(res, 200, { connectors: await agent.connectorStatus(url.searchParams.get('refresh') === '1') });
   if (p === '/settings' && M === 'PATCH') {
     const b = pick(await readJson(req), SETTINGS_SPEC);
-    if ('localModels' in b) { const old = state.settings.localModels || []; b.localModels = b.localModels.map(({ hasKey, ...m }) => ({ ...m, apiKey: m.apiKey || old.find((o) => o.id === m.id)?.apiKey || '' })); } // a key the client never saw is kept
+    // Docs item 9: an API key never stays in state.json. A key sent with a (pre-1.15) local model is sealed into that
+    // model's provider connection by migrate(), which drops the plain copy; when that cannot happen it is not kept.
+    if ('localModels' in b) { const old = state.settings.localModels || []; b.localModels = b.localModels.map(({ hasKey, apiKey, ...m }) => (apiKey && apiKey !== 'local' && !old.some((o) => o.id === m.id && providers.resolve('local:' + o.id)?.conn.key) ? { ...m, apiKey } : m)); }
     if (b.mainBotId != null && !getBot(b.mainBotId)) throw bad('mainBotId: no such bot');
     if (b.builderModel != null && !knownModel(b.builderModel)) throw bad('builderModel: unknown model');
     Object.assign(state.settings, b);
-    if ('localModels' in b) { try { providers.migrate(); } catch {} }
+    if ('localModels' in b) {
+      let err = null; try { providers.migrate(); } catch (e) { err = e; }
+      for (const l of state.settings.localModels) delete l.apiKey; // whatever happened, no plain key is written
+      if (err) { save(); throw Object.assign(new Error('the local model was saved without its API key: ' + String(err.message || err)), { status: err.status || 500 }); }
+    }
     save(); emit('settings');
     return json(res, 200, publicSettings());
   }
@@ -405,11 +438,13 @@ async function api(req, res, url) {
     if (sub === 'messages' && M === 'DELETE') { agent.stopBot(bot.id); clearMessages(bot.id); bot.sessionId = null; save(); return json(res, 200, { ok: true }); }
     if (sub === 'voice' && M === 'POST') { const b = await readJson(req); if (b.action === 'end') agent.closeWarm(bot.id); else agent.openWarm(bot).catch((e) => console.error('voice warm-up failed', e.message)); return json(res, 200, { ok: true }); }
     if (sub === 'stop' && M === 'POST') { agent.stopBot(bot.id); return json(res, 200, { ok: true }); }
+    // the owner's answer on the card "the bot's browser still holds the password you typed": release | keep
+    if (sub === 'hold' && M === 'POST') { const b = await readJson(req); return json(res, 200, await agent.holdAction(bot, V.oneOf(['release', 'keep'])(b.action, 'action'))); }
     if (sub === 'upload' && M === 'POST') {
       const name = path.basename(url.searchParams.get('name') || 'file').replace(/[^\p{L}\p{N}._ -]/gu, '_');
       const rel = path.join('uploads', Date.now() + '-' + name);
       const buf = await readBody(req);
-      fs.writeFileSync(botFile(bot.id, rel), buf);
+      writeChecked(botFile(bot.id, rel), buf, { exclusive: true }); // ./uploads is the shared folder: never written through a link planted there
       if (bot.pcUser) vm.vmStatus().then((s) => s.ready && vm.ensureShare(bot)).catch(() => {}); // make sure the folder is on the bot's desktop
       return json(res, 200, { name, path: rel, size: buf.length });
     }
@@ -417,6 +452,11 @@ async function api(req, res, url) {
       inside(botDir(bot.id), url.searchParams.get('path') || '');
       const f = botFile(bot.id, url.searchParams.get('path') || '');
       return sendFile(res, f, { download: url.searchParams.get('inline') !== '1', untrusted: true, req }); // a bot's file is never active content of this origin (see sendFile)
+    }
+    if (sub === 'view' && seg.length > 3 && (M === 'GET' || M === 'HEAD')) { // the same file by path, for an HTML preview whose relative links (style.css, pic.png) resolve here
+      let rel; try { rel = seg.slice(3).map(decodeURIComponent).join('/'); } catch { return json(res, 400, { error: 'bad path' }); }
+      inside(botDir(bot.id), rel);
+      return sendFile(res, botFile(bot.id, rel), { download: false, untrusted: true, req, previewFor: bot.id });
     }
     if (sub === 'artifacts' && !seg[3] && M === 'GET') {
       const dir = path.join(botDir(bot.id), 'artifacts'); const out = [];
@@ -437,7 +477,7 @@ async function api(req, res, url) {
     if (sub === 'memory') {
       const f = memFile(bot);
       if (M === 'GET') return json(res, 200, { text: fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '' });
-      if (M === 'PUT') { fs.writeFileSync(f, V.str(200000)((await readJson(req)).text ?? '', 'text')); return json(res, 200, { ok: true }); }
+      if (M === 'PUT') { persist.writeAtomic(f, V.str(200000)((await readJson(req)).text ?? '', 'text'), { mode: 0o666 }); return json(res, 200, { ok: true }); }
     }
     if (sub === 'files' && M === 'GET') {
       const out = []; const walk = (d, rel) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { if (rel === '' && ['artifacts', 'teach'].includes(e.name)) continue; if (e.name === 'messages.jsonl' || e.name.startsWith('.')) continue; const r = path.join(rel, e.name); if (e.isSymbolicLink() && !(rel === '' && ['uploads', 'projects'].includes(e.name))) continue; if (['node_modules', '.git', '__pycache__', '.venv', 'venv'].includes(e.name)) continue; if (out.length > 3000) return; if (e.isDirectory() || e.isSymbolicLink()) walk(path.join(d, e.name), r); else { const st = fs.statSync(path.join(d, e.name)); out.push({ path: r, size: st.size, mtime: st.mtimeMs }); } } };
@@ -504,7 +544,7 @@ async function api(req, res, url) {
     if (p.startsWith('/brain/note/') && rel.endsWith('.md')) {
       const f = inside(BRAIN, rel);
       if (M === 'GET') return fs.existsSync(f) ? json(res, 200, { path: rel, text: fs.readFileSync(f, 'utf8') }) : json(res, 404, { error: 'not found' });
-      if (M === 'PUT') { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, V.str(2000000)((await readJson(req)).text ?? '', 'text')); emit('brain', {}); return json(res, 200, { ok: true }); }
+      if (M === 'PUT') { fs.mkdirSync(path.dirname(f), { recursive: true }); persist.writeAtomic(f, V.str(2000000)((await readJson(req)).text ?? '', 'text'), { mode: 0o666 }); emit('brain', {}); return json(res, 200, { ok: true }); }
       if (M === 'DELETE') { fs.rmSync(f, { force: true }); if (/^Skills\/[^/]+\.md$/.test(rel)) (await import('./skills.mjs')).forgetSkill(path.basename(rel, '.md')); emit('brain', {}); return json(res, 200, { ok: true }); }
     }
     if (p === '/brain/search' && M === 'GET') {
@@ -576,7 +616,13 @@ async function api(req, res, url) {
   if (p === '/vault' && M === 'POST') return json(res, 200, vault.upsert(null, pick(await readJson(req), VAULT_SPEC)));
   if (seg[0] === 'vault' && seg[1]) {
     if (!vault.get(seg[1])) return json(res, 404, { error: 'not found' });
-    if (seg[2] === 'secret' && M === 'GET') return json(res, 200, { password: vault.reveal(seg[1]) || '' });
+    // The saved password, for the owner's own Settings › Vault (the eye button, after a confirmation there). Only a POST
+    // that says so explicitly gets it, never a plain GET; the answer is no-store (json() always is).
+    if (seg[2] === 'secret') {
+      if (M !== 'POST') return json(res, 405, { error: 'use POST with {"confirm":true}' });
+      if ((await readJson(req))?.confirm !== true) return json(res, 400, { error: 'confirm is required' });
+      return json(res, 200, { password: vault.reveal(seg[1]) || '' });
+    }
     if (M === 'PATCH') return json(res, 200, vault.upsert(seg[1], pick(await readJson(req), VAULT_SPEC)));
     if (M === 'DELETE') { vault.remove(seg[1]); return json(res, 200, { ok: true }); }
   }
@@ -706,11 +752,55 @@ server.on('upgrade', (req, socket, head) => {
   });
 });
 
+// ---- damaged data files (persist.mjs): the owner is told — a banner in the app (state.recovery) and a notification —
+// and chooses: "fresh" (start that file again; the damaged one stays beside it as <file>.corrupt-<time>), "reload" (the
+// owner put a good file back: it is checked, then the server restarts to load it) or "dismiss" (an issue that only informs).
+const RECOVERY = {
+  state: { file: STATE_PATH, validate: validState, write: () => { saveNow(); if (!setup.pending()) setup.seedMainBot(); emit('bots'); emit('settings'); } },
+  providers: providers.recovery, vault: vault.recovery, setup: setup.recovery,
+  'vault-key': { file: vault.recovery.keyFile, check: () => { let k; try { k = fs.readFileSync(vault.recovery.keyFile); } catch { return 'the key file is still missing'; } return k.length === 32 ? null : 'the key file is still damaged'; },
+    write: () => { const f = vault.recovery.keyFile; if (fs.existsSync(f)) fs.renameSync(f, f + '.corrupt-' + new Date().toISOString().replace(/[:.]/g, '-')); vault.forgetKey(); } },
+};
+async function recoveryAction(b) {
+  const id = String(b.id || ''), action = String(b.action || ''), it = persist.issue(id);
+  if (!it) throw bad('no such recovery notice');
+  if (action === 'dismiss') { if (it.frozen) throw bad('this one needs a choice: start fresh, or put the file back and reload'); persist.clearIssue(id); emit('recovery', { issues: persist.listIssues() }); return { issues: persist.listIssues() }; }
+  const r = RECOVERY[id]; if (!r || !it.frozen) throw bad('nothing to do for this notice; dismiss it');
+  if (action === 'fresh') {
+    persist.clearIssue(id);
+    try { r.write(); } catch (e) { persist.addIssue(it); throw e; }
+    console.log(`[recovery] the owner chose to start ${it.file} fresh (the damaged file is kept as ${it.copy || 'the original'})`);
+    emit('recovery', { issues: persist.listIssues() }); return { issues: persist.listIssues() };
+  }
+  if (action === 'reload') {
+    const why = r.check ? r.check() : persist.checkFile(r.file, { validate: r.validate });
+    if (why) throw bad((state.settings.language === 'en' ? `${it.file} still cannot be read: ` : `עדיין לא ניתן לקרוא את ${it.file}: `) + why);
+    console.log(`[recovery] ${it.file} reads well now; restarting to load it`);
+    setTimeout(() => update.restart(), 400);
+    return { restarting: true, issues: persist.listIssues() };
+  }
+  throw bad('action must be one of: fresh, reload, dismiss');
+}
+function tellRecovery(it) {
+  const en = state.settings.language === 'en', when = it.fromAt ? new Date(it.fromAt).toLocaleString(en ? 'en-GB' : 'he-IL', { timeZone: tz() }) : '';
+  const t = {
+    restored: [`${it.file} was damaged — the backup from ${when} was loaded`, `${it.file} נפגם — נטען הגיבוי מ-${when}`, `Changes made after that backup are missing. The damaged file is kept as ${it.copy}.`, `שינויים שנעשו אחרי הגיבוי חסרים. הקובץ הפגום נשמר בשם ${it.copy}.`],
+    recovery: [`${it.file} could not be read — WitBox is in recovery`, `לא ניתן לקרוא את ${it.file} — WitBox במצב שחזור`, `No backup could be loaded, and nothing is saved over the file. Open WitBox to choose: start fresh, or put the file back and reload. The damaged file: ${it.copy}.`, `אף גיבוי לא נטען, ושום דבר לא נשמר על הקובץ. פותחים את WitBox ובוחרים: להתחיל מחדש, או להחזיר את הקובץ ולטעון שוב. הקובץ הפגום: ${it.copy}.`],
+    repaired: [`${it.file}: damaged entries were left out`, `${it.file}: רשומות פגומות הושמטו`, `${it.detail}. The file as it was is kept as ${it.copy}.`, `${it.detail}. הקובץ כפי שהיה נשמר בשם ${it.copy}.`],
+    'missing-key': [`The vault key (vault.key) is ${/damaged/.test(it.error) ? 'damaged' : 'missing'}`, `מפתח הכספת (vault.key) ${/damaged/.test(it.error) ? 'פגום' : 'חסר'}`, 'Saved passwords and API keys cannot be opened. Put the key file back and reload, or start with a new key (what was sealed with the old one is lost).', 'לא ניתן לפתוח סיסמאות ומפתחות API שמורים. מחזירים את קובץ המפתח וטוענים שוב, או מתחילים עם מפתח חדש (מה שנחתם במפתח הישן יאבד).'],
+  }[it.kind];
+  if (!t) return;
+  try { devices.notify({ botId: '', botName: 'WitBox', title: en ? t[0] : t[1], body: en ? t[2] : t[3], priority: it.frozen ? 'high' : 'normal', url: '/#/' }); } catch (e) { console.error('recovery notice', e.message); }
+  emit('recovery', { issues: persist.listIssues() });
+}
+for (const it of persist.listIssues()) tellRecovery(it);
+persist.onIssue(tellRecovery);
+
 // First run: start with one main bot so the dashboard and chat are usable right away — unless the setup wizard of a
 // fresh install is still open: then its last step creates the bot, in the language chosen there (setup.mjs).
 try { routines.sanitize(); } catch (e) { console.error('routines could not be checked at start-up:', e); state.routines = []; }
 try { agent.closeInterrupted(); } catch (e) { console.error('interrupted turns could not be closed:', e); }
-if (!setup.pending()) setup.seedMainBot(); // (before the socket's restrictive umask below, which would make the new bot's folders unusable)
+if (!setup.pending() && !inRecovery()) setup.seedMainBot(); // (before the socket's restrictive umask below, which would make the new bot's folders unusable)
 // Listen on a private unix socket only (mode 600): nothing on the network — not even other local users or the
 // shared-computer VM (whose NAT can reach the host's loopback TCP ports) — can connect. `tailscale serve` proxies the
 // tailnet HTTPS endpoint to this socket. Set PORT to additionally open a loopback TCP port for development.
@@ -728,7 +818,7 @@ server.listen(SOCK, () => {
   // run the identity let in is the user the node was signed in as — and nobody else.
   netw.start({ ownerSeen: (login) => { if (!state.settings.allowedLogins?.length) { state.settings.allowedLogins = [login]; save(); console.log('access granted to the tailnet owner: ' + login); } } });
 });
-if (process.env.PORT) http.createServer((q, s) => server.emit('request', q, s)).on('upgrade', (q, s, h) => server.emit('upgrade', q, s, h)).listen(Number(process.env.PORT), '127.0.0.1', () => console.log('dev TCP port ' + process.env.PORT));
+const devServer = !process.env.PORT ? null : http.createServer((q, s) => server.emit('request', q, s)).on('upgrade', (q, s, h) => server.emit('upgrade', q, s, h)).listen(Number(process.env.PORT), '127.0.0.1', () => console.log('dev TCP port ' + process.env.PORT));
 setup.start({ api, allModels }); // a fresh install: the wizard's own loopback address (nothing opens on an existing install)
 mobile.start(); desk.start(); update.start(); claudeauth.start(); // the chat sidebar inside the bots' desktops talks to this (loopback only, per-bot token)
 if (!process.env.WITBOX_NO_SCHEDULER) { routines.startScheduler(); learn.startDaily(); connectors.startDaily(); } // WITBOX_NO_SCHEDULER=1: demo / development instance, never runs routines on its own
@@ -736,4 +826,7 @@ if (!process.env.WITBOX_NO_SCHEDULER) { routines.startScheduler(); learn.startDa
 if (!state.settings.allowedLogins?.length && netw.MODE !== 'builtin') vm.run('tailscale', ['status', '--json'], { timeout: 8000 }).then((r) => { try { const j = JSON.parse(r.stdout); const login = j.User?.[j.Self?.UserID]?.LoginName; if (login) { state.settings.allowedLogins = [login]; save(); console.log('access granted to the tailnet owner: ' + login); } else console.log('could not detect the tailnet owner; add it to settings.allowedLogins in data/state.json'); } catch { console.log('tailscale is not running: nobody can connect until it is, then restart witbox'); } });
 // A planned stop (the service is restarted, an update was installed, ctrl-c): running turns are ended cleanly first —
 // each chat says that the server restarted — and the state is on disk before the process goes.
-for (const sig of ['SIGTERM', 'SIGINT']) process.once(sig, () => { const hard = setTimeout(() => process.exit(0), 40000); hard.unref?.(); agent.stopAll('restart', 8000).catch(() => {}).then(() => { saveNow(); return vm.shutdown(); }).finally(() => process.exit(0)); });
+// Then the hand-over (N18): the last save, the listeners closed, and only then the data folder's lock is released — a
+// successor (an in-app update without systemd) waits for that lock and for this process to exit before it starts.
+const handOver = () => { saveNow(); try { server.close(); devServer?.close(); } catch {} persist.releaseLock(); process.exit(0); };
+for (const sig of ['SIGTERM', 'SIGINT']) process.once(sig, () => { const hard = setTimeout(handOver, 40000); hard.unref?.(); agent.stopAll('restart', 8000).catch(() => {}).then(() => { saveNow(); return vm.shutdown(); }).catch(() => {}).finally(handOver); });
