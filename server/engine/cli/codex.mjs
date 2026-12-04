@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { start as startRpc, RpcError } from './rpc.mjs';
-import { installed, homeOf, env as cleanEnv } from './common.mjs';
+import { installed, homeOf, launch } from './common.mjs';
 import { cliError } from '../acp.mjs';
 
 // Every tool of Codex itself is switched off: shell, patching, images, sub-agents, web search, apps, plugins, skills…
@@ -79,7 +79,7 @@ function driver(c) {
 async function ask(ad, fn, { keep = false } = {}) {
   const where = await installed(ad); if (!where) throw cliError(ad, 'missing');
   const home = homeOf(ad.id), notes = [];
-  const rpc = startRpc(where.path, ARGS, { cwd: home, env: cleanEnv(ad, home), onNotify: (m) => notes.forEach((f) => f(m)), onRequest: async () => ({}) });
+  const rpc = startRpc(launch(ad, where.path, ARGS, { home }), { onNotify: (m) => notes.forEach((f) => f(m)), onRequest: async () => ({}) });
   try { await rpc.request('initialize', INFO, 30000); rpc.notify('initialized'); const r = await fn(rpc, (f) => notes.push(f)); if (keep) return { rpc, r }; return r; }
   catch (e) { rpc.kill(); throw e; }
   finally { if (!keep) rpc.kill(); }

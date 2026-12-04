@@ -15,7 +15,7 @@ export const schemaOf = (t) => z.toJSONSchema(z.object(t.shape), { target: 'draf
 // The compact tool profile for models that cannot carry the whole set (toolTier "limited"): the core tools only, each
 // description cut to its opening sentences. What is dropped is the specialised part — dashboard, devices, vault,
 // skill building, team management — never what a bot needs to answer, act on its computer, remember and ask.
-export const CORE_TOOLS = ['pc_shell', 'computer', 'show_artifact', 'send_file', 'notify', 'recall', 'remember', 'message_bot', 'ask_approval', 'skill_run', 'seen', 'routine', 'secure_input', 'request_takeover', 'team'];
+export const CORE_TOOLS = ['pc_shell', 'computer', 'browser', 'show_artifact', 'send_file', 'notify', 'recall', 'remember', 'message_bot', 'ask_approval', 'skill_run', 'seen', 'routine', 'secure_input', 'request_takeover', 'team'];
 export const CORE_BUILTINS = ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'WebFetch'];
 const brief = (d, n = 260) => { d = String(d || ''); if (d.length <= n) return d; const cut = d.slice(0, n), i = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf(': ')); return (i > 80 ? cut.slice(0, i + 1) : cut.replace(/\s+\S*$/, '') + '…').trim(); };
 export const slim = (tools, { images = true } = {}) => tools.filter((t) => CORE_TOOLS.includes(t.name) && (images || t.name !== 'computer')).map((t) => ({ ...t, description: brief(t.description) }));

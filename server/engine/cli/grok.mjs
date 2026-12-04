@@ -4,7 +4,7 @@
 // Docs: https://docs.grok.com/build/ (headless-scripting#acp, features/permissions, features/mcp-servers, settings).
 import fs from 'node:fs';
 import path from 'node:path';
-import { installed, homeOf, env as cleanEnv, exec } from './common.mjs';
+import { installed, homeOf, exec, launch } from './common.mjs';
 import { commandLogin } from './login.mjs';
 import { acpProbe } from '../acp.mjs';
 
@@ -48,12 +48,12 @@ export default {
   errorOf: (t) => (/SuperGrok subscription required|free usage limit|free_usage_paywall|run out of credits|credit_limit/i.test(t) ? 'plan' : /Rate limited|rate limit for your plan/i.test(t) ? 'rate' : /Authentication required|Not signed in|Not logged in/i.test(t) ? 'login' : null),
   curated: [{ id: 'default', name: 'Grok Build (Auto)' }, { id: 'grok-4.7', name: 'Grok 4.7' }, { id: 'grok-4.6', name: 'Grok 4.6' }, { id: 'grok-4.5', name: 'Grok 4.5' }],
   async status() {
-    const w = await installed(this), home = homeOf(this.id), r = await exec(w.path, ['whoami', '--format', 'json'], { env: cleanEnv(this, home), cwd: home });
+    const w = await installed(this), home = homeOf(this.id), r = await exec(this, w.path, ['whoami', '--format', 'json'], { home });
     let j = {}; try { j = JSON.parse(r.out.slice(r.out.indexOf('{'))); } catch {}
     return { signedIn: !!j.isAuthenticated, email: j.email || j.user?.email || '', plan: j.subscriptionTier || j.plan || '' };
   },
   async listModels() { const p = await acpProbe(this); return p.signedIn && p.models.length ? p.models.map((m) => ({ ...m, name: m.id === 'default' ? 'Grok Build (Auto)' : m.name })) : null; },
   // prints a sign-in link on cursor.com (no separate code in 2.0.9) and waits until the browser side is done
-  async login() { const w = await installed(this), home = homeOf(this.id); this.prepare({ home }); return commandLogin(w.path, ['login', '--device-auth'], { env: cleanEnv(this, home), cwd: home }); },
-  async logout() { const w = await installed(this), home = homeOf(this.id); await exec(w.path, ['logout'], { env: cleanEnv(this, home), cwd: home }); },
+  async login() { const w = await installed(this), home = homeOf(this.id); this.prepare({ home }); return commandLogin(launch(this, w.path, ['login', '--device-auth'], { home })); },
+  async logout() { const w = await installed(this), home = homeOf(this.id); await exec(this, w.path, ['logout'], { home }); },
 };

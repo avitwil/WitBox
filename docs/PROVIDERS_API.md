@@ -75,7 +75,12 @@ Catalogue entries of kind `subscription` carry what is known about the program r
 - An entry with `"subscription": {"soon": true}` (a server before 1.16) cannot be connected.
 
 A subscription connection: `{id, provider, label, kind: "subscription", cli, baseUrl: "", apiMode: "cli", hasKey: false,
-status: "needs-login"|"ok"|"error", error, account: {email, plan}|null, models: […], …}`. Its models have `price: null`.
+status: "needs-login"|"ok"|"error", error, account: {email, plan}|null, sandboxed, models: […], …}`. Its models have `price: null`.
+`sandboxed` (1.20): whether the vendor's program runs in a bubblewrap sandbox on this server — its own file system with
+only its home, its program and the tool socket; none of the owner's home or of WitBox's data. `false` on a host
+without a working `bwrap` (not installed, or unprivileged user namespaces are blocked): the program then runs as the
+server's user, as before 1.20, and the connection sheet says so. `CLI_SANDBOX` in `data/config.env`: `auto` (default),
+`require` (no sandbox → the connection is `error` and nothing is started), `off`. The check is made once, at start-up.
 
 | Call | Body | Result |
 |---|---|---|

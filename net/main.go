@@ -37,7 +37,8 @@ type Status struct {
 	BackendState string   `json:"backendState"` // raw tsnet state, e.g. NeedsMachineAuth (waiting for device approval)
 	MagicDNS     bool     `json:"magicDNS"`
 	HTTPFallback bool     `json:"httpFallback"`
-	KeyExpiry    string   `json:"keyExpiry"` // RFC 3339, "" when the key does not expire
+	KeyExpiry    string   `json:"keyExpiry"`  // RFC 3339, "" when the key does not expire
+	OwnerLogin   string   `json:"ownerLogin"` // login of the user this node belongs to; "" for a tagged node
 	PID          int      `json:"pid"`
 }
 
@@ -159,6 +160,9 @@ func run(ctx context.Context, sf *statusFile, base Status, dir, socket, controlU
 				s.DNSName = strings.TrimSuffix(st.Self.DNSName, ".")
 				if st.Self.KeyExpiry != nil {
 					s.KeyExpiry = st.Self.KeyExpiry.UTC().Format(time.RFC3339)
+				}
+				if up, ok := st.User[st.Self.UserID]; ok && !st.Self.IsTagged() {
+					s.OwnerLogin = up.LoginName
 				}
 			}
 			if st.CurrentTailnet != nil {

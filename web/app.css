@@ -460,3 +460,11 @@ a.dcard:hover,button.dcard:hover{border-color:var(--line2);background:var(--bg3)
 .mplist .sgt{margin:14px 11px 4px} .mplist .menurow .grow{flex:1;min-width:0} .mplist .menurow .pill{flex:none} .mplist .menurow.on svg{color:var(--acc2)}
 .mpgroup{font-size:12.5px;color:var(--tx2);font-weight:600;margin:12px 0 2px} .mprow{display:flex;align-items:center;gap:10px;padding:7px 0} .mprow .grow{flex:1;min-width:0}
 :root[data-theme=light] .pill.ok{color:#1c8a57} :root[data-theme=light] .pill.warn{color:#a06a00} :root[data-theme=light] .pill.bad,:root[data-theme=light] .pverr,:root[data-theme=light] .scontent .bad,:root[data-theme=light] .sheet .tiny.bad{color:#cf3a3a}
+/* stage 4: sign-in hand-off, secure form, origin warning, own connectors */
+.asksite{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:4px 0 8px;padding:7px 11px;border-radius:11px;background:var(--bg3);font-weight:600;font-size:14.5px;overflow-wrap:anywhere}
+.asksite bdi{unicode-bidi:isolate} .asksite .tiny{font-weight:400}
+.asksite.unk{background:#e5b45414;border:1px solid #e5b45455;font-weight:400;font-size:13.5px}
+.askfield{display:block;margin:0 0 8px} .askfield .tiny{display:block;margin:0 2px 3px}
+.ask.warnblk{border-color:var(--bad);background:color-mix(in srgb,var(--bad) 7%,var(--bg2))}
+.connrow{padding:10px 0;border-top:1px solid var(--line)} .connrow:first-of-type{border-top:0}
+.conncmds{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px} .conncmds .tag{font-size:12px} .conncmds .tag.w{box-shadow:inset 0 0 0 1px var(--warn)}

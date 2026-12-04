@@ -57,6 +57,7 @@ function onEvent(e) {
     case 'claude': S.claude = e.claude; if (route.name === 'settings') renderMain(); break;
     case 'providers': Prov.loadProviders(); provSync(); break;
     case 'update': S.update = e.update; window.dispatchEvent(new CustomEvent('cb-update')); break;
+    case 'net': window.dispatchEvent(new CustomEvent('cb-net', { detail: e.net })); break; // the built-in network changed state (web/net.js)
     case 'status': { const b = botById(e.botId); if (b) { const was = b.status; b.status = e.status; if (was && !e.status) { b._doneAt = Date.now(); setTimeout(() => { renderSidebar(); if (route.name === 'bot' && route.id === b.id) renderChatHead(); }, 2700); } renderSidebarSoon(); if (route.name === 'dashboard') Dash.update(); if (route.name === 'bot' && route.id === e.botId) { renderStatus(); if (was !== e.status) renderChatHead(); } } break; }
     case 'cleared': msgs.set(e.botId, []); if (route.name === 'bot' && route.id === e.botId) renderChat(); break;
     case 'desktop': { const b = botById(e.botId); if (b) b.desktop = e.desktop; else if (e.botId === 'admin') S.adminDesktop = e.desktop; onDesktopEvent(e.botId, e.desktop); if (route.name === 'bot' && route.id === e.botId) syncDetails(botById(route.id)); break; }
@@ -368,9 +369,35 @@ function msgEl(m, openKeys = []) {
           : h('span', { class: 'pill ' + (['allowed', 'always', 'task'].includes(b.status) ? 'ok' : 'bad') }, ({ allowed: T('אושר', 'Allowed'), task: T('אושר לכל הפעולה', 'Allowed for this action'), always: T('אושר תמיד', 'Always allowed'), denied: T('נדחה', 'Denied'), timeout: T('פג תוקף', 'Timed out'), cancelled: T('בוטל', 'Cancelled') })[b.status] || b.status)));
     }
     else if (b.type === 'takeover') el.append(h('div', { class: 'ask ' + (b.status === 'pending' ? 'pending' : '') }, h('b', {}, '🖐 ' + T('הבוט צריך אותך במחשב', 'The bot needs you at the computer')), h('div', { class: 'small muted', dir: 'auto', style: { marginBottom: '8px' } }, b.reason), b.status === 'pending' ? h('button', { class: 'btn primary sm', onclick: () => openComputer(route.id, { takeover: true }) }, T('השתלט על המחשב', 'Take over')) : h('span', { class: 'pill ok' }, T('הוחזר לבוט', 'Handed back'))));
+    else if (b.type === 'login') {
+      // sign-in hand-off: the site is what the server read from the bot's browser; the user signs in on the bot's computer
+      const pend = b.status === 'pending';
+      const done = () => post(`/bots/${route.id}/desktop`, { action: 'release' }).catch((e) => toast(e.message));
+      el.append(h('div', { class: 'ask ' + (pend ? 'pending' : '') }, h('b', {}, '🔑 ' + T('כניסה לחשבון במחשב של הבוט', "Sign in on the bot's computer")),
+        b.site ? h('div', { class: 'asksite' }, icon('shield', 14), h('bdi', { dir: 'ltr' }, b.site), b.verified ? null : h('span', { class: 'tiny' }, T('הכתובת שנפתחה', 'the address that was opened'))) : null,
+        b.reason ? h('div', { class: 'small muted', dir: 'auto', style: { marginBottom: '8px' } }, b.reason) : null,
+        pend ? h('div', { class: 'tiny', style: { margin: '0 0 10px' } }, T('פותחים את המחשב של הבוט, נכנסים לחשבון שם, וחוזרים לכאן. הבוט לא רואה את המסך בזמן הזה.', "Open the bot's computer, sign in there, and come back. The bot does not see the screen meanwhile.")) : null,
+        pend ? h('div', { class: 'btns' }, h('button', { class: 'btn primary sm', onclick: () => openComputer(route.id, { takeover: true }) }, T('פתח והמשך שם', 'Open and continue there')), h('button', { class: 'btn sm', onclick: done }, T('סיימתי', "I'm done")))
+          : h('span', { class: 'pill ' + (b.status === 'done' ? 'ok' : 'bad') }, b.status === 'done' ? T('הוחזר לבוט', 'Handed back') : T('בוטל', 'Cancelled'))));
+    }
+    else if (b.type === 'warn') el.append(h('div', { class: 'ask warnblk' }, h('b', { dir: 'auto' }, '⚠ ' + b.title), h('div', { class: 'small', dir: 'auto', style: { marginTop: '4px' } }, b.body)));
     else if (b.type === 'secret') {
-      if (b.status === 'pending') { const inp = h('input', { class: 'in', type: 'password', autocomplete: 'off', placeholder: b.label }); el.append(h('div', { class: 'ask pending' }, h('b', { dir: 'auto' }, '🔒 ' + b.label), h('div', { class: 'tiny', style: { margin: '2px 0 8px' } }, T('הערך יוקלד ישירות למחשב של הבוט. הבוט לא רואה אותו והוא לא נשמר.', "Typed straight into the bot's computer. The bot never sees it and it is not stored.")), inp, h('div', { class: 'btns', style: { marginTop: '8px' } }, h('button', { class: 'btn primary sm', onclick: () => post('/secrets/' + b.id, { value: inp.value }) }, T('שלח', 'Submit')), h('button', { class: 'btn sm', onclick: () => post('/secrets/' + b.id, { cancel: true }) }, T('ביטול', 'Cancel'))))); }
-      else el.append(h('div', { class: 'tool' }, '🔒 ', b.label, ' — ', b.status === 'done' ? T('הוזן', 'entered') : T('בוטל', 'cancelled')));
+      const fields = b.fields?.length ? b.fields : [{ name: 'value', label: b.label, kind: 'password' }], multi = fields.length > 1;
+      if (b.status === 'pending') {
+        const TYPES = { password: 'password', email: 'email', code: 'text', text: 'text' };
+        const ins = fields.map((f) => h('input', { class: 'in', type: TYPES[f.kind] || 'password', autocomplete: f.kind === 'code' ? 'one-time-code' : 'off', inputmode: f.kind === 'code' ? 'numeric' : null, dir: 'auto', placeholder: multi ? '' : f.label }));
+        const send = (save) => post('/secrets/' + b.id, { values: Object.fromEntries(fields.map((f, i) => [f.name, ins[i].value])), save }).catch((e) => toast(e.message));
+        ins.forEach((inp, i) => inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (ins[i + 1]) ins[i + 1].focus(); else send(false); } }));
+        el.append(h('div', { class: 'ask pending' }, h('b', { dir: 'auto' }, '🔒 ' + b.label),
+          b.site ? h('div', { class: 'asksite' }, icon('shield', 14), h('bdi', { dir: 'ltr' }, b.site), h('span', { class: 'tiny' }, T('הדף הפתוח בדפדפן של הבוט', "the page open in the bot's browser")))
+            : b.fields ? h('div', { class: 'asksite unk' }, T('לא ניתן לזהות לאיזה אתר זה יוקלד', 'The site this will be typed into could not be identified')) : null,
+          h('div', { class: 'tiny', style: { margin: '2px 0 8px' } }, T('הערכים מוקלדים ישירות בדף במחשב של הבוט. הבוט לא רואה אותם.', "The values are typed straight into the page on the bot's computer. The bot never sees them.")),
+          ...fields.map((f, i) => (multi ? h('label', { class: 'askfield' }, h('span', { class: 'tiny', dir: 'auto' }, f.label), ins[i]) : ins[i])),
+          h('div', { class: 'btns', style: { marginTop: '10px' } }, h('button', { class: 'btn primary sm', onclick: () => send(false) }, multi || b.fields ? T('המשך', 'Continue') : T('שלח', 'Submit')),
+            b.canSave ? h('button', { class: 'btn sm', title: T('הפרטים נשמרים בכספת לבוט הזה בלבד. קוד חד-פעמי לא נשמר.', 'Saved in the vault for this bot only. A one-time code is never saved.'), onclick: () => send(true) }, T('המשך ושמור בכספת', 'Continue and save to vault')) : null,
+            h('button', { class: 'btn sm', onclick: () => post('/secrets/' + b.id, { cancel: true }) }, T('ביטול', 'Cancel')))));
+      }
+      else el.append(h('div', { class: 'tool' }, '🔒 ', b.label, b.site ? ' · ' : '', b.site ? h('bdi', { dir: 'ltr' }, b.site) : null, ' — ', b.status === 'done' ? T('הוזן', 'entered') + (b.saved ? ' · ' + T('נשמר בכספת', 'saved to vault') : '') : b.status === 'failed' ? T('לא הוקלד', 'not typed') : T('בוטל', 'cancelled')));
     }
   });
   if (m.role === 'assistant') {

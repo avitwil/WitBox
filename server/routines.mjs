@@ -50,8 +50,27 @@ export async function runRoutine(r, extra = '') {
       // coded pre-check: the bot's own program decides whether there is anything to do — no model, no tokens
       try {
         const { runSkill } = await import('./skills.mjs');
-        const c = await runSkill(bot, r.check.skill, { args: r.check.args || [], timeout: 180 });
-        if (c.code === 0 && !c.stdout.trim()) {
+        // The pre-check may be a read command of a connector the bots built ("list what is new"): same skip-on-empty
+        // rule. It runs under the bot's access to that service, and a missing sign-in is the user's to fix — it is
+        // said once, and the run ends without waking a model that could do nothing about it.
+        const conns = await import('./connectors.mjs'), conn = conns.find(r.check.skill);
+        let c;
+        if (conn) {
+          const hit = conns.command(conn, r.check.args || []), { connPerm } = await import('./agent.mjs');
+          if (!hit || hit.cmd.mode !== 'read') throw new Error(`the pre-check must be a read command of the connector "${conn.name}"`);
+          if (connPerm(bot, conns.keyOf(conn.service)).level === 'none') throw new Error(`the connector "${conn.title}" is turned off for this bot`);
+          c = await conns.run(bot, conn, r.check.args || [], { timeout: 180 });
+          if (c.code === 3) {
+            const en = state.settings.language === 'en';
+            r.lastStatus = 'error'; r.lastResult = en ? `Sign-in to ${conn.title} is needed on the bot's computer` : `נדרשת כניסה ל-${conn.title} במחשב של הבוט`;
+            if (!r.signinTold) { r.signinTold = true; const { notify } = await import('./devices.mjs'); notify({ botId: bot.id, botName: bot.name, title: en ? `${bot.name}: sign-in to ${conn.title} is needed` : `${bot.name}: נדרשת כניסה ל-${conn.title}`, body: en ? `The routine "${r.name}" cannot check until you sign in on the bot's computer.` : `השגרה "${r.name}" לא יכולה לבדוק עד שתיכנס לחשבון במחשב של הבוט.`, priority: 'normal' }); }
+            record(r, { k: 'error', ms: Date.now() - t0 });
+            active.delete(r.id); save(); emit('routines');
+            return;
+          }
+          r.signinTold = false;
+        } else c = await runSkill(bot, r.check.skill, { args: r.check.args || [], timeout: 180 });
+        if (c.code === 0 && (!c.stdout.trim() || (conn && /^(\[\s*\]|\{\s*\}|null)$/.test(c.stdout.trim())))) { // a connector answers in JSON: an empty list is "nothing"
           r.lastStatus = 'ok'; r.lastResult = state.settings.language === 'en' ? 'Nothing new (checked by code)' : 'אין חדש (נבדק בקוד)'; r.checkFails = 0;
           record(r, { k: 'skip', ms: Date.now() - t0 });
           active.delete(r.id); save(); emit('routines');

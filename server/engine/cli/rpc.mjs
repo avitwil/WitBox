@@ -10,10 +10,10 @@ export const track = (p) => { if (p.pid) { groups.add(p.pid); p.on('exit', () =>
 export class RpcError extends Error { constructor(e) { super(String(e?.message || 'error')); this.name = 'RpcError'; this.code = e?.code ?? 0; this.data = e?.data; } }
 
 /**
- * start(cmd, args, { cwd, env, onNotify(msg), onRequest(msg) → result | throws, onActivity() }) →
+ * start(launch(…) of common.mjs: { cmd, args, opts: { cwd, env }, sandboxed }, { onNotify(msg), onRequest(msg) → result | throws, onActivity() }) →
  * { request(method, params, ms?), notify(method, params), kill(), exited: Promise<{ code, signal }>, stderr(), pid, alive }
  */
-export function start(cmd, args, { cwd, env, onNotify = () => {}, onRequest = async () => { throw new RpcError({ code: -32601, message: 'Method not found' }); }, onActivity = () => {} } = {}) {
+export function start({ cmd, args, opts: { cwd, env }, sandboxed }, { onNotify = () => {}, onRequest = async () => { throw new RpcError({ code: -32601, message: 'Method not found' }); }, onActivity = () => {} } = {}) {
   const p = track(spawn(cmd, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], detached: true }));
   let n = 0, buf = '', err = '', alive = true; const waiting = new Map();
   const write = (m) => { if (alive && p.stdin.writable) p.stdin.write(JSON.stringify(m) + '\n'); };
@@ -44,6 +44,8 @@ export function start(cmd, args, { cwd, env, onNotify = () => {}, onRequest = as
     },
     notify(method, params) { write({ jsonrpc: '2.0', method, ...(params === undefined ? {} : { params }) }); },
     // the whole process group: first asked to end, then ended
-    kill() { if (!alive) return; try { p.stdin.end(); } catch {} signal('SIGTERM'); const t = setTimeout(() => signal('SIGKILL'), 1500); t.unref?.(); exited.then(() => clearTimeout(t)); },
+    // In the box the group is bubblewrap alone, and ending it ends everything inside at once (SIGKILL, by the
+    // kernel): the agent is first given a moment to see its input close and leave by itself.
+    kill() { if (!alive) return; try { p.stdin.end(); } catch {} const term = () => { if (alive) signal('SIGTERM'); }; if (sandboxed) setTimeout(term, 300).unref?.(); else term(); const t = setTimeout(() => signal('SIGKILL'), 1500); t.unref?.(); exited.then(() => clearTimeout(t)); },
   };
 }

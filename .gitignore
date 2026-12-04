@@ -27,3 +27,4 @@ __pycache__/
 .DS_Store
 media/
 promo/
+tests/server.log

@@ -62,7 +62,8 @@ export function learn(botId, toolName, text) {
 }
 
 export const connectorOf = (name) => (name.match(/^mcp__(.+?)__/) || [])[1] || '';
-export const prettyConnector = (server) => server.replace(/^claude_ai_/, '').replace(/_/g, ' ');
+// own_<service>: a connector the bots built themselves (connectors.mjs) — shown by the title in its manifest
+export const prettyConnector = (server) => { if (server.startsWith('own_')) { const m = Object.values(state.skillMeta || {}).find((x) => x?.connector?.service === server.slice(4)); return m?.connector.title || server.slice(4).replace(/_/g, ' '); } return server.replace(/^claude_ai_/, '').replace(/_/g, ' '); };
 
 const VERBS = [
   [/^untrash/, 'שחזור מהאשפה', 'Restore from trash'],
@@ -84,6 +85,9 @@ const VERBS = [
   [/create|add|insert|upload|new/, 'יצירה', 'Create'],
   [/update|edit|modify|patch|rename|move|copy|set/, 'עדכון', 'Update'],
 ];
+
+/** The verb of a tool or command name, in the user's language ("send" → "שליחה"). */
+export const verbOf = (short) => { const n = String(short).replace(/[ -]/g, '_'), v = VERBS.find(([re]) => re.test(n)); return v ? (state.settings.language !== 'en' ? v[1] : v[2]) : String(short); };
 
 // → { label: "Gmail · העברה לאשפה", item: "נושא — שולח" | '' }
 export function describe(botId, toolName, input = {}) {

@@ -9,6 +9,7 @@ import { CATALOG, provider as catalogOf, publicCatalog, readListed, knownCtx, kn
 import { ProviderError, classify, explain } from '../engine/errors.mjs';
 import { adapter } from '../engine/cli/index.mjs';
 import { installed as cliInstalled, older } from '../engine/cli/common.mjs';
+import { status as cliSandbox } from '../engine/cli/sandbox.mjs';
 
 const FILE = path.join(DATA, 'providers.json'), LOCK = FILE + '.lock';
 export const MIN_CTX = 64000; // below this a model cannot carry a bot's prompt, tools and a working conversation
@@ -65,7 +66,7 @@ export function target(r) {
     caps: { connectors: false, thinking: eff.efforts.length > 0, efforts: eff.efforts, cache: c.apiMode !== 'chat' || !local, images: m.images ?? sees(c.provider, m.id), toolTier: tier === 'unknown' ? 'full' : tier, ctxWindow: ctxOf(m) },
   };
 }
-const pubConn = (c) => ({ id: c.id, provider: c.provider, label: c.label, kind: c.kind, baseUrl: c.baseUrl, apiMode: c.apiMode, hasKey: !!c.key, status: c.status, error: c.error || null, addedAt: c.addedAt, checkedAt: c.checkedAt || 0, ...(c.kind === 'subscription' ? { cli: c.cli, account: c.account || null } : {}),
+const pubConn = (c) => ({ id: c.id, provider: c.provider, label: c.label, kind: c.kind, baseUrl: c.baseUrl, apiMode: c.apiMode, hasKey: !!c.key, status: c.status, error: c.error || null, addedAt: c.addedAt, checkedAt: c.checkedAt || 0, ...(c.kind === 'subscription' ? { cli: c.cli, account: c.account || null, sandboxed: cliSandbox().sandboxed } : {}),
   models: c.models.map((m) => ({ id: m.id, name: m.name, ctx: m.ctx || null, enabled: !!m.enabled, tier: toolTier(m), probedAt: m.probedAt || 0, price: m.price || null })), auxModel: c.auxModel || '' });
 // What is known right now about each subscription provider's program: { cli, app, installed, version, minVersion,
 // tooOld, installHint: { command, url }, login: device | link | paste, experimental? }.
@@ -251,6 +252,8 @@ const subWords = (ad, k) => ({
 }[k]);
 // Ask the program whether it is signed in and what models it offers; the owner's choices (enabled models) stay.
 async function syncSub(c) {
+  // the owner asked that no agent run outside the box, and this server has no box: said as it is, not as "not installed"
+  const box = cliSandbox(); if (box.mode === 'require' && !box.sandboxed) { c.checkedAt = Date.now(); c.status = 'error'; c.error = (en() ? 'CLI_SANDBOX=require is set, and the sandbox is not available on this server: ' : 'הוגדר CLI_SANDBOX=require, וארגז החול לא זמין בשרת הזה: ') + box.reason; return; }
   const ad = adapter(c.cli), w = ad && await cliInstalled(ad).catch(() => null);
   c.checkedAt = Date.now();
   if (!w) { c.status = 'error'; c.error = subWords(ad || { name: c.cli }, 'missing'); return; }

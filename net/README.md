@@ -55,7 +55,8 @@ read/write timeouts, only a 30 s header timeout and a 2 min keep-alive idle time
 ```json
 { "state": "needs-login", "authUrl": "https://login.tailscale.com/a/1a2b3c", "hostname": "witbox",
   "dnsName": "", "tailnetIPs": [], "httpsReady": false, "certDomains": [], "error": "",
-  "backendState": "NeedsLogin", "magicDNS": false, "httpFallback": false, "keyExpiry": "", "pid": 1234 }
+  "backendState": "NeedsLogin", "magicDNS": false, "httpFallback": false, "keyExpiry": "", "ownerLogin": "",
+  "pid": 1234 }
 ```
 
 | Field | Meaning |
@@ -69,6 +70,7 @@ read/write timeouts, only a 30 s header timeout and a 2 min keep-alive idle time
 | `error` | last problem, also non-fatal ones while `running` (e.g. certificate request failed; retried every 30 s) |
 | `backendState` | raw tsnet state; `NeedsMachineAuth` = waiting for device approval in the admin console (`state` stays `starting`) |
 | `magicDNS`, `httpFallback`, `keyExpiry`, `pid` | MagicDNS enabled; fallback flag; RFC 3339 key expiry or `""`; process id |
+| `ownerLogin` | login of the user who signed this node in (`""` for a tagged node or before login) — on a first run the server lets exactly this identity in, as it does with the owner of the system Tailscale node |
 
 Unknown future fields must be ignored. The file is only meaningful while process `pid` is alive.
 
@@ -86,6 +88,20 @@ Unknown future fields must be ignored. The file is only meaningful while process
    admin console brings back `needs-login` with a fresh `authUrl`.
 6. The dev TCP port (`PORT=`) and direct local socket access keep working as today: without `X-Forwarded-For`
    a request is local. Keep `settings.allowedLogins` as the single source of authorisation.
+
+**Implemented in `server/net.mjs`** (1.20), switched on with `NET_MODE=builtin` in `data/config.env` (default
+`system`: nothing starts, `tailscale serve` as before). Other keys: `NET_HOSTNAME` (default `witbox`), `NET_BIN`
+(otherwise `runtime/witbox-net`, `runtime/witbox-net-linux-<arch>`, `downloads/witbox-net-linux-<arch>`),
+`NET_AUTHKEY` (passed in the environment), and for tests or a self-hosted control server `NET_CONTROL_URL`,
+`NET_HTTP_FALLBACK=1`. State lives in `data/net/` (mode 700; status file `data/net/status.json`). A sidecar left
+behind by a server that was killed outright is stopped before a new one starts. The login link is written to the
+server log once. API, owner only: `GET /api/net` → `{mode, state, authUrl, hostname, dnsName, tailnetIPs, httpsReady,
+certDomains, keyExpiry, error, url, magicDNS, httpFallback, waitingApproval, ownerLogin}` (`url` = where to open
+WitBox: `https://<dnsName>` once HTTPS is ready); `POST /api/net {action: "restart"|"logout"|"refresh"}` (`logout`
+deletes `data/net`, so the next start asks for a new login); the UI socket gets `{type: "net", net}` on every change.
+On the server machine: `witbox net` (state, and the login link with a QR code while `needs-login`),
+`witbox net logout`, `witbox net restart` — over the unix socket, so they work before anyone can reach the web app.
+End-to-end test: `net/e2e/server.sh` (a real dev server behind its own sidecar, against a local Headscale).
 
 ## What the owner still has to do (and how the wizard detects it)
 

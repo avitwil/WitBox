@@ -6,10 +6,10 @@ import { track } from './rpc.mjs';
 
 const URL_RX = /https?:\/\/[^\s"'<>]+/;
 /**
- * start(cmd, args, { env, cwd, codeRx, needsCode, waitMs, expiresMs }) →
+ * start(launch(…) of common.mjs, { codeRx, needsCode, waitMs, expiresMs }) →
  * { url, code, needsCode, expiresAt, done: Promise<{ ok, error }>, submit(text), cancel() }; throws when no link appears.
  */
-export function commandLogin(cmd, args, { env, cwd, codeRx = /\b([A-Z0-9]{4}-[A-Z0-9]{4,6})\b/, needsCode = false, waitMs = 30000, expiresMs = 15 * 60000 } = {}) {
+export function commandLogin({ cmd, args, opts: { env, cwd } }, { codeRx = /\b([A-Z0-9]{4}-[A-Z0-9]{4,6})\b/, needsCode = false, waitMs = 30000, expiresMs = 15 * 60000 } = {}) {
   return new Promise((resolve, reject) => {
     const p = track(spawn(cmd, args, { env, cwd, stdio: ['pipe', 'pipe', 'pipe'], detached: true }));
     let text = '', found = false, settled = false; const t0 = Date.now();

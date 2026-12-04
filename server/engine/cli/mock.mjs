@@ -1,5 +1,7 @@
 // A stand-in agent for the tests (tests/mock-acp-agent.mjs): it exists only when WITBOX_MOCK_ACP names that script.
-import { homeOf, env as cleanEnv } from './common.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import { homeOf, launch } from './common.mjs';
 import { commandLogin } from './login.mjs';
 import { acpProbe } from '../acp.mjs';
 
@@ -9,6 +11,8 @@ export default {
   install: { command: 'npm install -g mock-acp-agent', url: 'https://example.test/install' },
   command: () => ({ cmd: process.execPath, args: [script()] }),
   env: () => Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith('MOCK_ACP_'))),
+  // in the box it needs what a real agent carries inside its program: the stand-in's own folder, its script, its log
+  sandbox(e) { const log = e.MOCK_ACP_LOG; if (log) { try { fs.closeSync(fs.openSync(log, 'a')); } catch {} } return { ro: [path.dirname(script()), e.MOCK_ACP_SCRIPT].filter(Boolean), rw: [log].filter(Boolean) }; },
   caps: { usage: true, thinking: true, images: true, warm: true },
   args: (c) => ['acp', ...(c.t?.mockMode ? ['--mode', c.t.mockMode] : [])],
   sessionMeta: (c) => ({ systemPrompt: c.system }),
@@ -18,6 +22,6 @@ export default {
   curated: [{ id: 'mock-1', name: 'Mock One' }],
   async status() { const p = await acpProbe(this, { ms: 15000 }); return { signedIn: p.signedIn, email: p.signedIn ? 'owner@example.test' : '', plan: p.signedIn ? 'Mock Pro' : '' }; },
   async listModels() { const p = await acpProbe(this, { ms: 15000 }); return p.signedIn && p.models.length ? p.models : null; },
-  async login() { const home = homeOf(this.id); return commandLogin(process.execPath, [script(), 'login'], { env: cleanEnv(this, home), cwd: home, needsCode: process.env.MOCK_ACP_LOGIN === 'paste', expiresMs: Number(process.env.MOCK_ACP_EXPIRES) || 15 * 60000 }); },
-  async logout() { const { default: fs } = await import('node:fs'), { default: path } = await import('node:path'); try { fs.unlinkSync(path.join(homeOf(this.id), 'auth.json')); } catch {} },
+  async login() { const home = homeOf(this.id); return commandLogin(launch(this, process.execPath, [script(), 'login'], { home }), { needsCode: process.env.MOCK_ACP_LOGIN === 'paste', expiresMs: Number(process.env.MOCK_ACP_EXPIRES) || 15 * 60000 }); },
+  async logout() { try { fs.unlinkSync(path.join(homeOf(this.id), 'auth.json')); } catch {} },
 };

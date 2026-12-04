@@ -145,6 +145,7 @@ export async function ensurePcUser(bot) {
     echo ${shq(pub)} > /home/${user}/.ssh/authorized_keys; chown ${user}:${user} /home/${user}/.ssh/authorized_keys; chmod 600 /home/${user}/.ssh/authorized_keys
     [ -f /home/${user}/.xsession ] || { cp /etc/skel/.xsession /home/${user}/.xsession; chown ${user}:${user} /home/${user}/.xsession; }
     ${want ? `echo '${user} ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/${user}; chmod 440 /etc/sudoers.d/${user}` : `rm -f /etc/sudoers.d/${user}`}
+    [ -x /usr/local/sbin/witbox-cdp-fw ] && /usr/local/sbin/witbox-cdp-fw >/dev/null 2>&1 || true   # the new user's browser channel becomes reachable to it (and only to it): see vm/pc-setup.sh
     echo ok`);
   if (!r.stdout.includes('ok')) throw new Error('failed to create the bot user: ' + (r.stderr || r.stdout));
   bot.pcUser = user; bot.pcPass = pass; bot.pcSudoApplied = want; save();

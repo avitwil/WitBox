@@ -2,6 +2,22 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.17.0](https://github.com/avitwil/WitBox/releases/tag/v1.17.0) — 4 December 2026
+
+**Services through the bot's own Chrome, and connectors the bots build**
+
+- **Chrome with a permanent profile for every bot:** what you sign in to in a bot's browser stays that bot's alone, across restarts. The bot has a new tool for precise page work (reading text, clicking, filling) without screenshots.
+- **"Open and continue there":** when a sign-in is needed the bot shows a card with the site's name. You sign in on the bot's computer screen and tap "I'm done". During that time the bot receives no screenshots at all.
+- **A secure form with several fields:** user name, password and code in one card. The values are typed straight into the page, are not kept in the conversation and never reach the model. "Continue and save to vault" stores them for that bot only.
+- **The vault checks the site address:** before a saved password is typed, the server itself reads the page address. A look-alike site that is not the saved one is refused with a warning, and when the destination cannot be verified an explicit approval is required.
+- **Connectors the bots build:** a bot can write a small command-line tool for a service and use it from then on. The code is shared, each bot keeps its own sign-in, and access levels and approvals are the same as for ordinary connectors. A daily check notices when a site has changed.
+- **A Google account per bot:** a new row in the bot's settings shows whether it is signed in, with sign in and sign out. Several bots can use the same account.
+- **Google Workspace connector (experimental):** Gmail, Calendar and Drive through Google's official CLI. Install it from "Settings → Connectors". Not yet tested against a real account.
+- **A sandbox for the vendors' apps:** Codex, Grok Build and Antigravity run in a closed environment with no access to the home folder, the vault or the keys.
+- **Built-in Tailscale for the server (experimental):** with <code>NET_MODE=builtin</code> the server joins the tailnet by itself, with no Tailscale installed on the machine. <code>witbox net</code> shows the sign-in link. The default is unchanged.
+- On the first update the bots' computer updates itself, and each bot's Chrome closes and reopens once.
+- Updating the server is enough.
+
 ## [1.16.0](https://github.com/avitwil/WitBox/releases/tag/v1.16.0) — 4 December 2026
 
 **ChatGPT, xAI and Google subscriptions, and bot computers in containers**

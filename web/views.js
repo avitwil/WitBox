@@ -3,6 +3,7 @@ import { S, T, h, icon, ibtn, api, post, patch, del, toast, modal, confirmDlg, f
 import { go, pageHead, rerender, botById } from './app.js';
 import { openComputer } from './panel.js';
 import * as Upd from './update.js';
+import { netGroup } from './net.js';
 import { P as PV, providersView, modelBtn, modelName, canUseConnectors, connectorsWarning, botsWithConnectors, botModelGroups, tierPill, swc } from './providers.js';
 
 const field = (label, el, hint) => [h('label', { class: 'f' }, label), el, hint ? h('div', { class: 'tiny', style: { marginTop: '4px' } }, hint) : null];
@@ -81,7 +82,25 @@ export function botSettings(bot, startTab = 'profile') {
       const cp = (key) => d.c[key] || (Array.isArray(bot.connectors) && !bot.connectors.some((c) => norm(key).includes(norm(c)) || norm(c).includes(norm(key))) ? { level: 'none', ask: true } : d.cd);
       const bar = h('div', { class: 'savebar' });
       const paintBar = () => { const dirty = JSON.stringify(d) !== snap(); bar.classList.toggle('on', dirty); bar.replaceChildren(...(dirty ? [h('span', { class: 'grow small' }, T('יש שינויים שלא נשמרו', 'Unsaved changes')), h('button', { class: 'btn sm', onclick: () => draw() }, T('בטל', 'Cancel')), h('button', { class: 'btn sm primary', onclick: doSave }, T('שמור שינויים', 'Save changes'))] : [])); };
-      const connBox = h('div'), devBox = h('div'), tagBox = h('div');
+      const connBox = h('div'), devBox = h('div'), tagBox = h('div'), ownBox = h('div'), gBox = h('div');
+      // Connectors the bots built themselves: the same levels as the connectors of the Claude account, under own_<service>.
+      let own = null;
+      const HEALTH = { ok: ['ok', T('תקין', 'Working')], signin: ['warn', T('נדרשת כניסה לחשבון', 'Sign-in needed')], changed: ['bad', T('האתר השתנה', 'The site changed')], error: ['bad', T('שגיאה', 'Error')] };
+      const ocp = (key) => d.c[key] || d.cd;
+      const drawOwn = () => ownBox.replaceChildren(...(own?.length ? [h('div', { class: 'card' }, h('b', {}, T('קונקטורים שהבוטים בנו', 'Connectors the bots built')), h('div', { class: 'tiny', style: { marginBottom: '6px' } }, T('תוכנות קטנות שרצות במחשב של הבוט, עם הכניסה לחשבון של הבוט הזה בלבד. כל בוט נכנס לחשבון בעצמו.', "Small programs that run on the bot's computer with this bot's own sign-in. Each bot signs in for itself.")),
+        ...own.map((c) => { const key = 'own_' + c.service, v = ocp(key), hl = HEALTH[c.health?.[bot.id]?.s]; return h('div', { class: 'prow' }, h('div', { class: 'row wrap' }, h('div', { class: 'grow' }, h('b', { dir: 'auto' }, c.title), hl ? h('span', { class: 'pill ' + hl[0], style: { marginInlineStart: '8px' } }, hl[1]) : null), seg(CL(), v.level, (lv) => { d.c[key] = { level: lv, ask: ocp(key).ask }; drawOwn(); paintBar(); })),
+          v.level === 'write' && c.commands.some((x) => x.mode === 'write') ? h('div', { class: 'row wrap', style: { marginTop: '8px' } }, h('div', { class: 'grow tiny' }, T('לפני כתיבה ומחיקה', 'Before writing or deleting')), seg([['ask', T('שאל אותי', 'Ask me')], ['always', T('אפשר תמיד', 'Always allow')]], v.ask ? 'ask' : 'always', (x) => { d.c[key] = { level: 'write', ask: x === 'ask' }; paintBar(); })) : null); }))] : []));
+      api('/connectors/own').then((r) => { own = r.connectors; drawOwn(); }).catch(() => {});
+      // The Google account this bot's own Chrome is signed in to. The owner signs in on the bot's computer; nothing passes through here.
+      const drawG = (g) => {
+        const act = async (action) => { try { const r = await post(`/bots/${bot.id}/google`, { action }); if (action === 'signin') { openComputer(bot.id, { takeover: true }); drawG({ ...g, busy: true }); } else drawG(r); } catch (e) { toast(e.message); } };
+        const st = !g ? h('span', { class: 'muted small' }, '…') : g.busy ? h('span', { class: 'pill warn' }, T('כניסה פתוחה במחשב של הבוט', "Sign-in open on the bot's computer")) : g.signedIn ? h('span', { class: 'pill ok', dir: 'auto' }, g.emails?.[0] || T('מחובר', 'Signed in')) : g.signedIn === false ? h('span', { class: 'pill' }, T('לא מחובר', 'Not signed in')) : h('span', { class: 'pill' }, T('לא ידוע', 'Unknown'));
+        gBox.replaceChildren(h('div', { class: 'card' }, h('div', { class: 'row wrap' }, h('div', { class: 'grow' }, h('b', {}, T('חשבון Google', 'Google account')), ' ', st, h('div', { class: 'tiny' }, T('החשבון שהדפדפן של הבוט מחובר אליו. נכנסים אליו במחשב של הבוט, והבוט לא רואה את הסיסמה.', "The account this bot's browser is signed in to. You sign in on the bot's computer; the bot never sees the password."))),
+          g && !g.busy ? h('div', { class: 'row' }, g.signedIn ? h('button', { class: 'btn sm', onclick: () => act('signout') }, T('התנתק', 'Sign out')) : null, h('button', { class: 'btn sm' + (g.signedIn ? '' : ' primary'), onclick: () => act('signin') }, g.signedIn ? T('החלף חשבון', 'Change account') : T('התחבר', 'Sign in'))) : g?.busy ? h('button', { class: 'btn sm', onclick: () => api(`/bots/${bot.id}/google`).then(drawG) }, icon('refresh'), T('רענן', 'Refresh')) : null),
+          g && g.live === false && !g.busy ? h('div', { class: 'tiny', style: { marginTop: '6px' } }, g.reason === 'not-provisioned' ? T('המחשב של הבוט הותקן לפני שהאפשרות הזו נוספה. מעדכנים אותו בהגדרות ← מחשב.', "This bot's computer was set up before this existed. Update it in Settings → Computer.") : T('המצב מוצג מהבדיקה האחרונה. הוא מתעדכן כשהדפדפן של הבוט פתוח.', "Shown from the last check. It updates while the bot's browser is open.")) : null,
+          h('div', { class: 'tiny', style: { marginTop: '6px' } }, T('כמה בוטים יכולים להשתמש באותו חשבון, כל אחד מהדפדפן שלו. שינוי הסיסמה מנתק את כולם. חשבון נפרד לבוט מגביל את מה שטעות שלו יכולה להגיע אליו.', 'Several bots can use the same account, each from its own browser. Changing the password signs all of them out. A separate account for the bot limits what a mistake of its can reach.'))));
+      };
+      drawG(null); api(`/bots/${bot.id}/google`).then(drawG).catch(() => drawG({ signedIn: null }));
       const CL = () => [['none', T('ללא גישה', 'No access')], ['read', T('קריאה בלבד', 'Read only')], ['write', T('קריאה, כתיבה ומחיקה', 'Read, write and delete')]];
       // The connectors of the Claude account reach a bot only while it runs on a Claude-subscription model.
       const connNote = () => S.claude?.loggedIn && S.claude.connectors === false ? h('div', { class: 'pvnote' }, T('הקונקטורים של חשבון Claude זמינים רק בהתחברות רגילה לחשבון claude.ai. פרטים בהגדרות ← ספקים.', 'The connectors of the Claude account are available only with a regular claude.ai sign-in. See Settings → Providers.'))
@@ -134,7 +153,8 @@ export function botSettings(bot, startTab = 'profile') {
       body.replaceChildren(
         h('div', { class: 'card small muted' }, T('לבוט יש מחשב משלו, והוא תמיד רשאי להשתמש בו ולהריץ בו פקודות. הוא לא מריץ שום דבר על השרת.', 'The bot has its own computer and may always use it and run commands there. It never runs anything on the server.')),
         h('div', { class: 'card' }, h('div', { class: 'row' }, h('div', { class: 'grow' }, h('b', {}, T('הרשאות מנהל במחשב שלו (sudo)', 'Admin rights on its computer (sudo)')), h('div', { class: 'tiny' }, T('מאפשר לבוט להתקין תוכנות מערכת. כבוי: הבוט מוגבל למשתמש שלו', 'Lets the bot install system software. Off: limited to its own user'))), sw(d.sudo, (v) => { d.sudo = v; paintBar(); }))),
-        connBox,
+        gBox,
+        connBox, ownBox,
         h('div', { class: 'card' }, h('div', { class: 'row wrap' }, h('div', { class: 'grow' }, h('b', {}, T('שימוש בכספת', 'Use the vault')), h('div', { class: 'tiny' }, T('הקלדת שם משתמש וסיסמה שמורים לשדה בשולחן העבודה שלו. הבוט לא רואה את הסיסמה', 'Type a saved username/password into a field on its desktop. The bot never sees the password'))), seg(levels(), d.p.vault, (v) => { d.p.vault = v; paintBar(); }))),
         devBox, tagBox,
         ...field(T('כללים בשפה חופשית (הבוט מחויב להם)', 'Rules in plain language'), rulesIn, T('אחרי שמירה יוצג אילו הגדרות בדף הזה הכללים משנים, לאישורך.', 'After saving you will see which settings on this page the rules change, for your approval.')),
@@ -333,7 +353,7 @@ export function settingsPage(arg) {
   loadConn();
   const vm = S.vm || {};
   const cat = arg || (matchMedia('(min-width: 821px)').matches ? 'general' : '');
-  const CATS = [['general', 'gear', T('כללי', 'General')], ['computer', 'monitor', T('מחשב', 'Computer')], ['permissions', 'shield', T('הרשאות', 'Permissions')], ['vault', 'vault', T('כספת', 'Vault')], ['providers', 'plug', T('ספקים', 'Providers')], ['models', 'spark', T('מודלים', 'Models')], S.claude?.connectors ? ['connectors', 'cloud', T('קונקטורים', 'Connectors')] : null, ['addons', 'grid', T('תוספות', 'Add-ons')], ['usage', 'usage', T('שימוש', 'Usage')], ['updates', 'dl', T('עדכונים', 'Updates')]].filter(Boolean);
+  const CATS = [['general', 'gear', T('כללי', 'General')], ['computer', 'monitor', T('מחשב', 'Computer')], ['permissions', 'shield', T('הרשאות', 'Permissions')], ['vault', 'vault', T('כספת', 'Vault')], ['providers', 'plug', T('ספקים', 'Providers')], ['models', 'spark', T('מודלים', 'Models')], ['connectors', 'cloud', T('קונקטורים', 'Connectors')], ['addons', 'grid', T('תוספות', 'Add-ons')], ['usage', 'usage', T('שימוש', 'Usage')], ['updates', 'dl', T('עדכונים', 'Updates')]].filter(Boolean);
   const row = (title, sub, ctl) => h('div', { class: 'srow' }, h('div', { class: 'grow' }, h('div', {}, title), sub ? h('div', { class: 'tiny' }, sub) : null), ctl);
   const group = (title, ...rows) => [h('h4', { class: 'sgt' }, title), h('div', { class: 'sgroup' }, rows)];
   const pref = (k, d) => localStorage[k] ?? d;
@@ -463,7 +483,25 @@ export function settingsPage(arg) {
       if (!content.querySelector('.sgroup')) content.replaceChildren(h('h2', {}, T('תוספות', 'Add-ons')));
       load();
     },
-    connectors: () => content.replaceChildren(h('h2', {}, T('קונקטורים', 'Connectors')), S.claude?.connectors ? connBox : h('p', { class: 'muted small' }, T('הקונקטורים של חשבון Claude זמינים רק כש-Claude מחובר בהתחברות רגילה לחשבון claude.ai. פרטים בהגדרות ← ספקים.', 'The connectors of the Claude account are available only when Claude is connected with a regular claude.ai sign-in. See Settings → Providers.'))),
+    connectors: () => {
+      const ownList = h('div', { class: 'card' }, h('span', { class: 'muted small' }, '…'));
+      const HEALTH = { ok: ['ok', T('תקין', 'Working')], signin: ['warn', T('נדרשת כניסה', 'Sign-in needed')], changed: ['bad', T('האתר השתנה', 'The site changed')], error: ['bad', T('שגיאה', 'Error')] };
+      const AUTH = { oauth: T('הרשאה בחשבון (OAuth)', 'Account consent (OAuth)'), browser: T('כניסה בדפדפן של הבוט', "Sign-in in the bot's browser"), token: T('מפתח גישה', 'Access token'), none: T('ללא כניסה', 'No sign-in') };
+      const load = () => api('/connectors/own').then((r) => ownList.replaceChildren(
+        ...(r.connectors.length ? r.connectors.map((c) => h('div', { class: 'connrow' },
+          h('div', { class: 'row wrap' }, h('div', { class: 'grow' }, h('b', { dir: 'auto' }, c.title), h('div', { class: 'tiny', dir: 'auto' }, [c.domains.join(', '), AUTH[c.auth], c.byName ? T('נבנה על ידי ', 'Built by ') + c.byName : '', c.updated ? fmtTime(c.updated) : ''].filter(Boolean).join(' · '))),
+            ibtn('trash', T('הסר', 'Remove'), async () => { if (await confirmDlg(T(`להסיר את הקונקטור של ${c.title}? הקוד שלו יימחק מכל הבוטים.`, `Remove the ${c.title} connector? Its code is removed for every bot.`))) { await del('/connectors/own/' + encodeURIComponent(c.name)); load(); } })),
+          h('div', { class: 'conncmds' }, ...c.commands.map((x) => h('span', { class: 'tag' + (x.mode === 'write' ? ' w' : ''), title: x.summary + (x.mode === 'write' ? ' · ' + T('כותב', 'writes') : '') }, x.name))),
+          ...Object.entries(c.health).map(([botId, hl]) => h('div', { class: 'row wrap', style: { marginTop: '8px' } }, h('div', { class: 'grow small' }, h('span', { dir: 'auto' }, hl.bot), ' ', h('span', { class: 'pill ' + (HEALTH[hl.s] || HEALTH.error)[0] }, (HEALTH[hl.s] || HEALTH.error)[1]), h('div', { class: 'tiny', dir: 'auto' }, [hl.test ? T('בדיקה עצמית אחרונה: ', 'Last self-test: ') + fmtTime(hl.test.t) : T('עוד לא נבדק', 'Not tested yet'), hl.s !== 'ok' ? hl.msg : ''].filter(Boolean).join(' · '))),
+            h('button', { class: 'btn sm', onclick: async (e) => { e.target.disabled = true; try { await post('/connectors/own/' + encodeURIComponent(c.name) + '/selftest', { botId }); } catch (er) { toast(er.message); } load(); } }, T('בדוק עכשיו', 'Test now'))))))
+          : [h('div', { class: 'muted small' }, T('עוד אין. כשבוט עושה את אותה עבודה באתר בפעם השנייה, הוא בונה לה קונקטור. אפשר גם לבקש ממנו: "בנה קונקטור ל…".', 'None yet. When a bot does the same job on a site a second time, it builds a connector for it. You can also ask: "build a connector for…".'))]),
+        ...r.shipped.filter((x) => !x.installed).map((x) => h('div', { class: 'connrow row wrap' }, h('div', { class: 'grow' }, h('b', {}, x.title), h('div', { class: 'tiny' }, T('מגיע עם WitBox', 'Comes with WitBox') + ' · ' + AUTH[x.auth])), h('button', { class: 'btn sm', onclick: async () => { try { await post('/connectors/shipped/' + x.id); toast(T('הותקן', 'Installed')); } catch (e) { toast(e.message); } load(); } }, T('התקן', 'Install'))))
+      )).catch((e) => ownList.replaceChildren(String(e.message)));
+      load();
+      content.replaceChildren(h('h2', {}, T('קונקטורים', 'Connectors')),
+        h('h3', {}, T('קונקטורים שהבוטים בנו', 'Connectors the bots built')), h('p', { class: 'tiny' }, T('תוכנה קטנה לכל שירות, שרצה במחשב של הבוט ועובדת עם כל ספק מודלים. הקוד משותף לכל הבוטים; הכניסה לחשבון נשארת במחשב של כל בוט. ההרשאות של כל בוט: הגדרות הבוט ← הרשאות.', "One small program per service, running on the bot's computer; works with every model provider. The code is shared by all bots; the sign-in stays on each bot's own computer. Per-bot access: bot settings → Permissions.")), ownList,
+        h('h3', { style: { marginTop: '22px' } }, T('קונקטורים של חשבון Claude', 'Connectors of the Claude account')), S.claude?.connectors ? connBox : h('p', { class: 'muted small' }, T('הקונקטורים של חשבון Claude זמינים רק כש-Claude מחובר בהתחברות רגילה לחשבון claude.ai. פרטים בהגדרות ← ספקים.', 'The connectors of the Claude account are available only when Claude is connected with a regular claude.ai sign-in. See Settings → Providers.')));
+    },
     usage: () => { drawRoutines(); content.replaceChildren(h('h2', {}, T('שימוש', 'Usage')), usageBox, h('p', { class: 'tiny' }, T('הכול רץ על מנוי ה-Claude שלך; אין חיוב נפרד ב-WitBox.', 'Everything runs on your Claude subscription; WitBox has no separate billing.')), h('h3', {}, T('כמה עולה כל שגרה', 'What each routine costs')), h('p', { class: 'tiny' }, T('המדידה מתחילה מגרסה 1.7. שגרה עם בדיקה מקדימה בקוד מעירה מודל רק כשיש משהו חדש.', 'Measured from version 1.7 on. A routine with a coded pre-check wakes a model only when something is new.')), routBox); },
     updates: () => {
       const box = h('div', { class: 'sgroup' }, row('…'));
@@ -483,7 +521,7 @@ export function settingsPage(arg) {
         h('p', { class: 'muted small' }, T('WitBox בודק לבד אם יצאה גרסה חדשה ב-GitHub. כשיש, מופיע כפתור כחול "עדכון" בראש הרשימה: לחיצה אחת מעדכנת את השרת, ואחריו את האפליקציה במכשיר הזה — בלי להוריד ולהתקין מחדש.', 'WitBox checks GitHub for a new version by itself. When there is one, a blue "Update" button appears at the top of the list: one tap updates the server and then the app on this device — nothing to download or reinstall.')),
         h('div', { class: 'sgroup' }, srv, app, watch, row(T('בדיקה אוטומטית', 'Check automatically'), T('פעם בכמה שעות, מול GitHub', 'Every few hours, against GitHub'), sw(u.auto !== false, async (on) => { S.settings.updateCheck = on; await patch('/settings', { updateCheck: on }); }))),
         u.available && why ? h('p', { class: 'tiny' }, why) : null, ...notes, h('h4', { class: 'sgt' }, T('הורדה ידנית (דרך Tailscale בלבד)', 'Manual download (Tailscale only)')), box,
-        h('h4', { class: 'sgt' }, T('אבטחה', 'Security')), h('div', { class: 'sgroup' }, row(h('span', { class: 'small muted' }, T('השרת לא פותח אף פורט רשת ונחשף אך ורק דרך Tailscale (HTTPS), לזהות: ', 'The server opens no network port and is exposed only through Tailscale (HTTPS), to: '), h('b', { dir: 'ltr' }, (S.settings.allowedLogins || []).join(', '))))),
+        h('h4', { class: 'sgt' }, T('אבטחה ורשת', 'Security and network')), netGroup(),
         h('p', { class: 'tiny', style: { textAlign: 'center', marginTop: '20px' } }, `WitBox ${S.server?.version || ''} · ${S.server?.host || ''} · powered by Claude · ` + T('נוצר ע"י Avi Twil', 'Created by Avi Twil')));
     },
   };

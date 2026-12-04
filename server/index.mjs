@@ -12,6 +12,9 @@ import * as agent from './agent.mjs';
 import * as routines from './routines.mjs';
 import * as devices from './devices.mjs';
 import * as vault from './vault.mjs';
+import * as browser from './browser.mjs';
+import * as connectors from './connectors.mjs';
+const googleBusy = new Set(); // bots whose owner is signing in to Google on their computer right now
 import * as learn from './learn.mjs';
 import * as dash from './dashboard.mjs';
 import * as mobile from './mobile.mjs';
@@ -20,6 +23,7 @@ import * as desk from './desk.mjs';
 import * as update from './update.mjs';
 import * as claudeauth from './claudeauth.mjs';
 import * as providers from './providers/store.mjs';
+import * as netw from './net.mjs';
 
 await addons.loadAddons();
 try { providers.migrate(); } catch (e) { console.error('provider migration failed:', e.message); } // local models and the OpenAI add-on's key become connections
@@ -109,6 +113,13 @@ async function api(req, res, url) {
   if (M !== 'GET' && M !== 'HEAD' && req.headers['x-cb'] !== '1' && seg[0] !== 'hooks') return json(res, 403, { error: 'missing X-CB header' });
 
   if (p === '/state' && M === 'GET') return json(res, 200, await fullState());
+  // ---- the built-in network (server/net.mjs): its state, and for the owner: start it again, or leave the tailnet
+  if (p === '/net' && M === 'GET') return json(res, 200, netw.status());
+  if (p === '/net' && M === 'POST') {
+    const a = String((await readJson(req)).action || '');
+    if (!['restart', 'logout', 'refresh'].includes(a)) return json(res, 400, { error: 'unknown action' });
+    try { return json(res, 200, a === 'refresh' ? netw.refresh() : await netw[a]()); } catch (e) { return json(res, 400, { error: String(e.message || e) }); }
+  }
   // ---- home-screen widgets and the watch app (server/mobile.mjs)
   if (seg[0] === 'mobile') {
     if (seg[1] === 'summary' && M === 'GET') return json(res, 200, { version: VERSION, ...mobile.summary() });
@@ -159,6 +170,17 @@ async function api(req, res, url) {
       if (!seg[2] && M === 'PATCH') { await addons.update(seg[1], await readJson(req)); try { providers.migrate(); } catch {} return json(res, 200, { addons: await addons.publicList() }); }
       if (seg[2] === 'action' && seg[3] && M === 'POST') return json(res, 200, (await addons.action(seg[1], seg[3], await readJson(req))) || {});
     } catch (e) { return json(res, 400, { error: String(e.message || e) }); }
+  }
+  // ---- connectors the bots built themselves (connectors.mjs)
+  if (p === '/connectors/own' && M === 'GET') return json(res, 200, { connectors: connectors.list().map((c) => ({ ...c, byName: getBot(c.by)?.name || (c.by ? '' : 'WitBox'), health: Object.fromEntries(Object.entries(c.health).filter(([id]) => getBot(id)).map(([id, h]) => [id, { ...h, bot: getBot(id).name }])) })), shipped: connectors.shipped() });
+  if (seg[0] === 'connectors' && seg[1] === 'shipped' && seg[2] && M === 'POST') { try { return json(res, 200, connectors.install(seg[2])); } catch (e) { return json(res, 400, { error: e.message }); } }
+  if (seg[0] === 'connectors' && seg[1] === 'own' && seg[2]) {
+    const c = connectors.find(decodeURIComponent(seg[2])); if (!c) return json(res, 404, { error: 'no such connector' });
+    if (M === 'DELETE') { connectors.remove(c.name); return json(res, 200, { ok: true }); }
+    if (seg[3] === 'selftest' && M === 'POST') {
+      const bot = getBot((await readJson(req)).botId); if (!bot) return json(res, 404, { error: 'no such bot' });
+      try { const r = await connectors.selftest(bot, c); return json(res, 200, { status: r.status, code: r.code, message: (r.stderr || r.stdout || '').trim().slice(-300) }); } catch (e) { return json(res, 400, { error: e.message }); }
+    }
   }
   if (p === '/connectors' && M === 'GET') return json(res, 200, { connectors: await agent.connectorStatus(url.searchParams.get('refresh') === '1') });
   if (p === '/settings' && M === 'PATCH') {
@@ -327,6 +349,28 @@ async function api(req, res, url) {
       }
       return json(res, 200, vm.desktopInfo(bot.id));
     }
+    if (sub === 'google') { // the Google account this bot's own Chrome is signed in to (read from its profile; the server never handles the credentials)
+      const read = async () => { const g = await browser.google(bot); if (g.known) { bot.google = { signedIn: g.signedIn, emails: g.emails.length || !g.signedIn ? g.emails : bot.google?.emails || [], t: Date.now() }; save(); } return { ...(bot.google || { signedIn: null, emails: [] }), live: g.known, reason: g.known ? undefined : g.reason, busy: googleBusy.has(bot.id) }; };
+      if (M === 'GET') return json(res, 200, await read());
+      if (M === 'POST') {
+        const b = await readJson(req);
+        if (googleBusy.has(bot.id)) return json(res, 409, { error: 'a sign-in is already open on this bot\'s computer' });
+        if (b.action === 'signin') {
+          // the hand-off: Chrome is restarted without its channel on Google's sign-in page, the owner takes the desktop
+          // over and signs in, and when they hand it back Chrome returns with the channel and the status is read again
+          googleBusy.add(bot.id);
+          try { const h = await browser.handoffStart(bot, 'https://accounts.google.com/'); vm.setTakeover(bot.id, true); (async () => { try { await vm.waitTakeoverEnd(bot.id, 30 * 60000); vm.setTakeover(bot.id, false); await browser.handoffEnd(bot, h); await read(); } catch (e) { console.error('google sign-in', bot.id, e.message); } finally { googleBusy.delete(bot.id); emit('bots'); } })(); }
+          catch (e) { googleBusy.delete(bot.id); throw e; }
+          return json(res, 200, { ...vm.desktopInfo(bot.id), busy: true });
+        }
+        if (b.action === 'signout') {
+          const e = await browser.ensure(bot, 'https://accounts.google.com/Logout');
+          if (!e.ok) return json(res, 409, { error: browser.why(e) });
+          await browser.rpc(bot, { op: 'open', url: 'https://accounts.google.com/Logout', wait: 15 });
+          return json(res, 200, await read());
+        }
+      }
+    }
     if (sub === 'screenshot' && M === 'GET') {
       try { const img = await vm.screenshot(bot.id, { quality: 55 }); res.writeHead(200, { 'content-type': 'image/jpeg', 'cache-control': 'no-store' }); return res.end(img); } catch { res.writeHead(404); return res.end(); }
     }
@@ -359,7 +403,7 @@ async function api(req, res, url) {
 
   // ---- approvals / secrets
   if (seg[0] === 'approvals' && seg[1] && M === 'POST') { const b = await readJson(req); return json(res, 200, { ok: agent.resolveApproval(seg[1], b.decision) }); }
-  if (seg[0] === 'secrets' && seg[1] && M === 'POST') { const b = await readJson(req); return json(res, 200, { ok: agent.resolveSecret(seg[1], b.cancel ? null : String(b.value ?? '')) }); }
+  if (seg[0] === 'secrets' && seg[1] && M === 'POST') { const b = await readJson(req); return json(res, 200, { ok: agent.resolveSecret(seg[1], b.cancel ? null : { values: b.values && typeof b.values === 'object' ? b.values : { value: String(b.value ?? '') }, save: b.save === true }) }); } // the values go straight to the bot's computer: never stored, never logged
 
   // ---- routines
   if (p === '/routines/stats' && M === 'GET') { // what every routine costs, per day, so the user can see the bots getting cheaper
@@ -542,11 +586,16 @@ const SOCK = path.join(DATA, 'server.sock');
 try { fs.unlinkSync(SOCK); } catch {}
 const prevMask = process.umask(0o177);
 bus.on('event', (e) => { if (e.type === 'share-missing') devices.notify({ botId: '', botName: 'WitBox', title: state.settings.language === 'en' ? 'Restart the shared computer' : 'צריך להפעיל מחדש את המחשב המשותף', body: state.settings.language === 'en' ? 'The folders shared between each bot and its computer start working after one restart: Settings → Computer → Restart.' : 'התיקיות המשותפות בין כל בוט למחשב שלו יתחילו לעבוד אחרי הפעלה מחדש אחת: הגדרות ← מחשב ← הפעלה מחדש.', priority: 'normal', url: '/#/settings/computer' }); });
-server.listen(SOCK, () => { process.umask(prevMask); fs.chmodSync(SOCK, 0o600); console.log('WitBox server on unix:' + SOCK); });
+server.listen(SOCK, () => {
+  process.umask(prevMask); fs.chmodSync(SOCK, 0o600); console.log('WitBox server on unix:' + SOCK);
+  // NET_MODE=builtin: our own tailnet node in front of the socket (nothing starts in the default mode). On a first
+  // run the identity let in is the user the node was signed in as — and nobody else.
+  netw.start({ ownerSeen: (login) => { if (!state.settings.allowedLogins?.length) { state.settings.allowedLogins = [login]; save(); console.log('access granted to the tailnet owner: ' + login); } } });
+});
 if (process.env.PORT) http.createServer((q, s) => server.emit('request', q, s)).on('upgrade', (q, s, h) => server.emit('upgrade', q, s, h)).listen(Number(process.env.PORT), '127.0.0.1', () => console.log('dev TCP port ' + process.env.PORT));
 mobile.start(); desk.start(); update.start(); claudeauth.start(); // the chat sidebar inside the bots' desktops talks to this (loopback only, per-bot token)
-if (!process.env.WITBOX_NO_SCHEDULER) { routines.startScheduler(); learn.startDaily(); } // WITBOX_NO_SCHEDULER=1: demo / development instance, never runs routines on its own
+if (!process.env.WITBOX_NO_SCHEDULER) { routines.startScheduler(); learn.startDaily(); connectors.startDaily(); } // WITBOX_NO_SCHEDULER=1: demo / development instance, never runs routines on its own
 // First run: nobody is allowed in yet — let in the tailnet user who owns this machine (and nobody else).
-if (!state.settings.allowedLogins?.length) vm.run('tailscale', ['status', '--json'], { timeout: 8000 }).then((r) => { try { const j = JSON.parse(r.stdout); const login = j.User?.[j.Self?.UserID]?.LoginName; if (login) { state.settings.allowedLogins = [login]; save(); console.log('access granted to the tailnet owner: ' + login); } else console.log('could not detect the tailnet owner; add it to settings.allowedLogins in data/state.json'); } catch { console.log('tailscale is not running: nobody can connect until it is, then restart witbox'); } });
+if (!state.settings.allowedLogins?.length && netw.MODE !== 'builtin') vm.run('tailscale', ['status', '--json'], { timeout: 8000 }).then((r) => { try { const j = JSON.parse(r.stdout); const login = j.User?.[j.Self?.UserID]?.LoginName; if (login) { state.settings.allowedLogins = [login]; save(); console.log('access granted to the tailnet owner: ' + login); } else console.log('could not detect the tailnet owner; add it to settings.allowedLogins in data/state.json'); } catch { console.log('tailscale is not running: nobody can connect until it is, then restart witbox'); } });
 for (const sig of ['SIGTERM', 'SIGINT']) process.once(sig, () => vm.shutdown().finally(() => process.exit(0)));
 process.on('unhandledRejection', (e) => console.error('unhandledRejection', e));

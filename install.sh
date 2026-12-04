@@ -146,7 +146,7 @@ SUDO mkdir -p "$DIR"; SUDO chown "$RUN_USER:$RUN_GROUP" "$DIR"
 [ -d "$DIR/data" ] && ok "existing installation found — upgrading, your data is kept"
 [ "$NO_SERVICE" = 1 ] || { systemctl is-active -q witbox 2>/dev/null && SUDO systemctl stop witbox || true; }
 if [ -n "$PKG" ]; then tar -xzf "$PKG" -C "$DIR" --strip-components=1
-else for d in server web addons assets vm tts docs downloads bin; do [ -e "$SRC_DIR/$d" ] && { mkdir -p "$DIR/$d"; tar -C "$SRC_DIR/$d" --exclude=node_modules --exclude='*.qcow2' --exclude='*.sock' --exclude='*.log' --exclude=models --exclude=src --exclude=.venv -cf - . | tar -C "$DIR/$d" -xf -; }; done
+else for d in server web addons connectors assets vm tts docs downloads bin; do [ -e "$SRC_DIR/$d" ] && { mkdir -p "$DIR/$d"; tar -C "$SRC_DIR/$d" --exclude=node_modules --exclude='*.qcow2' --exclude='*.sock' --exclude='*.log' --exclude=models --exclude=src --exclude=.venv -cf - . | tar -C "$DIR/$d" -xf -; }; done
   cp "$SRC_DIR/VERSION" "$SRC_DIR/install.sh" "$DIR/"; cp "$SRC_DIR"/LICENSE* "$SRC_DIR"/README*.md "$DIR/" 2>/dev/null || true; fi
 mkdir -p "$DIR/data" "$DIR/runtime" "$DIR/vendor" "$DIR/downloads"; chmod 700 "$DIR/data"
 chmod +x "$DIR"/vm/*.sh "$DIR/vm/cb" "$DIR/vm/pcsh" "$DIR/bin/witbox" 2>/dev/null || true

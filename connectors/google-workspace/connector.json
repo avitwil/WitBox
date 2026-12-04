@@ -1,0 +1,26 @@
+{
+  "skill": "Google Workspace",
+  "description": "Gmail, Google Calendar and Google Drive through Google's own command-line tool (gwscli), signed in on this bot's computer",
+  "run": "python3 gw.py",
+  "setup": "command -v gwscli >/dev/null 2>&1 || [ -x \"$HOME/.local/bin/gwscli\" ] || curl -fsSL https://dl.google.com/workspace-cli/install.sh | bash",
+  "service": "google",
+  "title": "Google Workspace",
+  "domains": ["accounts.google.com", "google.com"],
+  "auth": "oauth",
+  "commands": [
+    {"name": "mail search", "summary": "Threads matching a Gmail query: mail search <query> [--max N]", "mode": "read"},
+    {"name": "mail new", "summary": "Unread inbox threads not reported before (prints nothing when none)", "mode": "read"},
+    {"name": "mail read", "summary": "One thread with its messages: mail read <threadId>", "mode": "read"},
+    {"name": "mail labels", "summary": "The labels and their ids", "mode": "read"},
+    {"name": "mail send", "summary": "Send: mail send --to a@b[,c@d] --subject S [--cc …] (body on stdin)", "mode": "write"},
+    {"name": "mail label", "summary": "Add or remove labels: mail label <threadId> --add ID[,ID] | --remove ID[,ID]", "mode": "write"},
+    {"name": "cal list", "summary": "Events: cal list [--from ISO] [--to ISO] [--max N]", "mode": "read"},
+    {"name": "cal create", "summary": "New event: cal create --title T --start ISO --end ISO [--with a@b,…] [--where P]", "mode": "write"},
+    {"name": "cal update", "summary": "Change an event: cal update <eventId> [--title T] [--start ISO] [--end ISO] [--where P]", "mode": "write"},
+    {"name": "drive search", "summary": "Files: drive search <query, e.g. title contains 'report'> [--max N]", "mode": "read"},
+    {"name": "drive read", "summary": "The text of a file: drive read <fileId>", "mode": "read"},
+    {"name": "drive upload", "summary": "Upload a file from this computer: drive upload <path> [--title T]", "mode": "write"},
+    {"name": "auth setup", "summary": "Register the owner's OAuth client file (once): auth setup <path to client_secret.json>", "mode": "write"},
+    {"name": "auth login", "summary": "Start the sign-in; prints the consent address for the owner", "mode": "read"}
+  ]
+}

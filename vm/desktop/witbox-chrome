@@ -1,0 +1,30 @@
+#!/bin/sh
+# WitBox: the one way Google Chrome starts on a bot's computer (installed as /usr/local/bin/google-chrome and
+# google-chrome-stable, and used by the menu and taskbar launchers).
+#  - One profile per bot, ~/.witbox/chrome: what the owner signs in to is what the bot works with. A profile from
+#    before this (~/.config/google-chrome) is moved there once, and the old path stays as a link to it, so anything
+#    that starts Chrome some other way still lands in the same profile.
+#  - No automation flags, ever. The bot's private channel to its own browser (--remote-debugging-port, which Chrome
+#    accepts only with a non-default profile folder) is added only when this computer can keep it private
+#    (witbox-cdp port), and never while ~/.witbox/chrome-plain exists: the server creates that file while the owner
+#    signs in to an account that refuses a browser with a debugging channel (Google), and restarts Chrome afterwards.
+REAL=/usr/bin/google-chrome-stable
+for a in "$@"; do case "$a" in --user-data-dir|--user-data-dir=*) exec "$REAL" --no-first-run --no-default-browser-check "$@";; esac; done
+W="$HOME/.witbox"; P="$W/chrome"; OLD="$HOME/.config/google-chrome"
+mkdir -p "$W" "$HOME/.config" && chmod 700 "$W"
+if [ ! -d "$P" ]; then
+  if [ -d "$OLD" ] && [ ! -L "$OLD" ] && [ -d "$OLD/Default" ]; then
+    # Chrome is running on the old profile: this start joins it; the move happens at the next start
+    pgrep -u "$(id -u)" -x chrome >/dev/null 2>&1 && exec "$REAL" --no-first-run --no-default-browser-check "$@"
+    mv "$OLD" "$P" || exec "$REAL" --no-first-run --no-default-browser-check "$@"
+  else
+    mkdir -m 700 "$P"
+  fi
+fi
+if [ -d "$OLD" ] && [ ! -L "$OLD" ] && [ ! -d "$OLD/Default" ]; then rm -rf "$OLD"; fi
+[ -e "$OLD" ] || [ -L "$OLD" ] || ln -s "$P" "$OLD"
+[ -e "$P/First Run" ] || : > "$P/First Run"
+# --hide-crash-restore-bubble: the server closes and reopens Chrome around a sign-in; no "restore pages?" bubble then
+set -- --user-data-dir="$P" --no-first-run --no-default-browser-check --hide-crash-restore-bubble "$@"
+if [ ! -e "$W/chrome-plain" ] && port="$(/usr/local/bin/witbox-cdp port 2>/dev/null)" && [ -n "$port" ]; then set -- --remote-debugging-port="$port" "$@"; fi
+exec "$REAL" "$@"

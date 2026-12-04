@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { DATA } from '../../store.mjs';
+import { wrap, programOf } from './sandbox.mjs';
 
 export const CACHE = path.join(os.homedir(), '.cache', 'witbox-cli');
 /** The adapter's program: an explicit override, our own install folder, then PATH. → absolute path or null. */
@@ -16,14 +17,25 @@ export function locate(ad) {
   return null;
 }
 const run = (cmd, args, opts = {}) => new Promise((res) => execFile(cmd, args, { timeout: 15000, maxBuffer: 4e6, ...opts }, (e, out, err) => res({ code: e ? (typeof e.code === 'number' ? e.code : 1) : 0, out: String(out || ''), err: String(err || '') })));
-export { run as exec };
+/**
+ * How one of an agent's commands is started — a bot's run, a question about its state, its sign-in: always through
+ * here, so always in the box (sandbox.mjs) when this server has one. o: { home?, env?, cwd?, socket? } →
+ * { cmd, args, opts: { cwd, env }, sandboxed }. The agent's program and what its adapter names are all it sees.
+ */
+export function launch(ad, cmd, args, o = {}) {
+  const home = o.home || homeOf(ad.id), e = o.env || env(ad, home), more = ad.sandbox?.(e, cmd, args) || {};
+  const w = wrap(cmd, args, { home, env: e, cwd: o.cwd || home, socket: o.socket, program: programOf(cmd, path.join(CACHE, ad.id)), ro: more.ro, rw: more.rw });
+  return { cmd: w.cmd, args: w.args, opts: { cwd: w.cwd, env: e }, sandboxed: w.sandboxed };
+}
+/** Run a short command of the agent to its end. → { code, out, err } */
+export function exec(ad, cmd, args, o = {}) { const l = launch(ad, cmd, args, o); return run(l.cmd, l.args, l.opts); }
 const vcache = new Map();
 /** { path, version } of the installed program, or null. The version is asked once per file (path + mtime). */
 export async function installed(ad) {
   const f = locate(ad); if (!f) return null;
   if (ad.command) return { path: f, version: ad.minVersion };
   let key = f; try { key += ':' + fs.statSync(f).mtimeMs; } catch {}
-  if (!vcache.has(key)) { const r = await run(f, ['--version'], { env: env(ad, homeOf(ad.id)) }); vcache.set(key, (/(\d+\.\d+\.\d+)/.exec(r.out + r.err) || [])[1] || ''); }
+  if (!vcache.has(key)) { const r = await exec(ad, f, ['--version']); vcache.set(key, (/(\d+\.\d+\.\d+)/.exec(r.out + r.err) || [])[1] || ''); }
   return { path: f, version: vcache.get(key) };
 }
 export const older = (a, b) => { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); } return false; };

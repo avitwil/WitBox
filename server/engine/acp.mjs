@@ -14,7 +14,7 @@ import * as mcp from './mcp.mjs';
 import { ProviderError, classify } from './errors.mjs';
 import { start as startRpc, RpcError } from './cli/rpc.mjs';
 import { adapter } from './cli/index.mjs';
-import { installed, older, homeOf, sockDir, env as cleanEnv } from './cli/common.mjs';
+import { installed, older, homeOf, sockDir, env as cleanEnv, launch } from './cli/common.mjs';
 
 const abortErr = () => { const e = new Error('aborted'); e.name = 'AbortError'; return e; };
 const ZERO = () => ({ in: 0, out: 0, cacheRead: 0, cacheWrite: 0 });
@@ -115,7 +115,7 @@ export async function acpProbe(ad, { ms = 45000 } = {}) {
   let rpc = null, cleanup = null; const timer = setTimeout(() => rpc?.kill(), ms);
   try {
     cleanup = await ad.prepare?.(c);
-    rpc = startRpc(cmd.cmd, [...cmd.args, ...ad.args(c)], { cwd: home, env: cleanEnv(ad, home) });
+    rpc = startRpc(launch(ad, cmd.cmd, [...cmd.args, ...ad.args(c)], { home }));
     const init = await rpc.request('initialize', { protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: 'witbox', version: '1.16.0' } }, ms);
     const fresh = () => rpc.request('session/new', { cwd: home, mcpServers: [] }, ms);
     let r = null;
@@ -159,7 +159,7 @@ export function run(spec) {
     onEnd: (f) => ends.push(f),
     spawn(args, extraEnv) {
       const cmd = ad.command ? ad.command() : { cmd: c.bin, args: [] };
-      rpc = startRpc(cmd.cmd, [...cmd.args, ...args], { cwd: spec.cwd || process.cwd(), env: cleanEnv(ad, c.home, { ...extraEnv, ...t.env }), onNotify: (m) => driver.onNotify(m), onRequest: (m) => driver.onRequest(m), onActivity: () => { lastSeen = Date.now(); } });
+      rpc = startRpc(launch(ad, cmd.cmd, [...cmd.args, ...args], { home: c.home, cwd: spec.cwd || process.cwd(), env: cleanEnv(ad, c.home, { ...extraEnv, ...t.env }), socket: c.mcp?.env?.WITBOX_MCP_SOCK }), { onNotify: (m) => driver.onNotify(m), onRequest: (m) => driver.onRequest(m), onActivity: () => { lastSeen = Date.now(); } });
       exitWatch = rpc.exited.then((x) => { dead = x; wake?.(); });
       return rpc;
     },

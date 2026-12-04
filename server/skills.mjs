@@ -19,6 +19,32 @@ const meta = (slug) => (Object.hasOwn(state.skillMeta || {}, slug) ? state.skill
 const keyOf = (slug) => 's' + crypto.createHash('sha1').update(slug).digest('hex').slice(0, 14); // folder name on the bot's computer (skill names may be in any language)
 const mdFile = (slug) => path.join(SKILLS_DIR, slug + '.md');
 const codeDir = (slug) => path.join(CODE_DIR, slug);
+const prevDir = (slug) => path.join(DATA, 'skills', 'prev', slug);
+
+// ---- connectors: the manifest every connector skill carries (connector.json next to its code) ----------------------
+const CMD = /^[a-z][a-z0-9_-]{0,23}( [a-z][a-z0-9_-]{0,23})?$/, HOSTN = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(:\d{2,5})?$/;
+export function checkManifest(m) {
+  const bad = (t) => { throw new Error('connector.json: ' + t); };
+  if (!m || typeof m !== 'object' || Array.isArray(m)) bad('must be an object {service, title, domains, auth, commands}');
+  const service = String(m.service || ''); if (!/^[a-z][a-z0-9_]{1,29}$/.test(service)) bad('"service" must be a short id: lower-case letters, digits and _ (e.g. "gmail", "acme_shop")');
+  const auth = String(m.auth || ''); if (!['oauth', 'browser', 'token', 'none'].includes(auth)) bad('"auth" must be "oauth", "browser", "token" or "none"');
+  const domains = (Array.isArray(m.domains) ? m.domains : []).map((d) => String(d).toLowerCase().trim()).slice(0, 12);
+  for (const d of domains) if (!HOSTN.test(d)) bad(`"domains": "${d}" is not a host name`);
+  if (auth !== 'none' && !domains.length) bad('"domains" must name the site(s) the connector signs in to');
+  if (!Array.isArray(m.commands) || !m.commands.length || m.commands.length > 40) bad('"commands" must list every command of the program (1-40)');
+  const seen = new Set(), commands = [];
+  for (const c of m.commands) {
+    const name = String(c?.name || '').trim();
+    if (!CMD.test(name)) bad(`command name "${name}" must be one or two lower-case words`);
+    if (name === 'selftest' || name === 'auth status' || seen.has(name)) continue; // those two are part of every connector
+    if (!['read', 'write'].includes(c.mode)) bad(`command "${name}": "mode" must be "read" or "write" (write = anything that sends, changes or deletes)`);
+    seen.add(name); commands.push({ name, summary: String(c.summary || '').replace(/\s+/g, ' ').trim().slice(0, 120), mode: c.mode });
+  }
+  if (!commands.length) bad('"commands" has no command besides auth status and selftest');
+  let login_url = '';
+  if (m.login_url) { let u; try { u = new URL(String(m.login_url)); } catch { bad('"login_url" is not a URL'); } if (!/^https?:$/.test(u.protocol) || !domains.some((d) => u.host === d || u.host.endsWith('.' + d))) bad('"login_url" must be a page of one of "domains"'); login_url = u.href; }
+  return { service, title: String(m.title || service).replace(/\s+/g, ' ').trim().slice(0, 60), domains, auth, commands, ...(login_url ? { login_url } : {}) };
+}
 const fm = (txt, k) => ((txt.match(new RegExp('^' + k + ':[ \\t]*(.+)$', 'm')) || [])[1] || '').trim();
 const shq = (v) => "'" + String(v).replace(/'/g, "'\\''") + "'";
 
@@ -36,7 +62,7 @@ export function listSkills() {
     const txt = fs.readFileSync(path.join(SKILLS_DIR, f), 'utf8'), slug = f.replace(/\.md$/, '');
     const desc = fm(txt, 'description') || txt.split('\n').find((l) => l.trim() && !l.startsWith('#') && !l.startsWith('---')) || '';
     const m = meta(slug), run = m?.run || '', st = (Object.hasOwn(state.skillStats || {}, slug) && state.skillStats[slug]) || {};
-    out.push({ name: slug, scope: 'shared', file: path.join(SKILLS_DIR, f), description: desc.slice(0, 200), uses: Number(fm(txt, 'uses') || 0), origin: fm(txt, 'origin'), coded: !!run && fs.existsSync(codeDir(slug)), run, runs: st.runs || 0, fails: st.fails || 0, lastRun: st.lastRun || null });
+    out.push({ name: slug, scope: 'shared', file: path.join(SKILLS_DIR, f), description: desc.slice(0, 200), uses: Number(fm(txt, 'uses') || 0), origin: fm(txt, 'origin'), coded: !!run && fs.existsSync(codeDir(slug)), run, connector: (run && m?.connector) || null, by: m?.by || null, updated: m?.updated || null, runs: st.runs || 0, fails: st.fails || 0, lastRun: st.lastRun || null });
   }
   return out;
 }
@@ -84,22 +110,43 @@ export function saveSkill(bot, { name, description, content, code_dir, run, setu
       } finally { fs.closeSync(fd); }
     }
     const dst = codeDir(slug);
-    fs.rmSync(dst, { recursive: true, force: true });
+    fs.rmSync(prevDir(slug), { recursive: true, force: true });
+    if (fs.existsSync(dst)) { fs.mkdirSync(path.dirname(prevDir(slug)), { recursive: true }); fs.renameSync(dst, prevDir(slug)); } // kept until the caller accepts the new code (see undo)
     for (const [r, b] of bufs) { const to = path.join(dst, r); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.writeFileSync(to, b); }
   }
   const hasCode = fs.existsSync(codeDir(slug));
   const runCmd = one(run) || old?.run || '', setupCmd = setup !== undefined ? one(setup) : old?.setup || '';
-  if (hasCode && runCmd) { (state.skillMeta ||= {})[slug] = { run: runCmd, setup: setupCmd, by: bot.id, updated: Date.now() }; save(); }
+  // undo: put back what was there before this save (a connector that fails its checks is refused as a whole)
+  const undo = () => {
+    if (files) { fs.rmSync(codeDir(slug), { recursive: true, force: true }); if (fs.existsSync(prevDir(slug))) fs.renameSync(prevDir(slug), codeDir(slug)); }
+    if (old) state.skillMeta[slug] = old; else if (Object.hasOwn(state.skillMeta || {}, slug)) delete state.skillMeta[slug];
+    if (prev) fs.writeFileSync(f, prev); else fs.rmSync(f, { force: true });
+    save();
+  };
+  // A connector: the code carries connector.json (its manifest). Kept with the skill's meta; see connectors.mjs.
+  let connector = null;
+  if (hasCode && fs.existsSync(path.join(codeDir(slug), 'connector.json'))) {
+    try {
+      let m; try { m = JSON.parse(fs.readFileSync(path.join(codeDir(slug), 'connector.json'), 'utf8')); } catch { throw new Error('connector.json is not valid JSON'); }
+      connector = checkManifest(m);
+      const twin = Object.entries(state.skillMeta || {}).find(([k, v]) => k !== slug && v?.connector?.service === connector.service);
+      if (twin) throw new Error(`the service "${connector.service}" already has a connector, the skill "${twin[0]}": update that one (save under its name)`);
+      if (!runCmd) throw new Error('give "run": the command that runs the connector from inside its folder');
+    } catch (e) { undo(); throw e; }
+  }
+  if (hasCode && runCmd) { (state.skillMeta ||= {})[slug] = { run: runCmd, setup: setupCmd, by: old?.by && !files ? old.by : bot.id, updated: Date.now(), ...(connector ? { connector } : {}) }; save(); }
   fs.mkdirSync(SKILLS_DIR, { recursive: true });
-  fs.writeFileSync(f, `---\nname: ${slug}\ndescription: ${String(description || fm(prev, 'description')).replace(/[\r\n]+/g, ' ')}\norigin: ${fm(prev, 'origin') || bot.name}\nupdated: ${new Date().toISOString().slice(0, 10)}\nuses: ${Number(fm(prev, 'uses') || 0)}\ntags: [skill${hasCode && runCmd ? ', coded' : ''}]\n---\n\n${hasCode && runCmd ? `> Coded skill: run it with the skill_run tool. Command: \`${runCmd.replace(/`/g, "'")}\`\n\n` : ''}${content}\n`);
-  return { slug, file: f, coded: hasCode && !!runCmd, files };
+  fs.writeFileSync(f, `---\nname: ${slug}\ndescription: ${String(description || fm(prev, 'description')).replace(/[\r\n]+/g, ' ')}\norigin: ${fm(prev, 'origin') || bot.name}\nupdated: ${new Date().toISOString().slice(0, 10)}\nuses: ${Number(fm(prev, 'uses') || 0)}\ntags: [skill${hasCode && runCmd ? ', coded' : ''}${connector ? ', connector' : ''}]\n---\n\n${connector ? `> Connector for ${connector.title}: run a command with the skill_run tool, args [command, …]. Commands: ${connector.commands.map((c) => c.name + (c.mode === 'write' ? '*' : '')).join(', ')} (* = writes)\n\n` : hasCode && runCmd ? `> Coded skill: run it with the skill_run tool. Command: \`${runCmd.replace(/`/g, "'")}\`\n\n` : ''}${content}\n`);
+  const accept = () => fs.rmSync(prevDir(slug), { recursive: true, force: true });
+  if (!connector) accept();
+  return { slug, file: f, coded: hasCode && !!runCmd, files, connector, undo, accept };
 }
 
 const synced = new Map(); // pcUser:key -> hash that is known to be on that user's computer
 
 // Run a coded skill on the bot's own computer. Returns { code, stdout, stderr }.
 // Exit 213/214 are ours: 213 = the code on the computer is stale (handled here), 214 = installing it failed.
-export async function runSkill(bot, name, { args = [], input = '', timeout = 120 } = {}) {
+export async function runSkill(bot, name, { args = [], input = '', timeout = 120, count = true } = {}) {
   const slug = findSkill(name);
   if (!slug) throw new Error(`no skill named "${name}"`);
   const m = meta(slug), run = m?.run || '', setup = m?.setup || '', dir = codeDir(slug);
@@ -115,8 +162,8 @@ WITBOX_B64
 ${setup ? `  ( cd "$D" && { ${setup}\n  } ) </dev/null >"$S/.setup.log" 2>&1 || { echo "setup failed:" >&2; tail -n 25 "$S/.setup.log" >&2; exit 214; }\n` : ''}  echo "${hash}" > "$D/.hash"` : '  exit 213'}
 fi
 cd "$D" || exit 214
-export WITBOX_STATE_DIR="$S" WITBOX_SKILL=${shq(slug)}
-${input ? `base64 -d <<'WITBOX_IN' | { ${run} ${args.map(shq).join(' ')}\n}\n${Buffer.from(String(input)).toString('base64')}\nWITBOX_IN` : `${run} ${args.map(shq).join(' ')} </dev/null`}
+export WITBOX_STATE_DIR="$S" WITBOX_SKILL=${shq(slug)} PYTHONPATH="/usr/local/lib/witbox\${PYTHONPATH:+:$PYTHONPATH}"
+${input ? `{ base64 -d <<'WITBOX_IN'\n${Buffer.from(String(input)).toString('base64')}\nWITBOX_IN\n} | { ${run} ${args.map(shq).join(' ')}\n}` : `${run} ${args.map(shq).join(' ')} </dev/null`}
 `;
   const ms = Math.max(5, Math.min(900, Number(timeout) || 120)) * 1000;
   let r = synced.get(tag) === hash ? await vm.pcExec(script(false), { user: bot.pcUser, bot, timeout: ms }) : { code: 213 };
@@ -126,9 +173,11 @@ ${input ? `base64 -d <<'WITBOX_IN' | { ${run} ${args.map(shq).join(' ')}\n}\n${B
     r = await vm.pcExec(script(true, Buffer.from(t.stdout).toString('base64').replace(/(.{76})/g, '$1\n')), { user: bot.pcUser, bot, timeout: ms + 120000 });
   }
   if (r.code !== 213 && r.code !== 214) synced.set(tag, hash); else synced.delete(tag);
-  const stats = (state.skillStats ||= {}); if (!Object.hasOwn(stats, slug)) stats[slug] = { runs: 0, fails: 0 };
-  const st = stats[slug];
-  st.runs++; st.lastRun = Date.now(); if (r.code !== 0) st.fails++; save();
+  if (count) {
+    const stats = (state.skillStats ||= {}); if (!Object.hasOwn(stats, slug)) stats[slug] = { runs: 0, fails: 0 };
+    const st = stats[slug];
+    st.runs++; st.lastRun = Date.now(); if (r.code !== 0) st.fails++; save();
+  }
   return { slug, code: r.code, stdout: r.stdout || '', stderr: r.stderr || '' };
 }
 
@@ -136,6 +185,7 @@ ${input ? `base64 -d <<'WITBOX_IN' | { ${run} ${args.map(shq).join(' ')}\n}\n${B
 export function forgetSkill(slug) {
   if (slugOf(slug) !== slug) return;
   fs.rmSync(codeDir(slug), { recursive: true, force: true });
-  for (const k of ['skillMeta', 'skillStats']) if (Object.hasOwn(state[k] || {}, slug)) delete state[k][slug];
+  fs.rmSync(prevDir(slug), { recursive: true, force: true });
+  for (const k of ['skillMeta', 'skillStats', 'connHealth']) if (Object.hasOwn(state[k] || {}, slug)) delete state[k][slug];
   save();
 }

@@ -48,6 +48,7 @@ EOF
   # The first-run terms-of-service dialog has no policy; it is skipped by --no-first-run or by a "First Run" file in the
   # profile folder. "google-chrome" typed in a shell gets the flags (/usr/local/bin comes first in PATH); the menu and
   # xdg-open use the default profile, which gets the file (new users through /etc/skel, existing users here).
+  # (replaced below by vm/desktop/witbox-chrome when the desktop files came with this run)
   for w in google-chrome google-chrome-stable; do
     printf '#!/bin/sh\n# WitBox: Chrome without the first-run, terms and default-browser screens (see vm/pc-setup.sh)\nexec /usr/bin/google-chrome-stable --no-first-run --no-default-browser-check "$@"\n' > /usr/local/bin/$w
     chmod 755 /usr/local/bin/$w
@@ -57,6 +58,46 @@ EOF
     [ -d "$h" ] || continue
     runuser -u "$u" -- sh -c 'd="$1/.config/google-chrome"; [ -e "$d/First Run" ] || { mkdir -p "$1/.config" && mkdir -p -m 700 "$d" && touch "$d/First Run"; }' sh "$h" 2>/dev/null || true
   done
+fi
+
+# ---- one Chrome profile per bot, and each bot's private channel to its own browser (server/browser.mjs) -------------
+# vm/desktop/witbox-chrome is the launcher (profile ~/.witbox/chrome, no automation flags) and vm/desktop/witbox.py the
+# helper (witbox-cdp, and "import witbox" for connector programs). The channel is Chrome's debugging port on loopback,
+# port 20000 + uid. Loopback is shared by every Linux user of this machine, so a firewall rule lets only the owner of a
+# port connect to it; the launcher opens the port only while /run/witbox-cdp/ok says the rules are loaded.
+if [ -x /opt/google/chrome/chrome ] && [ -f "$IN/witbox.py" ] && [ -f "$IN/witbox-chrome" ]; then
+  install -d -m 755 /usr/local/lib/witbox
+  install -m 644 "$IN/witbox.py" /usr/local/lib/witbox/witbox.py
+  [ -d /usr/lib/python3/dist-packages ] && ln -sf /usr/local/lib/witbox/witbox.py /usr/lib/python3/dist-packages/witbox.py
+  printf '#!/bin/sh\nexec python3 /usr/local/lib/witbox/witbox.py "$@"\n' > /usr/local/bin/witbox-cdp; chmod 755 /usr/local/bin/witbox-cdp
+  for w in google-chrome google-chrome-stable; do install -m 755 "$IN/witbox-chrome" /usr/local/bin/$w; done
+  # the menu and the taskbar start Chrome through the launcher too (a Chrome update rewrites the first file; this runs again then)
+  [ -f /usr/share/applications/google-chrome.desktop ] && sed -i 's#^Exec=/usr/bin/google-chrome-stable#Exec=/usr/local/bin/google-chrome#' /usr/share/applications/google-chrome.desktop
+  for f in /home/*/.config/xfce4/panel/launcher-*/google-chrome.desktop; do [ -f "$f" ] && sed -i 's#^Exec=/usr/bin/google-chrome-stable#Exec=/usr/local/bin/google-chrome#' "$f"; done
+  cat > /usr/local/sbin/witbox-cdp-fw <<'FW'
+#!/bin/sh
+# Only a bot's own Linux user may connect to its browser channel (loopback port 20000 + uid, uids 1000-1999).
+# Everything else that tries a port of that range on loopback is refused — also users created after this ran, until
+# it runs again (the server runs it after creating a user; a unit runs it at boot).
+rm -rf /run/witbox-cdp
+command -v nft >/dev/null 2>&1 || { echo "witbox-cdp-fw: nft is not installed; the bots' browser channels stay off"; exit 1; }
+{
+  echo 'table inet witbox_cdp'; echo 'delete table inet witbox_cdp'
+  echo 'table inet witbox_cdp {'
+  echo '  chain out { type filter hook output priority 0; policy accept; oifname "lo" tcp dport 21000-21999 jump own; }'
+  echo '  chain own {'
+  getent passwd | awk -F: '$3 >= 1000 && $3 < 2000 { printf "    meta skuid %d tcp dport %d accept\n", $3, 20000 + $3 }'
+  echo '    reject with tcp reset'
+  echo '  }'
+  echo '}'
+} | nft -f - || { echo "witbox-cdp-fw: the firewall rules could not be loaded; the bots' browser channels stay off"; exit 1; }
+install -d -m 755 /run/witbox-cdp && : > /run/witbox-cdp/ok
+FW
+  chmod 755 /usr/local/sbin/witbox-cdp-fw
+  command -v nft >/dev/null 2>&1 || apt-get -o DPkg::Lock::Timeout=180 -y -q install nftables >/dev/null 2>&1 9>&- || true
+  printf '[Unit]\nDescription=WitBox: each bot'"'"'s browser channel is private to its user\nAfter=local-fs.target\n\n[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/usr/local/sbin/witbox-cdp-fw\n\n[Install]\nWantedBy=multi-user.target\n' > /etc/systemd/system/witbox-cdp-fw.service
+  systemctl daemon-reload 2>/dev/null; systemctl enable witbox-cdp-fw.service >/dev/null 2>&1 || true
+  /usr/local/sbin/witbox-cdp-fw || true
 fi
 
 # ---- the desktop look: taskbar with a start button, start menu, modern icons, wallpaper ----------------------------

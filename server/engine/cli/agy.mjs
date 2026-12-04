@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { installed, homeOf, env as cleanEnv } from './common.mjs';
+import { installed, homeOf, launch } from './common.mjs';
 import { commandLogin } from './login.mjs';
 import { acpProbe } from '../acp.mjs';
 import { start as startRpc } from './rpc.mjs';
@@ -53,9 +53,9 @@ export default {
   // the slugs the agent offers, folded to their families (the thinking level is chosen per turn)
   async listModels() { const p = await acpProbe(this); if (!p.signedIn || !p.models.length) return null; const fam = new Map(); for (const m of p.models) { const id = m.id.replace(/-(low|medium|high|xhigh|max)$/, ''); if (!fam.has(id)) fam.set(id, { id, name: String(m.name || id).replace(/\s*\((low|medium|high|xhigh|max)\)$/i, '') }); } return [...fam.values()]; },
   // prints a Google sign-in link; the page then shows an authorization code that is pasted back (no device code)
-  async login() { const w = await installed(this), home = homeOf(this.id); return commandLogin(w.path, ['acp', '--login', '--gemini-dir', gd(home)], { env: cleanEnv(this, home), cwd: home, needsCode: true, codeRx: /(?!)/ }); },
+  async login() { const w = await installed(this), home = homeOf(this.id); return commandLogin(launch(this, w.path, ['acp', '--login', '--gemini-dir', gd(home)], { home }), { needsCode: true, codeRx: /(?!)/ }); },
   async logout() {
-    const w = await installed(this), home = homeOf(this.id), rpc = startRpc(w.path, this.args({ home }), { cwd: home, env: cleanEnv(this, home) });
+    const w = await installed(this), home = homeOf(this.id), rpc = startRpc(launch(this, w.path, this.args({ home }), { home }));
     try { await rpc.request('initialize', { protocolVersion: 1, clientCapabilities: {} }, 30000); await rpc.request('logout', {}, 15000); } finally { rpc.kill(); }
   },
 };

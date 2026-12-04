@@ -24,10 +24,14 @@ cat > /etc/opt/chrome/policies/managed/witbox.json <<'POL'
 {"DefaultBrowserSettingEnabled": false, "PromotionalTabsEnabled": false, "BrowserSignin": 0, "SigninInterceptionEnabled": false, "MetricsReportingEnabled": false, "PrivacySandboxPromptEnabled": false, "SuppressUnsupportedOSWarning": true}
 POL
 chmod 644 /etc/opt/chrome/policies/managed/witbox.json
-for w in google-chrome google-chrome-stable; do
-  printf '#!/bin/sh\n# WitBox: Chrome without the first-run, terms and default-browser screens (see vm/pc-setup.sh)\nexec /usr/bin/google-chrome-stable --no-first-run --no-default-browser-check "$@"\n' > /usr/local/bin/$w
-  chmod 755 /usr/local/bin/$w
-done
+# one profile per bot (~/.witbox/chrome) and the bot's private channel to its own browser: the launcher and the helper are
+# the same files the virtual machine gets (vm/desktop/witbox-chrome, witbox.py; see vm/pc-setup.sh). A container's
+# loopback interface is its own, so the channel needs no firewall here: /etc/witbox/cdp-private says so.
+install -d -m 755 /usr/local/lib/witbox /etc/witbox; : > /etc/witbox/cdp-private
+install -m 644 "$IN/witbox.py" /usr/local/lib/witbox/witbox.py; ln -sf /usr/local/lib/witbox/witbox.py /usr/lib/python3/dist-packages/witbox.py
+printf '#!/bin/sh\nexec python3 /usr/local/lib/witbox/witbox.py "$@"\n' > /usr/local/bin/witbox-cdp; chmod 755 /usr/local/bin/witbox-cdp
+for w in google-chrome google-chrome-stable; do install -m 755 "$IN/witbox-chrome" /usr/local/bin/$w; done
+sed -i 's#^Exec=/usr/bin/google-chrome-stable#Exec=/usr/local/bin/google-chrome#' /usr/share/applications/google-chrome.desktop
 install -d -m 755 /etc/skel/.config; install -d -m 700 /etc/skel/.config/google-chrome; touch "/etc/skel/.config/google-chrome/First Run"
 
 # ---- Hebrew: locale and keyboard (the display language stays English)

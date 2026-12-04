@@ -178,6 +178,24 @@ what is new, and has a "Check now" button.
 
 ![Updates](docs/screenshots/en/update.jpg)
 
+### Connecting to services without depending on Claude
+
+Every bot has its own full Chrome with a permanent profile that belongs to it alone. You sign in there once (to
+Google, for example) and the bot keeps working in that account.
+
+- **"Open and continue there":** the bot reaches the sign-in page and shows a card with the site's name. You tap,
+  sign in on the bot's computer screen, and tap "I'm done". While you are in control the bot cannot see the screen.
+- **A secure form in the chat:** the bot asks for the fields the page needs, and the values are typed straight into
+  the page. The bot never sees them and they are not kept in the conversation. "Continue and save to vault" stores
+  them for that bot only.
+- **The vault checks the address:** before a saved password is typed, the server itself reads the address of the open
+  page. A look-alike site that is not the saved one is refused.
+- **Connectors the bots build:** after signing in to a service, a bot can write a small command-line tool for it and
+  use that from then on instead of browsing each time. The code is shared by all bots, but each bot keeps its own
+  sign-in, and the access levels (none / read / read and write, with approval) are the same as for ordinary connectors.
+
+![Secure form](docs/screenshots/en/secure-form.jpg)
+
 ### And also
 - **Voice chat** that answers like a phone call (with a natural, fully local Hebrew voice as an option).
 - **Connectors** — Gmail, Calendar, Drive and everything else connected to your Claude account, available to the bots.

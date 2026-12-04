@@ -36,3 +36,8 @@ SOFTWARE.
 The small QR encoder in `web/providers.js` (shown on the subscription sign-in sheet) is written after the reference
 algorithm of Project Nayuki's "QR Code generator library" — https://www.nayuki.io/page/qr-code-generator-library —
 Copyright (c) Project Nayuki, MIT License. Only byte mode and error-correction level L are implemented.
+
+## Built-in network sidecar (`runtime/witbox-net`, source in `net/`)
+Built from Tailscale's `tsnet` — https://github.com/tailscale/tailscale — Copyright (c) Tailscale Inc & AUTHORS,
+BSD 3-Clause License; with wireguard-go (MIT License, Copyright (c) WireGuard LLC) and gVisor netstack (Apache
+License 2.0, Copyright The gVisor Authors). Full licence texts: the repositories above. Not affiliated with Tailscale.

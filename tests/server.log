@@ -1,4 +1,0 @@
-add-on loaded: openai 1.0.0
-WitBox server on unix:/home/kali/.cache/wbu/data3/server.sock
-dev TCP port 47908
-desk channel: listen EADDRINUSE: address already in use 127.0.0.1:47810

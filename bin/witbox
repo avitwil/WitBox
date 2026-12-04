@@ -17,6 +17,18 @@ case "${1:-status}" in
   restart) sudo systemctl restart witbox ;;
   logs)    shift; journalctl -u witbox "${@:--f}" ;;
   url)     url ;;
+  net) # the built-in network (NET_MODE=builtin): its state and the login link. Asked over the server's own unix socket — local, no tailnet needed
+    NODE="$DIR/runtime/node/bin/node"; [ -x "$NODE" ] || NODE=node
+    SOCK="${WITBOX_DATA:-$DIR/data}/server.sock"
+    call() { curl -sS -m 30 --unix-socket "$SOCK" -H 'X-CB: 1' "$@" http://witbox/api/net || echo '{"error":"The WitBox server is not running (no answer on '"$SOCK"')"}'; }
+    case "${2:-}" in
+      "")      call | "$NODE" "$DIR/bin/witbox-net.mjs" ;;
+      logout)  printf 'Disconnect this server from the tailnet? Phones and computers will not reach WitBox until you sign in again. [y/N] '; read -r A; [ -t 0 ] || echo; case "$A" in y|Y|yes) ;; *) echo "nothing changed"; exit 0 ;; esac
+               call -X POST -H 'content-type: application/json' -d '{"action":"logout"}' | "$NODE" "$DIR/bin/witbox-net.mjs"
+               echo; echo "The old device may still be listed at https://login.tailscale.com/admin/machines — remove it there." ;;
+      restart) call -X POST -H 'content-type: application/json' -d '{"action":"restart"}' | "$NODE" "$DIR/bin/witbox-net.mjs" ;;
+      *) echo "usage: witbox net [logout|restart]"; exit 2 ;;
+    esac ;;
   login)
     if [ "${2:-}" = "--year" ]; then # a one-year token instead of a sign-in that ends after a few weeks (no Claude connectors with it)
       "$CLAUDE_BIN" setup-token || exit 1
@@ -28,5 +40,5 @@ case "${1:-status}" in
   build-vm) shift; if [ -w /dev/kvm ]; then "$DIR/vm/build-vm.sh" "$@"; else sg kvm -c "$DIR/vm/build-vm.sh $*"; fi && sudo systemctl start witbox-vm ;;
   update)  curl -fsSL "https://github.com/${WITBOX_REPO:-avitwil/WitBox}/releases/latest/download/install.sh" -o /tmp/witbox-install.sh && bash /tmp/witbox-install.sh --dir "$DIR" --yes ;;
   uninstall) bash "$DIR/install.sh" --dir "$DIR" --uninstall ;;
-  *) echo "usage: witbox status|start|stop|restart|logs|url|login [--year]|build-vm|update|uninstall"; exit 2 ;;
+  *) echo "usage: witbox status|start|stop|restart|logs|url|net [logout|restart]|login [--year]|build-vm|update|uninstall"; exit 2 ;;
 esac
