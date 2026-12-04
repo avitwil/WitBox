@@ -7,7 +7,7 @@
 **מתקין גרפי, אשף הגדרה ראשונית, ו-Tailscale מובנה באפליקציית המחשב**
 
 - **חלון "התקנת WitBox":** באפליקציית המחשב (Windows ולינוקס) בוחרים מה להתקין — אפליקציה בלבד, שרת בלבד או שניהם — ואת תיקיית ההתקנה, ורואים כל שלב מתקדם. ב-Windows המתקין רק פותח את החלון הזה; בלינוקס מפעילים עם <code>witbox --setup</code>.
-- **התקנה בשורת פקודה אחת:** <code>install.sh</code> ללינוקס ו-<code>install.ps1</code> ל-Windows, עם אותן בחירות כדגלים: <code>--app-only</code>, <code>--server-only</code>, <code>--all</code>, <code>--dir</code>, <code>--net builtin|system</code>, <code>--pc vm|containers|none</code>. חבילות <code>.deb</code> ו-<code>.rpm</code> לאפליקציה.
+- **התקנה בשורת פקודה אחת:** <code>install.sh</code> ללינוקס ו-<code>install.ps1</code> ל-Windows, עם אותן בחירות כדגלים: <code>--app-only</code>, <code>--server-only</code>, <code>--all</code>, <code>--dir</code>, <code>--net builtin|system</code>, <code>--pc vm|containers|none</code>. חבילת <code>.deb</code> לאפליקציה.
 - **אשף הגדרה ראשונית:** בסוף התקנת שרת נפתח אשף בשישה שלבים: שפה ושם, רשת, ספקי מודלים (מנוי, מפתח API או מודל מקומי), המחשב של הבוטים, האפליקציות וסיום. הוא זמין גם מ"הגדרות ← כללי".
 - **אותו אשף בטרמינל:** <code>witbox setup</code>, וכל חלק בנפרד: <code>witbox setup model</code>, <code>network</code>, <code>computer</code>, <code>language</code>.
 - **Tailscale מובנה (ניסיוני):** בהתקנה חדשה אפשר לבחור חיבור מובנה, והשרת מצטרף לרשת בלי התקנת Tailscale במחשב; מאשרים קישור אחד, ומפעילים HTTPS פעם אחת בלוח של Tailscale. אפליקציית המחשב מנסה קודם את Tailscale של המחשב, ואם אין, מרימה חיבור משלה.
