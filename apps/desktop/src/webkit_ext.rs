@@ -12,7 +12,7 @@ use wry::WebViewExtUnix;
 
 use crate::{
     app::{Shared, UserEvent, PLATFORM, VERSION},
-    nav_decision, NavDecision,
+    decide, NavDecision,
 };
 
 pub fn setup(webview: &wry::WebView, shared: Arc<Shared>) {
@@ -59,8 +59,13 @@ pub fn setup(webview: &wry::WebView, shared: Arc<Shared>) {
         };
         let user_initiated =
             action.is_user_gesture() || action.navigation_type() == NavigationType::LinkClicked;
-        match nav_decision(&uri, &s.server_url()) {
+        match decide(&s, &uri) {
             NavDecision::Allow => false,
+            NavDecision::Home(path) => {
+                s.send(UserEvent::Reconnect(path));
+                decision.ignore();
+                true
+            }
             NavDecision::External if user_initiated => {
                 crate::platform::open_external(&uri);
                 decision.ignore();

@@ -1,11 +1,13 @@
 ; WitBox Windows installer (NSIS 3, Modern UI 2). Build with ./build.sh, which passes:
 ;   /DVERSION=<repo VERSION, e.g. 1.13.0>  /DAPP_EXE=<WitBox-windows-x64.exe>  /DICON=<icon.ico>
 ;   /DWELCOME_BMP=<164x314 bmp>  /DHEADER_BMP=<150x57 bmp>  /DOUTFILE=<WitBox-Setup.exe>
-;   /DSERVER_DIR=<dir>   only when install-server.ps1, install.sh and
-;                        witbox-linux-x86_64.tar.gz all exist there (adds the server component)
+;   /DNET_EXE=<witbox-net-windows-x64.exe>   optional: the built-in Tailscale connection, placed next to the app
 ;   /DARCH=x86-unicode | amd64-unicode   (stub; default x86-unicode)
 ;
 ; Per-user install, no administrator rights: %LOCALAPPDATA%\Programs\WitBox, HKCU only.
+; The installer stays thin: files, shortcuts, the uninstall entry. Installing a WitBox SERVER on this PC is the job
+; of the app's own Setup window ("WitBox.exe --setup --server": WSL2, Ubuntu, the Linux installer, with progress);
+; the "Set up a server" component only starts it when the installer finishes.
 
 Unicode true
 !ifndef ARCH
@@ -23,6 +25,7 @@ RequestExecutionLevel user
 !define PRODUCT   "WitBox"
 !define PUBLISHER "Avi Twil"
 !define EXE_NAME  "WitBox.exe"
+!define NET_NAME  "witbox-net-windows-x64.exe"
 !define ARP_KEY   "Software\Microsoft\Windows\CurrentVersion\Uninstall\WitBox"
 !define RUN_KEY   "Software\Microsoft\Windows\CurrentVersion\Run"
 !define SETUP_KEY "Software\WitBox\Setup"
@@ -75,16 +78,11 @@ VIAddVersionKey /LANG=1033 "ProductVersion"  "${VERSION}"
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 
-!define MUI_FINISHPAGE_RUN "$INSTDIR\${EXE_NAME}"
+; one checkbox: "Start WitBox", or "Set up the server now" when that component was chosen
+!define MUI_FINISHPAGE_RUN ""
 !define MUI_FINISHPAGE_RUN_TEXT "$(RunApp)"
-!ifdef SERVER_DIR
-  ; second finish-page checkbox (MUI's "show readme" slot): run the server installer
-  !define MUI_FINISHPAGE_SHOWREADME ""
-  !define MUI_FINISHPAGE_SHOWREADME_NOTCHECKED
-  !define MUI_FINISHPAGE_SHOWREADME_TEXT "$(RunServerSetup)"
-  !define MUI_FINISHPAGE_SHOWREADME_FUNCTION RunServerInstall
-  !define MUI_PAGE_CUSTOMFUNCTION_SHOW FinishShow
-!endif
+!define MUI_FINISHPAGE_RUN_FUNCTION RunAtFinish
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW FinishShow
 !insertmacro MUI_PAGE_FINISH
 
 !insertmacro MUI_UNPAGE_CONFIRM
@@ -105,8 +103,8 @@ LangString SecDesktop     ${LANG_ENGLISH} "Desktop shortcut"
 LangString SecDesktop     ${LANG_HEBREW}  "קיצור דרך בשולחן העבודה"
 LangString SecAutostart   ${LANG_ENGLISH} "Start with Windows"
 LangString SecAutostart   ${LANG_HEBREW}  "הפעלה עם עליית Windows"
-LangString SecServer      ${LANG_ENGLISH} "WitBox server on this PC (WSL2, experimental)"
-LangString SecServer      ${LANG_HEBREW}  "שרת WitBox במחשב הזה (WSL2, ניסיוני)"
+LangString SecServer      ${LANG_ENGLISH} "Set up a server on this computer"
+LangString SecServer      ${LANG_HEBREW}  "התקנת שרת במחשב הזה"
 
 LangString DescCore       ${LANG_ENGLISH} "The WitBox desktop app, a Start menu shortcut and the uninstaller. It connects to your own WitBox server over your Tailscale network."
 LangString DescCore       ${LANG_HEBREW}  "אפליקציית שולחן העבודה של WitBox, קיצור דרך בתפריט התחל ומסיר ההתקנה. מתחברת לשרת ה-WitBox הפרטי שלך דרך רשת ה-Tailscale שלך."
@@ -114,15 +112,15 @@ LangString DescDesktop    ${LANG_ENGLISH} "Adds a WitBox shortcut to the desktop
 LangString DescDesktop    ${LANG_HEBREW}  "מוסיף קיצור דרך של WitBox לשולחן העבודה."
 LangString DescAutostart  ${LANG_ENGLISH} "Starts WitBox minimized to the tray when you sign in, so bot notifications arrive in the background."
 LangString DescAutostart  ${LANG_HEBREW}  "מפעיל את WitBox ממוזער במגש המערכת בעת הכניסה ל-Windows, כך שהתראות מהבוטים יגיעו ברקע."
-LangString DescServer     ${LANG_ENGLISH} "Experimental: copies the files needed to run the WitBox server itself on this PC inside WSL2, and adds an $\"Install WitBox server$\" shortcut that sets it up."
-LangString DescServer     ${LANG_HEBREW}  "ניסיוני: מעתיק את הקבצים הדרושים להרצת שרת WitBox עצמו במחשב הזה בתוך WSL2, ומוסיף קיצור דרך $\"Install WitBox server$\" שמתקין אותו."
+LangString DescServer     ${LANG_ENGLISH} "When this installer finishes, WitBox Setup opens and installs the WitBox server itself on this PC (inside Windows Subsystem for Linux), step by step. Leave it off if your server runs on another computer."
+LangString DescServer     ${LANG_HEBREW}  "בסיום ההתקנה ייפתח חלון ההתקנה של WitBox ויתקין את שרת WitBox עצמו במחשב הזה (בתוך Windows Subsystem for Linux), שלב אחר שלב. אין צורך לסמן אם השרת שלך פועל במחשב אחר."
 
 LangString RunApp         ${LANG_ENGLISH} "Start WitBox"
 LangString RunApp         ${LANG_HEBREW}  "הפעל את WitBox"
-LangString RunServerSetup ${LANG_ENGLISH} "Install the WitBox server on this PC now (WSL2)"
-LangString RunServerSetup ${LANG_HEBREW}  "התקן עכשיו את שרת WitBox במחשב הזה (WSL2)"
-LangString LnkServer      ${LANG_ENGLISH} "Install WitBox server"
-LangString LnkServer      ${LANG_HEBREW}  "Install WitBox server"
+LangString RunServerSetup ${LANG_ENGLISH} "Open WitBox Setup and install the server now"
+LangString RunServerSetup ${LANG_HEBREW}  "לפתוח את התקנת WitBox ולהתקין את השרת עכשיו"
+LangString SetupLang      ${LANG_ENGLISH} "en"
+LangString SetupLang      ${LANG_HEBREW}  "he"
 LangString LnkUninstall   ${LANG_ENGLISH} "Uninstall WitBox"
 LangString LnkUninstall   ${LANG_HEBREW}  "הסרת WitBox"
 
@@ -149,6 +147,10 @@ SectionGroup /e "$(SecAppGroup)" GrpApp
     SetOutPath "$INSTDIR"
     SetOverwrite on
     File "/oname=${EXE_NAME}" "${APP_EXE}"
+    !ifdef NET_EXE
+      ; the built-in Tailscale connection: the app uses it when this PC has no Tailscale of its own
+      File "/oname=${NET_NAME}" "${NET_EXE}"
+    !endif
     WriteUninstaller "$INSTDIR\uninstall.exe"
 
     CreateDirectory "$SMPROGRAMS\WitBox"
@@ -183,33 +185,16 @@ SectionGroup /e "$(SecAppGroup)" GrpApp
 
 SectionGroupEnd
 
-!ifdef SERVER_DIR
+; No files: it only decides what the finish page starts (see RunAtFinish).
 Section /o "$(SecServer)" SecServerId
-  SetShellVarContext current
-  SetOutPath "$INSTDIR\server"
-  SetOverwrite on
-  File "${SERVER_DIR}/install-server.ps1"
-  File "${SERVER_DIR}/install.sh"
-  File "${SERVER_DIR}/witbox-linux-x86_64.tar.gz"
-  SetOutPath "$INSTDIR"
-  CreateDirectory "$SMPROGRAMS\WitBox"
-  ; $WINDIR\System32 as literal text: Explorer (64-bit) starts the 64-bit PowerShell, which
-  ; is the one that can see wsl.exe
-  CreateShortcut "$SMPROGRAMS\WitBox\$(LnkServer).lnk" \
-      "$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" \
-      '-ExecutionPolicy Bypass -File "$INSTDIR\server\install-server.ps1"' \
-      "$INSTDIR\${EXE_NAME}" 0
 SectionEnd
-!endif
 
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
   !insertmacro MUI_DESCRIPTION_TEXT ${GrpApp}          "$(DescCore)"
   !insertmacro MUI_DESCRIPTION_TEXT ${SecCoreId}       "$(DescCore)"
   !insertmacro MUI_DESCRIPTION_TEXT ${SecDesktopId}    "$(DescDesktop)"
   !insertmacro MUI_DESCRIPTION_TEXT ${SecAutostartId}  "$(DescAutostart)"
-  !ifdef SERVER_DIR
-    !insertmacro MUI_DESCRIPTION_TEXT ${SecServerId}   "$(DescServer)"
-  !endif
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecServerId}     "$(DescServer)"
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
 
 ; ---------------------------------------------------------------------------------------
@@ -224,28 +209,20 @@ Function .onInit
   ${EndIf}
 FunctionEnd
 
-!ifdef SERVER_DIR
 Function FinishShow
-  ; offer "install the server now" only when that component was installed
-  ${IfNot} ${SectionIsSelected} ${SecServerId}
-    ShowWindow $mui.FinishPage.ShowReadme ${SW_HIDE}
+  ${If} ${SectionIsSelected} ${SecServerId}
+    SendMessage $mui.FinishPage.Run ${WM_SETTEXT} 0 "STR:$(RunServerSetup)"
   ${EndIf}
 FunctionEnd
 
-Function RunServerInstall
-  ${IfNot} ${FileExists} "$INSTDIR\server\install-server.ps1"
-    Return
-  ${EndIf}
-  ; a 32-bit installer would otherwise start the 32-bit PowerShell (no wsl.exe there)
-  ${If} ${RunningX64}
-    ${DisableX64FSRedirection}
-  ${EndIf}
-  Exec '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -ExecutionPolicy Bypass -File "$INSTDIR\server\install-server.ps1"'
-  ${If} ${RunningX64}
-    ${EnableX64FSRedirection}
+Function RunAtFinish
+  ${If} ${SectionIsSelected} ${SecServerId}
+    ; the app's Setup window does the rest: WSL2, Ubuntu, the Linux installer, live progress
+    Exec '"$INSTDIR\${EXE_NAME}" --setup --server --lang $(SetupLang)'
+  ${Else}
+    Exec '"$INSTDIR\${EXE_NAME}"'
   ${EndIf}
 FunctionEnd
-!endif
 
 ; ---------------------------------------------------------------------------------------
 ; Uninstaller (removes the program; settings in %APPDATA%\WitBox are kept)
@@ -262,6 +239,13 @@ Section "Uninstall"
   ; left behind only if the app's self-update was interrupted
   Delete "$INSTDIR\${EXE_NAME}.old"
   Delete "$INSTDIR\${EXE_NAME}.download"
+  ; the built-in connection is a child of the app, which was closed above
+  nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM "${NET_NAME}"'
+  Pop $0
+  Delete "$INSTDIR\${NET_NAME}"
+  Delete "$INSTDIR\${NET_NAME}.old"
+  Delete "$INSTDIR\${NET_NAME}.download"
+  ; files of the server component of installers before 1.20
   Delete "$INSTDIR\server\install-server.ps1"
   Delete "$INSTDIR\server\install.sh"
   Delete "$INSTDIR\server\witbox-linux-x86_64.tar.gz"

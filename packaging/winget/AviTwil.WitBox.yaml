@@ -1,0 +1,7 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.version.1.6.0.schema.json
+# Template: packaging/build-release.sh fills {{VERSION}} and writes the result to dist/winget/manifests/a/AviTwil/WitBox/<version>/
+PackageIdentifier: AviTwil.WitBox
+PackageVersion: {{VERSION}}
+DefaultLocale: en-US
+ManifestType: version
+ManifestVersion: 1.6.0

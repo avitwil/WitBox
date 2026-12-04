@@ -91,6 +91,22 @@ pub enum UserEvent {
     UpdateEvent(&'static str, serde_json::Value),
     /// The executable was replaced on disk: restart into the new version.
     UpdateReady(crate::updater::Swapped),
+    /// The built-in connection was started for connection attempt `gen`.
+    NetStarted { gen: u64 },
+    /// It is on the tailnet but the server still does not answer.
+    NetTimeout { gen: u64 },
+    /// Leave the current page and (re)connect to the configured server at this path.
+    Reconnect(String),
+    /// Agent mode (no window): the connection attempt `gen` failed a while ago, try again.
+    RetryConnect { gen: u64 },
+    /// Another instance was started with `--setup`.
+    ShowSetup,
+    /// The built-in connection (sidecar) changed state.
+    Net(crate::sidecar::Status),
+    /// Download of the built-in connection: progress (0–100) or the final result.
+    NetDownload(Result<u8, String>),
+    /// The Setup window's state changed: push a fresh snapshot to the page.
+    SetupChanged,
     /// Tray / menu.
     Menu(String),
     TrayClick,
@@ -115,6 +131,25 @@ pub struct Config {
     /// "toast" or "balloon". Not written unless set by hand.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub notify_mode: Option<String>,
+    /// How to reach the server: "auto" (this computer's Tailscale, else the built-in
+    /// connection), "system" or "builtin".
+    pub net_mode: String,
+    /// Windows: the WSL distribution that holds a server installed by WitBox Setup; the app
+    /// keeps it running while it is open.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub server_distro: Option<String>,
+}
+
+/// How the app currently talks to the server.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum Link {
+    /// Straight to the configured URL (this computer's Tailscale).
+    #[default]
+    Direct,
+    /// Through the built-in connection: the sidecar's loopback proxy and its access token.
+    Builtin { addr: String, token: String },
+    /// The first-run wizard of a server that WitBox Setup just installed on this computer.
+    Local { base: String },
 }
 
 impl Default for Config {
@@ -125,6 +160,8 @@ impl Default for Config {
             device_id: String::new(),
             permissions: BTreeMap::new(),
             notify_mode: None,
+            net_mode: "auto".to_string(),
+            server_distro: None,
         }
     }
 }
@@ -204,6 +241,10 @@ impl Config {
                 cfg.server_url.clear();
             }
         }
+        if !matches!(cfg.net_mode.as_str(), "auto" | "system" | "builtin") {
+            cfg.net_mode = "auto".to_string();
+            dirty = true;
+        }
         let before = cfg.permissions.len();
         cfg.permissions
             .retain(|_, v| matches!(v.as_str(), "always" | "ask" | "never"));
@@ -257,6 +298,7 @@ pub struct Shared {
     /// After a refused raise, further raise requests are refused silently until then.
     pub raise_denied_until: Mutex<Option<Instant>>,
     last_status: Mutex<ControlStatus>,
+    link: Mutex<Link>,
 }
 
 pub fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -275,6 +317,7 @@ impl Shared {
             confirm_busy: std::sync::atomic::AtomicBool::new(false),
             raise_denied_until: Mutex::new(None),
             last_status: Mutex::new(ControlStatus::default()),
+            link: Mutex::new(Link::Direct),
         })
     }
 
@@ -289,6 +332,58 @@ impl Shared {
     /// False until the user has entered a server address.
     pub fn has_server(&self) -> bool {
         !lock(&self.cfg).server_url.is_empty()
+    }
+
+    pub fn net_mode(&self) -> String {
+        lock(&self.cfg).net_mode.clone()
+    }
+
+    pub fn set_net_mode(&self, mode: &str) {
+        let mut cfg = lock(&self.cfg);
+        if cfg.net_mode != mode && matches!(mode, "auto" | "system" | "builtin") {
+            cfg.net_mode = mode.to_string();
+            cfg.save();
+        }
+    }
+
+    pub fn link(&self) -> Link {
+        lock(&self.link).clone()
+    }
+
+    pub fn set_link(&self, link: Link) {
+        *lock(&self.link) = link;
+    }
+
+    /// Where requests actually go: the configured URL, or the loopback address of the
+    /// built-in connection (plus the server's base path), or the local first-run wizard.
+    /// Everything that compares origins or builds request URLs uses this.
+    pub fn base_url(&self) -> String {
+        let server = self.server_url();
+        match self.link() {
+            Link::Direct => server,
+            Link::Builtin { addr, .. } => {
+                let path = url::Url::parse(&server).map(|u| u.path().trim_end_matches('/').to_string()).unwrap_or_default();
+                format!("http://{addr}{path}")
+            }
+            Link::Local { base } => base,
+        }
+    }
+
+    /// Extra request header lines (each ending in CRLF) for native requests to `base_url`:
+    /// the access token of the built-in connection.
+    pub fn net_headers(&self) -> String {
+        match self.link() {
+            Link::Builtin { token, .. } => format!("{}: {token}\r\n", crate::sidecar::TOKEN_HEADER),
+            _ => String::new(),
+        }
+    }
+
+    /// `getDeviceInfo.netMode`.
+    pub fn net_mode_now(&self) -> &'static str {
+        match self.link() {
+            Link::Builtin { .. } => "builtin",
+            _ => "system",
+        }
     }
 
     pub fn device_id(&self) -> String {
@@ -333,7 +428,7 @@ impl Shared {
 
     /// `wss://host/ws/<channel>?deviceId=..&name=..&platform=..`
     pub fn ws_url(&self, channel: &str) -> String {
-        let base = self.server_url();
+        let base = self.base_url();
         let ws_base = if let Some(rest) = base.strip_prefix("https://") {
             format!("wss://{rest}")
         } else if let Some(rest) = base.strip_prefix("http://") {

@@ -1,4 +1,5 @@
-// Dummy WitBox server for the e2e test: the testbackend handler on a unix socket.
+// Dummy WitBox server for the e2e tests: the testbackend handler on a unix socket.
+// Usage: backend <socket> [request-log]
 package main
 
 import (
@@ -14,5 +15,9 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	log.Fatal(http.Serve(ln, testbackend.Handler()))
+	h := testbackend.Handler()
+	if len(os.Args) > 2 { // request log, one JSON object per line
+		h = testbackend.Logged(h, os.Args[2])
+	}
+	log.Fatal(http.Serve(ln, h))
 }

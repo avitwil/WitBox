@@ -368,6 +368,7 @@ export function settingsPage(arg) {
       const ACC = [['#d97757', T('כתום (ברירת מחדל)', 'Orange (default)')], ['bot', T('צבע הבוט', 'Bot colour')], ['#3b82f6', T('כחול', 'Blue')], ['#22c55e', T('ירוק', 'Green')], ['#8b5cf6', T('סגול', 'Purple')], ['#ec4899', T('ורוד', 'Pink')], ['#f5a524', T('ענבר', 'Amber')]];
       content.replaceChildren(h('h2', {}, T('כללי', 'General')),
         ...group(T('חשבון', 'Account'), row(h('b', {}, S.settings.userName || '—'), (S.settings.allowedLogins || []).join(', ') + ' · ' + T('זהות Tailscale', 'Tailscale identity'), h('input', { class: 'in', style: { width: '150px' }, placeholder: T('איך לקרוא לך', 'Your name'), value: S.settings.userName || '', onchange: (e) => saveS({ userName: e.target.value }) }))),
+        h('div', { class: 'sgroup' }, row(T('אשף ההגדרה', 'Setup wizard'), T('הרשת, ספקי המודלים, המחשב של הבוטים והאפליקציות, שלב אחרי שלב. אפשר לחזור אליו בכל רגע.', "The network, model providers, the bots' computer and the apps, step by step. Open it again whenever you like."), h('a', { class: 'btn sm', href: '/setup' }, T('פתח', 'Open')))),
         ...group(T('מראה', 'Appearance'),
           row(T('ערכת נושא', 'Theme'), null, sel([['system', T('לפי המערכת', 'System')], ['dark', T('כהה', 'Dark')], ['light', T('בהיר', 'Light')]], pref('cbTheme', 'dark'), (v) => setPref('cbTheme', v))),
           row(T('הדגשה', 'Accent'), null, sel(ACC, pref('cbAccent', '#d97757'), (v) => setPref('cbAccent', v))),

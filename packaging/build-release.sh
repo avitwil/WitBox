@@ -1,30 +1,40 @@
 #!/usr/bin/env bash
-# Builds the release files into dist/:
+# Builds the release files into dist/ (or $WITBOX_DIST):
 #   witbox-linux-x86_64.tar.gz   the whole server + web UI + the client apps, one file
-#   install.sh                   Linux installer (run it next to the tarball)
-#   install-server.ps1           Windows (WSL2) server installer
-#   WitBox-Setup.exe             Windows installer for the app (and, optionally, the server files)
+#   install.sh                   Linux installer: server, desktop app or both (run it next to the tarball, or alone)
+#   install.ps1                  Windows one-line installer (the site serves it: irm https://witbox.avitwil.io/install.ps1 | iex)
+#   install-server.ps1           Windows (WSL2) server installer, the command-line route (install.ps1 runs it)
+#   WitBox-Setup.exe             Windows installer for the app
 #   WitBox.apk  WitBox-full.apk  WitBox-wear.apk  WitBox-windows-x64.exe  witbox-linux-x86_64   the client apps on their own
-# Build the apps first: apps/android/build.sh, apps/desktop/build.sh
+#   witbox-net-linux-x86_64  witbox-net-windows-x64.exe   the built-in connection of the desktop apps (net/build.sh);
+#                                the server's own copy is runtime/witbox-net inside the tarball
+#   witbox-app_<ver>_amd64.deb   witbox-app-<ver>-1.x86_64.rpm   the Linux desktop app as packages (the .rpm needs rpmbuild)
+#   winget/…                     the winget manifest of this version, ready to submit (not a release asset)
+#   SHA256SUMS                   of every file above; the installers check their downloads against it
+# Build the apps first: apps/android/build.sh, apps/desktop/build.sh, net/build.sh
+# WITBOX_SKIP_WININST=1 keeps the WitBox-Setup.exe that is already in downloads/ instead of building it again.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"; cd "$ROOT"
-VER="$(cat VERSION)"; DIST="$ROOT/dist"; STAGE="$(mktemp -d)"; trap 'rm -rf "$STAGE"' EXIT
+VER="$(cat VERSION)"; DIST="${WITBOX_DIST:-$ROOT/dist}"; STAGE="$(mktemp -d)"; trap 'rm -rf "$STAGE"' EXIT
 rm -rf "$DIST"; mkdir -p "$DIST" "$STAGE/witbox/downloads"
-for f in WitBox.apk WitBox-full.apk WitBox-wear.apk WitBox-windows-x64.exe witbox-linux-x86_64 witbox-net-linux-x86_64; do [ -f "downloads/$f" ] || { echo "missing downloads/$f — build the apps first" >&2; exit 1; }; done
+APPS="WitBox.apk WitBox-full.apk WitBox-wear.apk WitBox-windows-x64.exe witbox-linux-x86_64 witbox-net-linux-x86_64 witbox-net-windows-x64.exe"
+for f in $APPS; do [ -f "downloads/$f" ] || { echo "missing downloads/$f — build the apps first (apps/android/build.sh, apps/desktop/build.sh, net/build.sh)" >&2; exit 1; }; done
 
-pack() { # copies the installable tree into $STAGE/witbox
-  tar -cf - --exclude=node_modules --exclude='*.qcow2' --exclude='*.img' --exclude='*.iso' --exclude='*.sock' --exclude='*.log' --exclude='*.ppm' \
-      server web addons connectors assets vm bin docs tts/server.py VERSION LICENSE README.md README.he.md CHANGELOG.md CHANGELOG.he.md install.sh | tar -xf - -C "$STAGE/witbox"
-  cp downloads/WitBox.apk downloads/WitBox-full.apk downloads/WitBox-wear.apk downloads/WitBox-windows-x64.exe downloads/witbox-linux-x86_64 "$STAGE/witbox/downloads/"
-  mkdir -p "$STAGE/witbox/runtime"; install -m 755 downloads/witbox-net-linux-x86_64 "$STAGE/witbox/runtime/witbox-net" # the built-in Tailscale sidecar (NET_MODE=builtin)
-}
-mk() { tar -C "$STAGE" --owner=0 --group=0 --numeric-owner -czf "$DIST/witbox-linux-x86_64.tar.gz" witbox; }
-
-pack; mk                                   # first pass: the tarball that goes inside the Windows installer
-cp install.sh packaging/install-server.ps1 "$DIST/"
-apps/windows-installer/build.sh >/dev/null # WitBox-Setup.exe now carries the server files (install.sh + tarball + ps1)
-cp downloads/WitBox-Setup.exe "$STAGE/witbox/downloads/"
-mk                                         # final tarball, serving the complete Windows installer from the server too
-cp downloads/WitBox.apk downloads/WitBox-full.apk downloads/WitBox-wear.apk downloads/WitBox-windows-x64.exe downloads/witbox-linux-x86_64 downloads/WitBox-Setup.exe "$DIST/"
-( cd "$DIST" && sha256sum * > SHA256SUMS )
+# WitBox-Setup.exe: the app and its built-in connection (it carries no server files any more: the app's own Setup
+# window installs a server). Built before the tarball, which serves it from the server's /downloads too.
+if [ -n "${WITBOX_SKIP_WININST:-}" ] && [ -f downloads/WitBox-Setup.exe ]; then echo "keeping the existing downloads/WitBox-Setup.exe"
+else apps/windows-installer/build.sh >/dev/null; fi
+tar -cf - --exclude=node_modules --exclude='*.qcow2' --exclude='*.img' --exclude='*.iso' --exclude='*.sock' --exclude='*.log' --exclude='*.ppm' \
+    server web addons connectors assets vm bin docs tts/server.py VERSION LICENSE README.md README.he.md CHANGELOG.md CHANGELOG.he.md install.sh | tar -xf - -C "$STAGE/witbox"
+for f in $APPS WitBox-Setup.exe; do cp "downloads/$f" "$STAGE/witbox/downloads/"; done
+mkdir -p "$STAGE/witbox/runtime"; install -m 755 downloads/witbox-net-linux-x86_64 "$STAGE/witbox/runtime/witbox-net" # the server's own copy (NET_MODE=builtin)
+tar -C "$STAGE" --owner=0 --group=0 --numeric-owner -czf "$DIST/witbox-linux-x86_64.tar.gz" witbox
+cp install.sh packaging/install-server.ps1 packaging/install.ps1 "$DIST/"
+for f in $APPS WitBox-Setup.exe; do cp "downloads/$f" "$DIST/"; done
+packaging/linux-packages.sh downloads/witbox-linux-x86_64 downloads/witbox-net-linux-x86_64 assets/icon-256.png "$VER" "$DIST"
+( cd "$DIST" && sha256sum -- * > SHA256SUMS )
+# the winget manifest of this version (submit the three files to microsoft/winget-pkgs under manifests/a/AviTwil/WitBox/<version>/)
+WG="$DIST/winget/manifests/a/AviTwil/WitBox/$VER"; mkdir -p "$WG"
+SHA="$(sha256sum "$DIST/WitBox-Setup.exe" | awk '{print toupper($1)}')"
+for f in packaging/winget/*.yaml; do sed -e "s/{{VERSION}}/$VER/g" -e "s/{{SHA256}}/$SHA/g" -e "s/{{DATE}}/$(date -u +%F)/g" "$f" > "$WG/$(basename "$f")"; done
 echo "WitBox $VER release files:"; ls -la "$DIST"

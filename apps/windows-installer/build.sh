@@ -4,18 +4,19 @@
 # Needs: makensis (NSIS 3), python3 + Pillow, and the Windows app already built
 # (apps/desktop/build.sh -> downloads/WitBox-windows-x64.exe).
 #
-# The optional "WitBox server on this PC (WSL2)" component is included only when all of
-#   install-server.ps1  install.sh  witbox-linux-x86_64.tar.gz
-# exist in <repo>/dist/ (override with SERVER_DIR=...). Re-run this script after adding them.
+# The built-in Tailscale connection (net/build.sh -> downloads/witbox-net-windows-x64.exe) is placed next to the
+# app when it exists; without it the installed app offers to download it on first need.
+# Installing a server is not this installer's job any more: its "Set up a server on this computer" component only
+# starts "WitBox.exe --setup --server" at the end (the app's own Setup window does WSL2 + the Linux installer).
 #
-# Environment: OUT (output dir), APP_EXE, SERVER_DIR, ARCH (x86-unicode | amd64-unicode),
+# Environment: OUT (output dir), APP_EXE, NET_EXE, ARCH (x86-unicode | amd64-unicode),
 #              OUTFILE (full output path).
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 OUT="${OUT:-$ROOT/downloads}"
 APP_EXE="${APP_EXE:-$OUT/WitBox-windows-x64.exe}"
-SERVER_DIR="${SERVER_DIR:-$ROOT/dist}"
+NET_EXE="${NET_EXE:-$OUT/witbox-net-windows-x64.exe}"
 ARCH="${ARCH:-x86-unicode}"
 OUTFILE="${OUTFILE:-$OUT/WitBox-Setup.exe}"
 BUILD="$HERE/build"
@@ -37,15 +38,11 @@ args=(-V2 -INPUTCHARSET UTF8
   "-DVERSION=$VERSION" "-DARCH=$ARCH" "-DAPP_EXE=$APP_EXE" "-DICON=$ICON"
   "-DWELCOME_BMP=$BUILD/welcome.bmp" "-DHEADER_BMP=$BUILD/header.bmp" "-DOUTFILE=$OUTFILE")
 
-server=yes
-for f in install-server.ps1 install.sh witbox-linux-x86_64.tar.gz; do
-  [ -f "$SERVER_DIR/$f" ] || { server=no; missing="${missing:-} $f"; }
-done
-if [ "$server" = yes ]; then
-  args+=("-DSERVER_DIR=$SERVER_DIR")
-  echo "server component: included (from $SERVER_DIR)"
+if [ -f "$NET_EXE" ]; then
+  args+=("-DNET_EXE=$NET_EXE")
+  echo "built-in connection: included ($NET_EXE)"
 else
-  echo "server component: NOT included (missing in $SERVER_DIR:${missing})"
+  echo "built-in connection: NOT included (missing $NET_EXE - run net/build.sh)"
 fi
 
 rm -f "$OUTFILE"

@@ -22,6 +22,15 @@ App name: **WitBox**. Package / id: `net.witbox.app`. Accent colour #D97757 on n
 - External links (other origins) open in the system browser.
 - Append ` WitBoxApp/<version> (<platform>)` to the User-Agent. platform ∈ android|windows|linux.
 - Deep link: a notification tap opens `SERVER_URL/#/bot/<botId>`.
+- **Desktop, built-in connection (1.20).** When the computer has no Tailscale of its own, the desktop app reaches
+  the server through its own tailnet node (`witbox-net client`, a sidecar process; see `net/README.md`) and loads
+  the UI from a loopback address instead: `location.origin` is then `http://127.0.0.1:<port>` (a secure context;
+  the port is kept from one launch to the next, so localStorage survives). The server still sees the real host:
+  `Host`, `Origin` and `Referer` are rewritten to the server's address, and the identity headers are those of the
+  app's node. The page must therefore build URLs relative to `location` (never from a stored server address), and
+  `getServerUrl` keeps returning the configured address (for display), not the origin. Connection mode is chosen
+  on the native "server address" screen: Automatic (this computer's Tailscale, else built-in) / this computer's
+  Tailscale / built-in. A link to the configured server address itself makes the app reconnect and open that path.
 
 ## 2. JS ⇄ native bridge
 Web → native: one async message channel carrying a JSON string
@@ -53,6 +62,11 @@ Commands (every platform must answer every command; unsupported → `{"error":"u
 | `updateWatch` | `{url, sha256, version, size}` | Android only: downloads `WitBox-wear.apk` from the server and sends it to the watch over Bluetooth; the watch checks hash, package and signature and installs it. Events `watchUpdateProgress {phase:"download"|"send"|"install"|"confirm"|"done", pct}` (`confirm` = the user has to open WitBox on the watch and approve), `watchUpdateError {message}` |
 
 `getDeviceInfo` also returns `canSelfUpdate` (false when the desktop executable sits in a folder the user cannot write to) and, on Android, `edition: "standard" | "full"`.
+Desktop (1.20): `getDeviceInfo` adds `netMode: "system" | "builtin"` (how the app reaches the server right now: this computer's Tailscale, or the built-in connection) and `netAvailable: boolean` (the built-in connection's binary is installed next to the app or was downloaded).
+`updateApp` on desktop accepts an optional `net: {url, sha256, size}` — the server's build of the built-in connection, `<origin>/downloads/witbox-net-linux-x86_64` or `…/witbox-net-windows-x64.exe` (take `sha256`/`size` from `apps` of `/api/update`). The app replaces its sidecar too when one is installed and its hash differs; both files are downloaded and verified before either is replaced, and `updateProgress.pct` covers both. In built-in mode "the server" for the origin check is the loopback origin, so `new URL("/downloads/<file>", location).href` is the right URL in both modes.
+| Command (desktop, 1.20) | Args | Result |
+|---|---|---|
+| `setServerUrl` | `{url}` | Only for the first-run wizard of a server that WitBox Setup installed on this computer (the app opened the wizard's `http://127.0.0.1:…/setup?t=…` itself; any other page gets `{error:"unsupported"}`). Saves where the server is reachable from now on (`https://witbox.<tailnet>.ts.net`), `{ok:true}` or `{error:"invalid url"}`. Afterwards navigate to that address (or call `changeServer`): the app connects to it the normal way. |
 The page learns what to install from `GET /api/update` → `{current, latest, available, canInstall, why, phase, pct, error, notes, apps: {"<file>": {sha256, size}}}`; `POST /api/update {action: "check" | "install"}` checks GitHub or updates the server itself.
 
 ## 3. Notifications channel (native, must work with the UI closed / in background)
@@ -141,4 +155,11 @@ Wearable Data Layer; the phone advertises capability `witbox_phone` and answers 
   WebView2 runtime that ships with Windows 10/11.
 - Linux: `witbox-linux-x86_64` — single binary for Kali/Debian (may dynamically link libwebkit2gtk-4.1 / gtk3,
   which Kali ships by default; nothing else).
+- Built-in connection for the desktop apps (1.20): `witbox-net-linux-x86_64` and `witbox-net-windows-x64.exe`
+  (`net/build.sh`), published in the release and under `<server>/downloads/` next to the app binaries. The app
+  looks for it next to its own executable, then in its data directory (where "Download the built-in connection"
+  puts it after checking it against the release's `SHA256SUMS`).
+- WitBox Setup (1.20): `witbox --setup [--server|--app] [--lang he|en]` opens the graphical installer inside the
+  desktop app (app only / server only / both). It runs `install.sh --progress-json` (Linux; inside WSL2 on
+  Windows) and renders its progress; the protocol is documented at the top of `apps/desktop/src/setup.rs`.
 Source lives in `apps/<android|desktop>/`.

@@ -244,58 +244,66 @@ Nous Research, OpenClaw or Tailscale.</sub>
 
 | | |
 |---|---|
-| Server | A 64-bit (x86_64) Linux machine with systemd that stays on: a home server, mini-PC, workstation or VPS. Debian / Ubuntu / Kali / Mint, Fedora, Arch / Manjaro and openSUSE are handled by the installer. |
-| Memory / disk | 8 GB RAM minimum (16 GB+ recommended), about 15 GB of free disk. |
-| The bots' computer | Needs hardware virtualization (`/dev/kvm`). Most cloud VPS plans don't offer it — WitBox then works without the shared computer. |
-| Claude | A paid Claude plan (Pro, Max or Team) — you sign in during the installation. Your use must follow Anthropic's terms. |
-| Network | A [Tailscale](https://tailscale.com) account (free), with **MagicDNS** and **HTTPS certificates** enabled in the admin console (DNS page). |
+| Server | A 64-bit (x86_64) Linux machine that stays on: a home server, mini-PC, workstation or VPS. Debian / Ubuntu / Kali / Mint, Fedora, Arch / Manjaro and openSUSE are handled by the installer. On Windows the server runs inside WSL2. |
+| Memory / disk | 8 GB RAM recommended (16 GB+ with the virtual machine), about 15 GB of free disk. |
+| The bots' computer | One shared virtual machine where the machine has hardware virtualization (`/dev/kvm`) and 7 GB of RAM; a small container per bot (podman) where it has not, as on most cloud VPS plans; or none. |
+| A model provider | At least one: a Claude, ChatGPT or Grok subscription, an API key of any provider, or a local model. Connected in the setup wizard, after the install. Your use must follow each provider's terms. |
+| Network | A [Tailscale](https://tailscale.com) account (free). The only things you do there yourself: approve the new machine by signing in once, and switch on **HTTPS certificates** (DNS page) once. |
 
-## Install on Linux
+## Install
 
-Download two files from the [latest release](https://github.com/avitwil/WitBox/releases/latest) into the same folder —
-**`witbox-linux-x86_64.tar.gz`** (everything in one file: server, web UI and the apps) and **`install.sh`** — then:
+![The WitBox Setup window](docs/screenshots/en/installer.jpg)
+
+There are two things to install: the **server** (where the bots live; one machine that stays on) and the **app**
+(a window that connects to a server; on as many devices as you like). Every route lets you choose the server, the app
+or both, and the folder. Details, prerequisites per distribution and troubleshooting: **[docs/INSTALL.md](docs/INSTALL.md)**.
+
+**1. Graphical.** Download the WitBox app from the [latest release](https://github.com/avitwil/WitBox/releases/latest)
+(Windows: `WitBox-Setup.exe`; Linux: `witbox-app_<version>_amd64.deb`, `witbox-app-<version>-1.x86_64.rpm` or the plain
+`witbox-linux-x86_64`), open it and choose to set up a server on this computer. Its setup window runs the installer
+below and shows the progress.
+
+**2. One line, in a terminal.**
 
 ```bash
-chmod +x install.sh
-./install.sh
+# Linux — asks what to install and where
+curl -fsSL https://witbox.avitwil.io/install.sh -o install.sh && bash install.sh
 ```
 
-Or in one line (the script downloads the package itself):
+```powershell
+# Windows (PowerShell) — the app, the server inside WSL2, or both
+irm https://witbox.avitwil.io/install.ps1 | iex
+```
+
+**3. Manual.** Download `install.sh` and `witbox-linux-x86_64.tar.gz` from the release page into one folder and run
+`./install.sh` there; nothing else is downloaded from GitHub. `./install.sh --help` lists every option, for example:
 
 ```bash
-curl -fsSL https://github.com/avitwil/WitBox/releases/latest/download/install.sh -o install.sh && bash install.sh
+./install.sh --server-only --net builtin --pc containers --yes     # a server, no questions
+./install.sh --app-only --dir ~/apps/witbox                         # only the app; needs no root
 ```
 
-Run it as your normal user; it asks for `sudo` when needed. The installer:
+Run the installer as your normal user. Everything that needs root (system packages, the service) is one step at
+the start, so the password is asked for once. Running it again over an existing install upgrades it and keeps your
+data and your choices.
 
-1. installs the system packages it needs (QEMU, Xvfb, FreeRDP, x11vnc, ffmpeg…) with your package manager;
-2. asks for the interface language, your name, and how much memory to give the bots' computer;
-3. unpacks WitBox to `/opt/witbox` with a private copy of Node.js and installs the server modules;
-4. signs you in to Claude (opens a link) and to Tailscale (opens a link), installing Tailscale if missing;
-5. creates the `witbox` services and publishes the server **to your tailnet only**;
-6. builds the bots' shared computer from the official Ubuntu image (downloads ~600 MB, then 20–40 minutes).
+**The two choices of a server install** (each is asked, with a recommendation from a check of your machine):
 
-At the end it prints your address, e.g. `https://my-server.my-tailnet.ts.net`. Open it from any device on your tailnet.
+| | |
+|---|---|
+| `--net builtin` \| `system` | **builtin**: WitBox joins your Tailscale network by itself, as its own device; nothing else is installed. **system**: through the Tailscale app of the machine (installed if missing). |
+| `--pc vm` \| `containers` \| `none` | The bots' computer: one shared Ubuntu **virtual machine** (20–40 minutes to build, in the background), a small **container** per bot, or **none**. |
 
-Useful options: `--lang he|en`, `--name NAME`, `--no-vm`, `--voice` / `--no-voice`, `--vm-ram GB`, `--vm-cpus N`,
-`--dir DIR`, `--yes`, `--uninstall`. Run `./install.sh --help` for all of them.
+**Then: the setup wizard.** A new server ends its install by printing a link to a setup wizard that opens in a
+browser on the server machine: language and your name, the network sign-in (link and QR code), your model providers
+(subscription, API key or local model), the bots' computer and the apps. The same wizard in the terminal:
+`witbox setup` (or one section: `witbox setup model`). Both can be opened again at any time.
 
-After the installation, manage WitBox with the `witbox` command:
+Manage the server with the `witbox` command:
 
 ```
-witbox status | start | stop | restart | logs | url | login | build-vm | update | uninstall
+witbox status | setup | start | stop | restart | logs | url | net | login | build-vm | update | uninstall
 ```
-
-## Install on Windows
-
-Download **`WitBox-Setup.exe`** from the [latest release](https://github.com/avitwil/WitBox/releases/latest).
-
-- **The app** (default): installs the WitBox client for Windows. On first start, enter your server's address.
-- **The server on this PC** (optional, *experimental*): tick *"WitBox server on this PC (WSL2)"*. The server is a Linux
-  program, so the installer sets up WSL2 with Ubuntu 24.04 and runs the Linux installer inside it. Needs Windows 11
-  (or Windows 10 22H2) with virtualization enabled; the bots' shared computer needs nested virtualization
-  (Windows 11). This path has had far less testing than a native Linux server — a Linux machine is the recommended
-  home for the server.
 
 ## The apps
 
@@ -308,11 +316,11 @@ After the first install the apps update themselves from the blue **Update** butt
 | Android (full) | `WitBox-full.apk` | Adds device control through an accessibility service, and direct device tools: SMS, call log, dialling, contacts, calendar, location and the notifications of other apps (as text, no screenshots). Each tool is a switch on the device, off by default. Play Protect blocks such apps from the browser and Android restricts their permissions when sideloaded — install with `adb` (`apps/android/install-full.sh`). |
 | Wear OS watch | `WitBox-wear.apk` | The watch app: pick a bot and talk to it. It works through the WitBox app on the paired phone (same version, from this page), so the phone has to be in reach and connected. Install with `adb` over the watch's wireless debugging. |
 | Windows | `WitBox-Setup.exe` or the portable `WitBox-windows-x64.exe` | Lives in the system tray, shows notifications. |
-| Linux | `witbox-linux-x86_64` | `chmod +x witbox-linux-x86_64 && ./witbox-linux-x86_64` (needs WebKitGTK 4.1). |
+| Linux | `witbox-app_<version>_amd64.deb`, `witbox-app-<version>-1.x86_64.rpm`, or `./install.sh --app-only` | Menu entry and the `witbox-app` command. The plain `witbox-linux-x86_64` also runs by itself (needs WebKitGTK 4.1). |
 | Any browser | your server address | Works on every device signed in to your tailnet. |
 
 Every device must have Tailscale installed and signed in to **your** account. On first start each app asks for the
-server address that the installer printed.
+server address (`witbox url` on the server prints it).
 
 ## First steps
 

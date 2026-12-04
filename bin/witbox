@@ -2,31 +2,53 @@
 # WitBox control command — created by Avi Twil.
 WITBOX_DIR="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
 DIR="$WITBOX_DIR"
+DATA="${WITBOX_DATA:-$DIR/data}"; SOCK="$DATA/server.sock"
+NODE="$DIR/runtime/node/bin/node"; [ -x "$NODE" ] || NODE=node
 CLAUDE_BIN="$(ls "$DIR"/server/node_modules/@anthropic-ai/claude-agent-sdk-linux-x64*/claude 2>/dev/null | head -n1)"
-url() { tailscale status --json 2>/dev/null | "$DIR/runtime/node/bin/node" -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log("https://"+JSON.parse(s).Self.DNSName.replace(/\.$/,""))}catch{console.log("(Tailscale is not connected)")}})'; }
+cfg() { sed -n "s/^$1=//p" "$DATA/config.env" 2>/dev/null | tail -n1 | tr -d '"'; }
+# The server's own unix socket: local, needs no tailnet. call [curl options] /api/path
+call() { local p="${*: -1}"; curl -sS -m 30 --unix-socket "$SOCK" -H 'X-CB: 1' "${@:1:$#-1}" "http://witbox$p" 2>/dev/null; }
+jget() { "$NODE" -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{let v=JSON.parse(s);for(const k of process.argv[1].split("."))v=v?.[k];console.log(v==null?"":String(v))}catch{console.log("")}})' "$1"; }
+builtin_net() { [ "$(cfg NET_MODE)" = builtin ]; }
+# How the server runs here: a systemd service (the usual install), or a plain process the installer started where
+# there is no systemd (--service process: containers, WSL without systemd). The second is managed by its pid file.
+unit() { [ -f /etc/systemd/system/witbox.service ] && [ -d /run/systemd/system ]; }
+pid() { local p; p="$(cat "$DATA/server.pid" 2>/dev/null)"; [ -n "$p" ] && kill -0 "$p" 2>/dev/null && grep -qa index.mjs "/proc/$p/cmdline" 2>/dev/null && echo "$p"; }
+proc_stop() { local p; p="$(pid)" || return 0; kill "$p"; for _ in $(seq 1 50); do kill -0 "$p" 2>/dev/null || break; sleep 0.2; done; rm -f "$DATA/server.pid"; }
+proc_start() { pid >/dev/null && { echo "already running (pid $(pid))"; return 0; }; ( cd "$DIR/server" || exit 1; PATH="$DIR/runtime/node/bin:$HOME/.local/bin:$PATH" setsid nohup "$NODE" index.mjs >> "$DATA/server.log" 2>&1 < /dev/null & echo $! > "$DATA/server.pid" ); echo "started (pid $(cat "$DATA/server.pid")); log: $DATA/server.log"; }
+url() {
+  if builtin_net; then local u; u="$(call /api/net | jget url)"; [ -n "$u" ] && echo "$u" || echo "(not connected yet — run: witbox net)"
+  else tailscale status --json 2>/dev/null | "$NODE" -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log("https://"+JSON.parse(s).Self.DNSName.replace(/\.$/,""))}catch{console.log("(Tailscale is not connected)")}})'; fi
+}
 case "${1:-status}" in
   status)
     echo "WitBox $(cat "$DIR/VERSION" 2>/dev/null) — $DIR"
-    printf 'server:           %s\n' "$(systemctl is-active witbox 2>/dev/null)"
-    printf 'shared computer:  %s%s\n' "$(systemctl is-active witbox-vm 2>/dev/null)" "$([ -f "$DIR/data/vm_ready" ] || echo ' (not built — run: witbox build-vm)')"
-    printf 'claude account:   %s\n' "$("$CLAUDE_BIN" auth status 2>/dev/null | grep -q '"loggedIn": *true' && echo 'signed in' || echo 'NOT signed in — run: witbox login')"
+    if unit; then printf 'server:           %s\n' "$(systemctl is-active witbox 2>/dev/null)"; else printf 'server:           %s\n' "$(pid >/dev/null && echo "running (pid $(pid), no service)" || echo 'stopped')"; fi
+    case "$(cfg PC_BACKEND)" in
+      containers) printf "bots' computer:   containers%s\n" "$(podman image exists "$(v="$(cfg CONTAINER_IMAGE)"; echo "${v:-localhost/witbox-desktop:latest}")" 2>/dev/null || echo ' (image not built — run: witbox setup computer)')" ;;
+      none)       printf "bots' computer:   none\n" ;;
+      *)          printf 'shared computer:  %s%s\n' "$(systemctl is-active witbox-vm 2>/dev/null)" "$([ -f "$DATA/vm_ready" ] || echo ' (not built — run: witbox build-vm)')" ;;
+    esac
+    printf 'claude account:   %s\n' "$("$CLAUDE_BIN" auth status 2>/dev/null | grep -q '"loggedIn": *true' && echo 'signed in' || echo 'not signed in (witbox setup model connects Claude or another provider)')"
     printf 'address:          %s\n' "$(url)"
-    tailscale serve status 2>/dev/null | sed 's/^/  /' ;;
-  start)   sudo systemctl start witbox-vm witbox ;;
-  stop)    sudo systemctl stop witbox witbox-vm ;;
-  restart) sudo systemctl restart witbox ;;
-  logs)    shift; journalctl -u witbox "${@:--f}" ;;
+    if builtin_net; then printf 'network:          built in — %s\n' "$(call /api/net | jget state)"; else tailscale serve status 2>/dev/null | sed 's/^/  /'; fi
+    [ "$(call /api/setup | jget pending)" = true ] && echo "setup:            not finished — run: witbox setup"
+    : ;;
+  start)   if unit; then sudo systemctl start witbox-vm witbox; else proc_start; fi ;;
+  stop)    if unit; then sudo systemctl stop witbox witbox-vm; else proc_stop; fi ;;
+  restart) if unit; then sudo systemctl restart witbox; else proc_stop; proc_start; fi ;;
+  logs)    shift; if unit; then journalctl -u witbox "${@:--f}"; else tail "${@:--f}" "$DATA/server.log"; fi ;;
   url)     url ;;
+  setup) # the setup wizard in the terminal: witbox setup [model|network|computer|language|url]. Same API as the web wizard
+    shift; exec "$NODE" "$DIR/bin/witbox-setup.mjs" --socket "$SOCK" "$@" ;;
   net) # the built-in network (NET_MODE=builtin): its state and the login link. Asked over the server's own unix socket — local, no tailnet needed
-    NODE="$DIR/runtime/node/bin/node"; [ -x "$NODE" ] || NODE=node
-    SOCK="${WITBOX_DATA:-$DIR/data}/server.sock"
-    call() { curl -sS -m 30 --unix-socket "$SOCK" -H 'X-CB: 1' "$@" http://witbox/api/net || echo '{"error":"The WitBox server is not running (no answer on '"$SOCK"')"}'; }
+    netcall() { curl -sS -m 30 --unix-socket "$SOCK" -H 'X-CB: 1' "$@" http://witbox/api/net || echo '{"error":"The WitBox server is not running (no answer on '"$SOCK"')"}'; }
     case "${2:-}" in
-      "")      call | "$NODE" "$DIR/bin/witbox-net.mjs" ;;
+      "")      netcall | "$NODE" "$DIR/bin/witbox-net.mjs" ;;
       logout)  printf 'Disconnect this server from the tailnet? Phones and computers will not reach WitBox until you sign in again. [y/N] '; read -r A; [ -t 0 ] || echo; case "$A" in y|Y|yes) ;; *) echo "nothing changed"; exit 0 ;; esac
-               call -X POST -H 'content-type: application/json' -d '{"action":"logout"}' | "$NODE" "$DIR/bin/witbox-net.mjs"
+               netcall -X POST -H 'content-type: application/json' -d '{"action":"logout"}' | "$NODE" "$DIR/bin/witbox-net.mjs"
                echo; echo "The old device may still be listed at https://login.tailscale.com/admin/machines — remove it there." ;;
-      restart) call -X POST -H 'content-type: application/json' -d '{"action":"restart"}' | "$NODE" "$DIR/bin/witbox-net.mjs" ;;
+      restart) netcall -X POST -H 'content-type: application/json' -d '{"action":"restart"}' | "$NODE" "$DIR/bin/witbox-net.mjs" ;;
       *) echo "usage: witbox net [logout|restart]"; exit 2 ;;
     esac ;;
   login)
@@ -34,11 +56,11 @@ case "${1:-status}" in
       "$CLAUDE_BIN" setup-token || exit 1
       printf 'Paste the token shown above (it stays on this machine): '; read -r TOK
       [ -n "$TOK" ] || { echo "no token given"; exit 1; }
-      ( umask 177; printf 'CLAUDE_CODE_OAUTH_TOKEN=%s\n' "$TOK" > "$DIR/data/claude.env" ); echo "saved to $DIR/data/claude.env"
-    else rm -f "$DIR/data/claude.env"; "$CLAUDE_BIN" auth login || exit 1; fi
-    sudo systemctl restart witbox ;;
+      ( umask 177; printf 'CLAUDE_CODE_OAUTH_TOKEN=%s\n' "$TOK" > "$DATA/claude.env" ); echo "saved to $DATA/claude.env"
+    else rm -f "$DATA/claude.env"; "$CLAUDE_BIN" auth login || exit 1; fi
+    if unit; then sudo systemctl restart witbox; else proc_stop; proc_start; fi ;;
   build-vm) shift; if [ -w /dev/kvm ]; then "$DIR/vm/build-vm.sh" "$@"; else sg kvm -c "$DIR/vm/build-vm.sh $*"; fi && sudo systemctl start witbox-vm ;;
   update)  curl -fsSL "https://github.com/${WITBOX_REPO:-avitwil/WitBox}/releases/latest/download/install.sh" -o /tmp/witbox-install.sh && bash /tmp/witbox-install.sh --dir "$DIR" --yes ;;
   uninstall) bash "$DIR/install.sh" --dir "$DIR" --uninstall ;;
-  *) echo "usage: witbox status|start|stop|restart|logs|url|net [logout|restart]|login [--year]|build-vm|update|uninstall"; exit 2 ;;
+  *) echo "usage: witbox status|setup [model|network|computer|language|url]|start|stop|restart|logs|url|net [logout|restart]|login [--year]|build-vm|update|uninstall"; exit 2 ;;
 esac

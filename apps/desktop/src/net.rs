@@ -39,9 +39,9 @@ pub(crate) fn tls_config() -> Arc<rustls::ClientConfig> {
 }
 
 /// TCP reachability check used by the UI before loading the server page.
-pub fn probe(server_url: &str) -> Result<(), String> {
+pub fn probe(server_url: &str, timeout: Duration) -> Result<(), String> {
     let url = url::Url::parse(server_url).map_err(|e| e.to_string())?;
-    tcp_connect(&url, Duration::from_secs(6)).map(|_| ())
+    tcp_connect(&url, timeout).map(|_| ())
 }
 
 pub(crate) fn tcp_connect(url: &url::Url, timeout: Duration) -> Result<TcpStream, String> {
@@ -72,7 +72,7 @@ fn set_read_timeout(ws: &Ws, t: Duration) {
     let _ = res;
 }
 
-fn connect(ws_url: &str) -> Result<Ws, String> {
+fn connect(ws_url: &str, headers: &str) -> Result<Ws, String> {
     let url = url::Url::parse(ws_url).map_err(|e| e.to_string())?;
     let stream = tcp_connect(&url, Duration::from_secs(10))?;
     let _ = stream.set_nodelay(true);
@@ -84,7 +84,20 @@ fn connect(ws_url: &str) -> Result<Ws, String> {
     } else {
         Connector::Plain
     };
-    let (ws, _resp) = tungstenite::client_tls_with_config(ws_url, stream, None, Some(connector))
+    use tungstenite::client::IntoClientRequest;
+    let mut request = ws_url.into_client_request().map_err(|e| e.to_string())?;
+    // built-in connection: the loopback proxy wants its access token ("Name: value\r\n")
+    for line in headers.split("\r\n") {
+        if let Some((name, value)) = line.split_once(": ") {
+            if let (Ok(n), Ok(v)) = (
+                tungstenite::http::HeaderName::from_bytes(name.as_bytes()),
+                tungstenite::http::HeaderValue::from_str(value),
+            ) {
+                request.headers_mut().insert(n, v);
+            }
+        }
+    }
+    let (ws, _resp) = tungstenite::client_tls_with_config(request, stream, None, Some(connector))
         .map_err(|e| format!("handshake failed: {e}"))?;
     // short read timeout afterwards so the loop can interleave writes and shutdown checks
     set_read_timeout(&ws, POLL);
@@ -143,7 +156,7 @@ fn run(shared: Arc<Shared>, channel: &'static str, mut handler: Handler) {
             continue;
         }
         let url = shared.ws_url(channel);
-        match connect(&url) {
+        match connect(&url, &shared.net_headers()) {
             Ok(mut ws) => {
                 crate::log!("ws/{channel}: connected");
                 backoff = Duration::from_secs(2);

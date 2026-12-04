@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WitBox Setup</title>
+<style>
+:root{--bg:#0B0B0C;--panel:#151517;--panel2:#1b1b1e;--line:#2a2a2e;--text:#ECEAE6;--muted:#9a9790;--dim:#77746e;--accent:#D97757;--accent-ink:#1a0e09;--ok:#7fb88a;--bad:#e58a6c}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans","Noto Sans Hebrew",sans-serif;
+display:flex;flex-direction:column;-webkit-user-select:none;user-select:none}
+header{display:flex;align-items:center;gap:12px;padding:13px 28px;border-bottom:1px solid var(--line)}
+header img{width:34px;height:34px;border-radius:9px;border:1px solid var(--line)}
+header b{font-size:16px;font-weight:650;letter-spacing:-.01em}
+header .crumbs{display:flex;gap:6px;margin-inline-start:22px;color:var(--dim);font-size:13px}
+header .crumbs span{padding:3px 10px;border-radius:999px;border:1px solid transparent}
+header .crumbs span.on{color:var(--text);border-color:var(--line);background:var(--panel)}
+header .crumbs span.past{color:var(--muted)}
+.lang{margin-inline-start:auto;display:flex;border:1px solid var(--line);border-radius:9px;overflow:hidden}
+.lang button{border:0;border-radius:0;padding:5px 12px;font-size:13px;font-weight:500;background:none;color:var(--muted)}
+.lang button.on{background:var(--panel2);color:var(--text)}
+main{flex:1;overflow:auto;padding:22px 28px 14px}
+.wrap{max-width:780px;margin:0 auto}
+h1{font-size:23px;font-weight:650;letter-spacing:-.015em;margin:0 0 6px;text-wrap:balance}
+h2{font-size:14px;font-weight:600;margin:18px 0 0;color:var(--text)}
+h2+.cards{margin-top:8px}
+h2+p{margin-top:4px}
+p{margin:0 0 6px;color:var(--muted);text-wrap:pretty}
+.cards{display:grid;gap:10px;margin-top:16px}
+.cards.three{grid-template-columns:repeat(3,1fr)}
+.cards.two{grid-template-columns:repeat(2,1fr)}
+.card{position:relative;display:block;text-align:start;padding:14px 14px 13px;border:1px solid var(--line);border-radius:12px;background:var(--panel);cursor:pointer;color:var(--text)}
+.card:hover{border-color:#44444a}
+.card input{position:absolute;opacity:0;pointer-events:none}
+.card:has(input:checked){border-color:var(--accent);background:#1c1512}
+.card:has(input:focus-visible){outline:2px solid var(--accent);outline-offset:2px}
+.card b{display:block;font-weight:600;margin-bottom:3px}
+.card small{display:block;color:var(--muted);font-size:13px;line-height:1.45}
+.card .badge{display:inline-block;margin-inline-start:8px;white-space:nowrap;padding:1px 8px;border-radius:999px;background:rgba(217,119,87,.16);color:var(--accent);font-size:11px;font-weight:600;vertical-align:1px}
+.row{display:flex;gap:10px;align-items:center}
+.field{display:flex;gap:8px;margin-top:8px}
+input[type=text]{flex:1;min-width:0;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--text);
+font:13px ui-monospace,"Cascadia Mono",Consolas,monospace;outline:none;-webkit-user-select:text;user-select:text;direction:ltr;text-align:left}
+input[type=text]:focus{border-color:var(--accent)}
+button{font:inherit;font-weight:600;padding:9px 18px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--text);cursor:pointer}
+button:hover{border-color:#44444a}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+button.primary:hover{filter:brightness(1.07)}
+button.link{background:none;border-color:transparent;color:var(--muted);font-weight:500}
+button:disabled{opacity:.5;cursor:default}
+.check{display:flex;gap:10px;align-items:flex-start;margin-top:8px;padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--panel);cursor:pointer}
+.check input{margin:4px 0 0;accent-color:var(--accent)}
+.check small{display:block;color:var(--muted);font-size:13px}
+.facts{margin-top:8px;font-size:12.5px;color:var(--dim)}
+footer{display:flex;gap:10px;align-items:center;padding:14px 28px;border-top:1px solid var(--line)}
+footer .credit{font-size:12px;color:var(--dim)}
+footer .sp{flex:1}
+.steps{list-style:none;margin:18px 0 0;padding:0;border:1px solid var(--line);border-radius:12px;background:var(--panel);overflow:hidden}
+.steps li{display:flex;gap:12px;align-items:center;padding:9px 14px;border-top:1px solid var(--line)}
+.steps li:first-child{border-top:0}
+.steps .ic{width:20px;height:20px;flex:none;border-radius:50%;border:2px solid var(--line);display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;line-height:1}
+.steps li.running .ic{border-color:var(--line);border-top-color:var(--accent);animation:r .9s linear infinite}
+.steps li.done .ic{border-color:var(--ok);background:var(--ok);color:#0d1a10}
+.steps li.failed .ic{border-color:var(--bad);background:var(--bad);color:#2a0f07}
+.steps li.skipped .ic{border-style:dashed}
+.steps li.waiting .t,.steps li.skipped .t{color:var(--muted)}
+.steps .t{flex:1;min-width:0}
+.steps .m{color:var(--dim);font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:46%;direction:ltr}
+.steps .s{font-size:12.5px;color:var(--dim)}
+.steps li.running .s{color:var(--accent)}
+.steps li.failed .s{color:var(--bad)}
+@keyframes r{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.steps li.running .ic{animation-duration:3s}}
+details{margin-top:12px}
+summary{cursor:pointer;color:var(--muted);font-size:13px}
+pre{margin:8px 0 0;padding:12px;max-height:210px;overflow:auto;border:1px solid var(--line);border-radius:10px;background:#0e0e10;color:#b9b6ae;
+font:12px/1.5 ui-monospace,"Cascadia Mono",Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;direction:ltr;text-align:left;-webkit-user-select:text;user-select:text}
+.cmd{margin-top:12px;color:#ECEAE6}
+.banner{margin-top:16px;padding:14px 16px;border:1px solid #5a3325;border-radius:12px;background:#1f1310;color:#f0b9a4}
+.banner b{display:block;color:#ffd2c0;margin-bottom:2px}
+.need{margin-top:16px;padding:16px;border:1px solid var(--accent);border-radius:12px;background:#1c1512;display:flex;gap:18px;align-items:center}
+.need .qr{width:132px;height:132px;flex:none;border-radius:10px;overflow:hidden;background:#fff}
+.need .qr svg{display:block;width:100%;height:100%}
+.need .code{display:inline-block;margin:6px 0;padding:4px 12px;border-radius:8px;background:var(--panel2);border:1px solid var(--line);font:600 17px ui-monospace,Consolas,monospace;letter-spacing:.08em;-webkit-user-select:text;user-select:text;direction:ltr}
+.need .url{font:12px ui-monospace,Consolas,monospace;color:var(--dim);overflow-wrap:anywhere;direction:ltr;text-align:left;-webkit-user-select:text;user-select:text}
+.big{width:54px;height:54px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:700;margin-bottom:14px}
+.big.ok{background:rgba(127,184,138,.16);color:var(--ok)}
+.big.bad{background:rgba(229,138,108,.16);color:var(--bad)}
+[hidden]{display:none!important}
+@media (max-width:720px){.cards.three,.cards.two{grid-template-columns:1fr}header .crumbs{display:none}}
+</style></head><body>
+<header><img alt="" src="data:image/png;base64,/*ICON*/"><b data-t="title"></b>
+<div class="crumbs"><span data-c="what" data-t="c_what"></span><span data-c="server" data-t="c_server"></span><span data-c="run" data-t="c_run"></span></div>
+<div class="lang"><button type="button" data-lang="he">עברית</button><button type="button" data-lang="en">English</button></div></header>
+<main><div class="wrap">
+
+<section data-screen="what">
+<h1 data-t="what_h"></h1><p data-t="what_p"></p>
+<div class="cards three">
+<label class="card"><input type="radio" name="what" value="app"><b data-t="w_app"></b><small data-t="w_app_d"></small></label>
+<label class="card"><input type="radio" name="what" value="server"><b data-t="w_server"></b><small data-t="w_server_d"></small></label>
+<label class="card"><input type="radio" name="what" value="all"><b data-t="w_all"></b><small data-t="w_all_d"></small></label>
+</div>
+<h2 data-t="dir_h"></h2><p id="dirHint"></p>
+<div class="field"><input type="text" id="dir" spellcheck="false" autocomplete="off"><button type="button" id="browse" data-t="browse"></button></div>
+<div class="facts" id="whatNote"></div>
+</section>
+
+<section data-screen="server" hidden>
+<h1 data-t="srv_h"></h1><p data-t="srv_p"></p>
+<h2 data-t="net_h"></h2>
+<div class="cards two">
+<label class="card"><input type="radio" name="net" value="builtin"><b><span data-t="net_builtin"></span><span class="badge" data-t="rec"></span></b><small data-t="net_builtin_d"></small></label>
+<label class="card"><input type="radio" name="net" value="system"><b data-t="net_system"></b><small data-t="net_system_d"></small></label>
+</div>
+<h2 data-t="pc_h"></h2>
+<div class="cards three">
+<label class="card"><input type="radio" name="pc" value="vm"><b><span data-t="pc_vm"></span><span class="badge" data-rec="vm" data-t="rec"></span></b><small data-t="pc_vm_d"></small></label>
+<label class="card"><input type="radio" name="pc" value="containers"><b><span data-t="pc_ct"></span><span class="badge" data-rec="containers" data-t="rec"></span></b><small data-t="pc_ct_d"></small></label>
+<label class="card"><input type="radio" name="pc" value="none"><b><span data-t="pc_none"></span><span class="badge" data-rec="none" data-t="rec"></span></b><small data-t="pc_none_d"></small></label>
+</div>
+<div class="facts" id="facts"></div>
+<h2 data-t="voice_h"></h2>
+<label class="check"><input type="checkbox" id="voice"><span><span data-t="voice"></span><small data-t="voice_d"></small></span></label>
+</section>
+
+<section data-screen="run" hidden>
+<h1 id="runH"></h1><p id="runP"></p>
+<div class="banner" id="errBox" hidden><b data-t="fail_what"></b><span id="errText"></span></div>
+<div class="need" id="need" hidden><div class="qr" id="needQr"></div><div style="flex:1;min-width:0">
+<b id="needH"></b><p id="needP"></p><div class="code" id="needCode" hidden></div><div class="url" id="needUrl"></div>
+<div class="field" id="needReply" hidden><input type="text" id="needInput" spellcheck="false" autocomplete="off"><button type="button" id="needSend" data-t="send"></button></div>
+<div class="row" style="margin-top:10px"><button type="button" class="primary" id="needOpen" data-t="open_link"></button><button type="button" id="needCopy" data-t="copy_link"></button></div>
+</div></div>
+<ul class="steps" id="steps"></ul>
+<details id="details"><summary data-t="details"></summary><pre id="log"></pre></details>
+</section>
+
+<section data-screen="terminal" hidden>
+<h1 data-t="term_h"></h1><p data-t="term_p"></p>
+<pre class="cmd" id="cmd"></pre>
+<p data-t="term_after" style="margin-top:12px"></p>
+</section>
+
+<section data-screen="restart" hidden>
+<div class="big ok">↻</div>
+<h1 data-t="rst_h"></h1><p data-t="rst_p"></p>
+</section>
+
+<section data-screen="done" hidden>
+<div class="big ok">✓</div>
+<h1 id="doneH"></h1><p id="doneP"></p>
+<ul class="steps" id="doneSteps"></ul>
+</section>
+
+</div></main>
+<footer><span class="credit" id="credit"></span><span class="sp"></span><span id="buttons" class="row"></span></footer>
+<script>
+var D = /*DATA*/;
+var T = {
+en: {title:"WitBox Setup", c_what:"1 · What to install", c_server:"2 · Server options", c_run:"3 · Install",
+ what_h:"What would you like to install?", what_p:"WitBox is your own team of AI bots. The server does the work; the app is the window you talk to them through.",
+ w_app:"App only", w_app_d:"This computer connects to a WitBox server that already runs somewhere else.",
+ w_server:"Server only", w_server_d:"This computer becomes the WitBox server. You use it from your phone or another computer.",
+ w_all:"Server and app", w_all_d:"Everything on this computer: the server and the app to use it.",
+ dir_h:"Install folder", browse:"Browse…", dir_app:"Where the app is placed.", dir_server:"Where the server, your bots and their data live.",
+ dir_win_server:"Where the app is placed. The server itself lives inside Windows Subsystem for Linux (WSL2), which Setup prepares for you.",
+ next:"Next", back:"Back", install:"Install", cancel:"Cancel", close:"Close",
+ srv_h:"How should the server run?", srv_p:"Two choices. The recommended ones are already selected; you can change both later.",
+ net_h:"Network — how your devices reach the server", rec:"Recommended",
+ net_builtin:"Built-in Tailscale connection", net_builtin_d:"WitBox joins your private Tailscale network by itself. Nothing else to install; you sign in once during the first-time setup.",
+ net_system:"This computer's own Tailscale", net_system_d:"Choose this if Tailscale is already installed and signed in on this computer and you want WitBox to use it.",
+ pc_h:"The bots' computer — where the bots open a browser and run programs",
+ pc_vm:"Virtual machine", pc_vm_d:"A complete separate computer inside this one. The strongest isolation between the bots and your files. Needs hardware virtualization and more memory.",
+ pc_ct:"Containers", pc_ct_d:"Lighter and faster to set up. Works where a virtual machine cannot (cloud servers, older processors, little memory).",
+ pc_none:"Skip for now", pc_none_d:"The bots can still chat, search and use connectors. You can add their computer later from the settings.",
+ voice_h:"Voice", voice:"Natural Hebrew voice", voice_d:"For voice conversations in Hebrew. About 700 MB; free for non-commercial use.",
+ f_kvm:"hardware virtualization available", f_nokvm:"no hardware virtualization", f_ram:" GB memory", f_disk:" GB free", f_podman:"podman installed",
+ r_kvm_ok:"This computer can run a virtual machine.", r_no_kvm:"A virtual machine cannot run here, so containers are suggested.",
+ r_low_ram:"This computer has little memory, so the lighter option is suggested.", r_low_disk:"There is little free disk space, so the lighter option is suggested.",
+ r_windows:"On Windows the bots' computer runs inside WSL2. Containers work on every PC; a virtual machine also needs nested virtualization (Windows 11).",
+ run_h:"Installing WitBox", run_p:"This takes a few minutes. You can keep using the computer.",
+ fail_h:"The installation did not finish", fail_p:"Nothing is broken: fix the problem below and try again. Setup continues from where it can.",
+ fail_what:"What went wrong", retry:"Try again", copy_log:"Copy the log", copied:"Copied", details:"Details",
+ s_waiting:"Waiting", s_running:"Running…", s_done:"Done", s_failed:"Failed", s_skipped:"Skipped",
+ need_claude:"Sign in to your Claude account", need_claude_p:"WitBox runs on your own Claude subscription. Open the page, approve, and Setup continues by itself.",
+ need_ts:"Connect to your Tailscale network", need_ts_p:"Open the page and sign in with your Tailscale account (or scan the code with your phone). Setup continues by itself.",
+ need_other:"One step needs you", need_other_p:"Open the page and follow it. Setup continues by itself.",
+ need_code:"Code: ", open_link:"Open the page", copy_link:"Copy the link", send:"Send", reply_ph:"Paste the code here",
+ term_h:"One command in a terminal", term_p:"Installing a server needs administrator rights, and this window cannot show the password prompt on this system. Open a terminal and run:",
+ term_after:"When it finishes it prints your server's address. Then press Continue.", copy_cmd:"Copy the command", cont:"Continue",
+ rst_h:"Windows needs to restart", rst_p:"Windows Subsystem for Linux was just turned on, and Windows finishes that during a restart. Setup opens again by itself afterwards and continues where it stopped.",
+ rst_now:"Restart now", rst_later:"I'll restart later",
+ done_srv_h:"The server is installed", done_srv_p:"One more short step: the first-time setup, where you connect the server to your network and your Claude account.",
+ done_srv_nourl:"The server is installed and running. Connect to it with its address.",
+ done_app_h:"WitBox is installed", done_app_p:"Next: connect the app to your server.",
+ first_run:"Continue to first-time setup", connect:"Connect to a server", legacy:"This installer does not report its progress; its output is shown below."},
+he: {title:"התקנת WitBox", c_what:"1 · מה להתקין", c_server:"2 · הגדרות השרת", c_run:"3 · התקנה",
+ what_h:"מה להתקין?", what_p:"WitBox הוא צוות בוטים חכמים משלך. השרת עושה את העבודה; האפליקציה היא החלון שדרכו מדברים איתם.",
+ w_app:"אפליקציה בלבד", w_app_d:"המחשב הזה מתחבר לשרת WitBox שכבר פועל במקום אחר.",
+ w_server:"שרת בלבד", w_server_d:"המחשב הזה יהיה שרת ה-WitBox. משתמשים בו מהטלפון או ממחשב אחר.",
+ w_all:"שרת ואפליקציה", w_all_d:"הכול במחשב הזה: השרת, והאפליקציה לשימוש בו.",
+ dir_h:"תיקיית ההתקנה", browse:"עיון…", dir_app:"המקום שבו תישמר האפליקציה.", dir_server:"המקום שבו יישמרו השרת, הבוטים והנתונים שלהם.",
+ dir_win_server:"המקום שבו תישמר האפליקציה. השרת עצמו פועל בתוך ‏Windows Subsystem for Linux‏ (WSL2), שההתקנה מכינה עבורך.",
+ next:"הבא", back:"חזרה", install:"התקנה", cancel:"ביטול", close:"סגירה",
+ srv_h:"איך השרת יפעל?", srv_p:"שתי בחירות. האפשרויות המומלצות כבר מסומנות, ואפשר לשנות את שתיהן גם אחר כך.",
+ net_h:"רשת — איך המכשירים שלך מגיעים לשרת", rec:"מומלץ",
+ net_builtin:"חיבור Tailscale מובנה", net_builtin_d:"‏WitBox מצטרף בעצמו לרשת ה-Tailscale הפרטית שלך. אין צורך להתקין דבר נוסף; נכנסים לחשבון פעם אחת בהגדרה הראשונית.",
+ net_system:"ה-Tailscale של המחשב הזה", net_system_d:"מתאים אם Tailscale כבר מותקן ומחובר במחשב הזה, ורוצים ש-WitBox ישתמש בו.",
+ pc_h:"המחשב של הבוטים — המקום שבו הבוטים פותחים דפדפן ומריצים תוכנות",
+ pc_vm:"מכונה וירטואלית", pc_vm_d:"מחשב נפרד ושלם בתוך המחשב הזה. ההפרדה החזקה ביותר בין הבוטים לבין הקבצים שלך. דורש וירטואליזציה בחומרה ויותר זיכרון.",
+ pc_ct:"קונטיינרים", pc_ct_d:"קל ומהיר יותר להתקנה. עובד גם במקומות שבהם מכונה וירטואלית לא יכולה לפעול (שרתי ענן, מעבדים ישנים, מעט זיכרון).",
+ pc_none:"לדלג בינתיים", pc_none_d:"הבוטים עדיין יכולים לשוחח, לחפש ולהשתמש במחברים. אפשר להוסיף את המחשב שלהם אחר כך מההגדרות.",
+ voice_h:"קול", voice:"קול עברי טבעי", voice_d:"לשיחות קוליות בעברית. כ-700 מ״ב; חינם לשימוש לא מסחרי.",
+ f_kvm:"וירטואליזציה בחומרה זמינה", f_nokvm:"אין וירטואליזציה בחומרה", f_ram:" ג״ב זיכרון", f_disk:" ג״ב פנויים", f_podman:"‏podman מותקן",
+ r_kvm_ok:"המחשב הזה יכול להריץ מכונה וירטואלית.", r_no_kvm:"מכונה וירטואלית לא יכולה לפעול כאן, ולכן מוצעים קונטיינרים.",
+ r_low_ram:"במחשב הזה מעט זיכרון, ולכן מוצעת האפשרות הקלה יותר.", r_low_disk:"נשאר מעט מקום פנוי בדיסק, ולכן מוצעת האפשרות הקלה יותר.",
+ r_windows:"ב-Windows המחשב של הבוטים פועל בתוך WSL2. קונטיינרים עובדים בכל מחשב; מכונה וירטואלית דורשת גם וירטואליזציה מקוננת (Windows 11).",
+ run_h:"מתקין את WitBox", run_p:"זה לוקח כמה דקות. אפשר להמשיך להשתמש במחשב.",
+ fail_h:"ההתקנה לא הסתיימה", fail_p:"שום דבר לא נשבר: מתקנים את הבעיה שלמטה ומנסים שוב. ההתקנה ממשיכה מהמקום שבו אפשר.",
+ fail_what:"מה השתבש", retry:"לנסות שוב", copy_log:"העתקת היומן", copied:"הועתק", details:"פרטים",
+ s_waiting:"ממתין", s_running:"פועל…", s_done:"הושלם", s_failed:"נכשל", s_skipped:"דולג",
+ need_claude:"כניסה לחשבון Claude שלך", need_claude_p:"‏WitBox פועל על מנוי ה-Claude שלך. פותחים את הדף, מאשרים, וההתקנה ממשיכה מעצמה.",
+ need_ts:"חיבור לרשת ה-Tailscale שלך", need_ts_p:"פותחים את הדף ונכנסים עם חשבון ה-Tailscale (או סורקים את הקוד בטלפון). ההתקנה ממשיכה מעצמה.",
+ need_other:"שלב אחד מחכה לך", need_other_p:"פותחים את הדף ופועלים לפיו. ההתקנה ממשיכה מעצמה.",
+ need_code:"קוד: ", open_link:"פתיחת הדף", copy_link:"העתקת הקישור", send:"שליחה", reply_ph:"מדביקים את הקוד כאן",
+ term_h:"פקודה אחת בטרמינל", term_p:"התקנת שרת דורשת הרשאות מנהל, והחלון הזה לא יכול להציג את בקשת הסיסמה במערכת הזאת. פותחים טרמינל ומריצים:",
+ term_after:"בסיום מודפסת כתובת השרת שלך. אחר כך לוחצים על המשך.", copy_cmd:"העתקת הפקודה", cont:"המשך",
+ rst_h:"צריך להפעיל מחדש את Windows", rst_p:"‏Windows Subsystem for Linux הופעל זה עתה, ו-Windows משלים זאת בהפעלה מחדש. אחריה ההתקנה תיפתח שוב מעצמה ותמשיך מהמקום שבו נעצרה.",
+ rst_now:"הפעלה מחדש עכשיו", rst_later:"אפעיל מחדש אחר כך",
+ done_srv_h:"השרת הותקן", done_srv_p:"נשאר שלב קצר אחד: ההגדרה הראשונית, שבה מחברים את השרת לרשת שלך ולחשבון ה-Claude.",
+ done_srv_nourl:"השרת הותקן ופועל. מתחברים אליו באמצעות הכתובת שלו.",
+ done_app_h:"‏WitBox הותקן", done_app_p:"השלב הבא: לחבר את האפליקציה לשרת שלך.",
+ first_run:"המשך להגדרה הראשונית", connect:"התחברות לשרת", legacy:"המתקין הזה לא מדווח על התקדמות; הפלט שלו מוצג למטה."}
+};
+var $ = function(id){ return document.getElementById(id); };
+var seq = 0, waits = {};
+function call(cmd, args){ return new Promise(function(done){ var id = ++seq; waits[id] = done;
+  window.ipc.postMessage(JSON.stringify({id: id, cmd: cmd, args: args || {}})); }); }
+window.cbNative = { resolve: function(id, res){ var w = waits[id]; if (w) { delete waits[id]; w(res || {}); } }, emit: function(){} };
+
+var lang = D.lang === "he" ? "he" : "en";
+var S = D.state && D.state.phase && D.state.phase !== "idle" ? D.state : {phase: "idle", steps: [], log: []};
+var view = "what", dirTouched = false, logOpen = false;
+var choice = {what: (D.preset && D.preset.what) || "all", net: "builtin", pc: (D.preflight && D.preflight.recommendPc) || "containers", voice: lang === "he"};
+function t(k){ return T[lang][k] || T.en[k] || k; }
+function radio(name, value){ var r = document.getElementsByName(name); for (var i = 0; i < r.length; i++) r[i].checked = r[i].value === value; }
+function copy(text){ var a = document.createElement("textarea"); a.value = text; document.body.appendChild(a); a.select();
+  try { document.execCommand("copy"); } catch (e) {} a.remove(); }
+function flash(b, key){ var old = b.textContent; b.textContent = t("copied"); setTimeout(function(){ b.textContent = old; }, 1400); }
+function btn(key, cls, fn){ var b = document.createElement("button"); b.type = "button"; b.textContent = t(key); if (cls) b.className = cls;
+  b.onclick = function(){ fn(b); }; $("buttons").appendChild(b); return b; }
+function choices(){ return {what: choice.what, dir: $("dir").value.trim(), lang: lang, net: choice.net, pc: choice.pc, voice: choice.voice}; }
+
+function stepsHtml(ul, steps){
+  ul.textContent = "";
+  (steps || []).forEach(function(s){
+    var li = document.createElement("li"); li.className = s.state;
+    var ic = document.createElement("span"); ic.className = "ic"; ic.textContent = s.state === "done" ? "✓" : s.state === "failed" ? "✕" : "";
+    var tt = document.createElement("span"); tt.className = "t"; tt.textContent = (s.title && (s.title[lang] || s.title.en)) || s.id;
+    var m = document.createElement("span"); m.className = "m"; m.textContent = s.state === "failed" ? "" : (s.message || "");
+    var st = document.createElement("span"); st.className = "s"; st.textContent = t("s_" + s.state);
+    li.appendChild(ic); li.appendChild(tt); li.appendChild(m); li.appendChild(st); ul.appendChild(li);
+  });
+}
+
+function render(){
+  document.documentElement.lang = lang; document.documentElement.dir = lang === "he" ? "rtl" : "ltr";
+  document.title = t("title");
+  var els = document.querySelectorAll("[data-t]"); for (var i = 0; i < els.length; i++) els[i].textContent = t(els[i].getAttribute("data-t"));
+  var lb = document.querySelectorAll("[data-lang]"); for (i = 0; i < lb.length; i++) lb[i].className = lb[i].getAttribute("data-lang") === lang ? "on" : "";
+  // which screen: the engine's phase wins once something runs
+  var phase = S.phase;
+  var shown = phase === "running" || phase === "need" || phase === "failed" ? "run" : phase === "done" ? "done" : phase === "terminal" ? "terminal" : phase === "restart" ? "restart" : view;
+  var secs = document.querySelectorAll("[data-screen]"); for (i = 0; i < secs.length; i++) secs[i].hidden = secs[i].getAttribute("data-screen") !== shown;
+  var order = ["what", "server", "run"], at = shown === "what" ? 0 : shown === "server" ? 1 : 2;
+  var cr = document.querySelectorAll("[data-c]"); for (i = 0; i < cr.length; i++) { cr[i].className = i === at ? "on" : i < at ? "past" : "";
+    cr[i].hidden = cr[i].getAttribute("data-c") === "server" && choice.what === "app"; }
+  $("credit").textContent = D.credit || "";
+  $("buttons").textContent = "";
+  radio("what", choice.what); radio("net", choice.net); radio("pc", choice.pc); $("voice").checked = choice.voice;
+
+  if (shown === "what") {
+    var win = D.platform === "windows";
+    $("dirHint").textContent = t(choice.what === "app" ? "dir_app" : win ? "dir_win_server" : "dir_server");
+    if (!dirTouched && D.defaults) $("dir").value = D.defaults[choice.what] || "";
+    $("whatNote").textContent = "";
+    btn("close", "link", function(){ call("_setupClose"); });
+    btn(choice.what === "app" ? "install" : "next", "primary", function(){ if (choice.what === "app") start(); else { view = "server"; preflight(); render(); } });
+  } else if (shown === "server") {
+    var pf = D.preflight || {}, facts = [];
+    var badges = document.querySelectorAll("[data-rec]"); for (i = 0; i < badges.length; i++) badges[i].hidden = badges[i].getAttribute("data-rec") !== pf.recommendPc;
+    if (pf.kvm === true) facts.push(t("f_kvm")); else if (pf.kvm === false) facts.push(t("f_nokvm"));
+    if (pf.ramGb) facts.push(pf.ramGb + t("f_ram")); if (pf.diskGb) facts.push(pf.diskGb + t("f_disk")); if (pf.podman) facts.push(t("f_podman"));
+    var why = pf.reason ? t("r_" + pf.reason.replace("-", "_")) : "";
+    $("facts").textContent = (why ? why + " " : "") + (facts.length ? "(" + facts.join(" · ") + ")" : "");
+    btn("back", "link", function(){ view = "what"; render(); });
+    btn("install", "primary", start);
+  } else if (shown === "run") {
+    var failed = phase === "failed";
+    $("runH").textContent = t(failed ? "fail_h" : "run_h");
+    $("runP").textContent = failed ? t("fail_p") : S.legacy ? t("legacy") : t("run_p");
+    $("errBox").hidden = !failed; $("errText").textContent = S.error || "";
+    stepsHtml($("steps"), S.steps);
+    var n = phase === "need" ? S.need : null;
+    $("need").hidden = !n;
+    if (n) {
+      var kind = n.what === "claude-login" ? "need_claude" : n.what === "tailscale-login" ? "need_ts" : "need_other";
+      $("needH").textContent = t(kind); $("needP").textContent = t(kind + "_p");
+      $("needQr").innerHTML = n.qr || ""; $("needQr").hidden = !n.qr;
+      $("needCode").hidden = !n.code; $("needCode").textContent = n.code || "";
+      $("needUrl").textContent = n.url || ""; $("needOpen").hidden = $("needCopy").hidden = !n.url;
+      $("needReply").hidden = !n.reply; $("needInput").placeholder = t("reply_ph");
+    }
+    if (failed || S.legacy) $("details").open = true;
+    var log = $("log"), stick = log.scrollTop + log.clientHeight >= log.scrollHeight - 30;
+    log.textContent = (S.log || []).join("\n"); if (stick) log.scrollTop = log.scrollHeight;
+    if (failed) {
+      btn("close", "link", function(){ call("_setupClose"); });
+      btn("copy_log", "", function(b){ call("_setupLog").then(function(r){ copy(r.log || (S.log || []).join("\n")); flash(b); }); });
+      btn("retry", "primary", function(){ call("_setupRetry"); });
+    } else {
+      btn("cancel", "link", function(){ call("_setupCancel"); });
+    }
+  } else if (shown === "terminal") {
+    $("cmd").textContent = S.command || "";
+    btn("back", "link", function(){ call("_setupReset"); });
+    btn("copy_cmd", "", function(b){ copy(S.command || ""); flash(b); });
+    btn("cont", "primary", function(){ call("_setupFinish"); });
+  } else if (shown === "restart") {
+    btn("rst_later", "link", function(){ call("_setupClose"); });
+    btn("rst_now", "primary", function(){ call("_setupRestartWindows"); });
+  } else if (shown === "done") {
+    var srv = S.what !== "app";
+    $("doneH").textContent = t(srv ? "done_srv_h" : "done_app_h");
+    $("doneP").textContent = srv ? t(S.setupUrl ? "done_srv_p" : "done_srv_nourl") + (S.url && !S.setupUrl ? " " + S.url : "") : t("done_app_p");
+    stepsHtml($("doneSteps"), S.steps);
+    btn(srv && S.setupUrl ? "first_run" : "connect", "primary", function(){ call("_setupFinish"); }).focus();
+  }
+}
+function preflight(){ call("_setupPreflight", {dir: $("dir").value.trim()}).then(function(pf){
+  if (pf && !pf.error) { var first = !D.preflight || D.preflight.recommendPc !== pf.recommendPc; D.preflight = pf; if (first && !choice.pcTouched) choice.pc = pf.recommendPc; render(); } }); }
+function start(b){ if (b) b.disabled = true; call("_setupStart", choices()).then(function(r){
+  if (r && r.error) { if (b) b.disabled = false; $(view === "what" ? "whatNote" : "facts").textContent = r.error; } }); }
+
+document.addEventListener("change", function(e){
+  var el = e.target;
+  if (el.name === "what") { choice.what = el.value; render(); }
+  else if (el.name === "net") choice.net = el.value;
+  else if (el.name === "pc") { choice.pc = el.value; choice.pcTouched = true; }
+  else if (el.id === "voice") { choice.voice = el.checked; choice.voiceTouched = true; }
+});
+$("dir").addEventListener("input", function(){ dirTouched = true; });
+$("browse").onclick = function(){ call("_setupPickFolder", {current: $("dir").value}).then(function(r){ if (r && r.path) { $("dir").value = r.path; dirTouched = true; } }); };
+var lb = document.querySelectorAll("[data-lang]");
+for (var i = 0; i < lb.length; i++) lb[i].onclick = function(){ lang = this.getAttribute("data-lang"); if (!choice.voiceTouched) choice.voice = lang === "he"; render(); };
+$("needOpen").onclick = function(){ call("_setupOpen"); };
+$("needCopy").onclick = function(){ if (S.need) { copy(S.need.url); flash(this); } };
+$("needSend").onclick = function(){ call("_setupReply", {text: $("needInput").value}); $("needInput").value = ""; };
+
+window.wbSetup = { state: function(s){ S = s; render(); } };
+render();
+// tests only (`witbox --setup --auto <json>`): apply the choices, show each screen, start
+if (D.auto) {
+  if (D.auto.what) choice.what = D.auto.what;
+  if (D.auto.net) choice.net = D.auto.net;
+  if (D.auto.pc) { choice.pc = D.auto.pc; choice.pcTouched = true; }
+  if ("voice" in D.auto) { choice.voice = !!D.auto.voice; choice.voiceTouched = true; }
+  if (D.auto.dir) { dirTouched = true; }
+  render(); if (D.auto.dir) $("dir").value = D.auto.dir;
+  var pause = D.auto.pause || 1200;
+  setTimeout(function(){
+    if (choice.what === "app") return start();
+    view = "server"; render();
+    setTimeout(function(){ start(); }, pause);
+  }, pause);
+}
+</script></body></html>

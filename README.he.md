@@ -239,69 +239,76 @@ WitBox בודק לבד אם יצאה גרסה חדשה ב-GitHub. כשיש, מו
 
 | | |
 |---|---|
-| שרת | מחשב לינוקס 64 ביט (x86_64) עם systemd שנשאר דלוק: שרת ביתי, מיני-PC, תחנת עבודה או VPS. המתקין תומך ב-Debian / Ubuntu / Kali / Mint, ב-Fedora, ב-Arch / Manjaro וב-openSUSE. |
-| זיכרון / דיסק | 8GB RAM לפחות (מומלץ 16GB ומעלה), כ-15GB פנויים בדיסק. |
-| המחשב של הבוטים | דורש וירטואליזציה בחומרה (`/dev/kvm`). ברוב שרתי ה-VPS בענן אין כזאת, ואז WitBox עובד בלי המחשב המשותף. |
-| Claude | מנוי Claude בתשלום (Pro, Max או Team). ההתחברות נעשית במהלך ההתקנה, והשימוש כפוף לתנאים של Anthropic. |
-| רשת | חשבון [Tailscale](https://tailscale.com) (חינם), כש-**MagicDNS** ו-**HTTPS certificates** מופעלים במסוף הניהול (עמוד DNS). |
+| שרת | מחשב לינוקס 64 ביט (x86_64) שנשאר דלוק: שרת ביתי, מיני-PC, תחנת עבודה או VPS. המתקין תומך ב-Debian / Ubuntu / Kali / Mint, ב-Fedora, ב-Arch / Manjaro וב-openSUSE. ב-Windows השרת רץ בתוך WSL2. |
+| זיכרון / דיסק | מומלץ 8GB RAM (16GB ומעלה עם המכונה הווירטואלית), כ-15GB פנויים בדיסק. |
+| המחשב של הבוטים | מכונה וירטואלית משותפת אחת כשיש במחשב וירטואליזציה בחומרה (`/dev/kvm`) ו-7GB זיכרון; קונטיינר קטן לכל בוט (podman) כשאין, כמו ברוב שרתי ה-VPS בענן; או בלי מחשב. |
+| ספק מודלים | לפחות אחד: מנוי Claude,‏ ChatGPT או Grok, מפתח API של כל ספק, או מודל מקומי. מחברים באשף ההגדרה, אחרי ההתקנה. השימוש כפוף לתנאים של כל ספק. |
+| רשת | חשבון [Tailscale](https://tailscale.com) (חינם). שתי הפעולות היחידות שעושים שם לבד: מאשרים את המחשב החדש בהתחברות אחת, ומפעילים פעם אחת **HTTPS certificates** (עמוד DNS). |
 
-## התקנה על לינוקס
+## התקנה
 
-מורידים שני קבצים מ[הגרסה האחרונה](https://github.com/avitwil/WitBox/releases/latest) לאותה תיקייה —
-**`witbox-linux-x86_64.tar.gz`** (הכול בקובץ אחד: השרת, הממשק והאפליקציות) ו-**`install.sh`** — ומריצים:
+![חלון התקנת WitBox](docs/screenshots/he/installer.jpg)
+
+מתקינים שני דברים: את ה**שרת** (שם הבוטים חיים; מחשב אחד שנשאר דלוק) ואת ה**אפליקציה** (חלון שמתחבר לשרת; בכמה
+מכשירים שרוצים). בכל מסלול בוחרים שרת, אפליקציה או שניהם, ואת התיקייה. פירוט, דרישות לכל הפצה ופתרון תקלות:
+**[docs/INSTALL.he.md](docs/INSTALL.he.md)**.
+
+**1. גרפי.** מורידים את אפליקציית WitBox מ[הגרסה האחרונה](https://github.com/avitwil/WitBox/releases/latest)
+(Windows:‏ `WitBox-Setup.exe`; לינוקס: `witbox-app_<version>_amd64.deb`,‏ `witbox-app-<version>-1.x86_64.rpm` או הקובץ
+`witbox-linux-x86_64`), פותחים אותה ובוחרים להקים שרת על המחשב הזה. חלון ההתקנה שלה מריץ את המתקין שלמטה ומציג
+את ההתקדמות.
+
+**2. שורה אחת בטרמינל.**
 
 <div dir="ltr">
 
 ```bash
-chmod +x install.sh
-./install.sh
+# Linux — asks what to install and where
+curl -fsSL https://witbox.avitwil.io/install.sh -o install.sh && bash install.sh
+```
+
+```powershell
+# Windows (PowerShell) — the app, the server inside WSL2, or both
+irm https://witbox.avitwil.io/install.ps1 | iex
 ```
 
 </div>
 
-או בשורה אחת (הסקריפט מוריד את החבילה בעצמו):
+**3. ידני.** מורידים את `install.sh` ואת `witbox-linux-x86_64.tar.gz` מעמוד הגרסאות לאותה תיקייה ומריצים שם
+`./install.sh`; שום דבר נוסף לא יורד מ-GitHub. כל האפשרויות: `./install.sh --help`. למשל:
 
 <div dir="ltr">
 
 ```bash
-curl -fsSL https://github.com/avitwil/WitBox/releases/latest/download/install.sh -o install.sh && bash install.sh
+./install.sh --server-only --net builtin --pc containers --yes     # a server, no questions
+./install.sh --app-only --dir ~/apps/witbox                         # only the app; needs no root
 ```
 
 </div>
 
-מריצים כמשתמש רגיל; הסקריפט מבקש `sudo` כשצריך. המתקין:
+מריצים את המתקין כמשתמש רגיל. כל מה שדורש הרשאות root (חבילות מערכת, השירות) מרוכז בשלב אחד בהתחלה, כך
+שהסיסמה מתבקשת פעם אחת. הרצה נוספת על התקנה קיימת משדרגת אותה ושומרת על המידע ועל הבחירות שלכם.
 
-1. מתקין את חבילות המערכת הנדרשות (QEMU, Xvfb, FreeRDP, x11vnc, ffmpeg ועוד) בעזרת מנהל החבילות שלכם;
-2. שואל על שפת הממשק, השם שלכם וכמה זיכרון להקצות למחשב של הבוטים;
-3. פורס את WitBox ל-`/opt/witbox` עם עותק פרטי של Node.js ומתקין את מודולי השרת;
-4. מחבר אתכם ל-Claude (נפתח קישור) ול-Tailscale (נפתח קישור), ומתקין Tailscale אם הוא חסר;
-5. יוצר את שירותי `witbox` ומפרסם את השרת **לרשת ה-Tailscale שלכם בלבד**;
-6. בונה את המחשב המשותף של הבוטים מהתמונה הרשמית של Ubuntu (הורדה של כ-600MB ואז 20–40 דקות התקנה).
+**שתי הבחירות בהתקנת שרת** (על כל אחת נשאלים, עם המלצה לפי בדיקה של המחשב):
 
-בסיום מודפסת הכתובת שלכם, למשל `https://my-server.my-tailnet.ts.net`. פותחים אותה מכל מכשיר ברשת ה-Tailscale שלכם.
+| | |
+|---|---|
+| <span dir="ltr">`--net builtin` \| `system`</span> | **builtin**:‏ WitBox מצטרף לרשת ה-Tailscale שלכם בעצמו, כמכשיר משלו; שום דבר נוסף לא מותקן. **system**: דרך Tailscale של המחשב (מותקן אם חסר). |
+| <span dir="ltr">`--pc vm` \| `containers` \| `none`</span> | המחשב של הבוטים: **מכונה וירטואלית** משותפת של Ubuntu (בנייה של 20–40 דקות, ברקע), **קונטיינר** קטן לכל בוט, או **בלי מחשב**. |
 
-אפשרויות שימושיות: `--lang he|en`, `--name NAME`, `--no-vm`, `--voice` / `--no-voice`, `--vm-ram GB`, `--vm-cpus N`,
-`--dir DIR`, `--yes`, `--uninstall`. הרשימה המלאה: `./install.sh --help`.
+**ואז: אשף ההגדרה.** התקנה של שרת חדש מסתיימת בקישור לאשף הגדרה שנפתח בדפדפן במחשב השרת: שפה ושם, ההתחברות
+לרשת (קישור וקוד QR), ספקי המודלים (מנוי, מפתח API או מודל מקומי), המחשב של הבוטים והאפליקציות. אותו אשף
+בטרמינל: `witbox setup` (או חלק אחד: `witbox setup model`). אפשר לפתוח את שניהם שוב בכל רגע.
 
-אחרי ההתקנה מנהלים את WitBox בפקודה `witbox`:
+את השרת מנהלים בפקודה `witbox`:
 
 <div dir="ltr">
 
 ```
-witbox status | start | stop | restart | logs | url | login | build-vm | update | uninstall
+witbox status | setup | start | stop | restart | logs | url | net | login | build-vm | update | uninstall
 ```
 
 </div>
-
-## התקנה על Windows
-
-מורידים את **`WitBox-Setup.exe`** מ[הגרסה האחרונה](https://github.com/avitwil/WitBox/releases/latest).
-
-- **האפליקציה** (ברירת המחדל): מתקינה את לקוח WitBox ל-Windows. בהפעלה הראשונה מזינים את כתובת השרת.
-- **השרת על המחשב הזה** (אופציונלי, *ניסיוני*): מסמנים *"WitBox server on this PC (WSL2)"*. השרת הוא תוכנת לינוקס,
-  ולכן המתקין מקים WSL2 עם Ubuntu 24.04 ומריץ בתוכו את מתקין הלינוקס. נדרש Windows 11 (או Windows 10 22H2) עם
-  וירטואליזציה מופעלת; המחשב המשותף של הבוטים דורש וירטואליזציה מקוננת (Windows 11). המסלול הזה נבדק הרבה פחות
-  משרת לינוקס רגיל, ולכן מחשב לינוקס הוא הבית המומלץ לשרת.
 
 ## האפליקציות
 
@@ -314,11 +321,11 @@ witbox status | start | stop | restart | logs | url | login | build-vm | update 
 | Android (מלאה) | `WitBox-full.apk` | מוסיפה שליטה במכשיר דרך שירות נגישות, וכלי מכשיר ישירים: SMS, יומן שיחות, חיוג, אנשי קשר, יומן, מיקום והתראות של אפליקציות אחרות (כטקסט, בלי צילומי מסך). כל כלי הוא מתג במכשיר, כבוי כברירת מחדל. Play Protect חוסם התקנה כזאת מהדפדפן ואנדרואיד מגביל את ההרשאות שלה בהתקנה מקובץ, ולכן מתקינים עם `adb` (`apps/android/install-full.sh`). |
 | שעון Wear OS | `WitBox-wear.apk` | אפליקציית השעון: בוחרים בוט ומדברים איתו. עובדת דרך אפליקציית WitBox בטלפון המצומד (אותה גרסה, מהעמוד הזה), ולכן צריך שהטלפון יהיה בהישג יד ומחובר. מתקינים עם `adb` בניפוי באגים אלחוטי של השעון. |
 | Windows | `WitBox-Setup.exe` או הקובץ הנייד `WitBox-windows-x64.exe` | יושב במגש המערכת ומציג התראות. |
-| Linux | `witbox-linux-x86_64` | `chmod +x witbox-linux-x86_64 && ./witbox-linux-x86_64` (דורש WebKitGTK 4.1). |
+| Linux | `witbox-app_<version>_amd64.deb`,‏ `witbox-app-<version>-1.x86_64.rpm`, או `./install.sh --app-only` | ערך בתפריט והפקודה `witbox-app`. הקובץ `witbox-linux-x86_64` רץ גם לבדו (דורש WebKitGTK 4.1). |
 | כל דפדפן | כתובת השרת שלכם | עובד בכל מכשיר שמחובר לרשת ה-Tailscale שלכם. |
 
 בכל מכשיר צריך להיות Tailscale מותקן ומחובר לחשבון **שלכם**. בהפעלה הראשונה כל אפליקציה מבקשת את כתובת השרת
-שהמתקין הדפיס.
+(הפקודה `witbox url` בשרת מדפיסה אותה).
 
 ## צעדים ראשונים
 

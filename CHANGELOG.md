@@ -2,6 +2,20 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.18.0](https://github.com/avitwil/WitBox/releases/tag/v1.18.0) — 4 December 2026
+
+**A graphical installer, a first-run setup wizard, and built-in Tailscale in the desktop app**
+
+- **The "WitBox Setup" window:** in the desktop app (Windows and Linux) you choose what to install — the app only, the server only or both — and the install folder, and watch every step advance. On Windows the installer simply opens this window; on Linux run <code>witbox --setup</code>.
+- **A one-line command install:** <code>install.sh</code> for Linux and <code>install.ps1</code> for Windows, with the same choices as flags: <code>--app-only</code>, <code>--server-only</code>, <code>--all</code>, <code>--dir</code>, <code>--net builtin|system</code>, <code>--pc vm|containers|none</code>. <code>.deb</code> and <code>.rpm</code> packages of the app.
+- **A first-run setup wizard:** at the end of a server install a six-step wizard opens: language and name, network, model providers (subscription, API key or a local model), the bots' computer, the apps, and finish. It is also available from "Settings → General".
+- **The same wizard in the terminal:** <code>witbox setup</code>, and each part on its own: <code>witbox setup model</code>, <code>network</code>, <code>computer</code>, <code>language</code>.
+- **Built-in Tailscale (experimental):** a new install can choose the built-in connection, and the server joins the tailnet with no Tailscale installed on the machine; you approve one link and switch HTTPS on once in the Tailscale console. The desktop app tries the computer's own Tailscale first and, if there is none, brings up its own connection.
+- **The bots' computer is chosen at install:** a virtual machine, containers or skip, with an automatic recommendation for the machine. The build runs in the background and does not hold up the install.
+- Existing installs do not change: an upgrade keeps all data and settings and does not open the wizard.
+- The Linux route was tested on Ubuntu, Debian, Fedora and Arch, including an upgrade from version 1.14. The Windows route (including a server through WSL2) is written and unit-tested but has not yet run on real Windows.
+- Update the desktop app to get the new window and the built-in connection.
+
 ## [1.17.0](https://github.com/avitwil/WitBox/releases/tag/v1.17.0) — 4 December 2026
 
 **Services through the bot's own Chrome, and connectors the bots build**

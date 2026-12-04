@@ -184,7 +184,39 @@ function claudeSheet() {
       c.loggedIn && c.email ? row(T('מחובר כ', 'Signed in as'), null, h('span', { class: 'small', dir: 'ltr' }, c.email + (c.plan ? ' (' + c.plan + ')' : ''))) : null,
       c.loggedIn && c.expiresAt ? row(T('ההתחברות בתוקף עד', 'The sign-in is valid until'), null, h('span', { class: 'small' }, dateOf(c.expiresAt))) : null,
       c.loggedIn ? row(T('הקונקטורים של חשבון Claude', 'The Claude-account connectors'), c.connectors ? T('זמינים לבוטים שרצים על מודל של Claude.', 'Available to bots that run on a Claude model.') : T('זמינים רק בהתחברות רגילה לחשבון claude.ai.', 'Available only with a regular claude.ai sign-in.'), h('span', { class: 'pill ' + (c.connectors ? 'ok' : '') }, c.connectors ? T('זמינים', 'Available') : T('לא זמינים', 'Not available'))) : null),
-      h('p', { class: 'small muted pvhow' }, how))));
+      h('p', { class: 'small muted pvhow' }, how),
+      c.mode === 'apikey' ? null : h('div', { class: 'row', style: { margin: '12px 4px 0' } }, h('button', { class: 'btn ' + (c.loggedIn ? '' : 'primary'), onclick: () => { close(); claudeLoginSheet(); } }, c.loggedIn ? T('התחברות מחדש מכאן', 'Sign in again from here') : T('התחברות מכאן', 'Sign in from here'))))));
+}
+// The Claude sign-in without a terminal (server/claudeauth.mjs relays `claude auth login`): the link is opened on any
+// device, Claude's page then shows a code, and the code is pasted here.
+export function claudeLoginSheet() {
+  let st = null, error = null, timer = null, shut = false, draft = '';
+  const sheet = h('div', { class: 'sheet', style: { width: 'min(480px,100%)' } }), body = h('div', { class: 'body' });
+  const stop = () => { clearTimeout(timer); timer = null; };
+  const poll = async () => { if (shut) return; try { const r = await api('/claude/login'); if (r.state !== 'idle') st = { ...st, ...r }; } catch {} if (st?.state === 'waiting') timer = setTimeout(poll, 2000); else if (st?.state === 'done') { await loadProviders(); changed(); } draw(); };
+  const begin = async () => { stop(); st = null; error = null; draw(); try { st = await post('/claude/login'); if (st.state === 'waiting') timer = setTimeout(poll, 2000); } catch (e) { error = e.message; } draw(); };
+  const draw = () => {
+    sheet.replaceChildren(h('header', { class: 'head' }, h('span', { class: 'pvtile', style: { background: '#d97757' } }, 'C'), h('div', { class: 'ttl' }, h('b', {}, T('התחברות ל-Claude', 'Sign in to Claude')), h('small', {}, T('ישירות מול Anthropic, עם המנוי שלך', 'Directly with Anthropic, with your subscription'))), ibtn('x', T('סגור', 'Close'), () => close())), body);
+    if (error || st?.state === 'failed' || st?.state === 'expired') return body.replaceChildren(h('div', { class: 'pvlogin' },
+      h('div', { class: 'pverr', dir: 'auto', style: { alignSelf: 'stretch', textAlign: 'start' } }, st?.state === 'expired' ? T('הזמן להתחברות עבר. מתחילים שוב ומקבלים קישור חדש.', 'The sign-in timed out. Start again to get a new link.') : (T('ההתחברות לא הושלמה', 'The sign-in was not completed') + (error || st?.error ? ': ' + (error || st.error) : '.'))),
+      h('button', { class: 'btn primary', onclick: begin }, T('נסה שוב', 'Try again')),
+      h('div', { class: 'tiny' }, T('אפשר גם במחשב השרת: ', 'Also possible on the server machine: '), h('code', { dir: 'ltr' }, 'witbox login'))));
+    if (!st) return body.replaceChildren(h('div', { class: 'pvlogin', style: { padding: '26px 0' } }, h('div', { class: 'pvwait' }, spinner(), T('מבקש קישור התחברות…', 'Asking for a sign-in link…'))));
+    if (st.state === 'done') return body.replaceChildren(h('div', { class: 'pvlogin', style: { padding: '10px 0' } }, h('div', { class: 'pvdone' }, icon('check')), h('b', { style: { fontSize: '17px' } }, T('מחובר', 'Signed in')),
+      P.claude?.email ? h('div', { class: 'small muted', dir: 'ltr' }, P.claude.email) : null, h('button', { class: 'btn primary', onclick: () => close() }, T('סגור', 'Close'))));
+    const codeIn = h('input', { class: 'in', dir: 'ltr', 'data-k': 'code', autocomplete: 'off', spellcheck: false, value: draft, placeholder: T('הקוד שהדף הציג', 'The code the page showed'), oninput: (e) => { draft = e.target.value; }, onkeydown: (e) => { if (e.key === 'Enter') submit(); } });
+    const submit = async () => { const v = codeIn.value.trim(); if (!v) return; try { st = { ...st, ...(await post('/claude/login/code', { code: v })) }; draft = ''; draw(); } catch (e) { toast(e.message); } };
+    const had = document.activeElement?.dataset?.k === 'code', mins = st.expiresAt ? Math.max(1, Math.round((st.expiresAt - Date.now()) / 60000)) : 0;
+    body.replaceChildren(h('div', { class: 'pvlogin' },
+      h('ol', {}, h('li', {}, T('פותחים את הקישור, במחשב הזה או בטלפון (אפשר לסרוק את הקוד).', 'Open the link, on this computer or on your phone (you can scan the code).')), h('li', {}, T('מתחברים לחשבון Claude ומאשרים.', 'Sign in to your Claude account and approve.')), h('li', {}, T('הדף יציג קוד אישור. מדביקים אותו כאן למטה.', 'The page will show an authorization code. Paste it below.'))),
+      h('div', { class: 'row', style: { gap: '8px', justifyContent: 'center' } }, h('a', { class: 'btn primary', href: st.url, target: '_blank', rel: 'noopener noreferrer' }, T('פתח את הקישור', 'Open the link')), copyBtn(st.url, T('העתק קישור', 'Copy link'))),
+      qrCanvas(st.url),
+      h('div', { class: 'row', style: { gap: '8px', alignSelf: 'stretch' } }, codeIn, h('button', { class: 'btn primary', onclick: submit }, T('שלח', 'Send'))),
+      h('div', { class: 'pvwait' }, spinner(), st.sent ? T('בודק את הקוד…', 'Checking the code…') : T('מחכה לקוד…', 'Waiting for the code…'), mins ? h('span', { class: 'tiny' }, T(`(הקישור בתוקף עוד כ-${mins} דקות)`, `(the link is valid for about ${mins} more minutes)`)) : null)));
+    if (had) body.querySelector('[data-k="code"]')?.focus();
+  };
+  const close = modal(sheet, { onclose: () => { shut = true; stop(); if (st?.state === 'waiting') api('/claude/login', { method: 'DELETE' }).catch(() => {}); } });
+  begin();
 }
 
 // ---- add a provider: pick from the catalogue, then fill in what that kind of provider needs

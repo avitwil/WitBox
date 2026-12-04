@@ -13,7 +13,11 @@ mod net;
 mod notify;
 mod pages;
 mod platform;
+mod qr;
 mod screen;
+mod setup;
+mod setup_win;
+mod sidecar;
 mod updater;
 #[cfg(target_os = "linux")]
 mod webkit_ext;
@@ -40,7 +44,7 @@ use tray_icon::{
 use wry::{NewWindowResponse, PermissionKind, PermissionResponse, WebContext, WebView, WebViewBuilder};
 
 use app::{
-    level_rank, lock, normalize_server_url, Config, ControlStatus, Shared, UserEvent, APP_NAME,
+    level_rank, lock, normalize_server_url, Config, ControlStatus, Link, Shared, UserEvent, APP_NAME,
     PLATFORM, VERSION,
 };
 use notify::{Notifier, Target};
@@ -57,6 +61,9 @@ pub enum NavDecision {
     /// Hand over to the system browser / mail client.
     External,
     Block,
+    /// The configured server's own address while the app reaches it another way (built-in
+    /// connection, local first-run wizard): reconnect and open this path there.
+    Home(String),
 }
 
 fn same_origin(url: &url::Url, server_url: &str) -> bool {
@@ -84,6 +91,31 @@ pub fn nav_decision(url: &str, server_url: &str) -> NavDecision {
     }
 }
 
+/// The policy for the current connection: `nav_decision` against where the app actually
+/// talks to (`Shared::base_url`), plus the way back to the configured server.
+pub fn decide(shared: &Shared, url: &str) -> NavDecision {
+    let base = shared.base_url();
+    match nav_decision(url, &base) {
+        NavDecision::External => {
+            let server = shared.server_url();
+            match url::Url::parse(url) {
+                Ok(u) if server != base && same_origin(&u, &server) => {
+                    let mut path = u.path().to_string();
+                    if let Some(q) = u.query() {
+                        path = format!("{path}?{q}");
+                    }
+                    if let Some(f) = u.fragment() {
+                        path = format!("{path}#{f}");
+                    }
+                    NavDecision::Home(path)
+                }
+                _ => NavDecision::External,
+            }
+        }
+        d => d,
+    }
+}
+
 /// URL reported for pages rendered with `load_html`.
 fn is_builtin_page_url(url: &str) -> bool {
     url.is_empty() || url.starts_with("about:") || url.starts_with("data:")
@@ -97,11 +129,25 @@ struct Ui {
     webview: WebView,
     /// A built-in page (loading / error / settings) is showing instead of the server UI.
     local_page: bool,
-    /// Bumped on every `go_home`; a probe result with an older value is ignored.
-    nav_gen: u64,
-    /// Deep-link path to open once the probe succeeds.
+    /// Which built-in page ("netlogin", "connecting", "setup", …), for in-place updates.
+    local_kind: &'static str,
+    /// Deep-link path to open once the connection is up.
     pending_path: Option<String>,
     fullscreen: bool,
+}
+
+/// `witbox --setup …`
+#[derive(Default, Clone)]
+struct SetupArgs {
+    open: bool,
+    /// "app" | "server" | "all" preselected (`--server`, `--app`).
+    preset: Option<&'static str>,
+    lang: Option<String>,
+    /// Continue after the restart that enabling WSL needed (Windows).
+    resume: bool,
+    /// Tests only: `--auto <json>` drives the window (choices, then start) and can end the
+    /// process when the run is over.
+    auto: Option<Value>,
 }
 
 struct Tray {
@@ -116,6 +162,12 @@ struct State {
     tray: Option<Tray>,
     notifier: Option<Notifier>,
     last_active: Option<String>,
+    /// Bumped on every `go_home`; a connection result with an older value is ignored.
+    conn_gen: u64,
+    /// Waiting for the built-in connection to come up for this `conn_gen`.
+    net_wait: Option<u64>,
+    setup: SetupArgs,
+    setup_exit_armed: bool,
 }
 
 fn decode_icon() -> (Vec<u8>, u32, u32) {
@@ -148,16 +200,22 @@ fn unique_path(dir: &std::path::Path, file_name: &std::ffi::OsStr) -> PathBuf {
         .unwrap_or(candidate)
 }
 
+fn render_page(shared: &Shared, page: Page<'_>) -> String {
+    let (server_url, net_mode) = (shared.server_url(), shared.net_mode());
+    pages::render(page, &pages::Ctx { server_url: &server_url, net_mode: &net_mode, net_available: sidecar::find_binary().is_some() })
+}
+
 fn create_ui(
     event_loop: &EventLoop<UserEvent>,
     shared: &Arc<Shared>,
     start_hidden: bool,
+    setup: bool,
 ) -> Result<Ui, String> {
     let (rgba, w, h) = decode_icon();
     let window_icon = tao::window::Icon::from_rgba(rgba, w, h).ok();
     let window = WindowBuilder::new()
-        .with_title(APP_NAME)
-        .with_inner_size(LogicalSize::new(1180.0, 800.0))
+        .with_title(if setup { "WitBox Setup" } else { APP_NAME })
+        .with_inner_size(if setup { LogicalSize::new(980.0, 720.0) } else { LogicalSize::new(1180.0, 800.0) })
         .with_min_inner_size(LogicalSize::new(360.0, 520.0))
         .with_window_icon(window_icon)
         .with_theme(Some(tao::window::Theme::Dark))
@@ -172,12 +230,8 @@ fn create_ui(
     let _ = std::fs::create_dir_all(&profile);
     let context: &'static mut WebContext = Box::leak(Box::new(WebContext::new(Some(profile))));
 
-    let server_url = shared.server_url();
     let mut builder = WebViewBuilder::new_with_web_context(context)
-        .with_html(pages::render(
-            if server_url.is_empty() { Page::Settings } else { Page::Loading },
-            &server_url,
-        ))
+        .with_html(render_page(shared, Page::Loading))
         .with_background_color((11, 11, 12, 255))
         .with_autoplay(true)
         .with_clipboard(true);
@@ -191,9 +245,10 @@ fn create_ui(
     // window.open / target=_blank: never open a second in-app window
     let s = shared.clone();
     builder = builder.with_new_window_req_handler(move |url, _features| {
-        match nav_decision(&url, &s.server_url()) {
+        match decide(&s, &url) {
             NavDecision::Allow if url.starts_with("http") => s.send(UserEvent::Navigate(url)),
             NavDecision::External => platform::open_external(&url),
+            NavDecision::Home(path) => s.send(UserEvent::Reconnect(path)),
             _ => {}
         }
         NewWindowResponse::Deny
@@ -231,10 +286,14 @@ fn create_ui(
     {
         let s = shared.clone();
         builder = builder.with_navigation_handler(move |url| {
-            match nav_decision(&url, &s.server_url()) {
+            match decide(&s, &url) {
                 NavDecision::Allow => true,
                 NavDecision::External => {
                     platform::open_external(&url);
+                    false
+                }
+                NavDecision::Home(path) => {
+                    s.send(UserEvent::Reconnect(path));
                     false
                 }
                 NavDecision::Block => false,
@@ -274,7 +333,7 @@ fn create_ui(
         window,
         webview,
         local_page: true,
-        nav_gen: 0,
+        local_kind: "loading",
         pending_path: None,
         fullscreen: false,
     })
@@ -402,44 +461,300 @@ impl State {
     }
 
     fn show_local(&mut self, page: Page<'_>) {
-        let server = self.shared.server_url();
+        let kind = match page {
+            Page::Loading => "loading",
+            Page::Connecting(_) => "connecting",
+            Page::Error(_) => "error",
+            Page::Settings => "settings",
+            Page::Welcome => "welcome",
+            Page::NetLogin { .. } => "netlogin",
+        };
+        let html = render_page(&self.shared, page);
+        self.load_local(kind, &html);
+    }
+
+    fn load_local(&mut self, kind: &'static str, html: &str) {
+        if self.ui.is_none() && kind == "error" {
+            // agent mode has no "Retry" button: try again by itself
+            let (shared, gen) = (self.shared.clone(), self.conn_gen);
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(30));
+                shared.send(UserEvent::RetryConnect { gen });
+            });
+        }
         if let Some(ui) = &mut self.ui {
             ui.local_page = true;
-            if let Err(e) = ui.webview.load_html(&pages::render(page, &server)) {
+            ui.local_kind = kind;
+            if let Err(e) = ui.webview.load_html(html) {
                 log!("webview: cannot show built-in page: {e}");
             }
         }
     }
 
-    /// (Re)load the server UI, optionally at a deep-link path such as "/#/bot/<id>".
-    /// Shows the loading page, probes the server off-thread, then either navigates or
-    /// shows the "Is Tailscale connected?" page.
+    /// Changes the built-in page that is showing without reloading it.
+    fn update_local(&self, data: Value) {
+        self.eval(&format!("window.wbPage && window.wbPage.update({})", pages::script_json(&data)));
+    }
+
+    /// (Re)connect and load the server UI, optionally at a deep-link path such as
+    /// "/#/bot/<id>". Strategy (see `Config::net_mode`): the configured URL directly (this
+    /// computer's Tailscale) with a short timeout; if that fails and the built-in
+    /// connection is installed, through it. Works without a window too (`--no-ui`): the
+    /// native sockets follow `Shared::base_url`.
     fn go_home(&mut self, path: Option<String>) {
-        let Some(ui) = &mut self.ui else { return };
-        ui.nav_gen += 1;
-        ui.pending_path = path;
-        let gen = ui.nav_gen;
+        self.conn_gen += 1;
+        self.net_wait = None;
+        let gen = self.conn_gen;
+        if let Some(ui) = &mut self.ui {
+            ui.pending_path = path;
+        }
+        if matches!(self.shared.link(), Link::Local { .. }) {
+            self.shared.set_link(Link::Direct);
+        }
         if !self.shared.has_server() {
-            // first run: nothing to connect to yet, ask for the server address
-            self.show_local(Page::Settings);
+            // first run: nothing to connect to yet
+            self.show_local(Page::Welcome);
             return;
         }
         self.show_local(Page::Loading);
         let shared = self.shared.clone();
         let url = shared.server_url();
+        let mode = shared.net_mode();
         std::thread::spawn(move || {
-            let res = net::probe(&url);
-            shared.send(UserEvent::Probe {
-                gen,
-                ok: res.is_ok(),
-                detail: res.err().unwrap_or_default(),
-            });
+            let mut detail = String::new();
+            if mode != "builtin" {
+                let timeout = std::time::Duration::from_secs(if mode == "system" { 6 } else { 3 });
+                match probe_with_deadline(url, timeout) {
+                    Ok(()) => return shared.send(UserEvent::Probe { gen, ok: true, detail }),
+                    Err(e) if mode == "system" || sidecar::find_binary().is_none() => {
+                        return shared.send(UserEvent::Probe { gen, ok: false, detail: e });
+                    }
+                    Err(e) => detail = e,
+                }
+            }
+            match sidecar::ensure(&shared) {
+                Ok(()) => shared.send(UserEvent::NetStarted { gen }),
+                Err(e) => {
+                    let detail = if detail.is_empty() { e } else { format!("{detail}; {e}") };
+                    shared.send(UserEvent::Probe { gen, ok: false, detail });
+                }
+            }
+        });
+    }
+
+    /// The built-in connection reported a state while we wait for it (or while connected).
+    fn on_net(&mut self, st: sidecar::Status) {
+        let builtin = matches!(self.shared.link(), Link::Builtin { .. });
+        if self.net_wait.is_none() {
+            // connected through it: only losing it matters
+            if builtin && matches!(st.state.as_str(), "exited" | "needs-login" | "error") {
+                log!("net: the built-in connection is {}; reconnecting", st.state);
+                self.shared.set_link(Link::Direct);
+                self.go_home(None);
+            }
+            return;
+        }
+        match st.state.as_str() {
+            "running" if st.reachable && !st.addr.is_empty() => {
+                self.net_wait = None;
+                log!("net: connected through the built-in connection ({})", st.addr);
+                let base_path = url::Url::parse(&self.shared.server_url())
+                    .map(|u| u.path().trim_end_matches('/').to_string())
+                    .unwrap_or_default();
+                let path = self.ui.as_mut().and_then(|ui| ui.pending_path.take()).unwrap_or_else(|| "/".to_string());
+                let enter = sidecar::enter_url(&st.addr, &st.token, &base_path, &path);
+                self.shared.set_link(Link::Builtin { addr: st.addr, token: st.token });
+                if let Some(ui) = &mut self.ui {
+                    ui.local_page = false;
+                    if let Err(e) = ui.webview.load_url(&enter) {
+                        log!("webview: load_url failed: {e}");
+                    }
+                }
+            }
+            "needs-login" => {
+                let status = if st.auth_url.is_empty() { "Preparing the sign-in link…" } else { "Waiting for you to sign in…" };
+                if self.ui.is_none() {
+                    if !st.auth_url.is_empty() {
+                        log!("net: sign in to your Tailscale network to connect this app: {}", st.auth_url);
+                        self.notify("WitBox needs a sign-in", "Start WitBox with its window once to connect it to your Tailscale network.", Target::Show, false);
+                    }
+                } else if self.ui.as_ref().is_some_and(|ui| ui.local_page && ui.local_kind == "netlogin") {
+                    self.update_local(json!({"authUrl": st.auth_url, "qr": qr::svg(&st.auth_url), "detail": status}));
+                } else {
+                    self.show_local(Page::NetLogin { auth_url: &st.auth_url, status });
+                }
+            }
+            "error" | "exited" => {
+                self.net_wait = None;
+                let detail = if st.error.is_empty() { "the built-in connection stopped".to_string() } else { st.error };
+                self.show_local(Page::Error(&detail));
+            }
+            _ => {
+                let status = if st.backend_state == "NeedsMachineAuth" {
+                    "Waiting for this device to be approved in the Tailscale admin console…".to_string()
+                } else if st.state == "running" && !st.target_error.is_empty() {
+                    format!("On your network; reaching the server… ({})", st.target_error)
+                } else if st.state == "running" {
+                    "On your network; reaching the server…".to_string()
+                } else {
+                    "Starting the built-in connection…".to_string()
+                };
+                if self.ui.as_ref().is_some_and(|ui| ui.local_page && ui.local_kind == "connecting") {
+                    self.update_local(json!({"detail": status}));
+                } else {
+                    self.show_local(Page::Connecting(&status));
+                }
+            }
+        }
+    }
+
+    // ---- WitBox Setup -------------------------------------------------------------------
+
+    fn show_setup(&mut self) {
+        let args = self.setup.clone();
+        let lang = args.lang.clone().unwrap_or_else(system_lang);
+        let defaults = setup::default_dirs();
+        let preset = args.preset.unwrap_or("all");
+        #[cfg(windows)]
+        if args.resume && setup::phase().is_empty() {
+            if let Some(choices) = setup_win::load_resume() {
+                log!("setup: continuing after the restart");
+                setup::start(&self.shared, choices);
+            }
+        }
+        let data = json!({
+            "platform": PLATFORM,
+            "lang": lang,
+            "defaults": defaults,
+            "preflight": setup::preflight(defaults[preset].as_str().unwrap_or("")),
+            "credit": app::CREDIT,
+            "preset": {"what": preset},
+            "auto": args.auto,
+            "state": setup::snapshot(),
+        });
+        if let Some(ui) = &self.ui {
+            ui.window.set_title("WitBox Setup");
+        }
+        self.conn_gen += 1; // a pending connection attempt must not replace the window
+        self.net_wait = None;
+        self.load_local("setup", &pages::render_setup(&data));
+        self.show_window();
+    }
+
+    /// The Setup window is done (or was closed): on to the first-run wizard of the new
+    /// server, the server-address screen, or the normal start.
+    fn leave_setup(&mut self, finished: bool) {
+        if let Some(ui) = &self.ui {
+            ui.window.set_title(APP_NAME);
+        }
+        let (url, setup_url) = if finished { setup::result() } else { Default::default() };
+        let what = setup::choices().map(|c| c.what).unwrap_or_default();
+        let was_done = setup::phase() == "done";
+        setup::reset();
+        if finished && was_done && what != "app" {
+            if let Some(u) = normalize_server_url(&url) {
+                self.shared.set_server_url(&u);
+            }
+            let origin = url::Url::parse(&setup_url)
+                .ok()
+                .filter(|_| setup::is_local_setup_url(&setup_url))
+                .map(|u| u.origin().ascii_serialization());
+            if let Some(origin) = origin {
+                log!("setup: opening the first-run wizard at {origin}");
+                self.conn_gen += 1;
+                self.shared.set_link(Link::Local { base: origin });
+                if let Some(ui) = &mut self.ui {
+                    ui.local_page = false;
+                    if let Err(e) = ui.webview.load_url(&setup_url) {
+                        log!("webview: load_url failed: {e}");
+                    }
+                }
+                return;
+            }
+        }
+        if finished && !self.shared.has_server() {
+            self.show_local(Page::Settings);
+        } else {
+            self.go_home(None);
+        }
+    }
+
+    fn setup_ipc(&mut self, cmd: &str, args: &Value) -> Value {
+        match cmd {
+            "_setupPreflight" => setup::preflight(args["dir"].as_str().unwrap_or("")),
+            "_setupPickFolder" => match self.ui.as_ref().and_then(|ui| pick_folder(&ui.window, args["current"].as_str().unwrap_or(""))) {
+                Some(path) => json!({"path": path}),
+                None => json!({"cancelled": true}),
+            },
+            "_setupStart" => match setup::Choices::from_json(args) {
+                Ok(c) => setup::start(&self.shared, c),
+                Err(e) => json!({"error": e}),
+            },
+            "_setupRetry" => match setup::choices() {
+                Some(c) => setup::start(&self.shared, c),
+                None => json!({"error": "nothing to retry"}),
+            },
+            "_setupCancel" => {
+                setup::cancel();
+                json!({"ok": true})
+            }
+            "_setupReset" => {
+                setup::reset();
+                self.shared.send(UserEvent::SetupChanged);
+                json!({"ok": true})
+            }
+            "_setupLog" => json!({"log": setup::full_log()}),
+            "_setupOpen" => {
+                if let Some(url) = setup::pending_url() {
+                    platform::open_external(&url);
+                }
+                json!({"ok": true})
+            }
+            "_setupReply" => json!({"ok": setup::reply(args["text"].as_str().unwrap_or(""))}),
+            "_setupFinish" => {
+                self.leave_setup(true);
+                json!({"ok": true})
+            }
+            "_setupClose" => {
+                self.leave_setup(false);
+                json!({"ok": true})
+            }
+            #[cfg(windows)]
+            "_setupRestartWindows" => {
+                setup_win::restart_windows();
+                json!({"ok": true})
+            }
+            _ => json!({"error": "unsupported"}),
+        }
+    }
+
+    /// `--setup --auto {…,"exit":true}` (tests): end the process once the run is over.
+    fn setup_auto_exit(&mut self, snapshot: &Value) {
+        let Some(auto) = self.setup.auto.clone().filter(|a| a["exit"] == true) else { return };
+        if self.setup_exit_armed || !matches!(snapshot["phase"].as_str(), Some("done" | "failed" | "terminal" | "restart")) {
+            return;
+        }
+        self.setup_exit_armed = true;
+        if let Some(path) = auto["result"].as_str() {
+            let _ = std::fs::write(path, snapshot.to_string());
+        }
+        let linger = auto["linger"].as_u64().unwrap_or(1500);
+        let finish = auto["finish"] == true;
+        let shared = self.shared.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(linger));
+            if finish {
+                // what the button on the last screen does, then a moment for the page to load
+                shared.send(UserEvent::Ipc(json!({"id": 0, "cmd": "_setupFinish", "args": {}}).to_string(), String::new()));
+                std::thread::sleep(std::time::Duration::from_millis(linger.max(2500)));
+            }
+            shared.send(UserEvent::Menu("quit".into()));
         });
     }
 
     /// Turns a notification / deep-link target into a full URL on the server origin.
     fn server_target(&self, path: &str) -> Option<String> {
-        let server = self.shared.server_url();
+        let server = self.shared.base_url();
         if server.is_empty() {
             return None;
         }
@@ -454,7 +769,7 @@ impl State {
         let target = self.server_target(path);
         self.show_window();
         let Some(target) = target else { return };
-        let server = self.shared.server_url();
+        let server = self.shared.base_url();
         match &self.ui {
             Some(ui) if ui.local_page => {
                 let rel = target.strip_prefix(&server).unwrap_or("/").to_string();
@@ -503,8 +818,9 @@ impl State {
 
         let local = self.ui.as_ref().is_some_and(|ui| ui.local_page) && is_builtin_page_url(page_url);
         let from_server = url::Url::parse(page_url)
-            .map(|u| same_origin(&u, &self.shared.server_url()))
+            .map(|u| same_origin(&u, &self.shared.base_url()))
             .unwrap_or(false);
+        let in_setup = local && self.ui.as_ref().is_some_and(|ui| ui.local_kind == "setup");
 
         let result: Option<Value> = if !(local || from_server) {
             log!("bridge: rejected {cmd:?} from untrusted page {page_url:?}");
@@ -512,6 +828,9 @@ impl State {
         } else if cmd == "setPermission" {
             // `None` = the reply is sent later (after a native confirmation)
             self.set_permission_cmd(id.clone(), args)
+        } else if cmd.starts_with("_setup") {
+            // the Setup window's private commands
+            Some(if in_setup { self.setup_ipc(&cmd, args) } else { json!({"error": "forbidden"}) })
         } else {
             Some(match cmd.as_str() {
                 "getDeviceInfo" => json!({
@@ -524,6 +843,11 @@ impl State {
                     "controlEnabled": self.shared.control_available,
                     // false when the directory of the executable is not writable
                     "canSelfUpdate": updater::can_self_update(),
+                    // how the app reaches the server right now: this computer's Tailscale, or
+                    // the built-in connection (then `location.origin` is a loopback address)
+                    "netMode": self.shared.net_mode_now(),
+                    // the built-in connection is installed (updateApp can update it too)
+                    "netAvailable": sidecar::find_binary().is_some(),
                 }),
                 // `{url, sha256, version, size}`: replace this executable with the server's
                 // build and restart (events `updateProgress` / `updateError`). Server page only.
@@ -537,6 +861,18 @@ impl State {
                     self.show_local(Page::Settings);
                     json!({"ok": true})
                 }
+                // First-run wizard of a server that Setup installed on this computer: it
+                // tells the app where the server will be reachable from now on.
+                "setServerUrl" if from_server && matches!(self.shared.link(), Link::Local { .. }) => {
+                    match normalize_server_url(args["url"].as_str().unwrap_or("")) {
+                        Some(url) => {
+                            log!("server URL set by the first-run wizard: {url}");
+                            self.shared.set_server_url(&url);
+                            json!({"ok": true})
+                        }
+                        None => json!({"error": "invalid url"}),
+                    }
+                }
                 // ---- built-in pages only ----
                 "_retry" | "_cancel" if local => {
                     self.go_home(None);
@@ -546,8 +882,32 @@ impl State {
                     self.show_local(Page::Settings);
                     json!({"ok": true})
                 }
+                "_useBuiltin" if local => {
+                    self.shared.set_net_mode("builtin");
+                    self.go_home(None);
+                    json!({"ok": true})
+                }
+                "_downloadNet" if local => {
+                    sidecar::start_download(&self.shared);
+                    json!({"ok": true})
+                }
+                // only ever the sign-in link the built-in connection reported
+                "_openLogin" if local => {
+                    if let Some(url) = sidecar::status().map(|s| s.auth_url).filter(|u| !u.is_empty()) {
+                        platform::open_external(&url);
+                    }
+                    json!({"ok": true})
+                }
+                "_openSetup" if local => {
+                    self.setup.open = true;
+                    self.show_setup();
+                    json!({"ok": true})
+                }
                 "_saveServer" if local => match normalize_server_url(args["url"].as_str().unwrap_or("")) {
                     Some(url) => {
+                        if let Some(mode) = args["netMode"].as_str() {
+                            self.shared.set_net_mode(mode);
+                        }
                         if url != self.shared.server_url() {
                             log!("server URL changed to {url}");
                             // the WebSocket threads notice the new URL and reconnect
@@ -641,7 +1001,7 @@ impl State {
             UserEvent::OpenPath(path) => self.open_path(&path),
             UserEvent::Navigate(url) => {
                 if let Some(ui) = &self.ui {
-                    if !ui.local_page && matches!(nav_decision(&url, &self.shared.server_url()), NavDecision::Allow) {
+                    if !ui.local_page && matches!(decide(&self.shared, &url), NavDecision::Allow) {
                         let _ = ui.webview.load_url(&url);
                     }
                 }
@@ -674,21 +1034,77 @@ impl State {
             UserEvent::ControlStatus(st) => self.on_control_status(st),
             UserEvent::PermissionsChanged => self.emit("permissionsChanged", self.permissions_json()),
             UserEvent::Probe { gen, ok, detail } => {
-                let server = self.shared.server_url();
-                let Some(ui) = &mut self.ui else { return };
-                if gen != ui.nav_gen {
+                if gen != self.conn_gen {
                     return; // superseded by a newer navigation
                 }
                 if ok {
-                    let path = ui.pending_path.take().unwrap_or_else(|| "/".to_string());
-                    ui.local_page = false;
-                    if let Err(e) = ui.webview.load_url(&format!("{server}{path}")) {
-                        log!("webview: load_url failed: {e}");
+                    self.shared.set_link(Link::Direct);
+                    if sidecar::is_running() {
+                        // this computer's Tailscale is back: the built-in connection can rest
+                        std::thread::spawn(sidecar::stop);
+                    }
+                    let base = self.shared.base_url();
+                    if let Some(ui) = &mut self.ui {
+                        let path = ui.pending_path.take().unwrap_or_else(|| "/".to_string());
+                        ui.local_page = false;
+                        if let Err(e) = ui.webview.load_url(&format!("{base}{path}")) {
+                            log!("webview: load_url failed: {e}");
+                        }
                     }
                 } else {
                     log!("server unreachable: {detail}");
                     self.show_local(Page::Error(&detail));
                 }
+            }
+            UserEvent::NetStarted { gen } => {
+                if gen != self.conn_gen {
+                    return;
+                }
+                self.net_wait = Some(gen);
+                if let Some(st) = sidecar::status() {
+                    self.on_net(st);
+                }
+                // "on the network but the server does not answer" must not wait forever
+                let shared = self.shared.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(40));
+                    shared.send(UserEvent::NetTimeout { gen });
+                });
+            }
+            UserEvent::NetTimeout { gen } => {
+                if self.net_wait != Some(gen) {
+                    return;
+                }
+                if let Some(st) = sidecar::status().filter(|st| st.state == "running" && !st.reachable) {
+                    self.net_wait = None;
+                    let detail = if st.target_error.is_empty() { "the server did not answer".to_string() } else { st.target_error };
+                    log!("server unreachable through the built-in connection: {detail}");
+                    self.show_local(Page::Error(&detail));
+                }
+            }
+            UserEvent::Net(st) => self.on_net(st),
+            UserEvent::NetDownload(res) => match res {
+                Ok(pct) if pct <= 100 => self.update_local(json!({"progress": pct, "detail": format!("Downloading… {pct}%")})),
+                Ok(_) => self.go_home(None),
+                Err(e) => self.update_local(json!({"detail": e, "bad": true})),
+            },
+            UserEvent::Reconnect(path) => self.go_home(Some(path)),
+            UserEvent::RetryConnect { gen } => {
+                if gen == self.conn_gen {
+                    self.go_home(None);
+                }
+            }
+            UserEvent::ShowSetup => {
+                self.setup.open = true;
+                self.setup.resume = true;
+                self.show_setup();
+            }
+            UserEvent::SetupChanged => {
+                let snapshot = setup::snapshot();
+                if self.ui.as_ref().is_some_and(|ui| ui.local_page && ui.local_kind == "setup") {
+                    self.eval(&format!("window.wbSetup && window.wbSetup.state({})", pages::script_json(&snapshot)));
+                }
+                self.setup_auto_exit(&snapshot);
             }
             UserEvent::LoadFailed(detail) => {
                 if self.ui.as_ref().is_some_and(|ui| !ui.local_page) {
@@ -757,6 +1173,51 @@ impl State {
     }
 }
 
+fn probe_with_deadline(url: String, timeout: std::time::Duration) -> Result<(), String> {
+    // the name lookup has no timeout of its own (and takes long without Tailscale's DNS)
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(net::probe(&url, timeout));
+    });
+    rx.recv_timeout(timeout + std::time::Duration::from_millis(500))
+        .unwrap_or_else(|_| Err("no answer (name lookup timed out)".into()))
+}
+
+/// "he" when the system speaks Hebrew, else "en".
+fn system_lang() -> String {
+    let he = ["LC_ALL", "LC_MESSAGES", "LANG", "LANGUAGE"]
+        .iter()
+        .filter_map(|k| std::env::var(k).ok())
+        .find(|v| !v.is_empty())
+        .is_some_and(|v| v.to_ascii_lowercase().starts_with("he"));
+    if he { "he" } else { "en" }.to_string()
+}
+
+#[cfg(target_os = "linux")]
+fn pick_folder(window: &Window, current: &str) -> Option<String> {
+    use gtk::prelude::*;
+    use tao::platform::unix::WindowExtUnix;
+    let dialog = gtk::FileChooserNative::new(
+        Some("WitBox"),
+        Some(window.gtk_window()),
+        gtk::FileChooserAction::SelectFolder,
+        None,
+        None,
+    );
+    let start = setup::existing_ancestor(std::path::Path::new(current));
+    dialog.set_current_folder(start);
+    let accepted = dialog.run() == gtk::ResponseType::Accept;
+    let path = dialog.filename().filter(|_| accepted).map(|p| p.to_string_lossy().into_owned());
+    dialog.destroy();
+    path
+}
+
+#[cfg(windows)]
+fn pick_folder(window: &Window, _current: &str) -> Option<String> {
+    use tao::platform::windows::WindowExtWindows;
+    setup_win::pick_folder(window.hwnd() as isize, "WitBox")
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let has = |flag: &str| args.iter().any(|a| a == flag);
@@ -766,15 +1227,24 @@ fn main() {
     }
     if has("--help") || has("-h") {
         println!(
-            "{APP_NAME} {VERSION}\n\nUsage: witbox [--hidden] [--no-ui]\n\n  \
+            "{APP_NAME} {VERSION}\n\nUsage: witbox [--hidden] [--no-ui] [--setup [--server|--app] [--lang he|en]]\n\n  \
              --hidden   start minimized to the tray\n  \
              --no-ui    agent only: tray, notifications and device control, no window\n  \
+             --setup    open WitBox Setup: install the app and/or a server on this computer\n  \
              --version  print the version"
         );
         return;
     }
-    let no_ui = has("--no-ui");
-    let start_hidden = has("--hidden");
+    let value_of = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned();
+    let setup_args = SetupArgs {
+        open: has("--setup"),
+        preset: if has("--server") { Some("server") } else if has("--app") { Some("app") } else { None },
+        lang: value_of("--lang").filter(|l| l == "he" || l == "en"),
+        resume: has("--resume"),
+        auto: value_of("--auto").and_then(|j| serde_json::from_str(&j).ok()),
+    };
+    let no_ui = has("--no-ui") && !setup_args.open;
+    let start_hidden = has("--hidden") && !setup_args.open;
 
     app::init_log();
     log!("{APP_NAME} {VERSION} ({PLATFORM}) starting");
@@ -804,8 +1274,8 @@ fn main() {
 
     {
         let proxy = std::sync::Mutex::new(proxy.clone());
-        let first = platform::single_instance(move || {
-            let _ = lock(&proxy).send_event(UserEvent::ShowWindow);
+        let first = platform::single_instance(setup_args.open, move |setup| {
+            let _ = lock(&proxy).send_event(if setup { UserEvent::ShowSetup } else { UserEvent::ShowWindow });
         });
         if !first {
             log!("another instance is already running; asked it to show its window");
@@ -827,7 +1297,7 @@ fn main() {
     let ui = if no_ui {
         None
     } else {
-        match create_ui(&event_loop, &shared, start_hidden) {
+        match create_ui(&event_loop, &shared, start_hidden, setup_args.open) {
             Ok(ui) => Some(ui),
             Err(e) => platform::fatal(&e),
         }
@@ -842,7 +1312,16 @@ fn main() {
         tray: None,
         notifier: None,
         last_active: None,
+        conn_gen: 0,
+        net_wait: None,
+        setup: setup_args,
+        setup_exit_armed: false,
     };
+    #[cfg(windows)]
+    if let Some(distro) = lock(&state.shared.cfg).server_distro.clone() {
+        // a server that Setup installed inside WSL runs only while its distribution does
+        std::thread::spawn(move || setup_win::keep_distro_alive(&distro));
+    }
 
     event_loop.run(move |event, _target, control_flow| {
         *control_flow = ControlFlow::Wait;
@@ -855,7 +1334,11 @@ fn main() {
                     notifier.attach_tray(tray.icon.window_handle() as isize);
                 }
                 state.notifier = Some(notifier);
-                state.go_home(None);
+                if state.setup.open {
+                    state.show_setup();
+                } else {
+                    state.go_home(None);
+                }
                 #[cfg(feature = "update-selftest")]
                 if let Some(args) = std::env::var("WITBOX_SELFTEST_UPDATE")
                     .ok()
@@ -869,6 +1352,9 @@ fn main() {
                 ..
             } => state.hide_window(),
             Event::UserEvent(ev) => state.on_event(ev, control_flow),
+            // leaving for any reason: the built-in connection goes with the app (it also
+            // stops by itself when this process dies, see sidecar.rs)
+            Event::LoopDestroyed => sidecar::stop(),
             _ => {}
         }
     });

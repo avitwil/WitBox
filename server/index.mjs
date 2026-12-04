@@ -24,6 +24,7 @@ import * as update from './update.mjs';
 import * as claudeauth from './claudeauth.mjs';
 import * as providers from './providers/store.mjs';
 import * as netw from './net.mjs';
+import * as setup from './setup.mjs';
 
 await addons.loadAddons();
 try { providers.migrate(); } catch (e) { console.error('provider migration failed:', e.message); } // local models and the OpenAI add-on's key become connections
@@ -80,6 +81,7 @@ async function fullState() {
     server: { host: os.hostname(), version: VERSION },
     update: update.status(),
     claude: claudeauth.current(),
+    setup: setup.brief(), // {pending}: a fresh install whose setup wizard was not finished; the app then opens /setup
   };
 }
 
@@ -469,6 +471,16 @@ async function api(req, res, url) {
     return json(res, 200, { started: true });
   }
   if (p === '/claude' && M === 'GET') return json(res, 200, await claudeauth.status({ fresh: true }));
+  // ---- the Claude sign-in from the app: the link out, the code the approval page shows in (claudeauth.mjs)
+  if (seg[0] === 'claude' && seg[1] === 'login') {
+    try {
+      if (!seg[2] && M === 'POST') return json(res, 200, await claudeauth.login());
+      if (!seg[2] && M === 'GET') return json(res, 200, claudeauth.loginState());
+      if (!seg[2] && M === 'DELETE') return json(res, 200, claudeauth.loginCancel());
+      if (seg[2] === 'code' && M === 'POST') return json(res, 200, claudeauth.loginCode((await readJson(req)).code));
+    } catch (e) { if (e.status) return json(res, e.status, { error: String(e.message) }); throw e; }
+  }
+  if (seg[0] === 'setup') return setup.api(req, res, url, { json, readJson }); // the setup wizard and `witbox setup` (setup.mjs)
   if (p === '/update' && M === 'GET') return json(res, 200, update.status());
   if (p === '/update' && M === 'POST') { const b = await readJson(req); return json(res, 200, b.action === 'install' ? await update.install() : await update.check()); }
   if (p === '/downloads' && M === 'GET') {
@@ -507,7 +519,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname.startsWith('/downloads/')) return sendFile(res, inside(DOWNLOADS, decodeURIComponent(url.pathname.slice(11))), { download: true });
     if (url.pathname.startsWith('/novnc/')) return sendFile(res, inside(NOVNC, decodeURIComponent(url.pathname.slice(7))));
     if (url.pathname.startsWith('/assets/')) return sendFile(res, inside(path.join(ROOT, 'assets'), decodeURIComponent(url.pathname.slice(8))), { req });
-    let f = url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname.slice(1));
+    let f = url.pathname === '/' ? 'index.html' : url.pathname === '/setup' ? 'setup.html' : decodeURIComponent(url.pathname.slice(1));
     return sendFile(res, inside(WEB, f));
   } catch (e) {
     console.error(req.method, req.url, e);
@@ -573,12 +585,9 @@ server.on('upgrade', (req, socket, head) => {
   });
 });
 
-// First run: start with one main bot so the dashboard and chat are usable right away.
-if (!state.bots.length && !state.settings.seeded) {
-  const en = state.settings.language === 'en';
-  const b = createBot({ name: en ? 'Assistant' : 'עוזר', title: en ? 'Main bot' : 'הבוט הראשי', description: en ? 'Your main bot: handles everyday requests and delegates to the other bots.' : 'הבוט הראשי שלך: מטפל בבקשות היומיום ומחלק משימות לבוטים האחרים.', color: '#f2f2f3', shape: 'circle' });
-  state.settings.mainBotId = b.id; state.settings.seeded = true; save();
-} // (before the socket's restrictive umask below, which would make the new bot's folders unusable)
+// First run: start with one main bot so the dashboard and chat are usable right away — unless the setup wizard of a
+// fresh install is still open: then its last step creates the bot, in the language chosen there (setup.mjs).
+if (!setup.pending()) setup.seedMainBot(); // (before the socket's restrictive umask below, which would make the new bot's folders unusable)
 // Listen on a private unix socket only (mode 600): nothing on the network — not even other local users or the
 // shared-computer VM (whose NAT can reach the host's loopback TCP ports) — can connect. `tailscale serve` proxies the
 // tailnet HTTPS endpoint to this socket. Set PORT to additionally open a loopback TCP port for development.
@@ -593,6 +602,7 @@ server.listen(SOCK, () => {
   netw.start({ ownerSeen: (login) => { if (!state.settings.allowedLogins?.length) { state.settings.allowedLogins = [login]; save(); console.log('access granted to the tailnet owner: ' + login); } } });
 });
 if (process.env.PORT) http.createServer((q, s) => server.emit('request', q, s)).on('upgrade', (q, s, h) => server.emit('upgrade', q, s, h)).listen(Number(process.env.PORT), '127.0.0.1', () => console.log('dev TCP port ' + process.env.PORT));
+setup.start({ api, allModels }); // a fresh install: the wizard's own loopback address (nothing opens on an existing install)
 mobile.start(); desk.start(); update.start(); claudeauth.start(); // the chat sidebar inside the bots' desktops talks to this (loopback only, per-bot token)
 if (!process.env.WITBOX_NO_SCHEDULER) { routines.startScheduler(); learn.startDaily(); connectors.startDaily(); } // WITBOX_NO_SCHEDULER=1: demo / development instance, never runs routines on its own
 // First run: nobody is allowed in yet — let in the tailnet user who owns this machine (and nobody else).

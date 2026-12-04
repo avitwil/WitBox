@@ -1,0 +1,29 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
+# The existing NSIS installer (apps/windows-installer), per user, no administrator rights; silent with /S.
+# {{VERSION}} and {{SHA256}} (of WitBox-Setup.exe) are filled by packaging/build-release.sh.
+PackageIdentifier: AviTwil.WitBox
+PackageVersion: {{VERSION}}
+InstallerLocale: en-US
+MinimumOSVersion: 10.0.17763.0
+InstallerType: nullsoft
+Scope: user
+InstallModes:
+- interactive
+- silent
+InstallerSwitches:
+  Silent: /S
+  SilentWithProgress: /S
+  InstallLocation: /D=<INSTALLPATH>
+UpgradeBehavior: install
+ProductCode: WitBox
+ReleaseDate: {{DATE}}
+AppsAndFeaturesEntries:
+- DisplayName: WitBox
+  Publisher: Avi Twil
+  ProductCode: WitBox
+Installers:
+- Architecture: x64
+  InstallerUrl: https://github.com/avitwil/WitBox/releases/download/v{{VERSION}}/WitBox-Setup.exe
+  InstallerSha256: {{SHA256}}
+ManifestType: installer
+ManifestVersion: 1.6.0

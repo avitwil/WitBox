@@ -15,7 +15,8 @@ const PKG = 'witbox-linux-x86_64.tar.gz';
 const WORK = path.join(DATA, 'update');
 const MEMO = path.join(DATA, 'update.json');
 const DOWNLOADS = path.join(ROOT, 'downloads');
-const APP_FILES = ['WitBox.apk', 'WitBox-full.apk', 'WitBox-wear.apk', 'WitBox-windows-x64.exe', 'witbox-linux-x86_64'];
+const APP_FILES = ['WitBox.apk', 'WitBox-full.apk', 'WitBox-wear.apk', 'WitBox-windows-x64.exe', 'witbox-linux-x86_64',
+  'witbox-net-linux-x86_64', 'witbox-net-windows-x64.exe']; // the last two: the desktop app's built-in connection, updated together with the app
 export const VERSION = (() => { try { return fs.readFileSync(path.join(ROOT, 'VERSION'), 'utf8').trim(); } catch { return 'dev'; } })();
 
 const memo = (() => { try { return JSON.parse(fs.readFileSync(MEMO, 'utf8')); } catch { return {}; } })(); // { latest, notes, url, assets, checkedAt, notified, last:{from,to,at} }

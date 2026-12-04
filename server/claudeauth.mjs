@@ -4,7 +4,7 @@
 // with it the connectors of the Claude account are not available.
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { ROOT, DATA, state, emit } from './store.mjs';
 import * as devices from './devices.mjs';
 
@@ -41,4 +41,49 @@ async function tick() {
     title: stage === 'out' ? (en ? 'The Claude sign-in has ended' : 'ההתחברות ל-Claude פגה') : (en ? `The Claude sign-in ends in ${v.daysLeft} days` : `ההתחברות ל-Claude תפוג בעוד ${v.daysLeft} ימים`),
     body: en ? 'On the server machine run: witbox login' : 'במחשב השרת מריצים: witbox login' });
 }
+
+// ---- sign in from the app (the setup wizard, Settings → Providers, `witbox setup model`) --------------------------
+// `claude auth login` works without a terminal: it prints a link, the owner approves in any browser, the page shows a
+// code, and the program reads that code from its standard input. This relays the three: the link out, the code in,
+// the result out. Nothing of it is logged; the code goes to the waiting program and nowhere else.
+let lg = null; // { state: waiting|done|failed|expired, url, error, expiresAt, proc, sent }
+const pubLogin = () => (lg ? { state: lg.state, url: lg.url || '', code: null, needsCode: lg.state === 'waiting', sent: !!lg.sent, expiresAt: lg.expiresAt, error: lg.error || null } : { state: 'idle', error: null });
+export const loginState = () => pubLogin();
+export function loginCancel() { if (lg?.state === 'waiting') { lg.state = 'idle'; try { lg.proc.kill('SIGKILL'); } catch {} } lg = null; return pubLogin(); }
+export function login() {
+  if (lg?.state === 'waiting' && Date.now() < lg.expiresAt) return Promise.resolve(pubLogin());
+  loginCancel();
+  const b = bin(); if (!b) return Promise.reject(Object.assign(new Error('the Claude runtime is not installed on this server'), { status: 400 }));
+  // the server's own long-lived token must not answer for the new sign-in; and no browser is opened on the server machine
+  const env = { ...process.env, BROWSER: '/bin/false' }; delete env.CLAUDE_CODE_OAUTH_TOKEN; delete env.ANTHROPIC_API_KEY; delete env.DISPLAY; delete env.WAYLAND_DISPLAY;
+  const p = spawn(b, ['auth', 'login'], { env, stdio: ['pipe', 'pipe', 'pipe'] });
+  const me = (lg = { state: 'waiting', url: '', error: null, expiresAt: Date.now() + 10 * 60000, proc: p, sent: false });
+  let out = '';
+  return new Promise((res, rej) => {
+    const give = () => (me.url ? res(pubLogin()) : rej(Object.assign(new Error('the sign-in could not be started' + (me.error ? ': ' + me.error : '')), { status: 400 })));
+    const first = setTimeout(() => { if (!me.url) { me.state = 'failed'; me.error = 'no sign-in link was printed'; try { p.kill('SIGKILL'); } catch {} } give(); }, 25000);
+    const timer = setTimeout(() => { if (me.state === 'waiting') { me.state = 'expired'; try { p.kill('SIGKILL'); } catch {} } }, 10 * 60000); timer.unref?.();
+    const on = (d) => { out = (out + d).slice(-8000); if (!me.url) { const u = /https:\/\/\S*oauth\S+/.exec(out); if (u) { me.url = u[0]; clearTimeout(first); give(); } } };
+    p.stdout.on('data', on); p.stderr.on('data', on); p.stdin.on('error', () => {});
+    p.on('error', (e) => { me.state = 'failed'; me.error = e.message; clearTimeout(first); give(); });
+    p.on('close', async (code) => {
+      clearTimeout(first); clearTimeout(timer); if (me.state !== 'waiting') return give();
+      if (code === 0) {
+        try { fs.rmSync(ENVF, { force: true }); } catch {} delete process.env.CLAUDE_CODE_OAUTH_TOKEN; // as `witbox login` does: the regular sign-in replaces a one-year token
+        const v = await status({ fresh: true });
+        if (v.loggedIn) me.state = 'done'; else { me.state = 'failed'; me.error = 'the sign-in finished, but nobody is signed in'; }
+      } else { me.state = 'failed'; me.error = (out.split('\n').map((l) => l.trim()).filter((l) => l && !/^(Opening browser|If the browser|Paste code)/.test(l) && !/https?:\/\//.test(l)).pop() || 'the sign-in was not completed').slice(0, 300); }
+      give();
+    });
+  });
+}
+/** The code the approval page showed: handed to the waiting program. */
+export function loginCode(code) {
+  const s = String(code || '').trim();
+  if (lg?.state !== 'waiting') throw Object.assign(new Error('no sign-in is waiting for a code'), { status: 400 });
+  if (!s || s.length > 4000 || /[\r\n]/.test(s)) throw Object.assign(new Error('the code is missing'), { status: 400 });
+  lg.proc.stdin.write(s + '\n'); lg.sent = true;
+  return pubLogin();
+}
+
 export function start() { setTimeout(tick, 40000); setInterval(tick, 24 * 3600000).unref?.(); }

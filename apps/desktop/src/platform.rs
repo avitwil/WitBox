@@ -2,9 +2,10 @@
 
 /// Returns `false` if another instance is already running (it has been asked to show its
 /// window). Otherwise installs a listener that calls `on_activate` whenever a later
-/// instance starts.
-pub fn single_instance(on_activate: impl Fn() + Send + 'static) -> bool {
-    imp::single_instance(on_activate)
+/// instance starts; its argument says whether that instance was started with `--setup`
+/// (`setup` = this one was).
+pub fn single_instance(setup: bool, on_activate: impl Fn(bool) + Send + Sync + 'static) -> bool {
+    imp::single_instance(setup, on_activate)
 }
 
 /// Opens http(s) / mailto / tel links with the system default handler.
@@ -67,7 +68,7 @@ mod imp {
         std::os::unix::net::SocketAddr::from_abstract_name(name).ok()
     }
 
-    pub fn single_instance(on_activate: impl Fn() + Send + 'static) -> bool {
+    pub fn single_instance(setup: bool, on_activate: impl Fn(bool) + Send + Sync + 'static) -> bool {
         let path = socket_path();
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
@@ -78,7 +79,7 @@ mod imp {
             None => UnixStream::connect(&path),
         };
         if let Ok(mut s) = existing {
-            let _ = s.write_all(b"show\n");
+            let _ = s.write_all(if setup { b"setup\n" } else { b"show\n\n" });
             return false;
         }
         let listener = match &abstract_addr {
@@ -96,8 +97,8 @@ mod imp {
                     .spawn(move || {
                         for mut conn in listener.incoming().flatten() {
                             let mut buf = [0u8; 16];
-                            let _ = conn.read(&mut buf);
-                            on_activate();
+                            let n = conn.read(&mut buf).unwrap_or(0);
+                            on_activate(buf[..n].starts_with(b"setup"));
                         }
                     })
                     .ok();
@@ -175,21 +176,26 @@ mod imp {
         },
     };
 
-    pub fn single_instance(on_activate: impl Fn() + Send + 'static) -> bool {
+    pub fn single_instance(setup: bool, on_activate: impl Fn(bool) + Send + Sync + 'static) -> bool {
         unsafe {
             // Both objects live in the session namespace; they are intentionally never
             // closed (they must exist for the lifetime of the process).
             let mutex = CreateMutexW(None, false, w!("Local\\net.witbox.app.instance"));
             let already = GetLastError() == ERROR_ALREADY_EXISTS;
             let event = CreateEventW(None, false, false, w!("Local\\net.witbox.app.activate"));
+            // a second event for "started with --setup" (an event carries no data)
+            let setup_event = CreateEventW(None, false, false, w!("Local\\net.witbox.app.activate-setup"));
             if mutex.is_ok() && already {
-                if let Ok(ev) = event {
+                if let Ok(ev) = if setup { setup_event } else { event } {
                     let _ = SetEvent(ev);
                 }
                 return false;
             }
-            if let Ok(ev) = event {
+            let on_activate = std::sync::Arc::new(on_activate);
+            for (ev, is_setup) in [(event, false), (setup_event, true)] {
+                let Ok(ev) = ev else { continue };
                 let raw = ev.0 as isize;
+                let on_activate = on_activate.clone();
                 std::thread::Builder::new()
                     .name("single-instance".into())
                     .spawn(move || loop {
@@ -197,7 +203,7 @@ mod imp {
                         if WaitForSingleObject(ev, INFINITE) != WAIT_OBJECT_0 {
                             break;
                         }
-                        on_activate();
+                        on_activate(is_setup);
                     })
                     .ok();
             }

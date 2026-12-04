@@ -10,8 +10,12 @@ phone / desktop ──tailnet (WireGuard)──> witbox-net ──unix socket (m
                                           tsnet :443 TLS, WhoIs -> Tailscale-User-Login
 ```
 
+The same binary has a second role, **client mode** (`witbox-net client …`, see below): the desktop app runs it to
+reach that server from a computer that has no Tailscale either.
+
 Files: `main.go` (tsnet, status file, lifecycle), `proxy.go` (reverse proxy + identity headers), `proxy_test.go`
-(unit tests), `internal/testbackend` + `e2e/` (real test against a local Headscale), `build.sh`, `env.sh`.
+(unit tests), `client_cmd.go` + `client/` (client mode: the reusable package and its tests), `internal/testbackend`
++ `e2e/` (real tests against a local Headscale), `build.sh`, `env.sh`.
 
 ## Usage
 
@@ -103,6 +107,86 @@ On the server machine: `witbox net` (state, and the login link with a QR code wh
 `witbox net logout`, `witbox net restart` — over the unix socket, so they work before anyone can reach the web app.
 End-to-end test: `net/e2e/server.sh` (a real dev server behind its own sidecar, against a local Headscale).
 
+## Client mode — the desktop app's built-in connection
+
+```
+web view / native sockets ──127.0.0.1:<port>, token──> witbox-net client ──tailnet──> https://witbox.<tailnet>.ts.net
+                                                        own tsnet node (userspace)      (TLS checked against that name)
+```
+
+```
+WITBOX_NET_TOKEN=<64 hex> witbox-net client --dir <state> --target https://witbox.example.ts.net
+        --status-file <file> [--hostname witbox-app-<pc>] [--parent-stdin] [--listen 127.0.0.1:0]
+        [--control-url …] [--authkey …]
+```
+
+- Joins the tailnet as **its own node** (keys in `--dir`, mode 700; interactive login link in the status file when
+  there is no key). Userspace only: no TUN device, no routes, no DNS change, no administrator rights.
+- Serves a reverse proxy on **loopback only** (`127.0.0.1`, random port; with port 0 the port of the previous run is
+  reused when free — the file `loopback-port` in `--dir` — so the web view keeps its origin and with it
+  localStorage). Everything is forwarded to `--target` through tsnet: WebSocket upgrades, streams (flushed on every
+  write), uploads, no read/write timeouts. For an `https` target the certificate is verified against the target's
+  host name with the system roots; a failure is a 502, never a silent downgrade.
+- **Token gate** (any local program can connect to a loopback port): every request needs the per-launch token,
+  compared in constant time, as
+  - header `X-WitBox-Net-Token: <token>` (native clients: sockets, downloads), or
+  - cookie `wb_net`, set by the bootstrap URL `GET /__wb/enter?t=<token>[&next=/path]` → `Set-Cookie: wb_net=…;
+    Path=/; HttpOnly; SameSite=Strict` + `303` to `next` (a local path only; default `/`).
+  Anything else gets `403` — including the token in a query string of another path, and a request whose `Host` is
+  not a loopback name (DNS rebinding). `/__wb/…` is the proxy's own namespace and is never forwarded
+  (`/__wb/ping` → 204 with a valid token).
+- **What the server sees**: `Host` = the target's host; `Origin` / `Referer` of the loopback origin rewritten to
+  the target's (so the server's same-origin check holds; a foreign Origin passes unchanged and is refused there);
+  the token header, the `wb_net` cookie, a `Referer` that points at the bootstrap URL, every client-supplied
+  `Tailscale-*` header and `X-Forwarded-*` are removed. The identity the server acts on is the one its own
+  sidecar derives from the tailnet connection: the **user who signed this node in**.
+- Responses: `Location` on the target's origin becomes a loopback URL; `Strict-Transport-Security` is dropped;
+  `Secure`, `Domain=` and `SameSite=None` are removed from `Set-Cookie` (the loopback origin is plain HTTP).
+- The token comes in the environment (`WITBOX_NET_TOKEN`, ≥ 32 characters; removed from the process environment
+  at start), never argv, and is never logged or written to the status file. Without it (manual use) a random one
+  is written to `--token-file` (default `<dir>/token`, mode 600).
+- `--parent-stdin`: exit when stdin reaches EOF. The app keeps the other end of that pipe, so the sidecar stops
+  when the app exits **for any reason** (quit, crash, kill, self-update) — the same mechanism on Linux and Windows.
+  SIGTERM/SIGINT also stop it cleanly (exit code 0, status `stopped`).
+
+**Status file** (same rules as in server mode: mode 600, atomic, rewritten on change):
+
+```json
+{ "mode": "client", "state": "running", "authUrl": "", "addr": "127.0.0.1:41873",
+  "target": "https://witbox.tail1234.ts.net", "reachable": true, "targetError": "",
+  "hostname": "witbox-app-laptop", "dnsName": "witbox-app-laptop.tail1234.ts.net", "tailnetIPs": ["100.x.y.z"],
+  "backendState": "Running", "keyExpiry": "", "ownerLogin": "me@example.com", "error": "", "pid": 1234 }
+```
+
+`state`: `starting` · `needs-login` (+ `authUrl`) · `running` · `error` · `stopped`. `addr` is known from the first
+write (the port is bound before the login). `reachable` = the last TCP connection to the target over the tailnet
+worked (checked every 2 s until it does, then every 30 s; `targetError` says why not) — `running` alone only means
+"on the tailnet". The first check after a login can take ~10 s while the direct path is negotiated.
+
+**Package `client/`** — the reusable part (no `main`, no flags, no files besides the state directory), for an
+in-process binding on Android later:
+
+```go
+c, err := client.Start(client.Options{Dir, Hostname, ControlURL, AuthKey, Target,
+                                      Listen, Token, OnStatus func(client.Status), Logf})
+c.Status() client.Status      // current state (fields as in the status file)
+c.Updates() <-chan Status     // latest status after every change (alternative to OnStatus)
+c.Addr() string               // "127.0.0.1:41873"
+c.Token() string              // the access token (generated when Options.Token is empty)
+c.EnterURL(next) string       // http://<addr>/__wb/enter?t=<token>&next=…  — what a web view loads first
+c.Close()                     // stop the proxy and the node; the state stays in Dir
+```
+
+`client.CookieName`, `client.HeaderName`, `client.EnterPath` are the names above. `Start` returns once the loopback
+port is bound; everything else arrives through the status. The Android notes at the end of this file
+(`net.Interfaces`) apply to this package as they do to server mode.
+
+**How the desktop app uses it** (`apps/desktop/src/sidecar.rs`): binary next to the app executable
+(`witbox-net-linux-x86_64` / `witbox-net-windows-x64.exe`, or `witbox-net[.exe]`), else the copy it downloaded to
+its data directory; state in `<data dir>/net`; log in `<data dir>/witbox-net.log`; stdin pipe held for the
+process's lifetime. Tests: `client/proxy_test.go` (gate, what the server sees, TLS name check, WebSocket, stream,
+rewrites), `e2e/client.sh` (both modes against Headscale) and `apps/desktop/tests/builtin-e2e.sh` (the real app).
+
 ## What the owner still has to do (and how the wizard detects it)
 
 | Step | Where | Detected by |
@@ -127,8 +211,9 @@ echo "7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840  go1.27.4
 tar -C ~/.cache/witbox-go -xzf go1.27.4.linux-amd64.tar.gz      # checksum as published on go.dev/dl
 ```
 
-- `net/build.sh` → `downloads/witbox-net-linux-x86_64` (`-trimpath`, `-ldflags "-s -w -buildid="`, CGO off;
-  two builds give the same SHA-256). `net/build.sh windows amd64`, `net/build.sh linux arm64` cross-compile.
+- `net/build.sh` → `downloads/witbox-net-linux-x86_64` and `downloads/witbox-net-windows-x64.exe` (`-trimpath`,
+  `-ldflags "-s -w -buildid="`, CGO off; two builds give the same SHA-256). `net/build.sh linux arm64` (or any
+  `GOOS GOARCH`) cross-compiles one other target.
 - `. net/env.sh && go test ./...` — unit tests: header stripping/injection, tagged node, unknown peer, TLS front,
   WebSocket round trip, unbuffered stream, port-80 behaviour, status file.
 - `net/e2e/run.sh` — real tailnet test against a local **Headscale** (release binary in
@@ -136,6 +221,12 @@ tar -C ~/.cache/witbox-go -xzf go1.27.4.linux-amd64.tar.gz      # checksum as pu
   127.0.0.1 with a temp sqlite DB and embedded DERP, logs the sidecar in through the interactive link, joins a
   second tsnet node as user alice and a tagged node, and checks identity headers, spoofing, WebSocket, streaming,
   that nothing is reachable from outside the tailnet, and SIGTERM/restart. It never touches system Tailscale.
+  `net/e2e/client.sh` does the same for client mode: server-mode sidecar (user owner) in front of the dummy
+  backend, client-mode sidecar logged in as alice through the interactive link, then requests through the
+  loopback port: refused without the token, alice's identity and tailnet IP at the backend, the token nowhere in
+  the backend's log / the sidecar's log / argv, WebSocket, streaming, loopback-only listeners, exit when the
+  parent dies, restart on the same port without a login. `E2E_HOOK=<script>` runs a script against that setup
+  (used by the desktop app's test).
   **Not covered by it:** the HTTPS path — a local Headscale cannot issue Let's Encrypt certificates, so
   `ListenTLS`, certificate warm-up and `httpsReady` are covered only by the unit test with a TLS front and by code
   review. Check them once on a real tailnet before release.
@@ -147,22 +238,17 @@ not distributed. Update tsnet with `go get tailscale.com@vX.Y.Z && go mod tidy`,
 has no stable-API promise, and old clients are eventually refused by the control server, so plan a bump every few
 months.
 
-Measured sizes (Go 1.27.4, tsnet 1.106.3, stripped): linux/amd64 22.7 MB (8.9 MB gzip, 6.7 MB xz) ·
-linux/arm64 21.0 MB · windows/amd64 22.9 MB · android/arm64 (plain executable) 22.1 MB · darwin/arm64 21.0 MB.
+Measured sizes (Go 1.27.4, tsnet 1.106.3, stripped, both modes in one binary): linux/amd64 22.7 MB (22 720 636
+bytes; 8.9 MB gzip, 6.7 MB xz) · linux/arm64 21.0 MB · windows/amd64 23.0 MB (22 979 584 bytes) · android/arm64 (plain executable) 22.1 MB · darwin/arm64 21.0 MB.
 Tailscale's `ts_omit_*` build tags (ssh, taildrop, kube, aws, …) saved only 1.6 MB here, so they are not used.
 
 ## Reusing the code on other platforms
 
-**Windows (sidecar next to the desktop app).** `main.go`/`proxy.go` compile unchanged (`build.sh windows amd64`).
-Windows has AF_UNIX but Node/Tauri handle it poorly, so add a `--backend 127.0.0.1:<port>` alternative to
-`--socket` (one line in the transport's `DialContext`). Because any local process can connect to a loopback port,
-the app must pick a random port and a random per-launch token, pass the token to the sidecar through the
-environment (not argv), and the sidecar must add it to every proxied request (e.g. `X-WitBox-Net-Token`, stripped
-from client input like the `Tailscale-*` headers); the backend rejects requests without it. For the *client* role
-(desktop app reaching a WitBox server without installing Tailscale) the direction is reversed: listen on
-`127.0.0.1:<random>` and forward to `https://<dnsName>` through `tsnet.Server.Dial` — the same token rule applies
-to that listener. Keep `--dir` under `%LOCALAPPDATA%`; no admin rights or driver (wintun) are needed in tsnet mode.
-Expect Defender/SmartScreen attention for an unsigned network binary: sign it with the app's certificate.
+**Windows (sidecar next to the desktop app).** Done for the client role: see "Client mode" above
+(`downloads/witbox-net-windows-x64.exe`; no admin rights, no wintun driver in tsnet mode; state under
+`%LOCALAPPDATA%\WitBox\net`). Expect Defender/SmartScreen attention for an unsigned network binary: sign it with
+the app's certificate. The *server* role on Windows is not needed: the server runs inside WSL2, where the Linux
+binary and the unix socket work as they are.
 
 **Android.** Two packaging options: (a) the plain `GOOS=android` executable shipped as `lib/<abi>/libwitboxnet.so`
 and exec'ed from `nativeLibraryDir` (same process model as on Linux, nothing to bind), or (b) a library via

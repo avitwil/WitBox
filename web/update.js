@@ -90,7 +90,9 @@ function nativeUpdate(cmd, file, evProgress, evError, title, phases) {
     let timer = setTimeout(() => done(rej, new Error(T('אין תגובה מהאפליקציה', 'The app did not answer'))), 10 * 60000);
     offs.push(native.on(evProgress, (e) => { d.set(phases[e.phase] || e.phase, e.phase === 'download' || e.phase === 'send' ? e.pct : null); if (e.phase === 'done') { d.end(phases.done); done(res); } }));
     offs.push(native.on(evError, (e) => done(rej, new Error(phases[e.message] || ERR()[e.message] || e.message || 'error'))));
-    const r = await native.call(cmd, { url: location.origin + '/downloads/' + file, sha256: a.sha256, size: a.size, version: S.update.current });
+    // the desktop app replaces its built-in connection (witbox-net) in the same update, when this server has one for its platform
+    const nf = cmd === 'updateApp' ? { 'witbox-linux-x86_64': 'witbox-net-linux-x86_64', 'WitBox-windows-x64.exe': 'witbox-net-windows-x64.exe' }[file] : null, n = nf && S.update.apps[nf];
+    const r = await native.call(cmd, { url: location.origin + '/downloads/' + file, sha256: a.sha256, size: a.size, version: S.update.current, ...(n ? { net: { url: location.origin + '/downloads/' + nf, sha256: n.sha256, size: n.size } } : {}) });
     if (r.error === 'unsupported') { d.close(); done(res); return manual(file); }
     if (r.error === 'permission') { d.end(T('צריך לאשר ל-WitBox להתקין עדכונים (המסך שנפתח), ואז ללחוץ שוב על "עדכון".', 'Allow WitBox to install updates (the screen that opened), then tap "Update" again.')); return done(res); }
     if (r.error) return done(rej, new Error(ERR()[r.error] || (r.error === 'readonly' ? T('אין הרשאת כתיבה למקום שבו האפליקציה מותקנת.', 'The app cannot write to the folder it is installed in.') : r.error)));

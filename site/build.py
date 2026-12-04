@@ -161,6 +161,11 @@ home = f'''
     'When a new version is out, a blue "Update" button appears. One tap updates the server, then the app on the device you are holding and the watch.',
     [('ישר מ-GitHub, בלי להוריד ולהתקין מחדש', 'Straight from GitHub, nothing to download or reinstall'), ('אנדרואיד, Windows, לינוקס ושעון Wear OS', 'Android, Windows, Linux and the Wear OS watch'), ('כל קובץ נבדק (SHA-256 וחתימה) לפני שמשהו מוחלף', 'Every file is checked (SHA-256 and signature) before anything is replaced'), ('האפליקציות מורידות רק מהשרת שלכם, דרך Tailscale', 'The apps download only from your own server, over Tailscale')],
     pic('update', 'The Updates screen with the blue Update button', 1280, 800))}
+  {feature(t('חדש', 'New'), 'התקנה באשף גרפי', 'A graphical installer',
+    'בוחרים אפליקציה, שרת או שניהם, רואים את ההתקנה מתקדמת שלב אחרי שלב, ובסוף אשף קצר מחבר את ספקי המודלים.',
+    'Choose the app, the server or both, watch the install advance step by step, and a short wizard connects your model providers at the end.',
+    [('Windows ולינוקס, וגם בשורת פקודה אחת', 'Windows and Linux, and as a one-line command too'), ('חיבור Tailscale מובנה: רק מאשרים קישור אחד', 'Built-in Tailscale connection: you only approve one link'), ('מחשב לבוטים במכונה וירטואלית או בקונטיינרים', 'The bots\' computer in a virtual machine or in containers'), ('אשף הגדרה גם בטרמינל: witbox setup', 'A setup wizard in the terminal too: witbox setup')],
+    pic('installer', 'The WitBox Setup window', 980, 720))}
   {feature(t('חדש', 'New'), 'ווידג׳טים במסך הבית של הטלפון', 'Widgets on your phone\'s home screen',
     'הצוות שלכם זמין בלי לפתוח את האפליקציה: שלושה ווידג׳טים לאנדרואיד שמתעדכנים לבד כשמשהו משתנה.',
     'Your team is within reach without opening the app: three Android widgets that update by themselves when something changes.',

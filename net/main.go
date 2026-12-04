@@ -80,6 +80,10 @@ func env(key, def string) string {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "client" {
+		clientMain(os.Args[2:])
+		return
+	}
 	dir := flag.String("dir", env("WITBOX_NET_DIR", ""), "state directory (node keys; created with mode 700)")
 	hostname := flag.String("hostname", env("WITBOX_NET_HOSTNAME", "witbox"), "name of this node on the tailnet")
 	socket := flag.String("socket", env("WITBOX_NET_SOCKET", ""), "unix socket of the WitBox server")

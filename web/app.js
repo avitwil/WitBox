@@ -19,6 +19,7 @@ let filter = '';
 // ---------------------------------------------------------------- data
 async function refresh() {
   const st = await api('/state');
+  if (st.setup?.pending && location.pathname !== '/setup') { location.replace('/setup'); return new Promise(() => {}); } // a fresh install: first the setup wizard, which creates the main bot
   Object.assign(S, st);
   if (!localStorage.cbLang && st.settings.language) S.lang = st.settings.language;
   document.documentElement.lang = S.lang; document.documentElement.dir = S.lang === 'he' ? 'rtl' : 'ltr';

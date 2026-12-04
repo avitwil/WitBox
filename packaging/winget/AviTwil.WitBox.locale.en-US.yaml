@@ -1,0 +1,29 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
+PackageIdentifier: AviTwil.WitBox
+PackageVersion: {{VERSION}}
+PackageLocale: en-US
+Publisher: Avi Twil
+PublisherUrl: https://witbox.avitwil.io
+PublisherSupportUrl: https://github.com/avitwil/WitBox/issues
+Author: Avi Twil
+PackageName: WitBox
+PackageUrl: https://witbox.avitwil.io
+License: MIT
+LicenseUrl: https://github.com/avitwil/WitBox/blob/main/LICENSE
+ShortDescription: Your own self-hosted team of AI bots
+Description: |-
+  WitBox is a self-hosted team of AI bots that runs on your own machine and is reachable only over your own
+  Tailscale network. This package installs the WitBox app for Windows: chat with your bots, watch their computer,
+  get their notifications. The app connects to a WitBox server (on Linux, or on Windows inside WSL2); the installer
+  can set the server up as well.
+Moniker: witbox
+Tags:
+- ai
+- agents
+- assistant
+- bots
+- self-hosted
+- tailscale
+ReleaseNotesUrl: https://github.com/avitwil/WitBox/releases/tag/v{{VERSION}}
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

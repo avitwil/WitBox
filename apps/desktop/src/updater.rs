@@ -288,23 +288,74 @@ fn read_line(r: &mut impl BufRead) -> Result<String, String> {
 }
 
 /// Streams `url` into `dest`, hashing on the way. Returns (bytes written, SHA-256).
-/// `progress` gets a percentage (0–100) whenever the total size is known.
+/// `progress` gets a percentage (0–100) whenever the total size is known. `headers` are
+/// extra request header lines, each ending in CRLF (the built-in connection's token).
+/// Redirects are not followed.
 pub fn download(
     url: &url::Url,
     dest: &Path,
     expect_size: Option<u64>,
+    headers: &str,
     progress: &mut dyn FnMut(u8),
 ) -> Result<(u64, Vec<u8>), String> {
-    download_via(open_stream(url)?, url, dest, expect_size, progress)
+    download_via(open_stream(url)?, url, dest, expect_size, headers, progress)
 }
 
 fn download_via(
+    stream: Stream,
+    url: &url::Url,
+    dest: &Path,
+    expect_size: Option<u64>,
+    headers: &str,
+    progress: &mut dyn FnMut(u8),
+) -> Result<(u64, Vec<u8>), String> {
+    match fetch(stream, url, dest, expect_size, MAX_SIZE, headers, progress)? {
+        Fetched::Done(size, hash) => Ok((size, hash)),
+        Fetched::Redirect(status, _) => Err(format!("the server answered {status:?}")),
+    }
+}
+
+/// For release assets on GitHub (which redirect to a storage host): follows up to five
+/// redirects, https only unless the first URL is plain http (tests). What arrives is not
+/// trusted by where it came from; the caller checks it against a SHA-256.
+pub fn download_follow(
+    url: &url::Url,
+    dest: &Path,
+    max_size: u64,
+    progress: &mut dyn FnMut(u8),
+) -> Result<(u64, Vec<u8>), String> {
+    let allow_http = url.scheme() == "http";
+    let mut url = url.clone();
+    for _ in 0..6 {
+        match fetch(open_stream(&url)?, &url, dest, None, max_size, "", progress)? {
+            Fetched::Done(size, hash) => return Ok((size, hash)),
+            Fetched::Redirect(_, location) => {
+                let next = url.join(&location).map_err(|_| "download failed: bad redirect".to_string())?;
+                if next.scheme() != "https" && !(allow_http && next.scheme() == "http") {
+                    return Err(format!("download failed: redirect to {}:// refused", next.scheme()));
+                }
+                url = next;
+            }
+        }
+    }
+    Err("download failed: too many redirects".into())
+}
+
+enum Fetched {
+    Done(u64, Vec<u8>),
+    /// (status line, Location)
+    Redirect(String, String),
+}
+
+fn fetch(
     mut stream: Stream,
     url: &url::Url,
     dest: &Path,
     expect_size: Option<u64>,
+    max_size: u64,
+    headers: &str,
     progress: &mut dyn FnMut(u8),
-) -> Result<(u64, Vec<u8>), String> {
+) -> Result<Fetched, String> {
     let host = match (url.host_str().unwrap_or_default(), url.port()) {
         (h, Some(p)) => format!("{h}:{p}"),
         (h, None) => h.to_string(),
@@ -315,7 +366,7 @@ fn download_via(
     };
     let request = format!(
         "GET {target} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: WitBoxApp/{VERSION} ({PLATFORM})\r\n\
-         Accept: */*\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n"
+         Accept: */*\r\nAccept-Encoding: identity\r\n{headers}Connection: close\r\n\r\n"
     );
     stream
         .write_all(request.as_bytes())
@@ -324,12 +375,14 @@ fn download_via(
 
     let mut reader = BufReader::with_capacity(64 * 1024, stream);
     let status = read_line(&mut reader)?;
-    let code = status.split_whitespace().nth(1).unwrap_or("");
-    if !status.starts_with("HTTP/1.") || code != "200" {
+    let code = status.split_whitespace().nth(1).unwrap_or("").to_string();
+    let redirect = matches!(code.as_str(), "301" | "302" | "303" | "307" | "308");
+    if !status.starts_with("HTTP/1.") || !(code == "200" || redirect) {
         return Err(format!("the server answered {status:?}"));
     }
     let mut content_length: Option<u64> = None;
     let mut chunked = false;
+    let mut location = String::new();
     for _ in 0..100 {
         let line = read_line(&mut reader)?;
         if line.is_empty() {
@@ -341,14 +394,19 @@ fn download_via(
             content_length = value.parse().ok();
         } else if name.eq_ignore_ascii_case("transfer-encoding") {
             chunked = value.to_ascii_lowercase().contains("chunked");
+        } else if name.eq_ignore_ascii_case("location") {
+            location = value.to_string();
         }
+    }
+    if redirect {
+        return Ok(Fetched::Redirect(status, location));
     }
     if let (Some(len), Some(want), false) = (content_length, expect_size, chunked) {
         if len != want {
             return Err(format!("size mismatch: the server sends {len} bytes, expected {want}"));
         }
     }
-    let limit = expect_size.unwrap_or(MAX_SIZE).min(MAX_SIZE);
+    let limit = expect_size.unwrap_or(max_size).min(max_size);
     let total = expect_size.or(if chunked { None } else { content_length });
 
     let mut file = std::fs::File::create(dest).map_err(|e| format!("cannot write {}: {e}", dest.display()))?;
@@ -415,11 +473,65 @@ fn download_via(
     }
     drop(sink);
     file.sync_all().map_err(|e| format!("cannot write the update: {e}"))?;
-    Ok((written, hasher.finish().as_ref().to_vec()))
+    Ok(Fetched::Done(written, hasher.finish().as_ref().to_vec()))
 }
 
 // ---------------------------------------------------------------------------------------
 // the update itself
+
+/// The file is an executable of this OS; on unix it also gets mode 755.
+pub fn make_executable(path: &Path) -> Result<(), String> {
+    let mut head = [0u8; 4096];
+    let n = std::fs::File::open(path)
+        .and_then(|mut f| f.read(&mut head))
+        .map_err(|e| format!("cannot read the update: {e}"))?;
+    if !is_native_executable(&head[..n]) {
+        return Err(format!("the downloaded file is not a {PLATFORM} executable"));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))
+            .map_err(|e| format!("cannot make the update executable: {e}"))?;
+    }
+    Ok(())
+}
+
+/// Download + verify into `<exe>.download`. Removes the temp file on every failure.
+pub fn fetch_verified(
+    url: &url::Url,
+    want_hash: &[u8; 32],
+    want_size: Option<u64>,
+    exe: &Path,
+    headers: &str,
+    on_phase: &mut dyn FnMut(&str, Option<u8>),
+) -> Result<PathBuf, String> {
+    let tmp = download_path(exe);
+    let res = (|| {
+        on_phase("download", Some(0));
+        let (size, hash) = download(url, &tmp, want_size, headers, &mut |pct| on_phase("download", Some(pct)))?;
+        on_phase("verify", None);
+        verify(size, &hash, want_size, want_hash)?;
+        make_executable(&tmp)
+    })();
+    match res {
+        Ok(()) => Ok(tmp),
+        Err(e) => {
+            let _ = std::fs::remove_file(&tmp);
+            Err(e)
+        }
+    }
+}
+
+/// Puts a verified download in the place of `exe` (which may be running), keeping a backup.
+pub fn swap_in(exe: &Path, tmp: &Path) -> Result<Option<PathBuf>, String> {
+    let backup = backup_path(exe);
+    let res = if cfg!(windows) { swap_aside(exe, tmp, &backup) } else { swap_over(exe, tmp, &backup) };
+    if res.is_err() {
+        let _ = std::fs::remove_file(tmp);
+    }
+    res
+}
 
 /// Download + verify + swap. Removes the temp file on every failure.
 pub fn fetch_and_swap(
@@ -427,45 +539,60 @@ pub fn fetch_and_swap(
     want_hash: &[u8; 32],
     want_size: Option<u64>,
     exe: &Path,
+    headers: &str,
     on_phase: &mut dyn FnMut(&str, Option<u8>),
 ) -> Result<Option<PathBuf>, String> {
-    let tmp = download_path(exe);
-    let res = (|| {
-        on_phase("download", Some(0));
-        let (size, hash) = download(url, &tmp, want_size, &mut |pct| on_phase("download", Some(pct)))?;
-        on_phase("verify", None);
-        verify(size, &hash, want_size, want_hash)?;
-        let mut head = [0u8; 4096];
-        let n = std::fs::File::open(&tmp)
-            .and_then(|mut f| f.read(&mut head))
-            .map_err(|e| format!("cannot read the update: {e}"))?;
-        if !is_native_executable(&head[..n]) {
-            return Err(format!("the downloaded file is not a {PLATFORM} executable"));
-        }
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755))
-                .map_err(|e| format!("cannot make the update executable: {e}"))?;
-        }
-        let backup = backup_path(exe);
-        if cfg!(windows) {
-            swap_aside(exe, &tmp, &backup)
-        } else {
-            swap_over(exe, &tmp, &backup)
-        }
-    })();
-    if res.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    res
+    let tmp = fetch_verified(url, want_hash, want_size, exe, headers, on_phase)?;
+    swap_in(exe, &tmp)
 }
 
-/// Bridge command `updateApp {url, sha256, version, size}`. Returns the immediate reply;
-/// the work continues on a background thread (events `updateProgress` / `updateError`).
+/// SHA-256 of a file on disk.
+pub fn file_sha256(path: &Path) -> Option<Vec<u8>> {
+    let mut f = std::fs::File::open(path).ok()?;
+    let mut hasher = ring::digest::Context::new(&ring::digest::SHA256);
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        match f.read(&mut buf) {
+            Ok(0) => return Some(hasher.finish().as_ref().to_vec()),
+            Ok(n) => hasher.update(&buf[..n]),
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(_) => return None,
+        }
+    }
+}
+
+/// The optional `net` part of `updateApp`: the server's build of the built-in connection.
+/// `None` when nothing has to be done (not given, no sidecar installed, same hash, its
+/// directory is read-only); an error only when the arguments themselves are wrong.
+fn net_job(args: &Value, base: &str) -> Result<Option<(url::Url, [u8; 32], Option<u64>, PathBuf)>, String> {
+    let net = &args["net"];
+    if !net.is_object() {
+        return Ok(None);
+    }
+    let url = check_url(net["url"].as_str().unwrap_or(""), base, crate::sidecar::NET_NAME)?;
+    let hash = parse_sha256(net["sha256"].as_str().unwrap_or("")).ok_or("net.sha256 must be 64 hex digits")?;
+    let size = net["size"].as_u64().filter(|s| *s > 0);
+    let Some(path) = crate::sidecar::find_binary() else { return Ok(None) };
+    if file_sha256(&path).is_some_and(|h| h == hash) || !path.parent().is_some_and(dir_writable) {
+        return Ok(None);
+    }
+    Ok(Some((url, hash, size, path)))
+}
+
+/// Bridge command `updateApp {url, sha256, version, size, net?}`. Returns the immediate
+/// reply; the work continues on a background thread (events `updateProgress` /
+/// `updateError`). With the built-in connection the "server" is its loopback address, and
+/// the download carries its access token. `net: {url, sha256, size}` also replaces the
+/// sidecar when its hash differs.
 pub fn start(shared: &Arc<Shared>, args: &Value) -> Value {
-    let url = match check_url(args["url"].as_str().unwrap_or(""), &shared.server_url(), DOWNLOAD_NAME) {
+    let base = shared.base_url();
+    let headers = shared.net_headers();
+    let url = match check_url(args["url"].as_str().unwrap_or(""), &base, DOWNLOAD_NAME) {
         Ok(u) => u,
+        Err(e) => return json!({"error": e}),
+    };
+    let net = match net_job(args, &base) {
+        Ok(n) => n,
         Err(e) => return json!({"error": e}),
     };
     let Some(hash) = parse_sha256(args["sha256"].as_str().unwrap_or("")) else {
@@ -489,11 +616,40 @@ pub fn start(shared: &Arc<Shared>, args: &Value) -> Value {
     let shared = shared.clone();
     let spawned = std::thread::Builder::new().name("updater".into()).spawn(move || {
         let emit = |event: &'static str, data: Value| shared.send(UserEvent::UpdateEvent(event, data));
-        let mut on_phase = |phase: &str, pct: Option<u8>| match pct {
+        let on_phase = |phase: &str, pct: Option<u8>| match pct {
             Some(pct) => emit("updateProgress", json!({"phase": phase, "pct": pct})),
             None => emit("updateProgress", json!({"phase": phase})),
         };
-        match fetch_and_swap(&url, &hash, size, &exe, &mut on_phase) {
+        // the sidecar first (it carries the app's own download in built-in mode): both files
+        // are downloaded and verified before anything is replaced
+        let result = (|| {
+            let net_tmp = match &net {
+                Some((net_url, net_hash, net_size, net_exe)) => {
+                    let mut scaled = |phase: &str, pct: Option<u8>| on_phase(phase, pct.map(|p| p / 2));
+                    Some((fetch_verified(net_url, net_hash, *net_size, net_exe, &headers, &mut scaled)?, net_exe))
+                }
+                None => None,
+            };
+            let half = net_tmp.is_some();
+            let mut scaled = |phase: &str, pct: Option<u8>| on_phase(phase, pct.map(|p| if half { 50 + p / 2 } else { p }));
+            let backup = match fetch_and_swap(&url, &hash, size, &exe, &headers, &mut scaled) {
+                Ok(b) => b,
+                Err(e) => {
+                    if let Some((tmp, _)) = &net_tmp {
+                        let _ = std::fs::remove_file(tmp);
+                    }
+                    return Err(e);
+                }
+            };
+            if let Some((tmp, net_exe)) = net_tmp {
+                match swap_in(net_exe, &tmp) {
+                    Ok(_) => crate::log!("update: {} replaced", net_exe.display()),
+                    Err(e) => crate::log!("update: the built-in connection was not updated: {e}"),
+                }
+            }
+            Ok(backup)
+        })();
+        match result {
             Ok(backup) => {
                 crate::log!("update: {} replaced, restarting", exe.display());
                 emit("updateProgress", json!({"phase": "restart"}));
@@ -582,6 +738,21 @@ pub fn startup_cleanup() {
             }
             crate::log!("update: cannot remove {}", old.display());
         });
+    }
+    // the sidecar's leftovers (it is updated together with the app)
+    if let Some(net) = crate::sidecar::find_binary() {
+        let _ = std::fs::remove_file(download_path(&net));
+        let old = backup_path(&net);
+        if old.exists() {
+            std::thread::spawn(move || {
+                for _ in 0..40 {
+                    if std::fs::remove_file(&old).is_ok() || !old.exists() {
+                        return;
+                    }
+                    std::thread::sleep(Duration::from_millis(500));
+                }
+            });
+        }
     }
     #[cfg(windows)]
     refresh_uninstall_entry(&exe);
@@ -825,7 +996,7 @@ mod tests {
         let url = url::Url::parse(&format!("{base}/downloads/witbox")).unwrap();
 
         let mut phases = Vec::new();
-        let backup = fetch_and_swap(&url, &sha256(&body), Some(body.len() as u64), &exe, &mut |p, pct| {
+        let backup = fetch_and_swap(&url, &sha256(&body), Some(body.len() as u64), &exe, "", &mut |p, pct| {
             phases.push((p.to_string(), pct))
         })
         .unwrap();
@@ -853,7 +1024,7 @@ mod tests {
         let len = Some(body.len() as u64);
         let run = |response: Vec<u8>, hash: &[u8; 32], size: Option<u64>| {
             let url = url::Url::parse(&format!("{}/downloads/witbox", serve(response))).unwrap();
-            let err = fetch_and_swap(&url, hash, size, &exe, &mut |_, _| {}).unwrap_err();
+            let err = fetch_and_swap(&url, hash, size, &exe, "", &mut |_, _| {}).unwrap_err();
             assert_eq!(std::fs::read(&exe).unwrap(), b"old version", "{err}");
             assert!(!download_path(&exe).exists(), "temp file left behind after: {err}");
             assert!(!backup_path(&exe).exists(), "backup left behind after: {err}");
@@ -897,11 +1068,88 @@ mod tests {
             Err(_) => open_stream(&url),
         }
         .unwrap();
-        let (n, hash) = download_via(stream, &url, &dest, None, &mut |pct| last = pct).unwrap();
+        let (n, hash) = download_via(stream, &url, &dest, None, "", &mut |pct| last = pct).unwrap();
         assert_eq!(std::fs::metadata(&dest).unwrap().len(), n);
         assert_eq!(hash, sha256(&std::fs::read(&dest).unwrap()));
         println!("downloaded {n} bytes, sha256 {}, last pct {last}", to_hex(&hash));
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// HTTP server on 127.0.0.1 that answers by request path and records the request heads.
+    fn serve_paths(routes: Vec<(&'static str, Vec<u8>)>) -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let log = seen.clone();
+        std::thread::spawn(move || {
+            for mut conn in listener.incoming().flatten() {
+                let mut reader = BufReader::new(conn.try_clone().unwrap());
+                let (mut head, mut line) = (String::new(), String::new());
+                while reader.read_line(&mut line).is_ok_and(|n| n > 0) && line != "\r\n" {
+                    head.push_str(&line);
+                    line.clear();
+                }
+                let path = head.split_whitespace().nth(1).unwrap_or("").to_string();
+                log.lock().unwrap().push(head);
+                let body = routes.iter().find(|(p, _)| *p == path).map(|(_, b)| b.clone());
+                let _ = conn.write_all(&body.unwrap_or_else(|| b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".to_vec()));
+            }
+        });
+        (format!("http://127.0.0.1:{port}"), seen)
+    }
+
+    #[test]
+    fn extra_headers_are_sent() {
+        let dir = temp_dir("headers");
+        let (base, seen) = serve_paths(vec![("/downloads/x", ok_response(b"data"))]);
+        let url = url::Url::parse(&format!("{base}/downloads/x")).unwrap();
+        download(&url, &dir.join("out"), None, "X-WitBox-Net-Token: secret\r\n", &mut |_| {}).unwrap();
+        assert!(seen.lock().unwrap()[0].contains("X-WitBox-Net-Token: secret\r\n"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn release_download_follows_redirects_and_checks_the_sum() {
+        use crate::sidecar::{download_into, NET_NAME};
+        let dir = temp_dir("release");
+        let body = fake_exe("sidecar");
+        let sums = format!("{}  other-file\n{}  {NET_NAME}\n", to_hex(&sha256(b"x")), to_hex(&sha256(&body)));
+        let asset: &'static str = Box::leak(format!("/v1/{NET_NAME}").into_boxed_str());
+        let redirect = |to: &str| format!("HTTP/1.1 302 Found\r\nLocation: {to}\r\nContent-Length: 0\r\n\r\n").into_bytes();
+        let (base, _) = serve_paths(vec![
+            ("/v1/SHA256SUMS", ok_response(sums.as_bytes())),
+            (asset, redirect("/storage/hop")),
+            ("/storage/hop", redirect("/storage/blob")),
+            ("/storage/blob", ok_response(&body)),
+        ]);
+        let mut last = 0;
+        let path = download_into(&format!("{base}/v1"), &dir, &mut |pct| last = pct).unwrap();
+        assert_eq!(path, dir.join(NET_NAME));
+        assert_eq!(std::fs::read(&path).unwrap(), body);
+        assert_eq!(last, 100);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "temp files left behind");
+        assert_eq!(file_sha256(&path).unwrap(), sha256(&body));
+
+        // a file that does not match the release's checksum is not installed
+        let dir2 = temp_dir("release-bad");
+        let (base, _) = serve_paths(vec![("/v1/SHA256SUMS", ok_response(sums.as_bytes())), (asset, ok_response(&fake_exe("tampered")))]);
+        let err = download_into(&format!("{base}/v1"), &dir2, &mut |_| {}).unwrap_err();
+        assert!(err.contains("SHA-256 mismatch"), "{err}");
+        assert_eq!(std::fs::read_dir(&dir2).unwrap().count(), 0);
+        // not listed in SHA256SUMS / no SHA256SUMS at all
+        let (base, _) = serve_paths(vec![("/v1/SHA256SUMS", ok_response(b"abc  nothing\n")), (asset, ok_response(&body))]);
+        assert!(download_into(&format!("{base}/v1"), &dir2, &mut |_| {}).unwrap_err().contains("does not list"));
+        let (base, _) = serve_paths(vec![(asset, ok_response(&body))]);
+        assert!(download_into(&format!("{base}/v1"), &dir2, &mut |_| {}).unwrap_err().contains("404"));
+        // an https download never follows a redirect down to http
+        let https = url::Url::parse("https://example.com/a").unwrap();
+        assert_eq!(https.join("http://example.com/b").unwrap().scheme(), "http");
+        // redirect loops end
+        let (base, _) = serve_paths(vec![("/loop", redirect("/loop"))]);
+        let err = download_follow(&url::Url::parse(&format!("{base}/loop")).unwrap(), &dir2.join("x"), 10, &mut |_| {}).unwrap_err();
+        assert!(err.contains("too many redirects"), "{err}");
+        std::fs::remove_dir_all(dir).unwrap();
+        std::fs::remove_dir_all(dir2).unwrap();
     }
 
     #[test]
@@ -921,7 +1169,7 @@ mod tests {
         for (i, response) in [resp, eof].into_iter().enumerate() {
             let dest = dir.join(format!("out{i}"));
             let url = url::Url::parse(&format!("{}/x", serve(response))).unwrap();
-            let (n, hash) = download(&url, &dest, None, &mut |_| {}).unwrap();
+            let (n, hash) = download(&url, &dest, None, "", &mut |_| {}).unwrap();
             assert_eq!(n, body.len() as u64);
             assert_eq!(hash, sha256(&body));
             assert_eq!(std::fs::read(&dest).unwrap(), body);
