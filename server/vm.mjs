@@ -464,6 +464,7 @@ P=/var/lib/witbox/owner-desktop.state; say() { printf '%s %s %s\\n' "$1" "$2" "$
 export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 NEEDRESTART_MODE=l
 # the bots work on this disk too: never fill it (the desktop takes about 3 GB; 2 GB more stay free for them)
 free=$(df -Pm / | awk 'NR==2 {print $4}'); [ "\${free:-0}" -ge 5120 ] || { say failed 0 "Not enough free disk space in the bots' computer: \${free:-0} MB free, 5120 MB needed"; exit 1; }
+dpkg --configure -a >/dev/null 2>&1 || true   # an install cut by a restart of the machine left dpkg half-done
 say running 1 "Updating the package lists"
 apt-get -o DPkg::Lock::Timeout=900 update -q >/dev/null 2>&1 || { say failed 0 "The package lists could not be updated (no internet?)"; exit 1; }
 want=""; for p in ${OWNER_DESKTOP_PKGS}; do apt-cache show "$p" >/dev/null 2>&1 && want="$want $p"; done
@@ -519,7 +520,8 @@ export const owner = {
   /** Animations of the desktop (smooth mode), read at each login. */
   async look({ smooth }) { await pcExec(`install -d -m 755 /etc/witbox && echo SMOOTH=${smooth ? 1 : 0} > /etc/witbox/owner.conf`, { timeout: 30000 }); },
   /** Is anything of the owner running on the machine (an open or sleeping session)? */
-  async alive() { const r = await pcExec(`pgrep -u ${OWNER} -c >/dev/null 2>&1 && echo yes || echo no`, { timeout: 30000 }).catch(() => ({ stdout: '' })); return r.stdout.includes('yes'); },
+  // No answer is not "no": callers treat a throw as unknown (the clock keeps the session; the sudo switch stays locked)
+  async alive() { const r = await pcExec(`pgrep -u ${OWNER} -c >/dev/null 2>&1 && echo alive-yes || echo alive-no`, { timeout: 30000 }); if (!/alive-(yes|no)/.test(r.stdout)) throw Object.assign(new Error('the bots\' computer did not answer'), { status: 503 }); return r.stdout.includes('alive-yes'); },
   async open(pass, size) { await ensureDesktop(ownerDesk(pass), size); return desktopInfo('mypc'); },
   info: () => desktopInfo('mypc'),
   display: () => displayOf('mypc'),
