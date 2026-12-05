@@ -185,6 +185,29 @@ SESS
   /usr/local/sbin/witbox-sessions 9>&-
 fi
 
+# ---- the server is not the bots' to reach ----------------------------------------------------------------------------
+# QEMU's NAT presents the server's loopback as 10.0.2.2 (IPv6: fec0::2), so every loopback service of the server is one
+# connect away from any program here. The server keeps its own listeners private (unix sockets, keys, tokens); this is
+# the second wall: an account of a person or a bot (uid 1000-59999) may reach only the chat sidebar's channel there
+# (WITBOX_DESK_PORT, per-bot token). Connections the server opened itself — SSH into a bot's account (pc_shell,
+# pc_copy), the desktops' RDP — are answers, not new connections, and stay allowed. root and system services are not
+# limited (the server runs its setup as root). Loading the table neither restarts xrdp nor touches a running session.
+DP="${WITBOX_DESK_PORT:-47810}"; case "$DP" in ''|*[!0-9]*) DP=47810;; esac
+install -d -m 755 /etc/witbox; echo "$DP" > /etc/witbox/desk-port
+cat > /usr/local/sbin/witbox-bots-fw <<'FW'
+#!/bin/sh
+# WitBox: accounts of people and bots (uid 1000-59999) reach the server (10.0.2.2, fec0::2) only at the chat sidebar's
+# channel; see vm/pc-setup.sh
+p="$(cat /etc/witbox/desk-port 2>/dev/null)"; case "$p" in ''|*[!0-9]*) p=47810;; esac
+command -v nft >/dev/null 2>&1 || exit 1
+printf 'table inet witbox_bots\ndelete table inet witbox_bots\ntable inet witbox_bots {\n chain out {\n  type filter hook output priority 0; policy accept;\n  ct state established,related accept\n  meta skuid 1000-59999 ip daddr 10.0.2.2 tcp dport %s accept\n  meta skuid 1000-59999 ip daddr 10.0.2.2 reject\n  meta skuid 1000-59999 ip6 daddr fec0::2 reject\n }\n}\n' "$p" | nft -f -
+FW
+chmod 755 /usr/local/sbin/witbox-bots-fw
+command -v nft >/dev/null 2>&1 || apt-get -o DPkg::Lock::Timeout=180 -y -q install nftables >/dev/null 2>&1 9>&- || true
+printf '[Unit]\nDescription=WitBox: people and bots reach the server only at the chat channel\nAfter=local-fs.target\n\n[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/usr/local/sbin/witbox-bots-fw\n\n[Install]\nWantedBy=multi-user.target\n' > /etc/systemd/system/witbox-bots-fw.service
+systemctl daemon-reload 2>/dev/null; systemctl enable witbox-bots-fw.service >/dev/null 2>&1 || true
+{ /usr/local/sbin/witbox-bots-fw && nft list table inet witbox_bots >/dev/null 2>&1; } 9>&- || FAIL="$FAIL bots-firewall"
+
 [ -z "$FAIL" ] || { echo "setup-partial: $FAIL"; exit 0; }   # no version marker: the server runs this again at its next start
 if [ -n "${WITBOX_SETUP_VERSION:-}" ]; then install -d -m 700 /var/lib/witbox; echo "$WITBOX_SETUP_VERSION" > "$M"; fi
 echo setup-ok

@@ -179,7 +179,7 @@ server machine itself — and from the bots' virtual machine, which reaches the 
 virtual network (`10.0.2.2`), so each listener asks for its own key or token (containers reach only the sidebar
 port; see [SECURITY.md](SECURITY.md), section 6): the channel of the chat sidebar inside the bots' desktops (port 47810, opens only one bot's
 own conversation, by a per-bot token), the setup wizard of a new install (a random port, opened by the key in its
-link, closed when setup is finished), and, with the virtual machine, its RDP, SSH and VNC forwards. With `system`, `tailscale serve` forwards
+link, closed when setup is finished), and, with the virtual machine, its RDP and SSH forwards (the desktops' VNC and the machine's console are unix sockets). With `system`, `tailscale serve` forwards
 your tailnet's HTTPS to the socket; with `builtin`, `witbox-net` listens on the tailnet address of its own device and
 does the same. No port is reachable from the local network or from the internet.
 

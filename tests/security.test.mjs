@@ -484,7 +484,9 @@ if (CHROME) {
   });
 } else await test('browser tests (headless Chrome not found — set CHROME_BIN)', async () => 'skip');
 
-try { chrome?.kill('SIGKILL'); } catch {} site?.close(); await mock.close();
+// Chrome is gone only when its process has exited (it writes into its profile until then): wait, then remove the folder
+try { if (chrome && chrome.exitCode === null && chrome.signalCode === null) { const gone = new Promise((r) => chrome.once('exit', r)); chrome.kill('SIGKILL'); await Promise.race([gone, new Promise((r) => setTimeout(r, 5000))]); } } catch {}
+site?.close(); await mock.close();
 console.log(`\n${fail ? 'FAILED' : 'ALL PASS'} — ${pass}/${pass + fail}${skipped ? ` (${skipped} skipped)` : ''}` + (fail ? '\n  ' + failed.join('\n  ') : ''));
-fs.rmSync(TMP, { recursive: true, force: true });
+try { fs.rmSync(TMP, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (e) { console.log('  (could not remove ' + TMP + ': ' + e.code + ')'); } // the verdict is the tests', not the clean-up's
 process.exit(fail ? 1 : 0);

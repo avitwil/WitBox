@@ -372,7 +372,7 @@ async function api(req, res, url) {
     const bot = getBot(seg[1]);
     const sub = seg[2];
     if (seg[1] === 'admin' && sub === 'desktop' && M === 'POST') {
-      try { return json(res, 200, await vm.adminDesktop((await readJson(req)).action)); } catch (e) { if (e.status) return json(res, e.status, { error: e.message }); throw e; }
+      try { return json(res, 200, pubDesk(await vm.adminDesktop((await readJson(req)).action))); } catch (e) { if (e.status) return json(res, e.status, { error: e.message }); throw e; }
     }
     if (!bot) return json(res, 404, { error: 'no such bot' });
     if (!sub && M === 'PATCH') {
@@ -507,7 +507,7 @@ async function api(req, res, url) {
           agent.sendMessage(bot, `📼 לימדתי אותך משימה${desc ? ': ' + desc : ''} (${t.seconds} שניות הדגמה)`, { source: 'chat', promptExtra: `\n\n[SYSTEM: The user just demonstrated a task on your desktop ("teach a task"). ${t.total} screenshots were recorded; these ${rel.length} frames are in order in your workspace:\n${rel.join('\n')}\nRead the frames in order with the Read tool, work out exactly what the user did (apps, clicks, typed values, decisions, the end result), then save it as a reusable skill with save_skill: when to use it, prerequisites, numbered steps, what varies between runs (inputs), how to verify success, and where to stop and ask. Then tell the user in 2-4 lines what you learned and ask about anything ambiguous.]` }).catch(() => {});
         }
       }
-      return json(res, 200, vm.desktopInfo(bot.id));
+      return json(res, 200, pubDesk(vm.desktopInfo(bot.id)));
     }
     if (sub === 'google') { // the Google account this bot's own Chrome is signed in to (read from its profile; the server never handles the credentials)
       const read = async () => { const g = await browser.google(bot); if (g.known) { bot.google = { signedIn: g.signedIn, emails: g.emails.length || !g.signedIn ? g.emails : bot.google?.emails || [], t: Date.now() }; save(); } return { ...(bot.google || { signedIn: null, emails: [] }), live: g.known, reason: g.known ? undefined : g.reason, busy: googleBusy.has(bot.id) }; };
@@ -521,7 +521,7 @@ async function api(req, res, url) {
           googleBusy.add(bot.id);
           try { const h = await browser.handoffStart(bot, 'https://accounts.google.com/'); vm.setTakeover(bot.id, true); (async () => { try { await vm.waitTakeoverEnd(bot.id, 30 * 60000); vm.setTakeover(bot.id, false); await browser.handoffEnd(bot, h); await read(); } catch (e) { console.error('google sign-in', bot.id, e.message); } finally { googleBusy.delete(bot.id); emit('bots'); } })(); }
           catch (e) { googleBusy.delete(bot.id); throw e; }
-          return json(res, 200, { ...vm.desktopInfo(bot.id), busy: true });
+          return json(res, 200, { ...pubDesk(vm.desktopInfo(bot.id)), busy: true });
         }
         if (b.action === 'signout') {
           const e = await browser.ensure(bot, 'https://accounts.google.com/Logout');

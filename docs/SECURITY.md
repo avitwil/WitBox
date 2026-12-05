@@ -20,12 +20,29 @@ act in your accounts; no setting makes that risk-free. This page is meant to hel
   through the tailnet, is treated as the owner's: this is how the `witbox` command works. The socket is readable
   only by the account the server runs under. Anything that runs as that account (or as root) on the server machine
   can therefore control WitBox. Do not run WitBox under an account you share.
-- **Loopback listeners.** A few helpers listen on 127.0.0.1 only: the channel of the chat sidebar inside the bots'
-  desktops (port 47810; a per-bot token opens that one bot's conversation, cannot answer approvals), the first-run
-  wizard on a new install (a random port, closed for good when setup is finished; the key in its link stays valid
-  until then, also across restarts, so keep that link to yourself), and the virtual machine's RDP, SSH and VNC
-  forwards. None is reachable from another machine on your network. The bots' virtual machine, though, reaches the
-  server's whole loopback (section 6), which is why each of these asks for its own key or token.
+- **What listens on the server machine, and what guards it.** Nothing listens on another machine's reach. On the
+  machine itself:
+  - the server: a unix socket in the data folder, only for the account it runs under (above);
+  - the chat sidebar's channel of the bots' desktops: 127.0.0.1, port 47810 (`WITBOX_DESK_PORT`); a per-bot token
+    opens that one bot's conversation and cannot answer approvals;
+  - the first-run wizard of a new install: 127.0.0.1, a random port, opened by the key in its link (valid until setup
+    is finished, also across restarts — keep that link to yourself), closed for good afterwards;
+  - with the virtual machine: QEMU's forwards of the machine's RDP and SSH (127.0.0.1, ports 13389 and 10022), which
+    end at the machine's own login (each account's password, the administrator's key), so they open nothing a program
+    inside the machine could not open on its own loopback;
+  - unix sockets only, in folders only the server's account can enter: every desktop's VNC (bots, administrator, your
+    own desktop; `data/run`), the machine's console (`data/run/vm-console.sock`) and its monitor (next to the disk),
+    the bots' private channels to the engines and the voice helper (`data`). The virtual displays the desktops are drawn
+    on (Xvfb) have no TCP port either;
+  - a development server started with `PORT=` also answers on 127.0.0.1 at that port, as the owner. Never set it on a
+    machine the bots use.
+
+  The bots' virtual machine reaches the server's whole loopback (QEMU's NAT presents it as 10.0.2.2 and fec0::2;
+  section 6), which is why each TCP listener above asks for its own key or token. A second wall inside the machine
+  (a firewall loaded by its setup) lets the accounts of bots and people reach only the chat sidebar's channel there;
+  root inside the machine — a bot with administrator rights — is not limited by it, but finds the same keys and tokens
+  in the way. A machine started by an older version keeps its console on a loopback TCP port until its next restart:
+  `witbox status` and Settings → Computer say so.
 
 ## 2. What a bot can and cannot do
 
@@ -155,7 +172,7 @@ Its built-in tools are switched off and it gets WitBox's tools instead.
 | What separates a bot from the server | A separate machine with its own kernel (QEMU/KVM) | Linux namespaces on the server's own kernel: a rootless podman container per bot, with a seccomp profile and memory and process limits |
 | What separates bots from each other | A Linux user per bot on one shared machine | A container per bot |
 | Who the bot is on the server if it breaks out | It must first break out of the virtual machine | The unprivileged account the server runs under; root inside the container is an unprivileged id outside |
-| The server's loopback | Reachable from the machine (the sidebar channel is protected by its token; other services you run on the server's loopback are reachable too) | Not reachable, except the one sidebar port |
+| The server's loopback | Bots' accounts reach only the sidebar channel (protected by its token); root inside the machine — a bot with administrator rights — reaches the whole loopback, including other services you run there | Not reachable, except the one sidebar port |
 
 Containers are weaker than a virtual machine: a vulnerability in the kernel or in the container runtime is enough to
 reach the server's account, where the data folder is. Use the virtual machine where the machine can run one, and keep
@@ -167,8 +184,7 @@ Off until you switch it on in Settings → My computer. Then:
 
 - **Who opens it.** The same as the rest of WitBox: only your tailnet identity, over the existing desktop route
   (`/ws/vnc/mypc`) or, in smooth mode, the video stream (`/ws/mypc/stream`). No new port is opened anywhere: the
-  desktop's own VNC is a unix socket in a folder only the server's account can enter, never a loopback port (the bots'
-  machine reaches the server's loopback). Every change needs the app's request header, like every other change.
+  desktop's own VNC is a unix socket in a folder only the server's account can enter, like every desktop's. Every change needs the app's request header, like every other change.
 - **Its own account.** On the virtual machine it is a Linux user of its own (`owner`), not in the bots' group, with a
   home folder only it can open; bots' homes are closed to it, and so is the bots' shared folder. A firewall rule
   inside the machine refuses this user any connection to the server: the addresses under which the machine reaches

@@ -298,7 +298,12 @@ await test('VM: a machine that does not come up with the card starts without it,
     try {
       for (const s of [oldIn, path.join(vmDir, 'run-vm.sh')]) execFileSync('bash', [s, ...extra], { env: { ...process.env, PATH: BIN + ':' + process.env.PATH, WITBOX_DATA: D }, stdio: 'ignore', timeout: 30000 });
     } finally { fs.rmSync(oldIn, { force: true }); }
-    const [a, b] = fs.readFileSync(calls, 'utf8').trim().split('\n'); eq(b, a, 'the command line of 1.20' + (extra.length ? ' with extra arguments' : ''));
+    const [a, b] = fs.readFileSync(calls, 'utf8').trim().split('\n');
+    // the one deliberate difference (1.21 security fix): the machine's console is a unix socket in data/run, not a TCP port
+    const console121 = `-vnc unix:${fs.realpathSync(D)}/run/vm-console.sock`;
+    ok(a.includes('-vnc 127.0.0.1:50 ') && b.includes(console121 + ' '), 'the console: ' + b);
+    eq(b.replace(console121, '-vnc 127.0.0.1:50'), a, 'the command line of 1.20 but for the console' + (extra.length ? ', with extra arguments' : ''));
+    ok(!/-vnc (127\.0\.0\.1|\[?::|0\.0\.0\.0|:?\d)/.test(b), 'no TCP console'); eq((fs.statSync(path.join(D, 'run')).mode & 0o777).toString(8), '700', 'data/run is private');
   }
   // with the card, a QEMU that was told to stop soon after its start (a powerdown: 0; SIGTERM: 143) is not a failure:
   // the machine must stay off, not start again without the card
@@ -317,6 +322,18 @@ await test('VM: a machine that does not come up with the card starts without it,
   const n0 = notes.length; await mypc._smoothCheckForTest();
   eq(mypc.pub().smooth.on, false, 'smooth off'); ok(/right after starting/.test(mypc.pub().smooth.failed), 'reason shown');
   ok(!fs.existsSync(gpu._test.ENV), 'the card is no longer asked for'); ok(notes.length === n0 + 1 && /did not start/.test(lastNote().title), 'owner told');
+});
+
+await test('no desktop of the VM backend has a VNC TCP port; the bots\' accounts reach only the sidebar channel', async () => {
+  // every loopback port of the server is reachable from inside the machine (10.0.2.2): x11vnc runs on a unix socket only
+  const src = fs.readFileSync(path.join(import.meta.dirname, '../server/vm.mjs'), 'utf8');
+  const calls = [...src.matchAll(/spawnLogged\('vnc', 'x11vnc', \[([^\]]*)\]/g)].map((m) => m[1]);
+  ok(calls.length === 1 && /'-rfbport', '0', '-rfbportv6', '0', '-unixsock'/.test(calls[0]) && !/localhost|5900/.test(calls[0]), 'x11vnc: ' + calls.join(' | '));
+  ok(!/5900/.test(src), 'no 5900 + n left in vm.mjs');
+  // pc-setup.sh's firewall: only the desk port is let through, answers stay allowed, IPv6 alias refused, uid range
+  const ps = fs.readFileSync(path.join(import.meta.dirname, '../vm/pc-setup.sh'), 'utf8');
+  for (const re of [/ct state established,related accept/, /skuid 1000-59999 ip daddr 10\.0\.2\.2 tcp dport %s accept/, /skuid 1000-59999 ip daddr 10\.0\.2\.2 reject/, /skuid 1000-59999 ip6 daddr fec0::2 reject/]) ok(re.test(ps), 'pc-setup firewall: ' + re);
+  ok(!/systemctl (re)?start xrdp|restart xrdp|systemctl restart/.test(ps.slice(ps.indexOf('the server is not the bots'))), 'the firewall section restarts nothing');
 });
 
 // ======================================================================================================================

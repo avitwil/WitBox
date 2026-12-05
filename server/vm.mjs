@@ -17,6 +17,8 @@ export const VM_CPUS = Number(CONFIG.VM_CPUS) || 6, VM_RAM_GB = Number(CONFIG.VM
 // A second machine for development or testing sets its own name and ports in its data/config.env (vm/run-vm.sh reads the same).
 const RDP_PORT = Number(CONFIG.VM_RDP_PORT) || 13389, SSH_PORT = Number(CONFIG.VM_SSH_PORT) || 10022, VM_NAME = /^[\w.-]{1,40}$/.test(CONFIG.VM_NAME || '') ? CONFIG.VM_NAME : 'witbox-pc';
 export const VM_SERVICE = CONFIG.VM_SERVICE === 'none' ? null : /^[\w.@-]{1,60}$/.test(CONFIG.VM_SERVICE || '') ? CONFIG.VM_SERVICE : 'witbox-vm';
+// the chat sidebar's channel (desk.mjs): the one port of the server that the bots' accounts may reach (vm/pc-setup.sh)
+const DESK_PORT = Number(process.env.WITBOX_DESK_PORT || CONFIG.WITBOX_DESK_PORT) || 47810;
 export const ADMIN_USER = 'cbadmin', OS_NAME = 'Ubuntu Server 24.04';
 const KEY = path.join(DATA, 'vm_key');
 // The desktop is drawn large (sharp for the person watching it) and at 150%; the bot works from pictures scaled down to
@@ -44,10 +46,13 @@ export function run(cmd, args, { input, timeout = 60000, env, maxBuffer = 32 * 1
 let vmCache = { t: 0, v: null };
 export async function vmStatus() {
   if (Date.now() - vmCache.t < 4000 && vmCache.v) return vmCache.v;
-  const running = (await run('pgrep', ['-f', `name ${VM_NAME}( |,|$)`])).code === 0;
+  const pg = await run('pgrep', ['-a', '-f', `name ${VM_NAME}( |,|$)`]), running = pg.code === 0;
+  // a machine started by an older WitBox still has its console on a loopback TCP port (reachable from inside it):
+  // the fix applies at its next start, which the owner chooses (Settings → Computer → Restart; `witbox status` says so)
+  const consoleTcp = running && /\s-vnc\s+(?!unix:|none\b)\S/.test(String(pg.stdout || ''));
   const [rdp, ssh] = await Promise.all([portOpen(RDP_PORT), portOpen(SSH_PORT)]);
   const ready = running && rdp && ssh && fs.existsSync(path.join(DATA, 'vm_ready'));
-  vmCache = { t: Date.now(), v: { running, rdp, ssh, ready, cpus: VM_CPUS, memGb: VM_RAM_GB, os: OS_NAME } };
+  vmCache = { t: Date.now(), v: { running, rdp, ssh, ready, cpus: VM_CPUS, memGb: VM_RAM_GB, os: OS_NAME, ...(consoleTcp ? { restartToApply: 'console' } : {}) } };
   if (ready) onVmReady(); else pcChecked = setupDone = false; // a VM that comes (back) up gets the setup + health check again
   return vmCache.v;
 }
@@ -87,8 +92,8 @@ async function doPcSetup({ force = false } = {}) {
     // the setup script plus the desktop files (vm/desktop: wallpaper, start icon, the per-user look script), sent as one script
     const src = fs.readFileSync(SETUP_SH), tar = await run('tar', ['-cf', '-', '--owner=0', '--group=0', '--numeric-owner', '--sort=name', '--mtime=2026-01-01', '-C', path.join(ROOT, 'vm', 'desktop'), '.'], { encoding: 'buffer', timeout: 30000 });
     const assets = tar.code === 0 ? Buffer.from(tar.stdout) : Buffer.alloc(0);
-    const ver = crypto.createHash('sha1').update(src).update(assets).digest('hex').slice(0, 12);
-    const head = `export WITBOX_SETUP_VERSION=${ver}${force ? ' WITBOX_SETUP_FORCE=1' : ''}\n` + (assets.length ? `if [ -n "$WITBOX_SETUP_FORCE" ] || [ "$(cat /var/lib/witbox/pc-setup.version 2>/dev/null)" != "${ver}" ]; then export WITBOX_DESKTOP_IN=/usr/share/witbox/desktop.in.$$; trap 'rm -rf "$WITBOX_DESKTOP_IN"' EXIT; mkdir -p "$WITBOX_DESKTOP_IN"; base64 -d <<'WITBOX_ASSETS' | tar -x -C "$WITBOX_DESKTOP_IN"\n${assets.toString('base64').replace(/(.{76})/g, '$1\n')}\nWITBOX_ASSETS\nfi\n` : '');
+    const ver = crypto.createHash('sha1').update(src).update(assets).update(String(DESK_PORT)).digest('hex').slice(0, 12);
+    const head = `export WITBOX_SETUP_VERSION=${ver} WITBOX_DESK_PORT=${DESK_PORT}${force ? ' WITBOX_SETUP_FORCE=1' : ''}\n` + (assets.length ? `if [ -n "$WITBOX_SETUP_FORCE" ] || [ "$(cat /var/lib/witbox/pc-setup.version 2>/dev/null)" != "${ver}" ]; then export WITBOX_DESKTOP_IN=/usr/share/witbox/desktop.in.$$; trap 'rm -rf "$WITBOX_DESKTOP_IN"' EXIT; mkdir -p "$WITBOX_DESKTOP_IN"; base64 -d <<'WITBOX_ASSETS' | tar -x -C "$WITBOX_DESKTOP_IN"\n${assets.toString('base64').replace(/(.{76})/g, '$1\n')}\nWITBOX_ASSETS\nfi\n` : '');
     const r = await pcExec(head + src.toString('utf8'), { timeout: 600000 });
     const ok = /^setup-(ok|current|busy)$/m.test(r.stdout); // setup-partial (a package could not be installed) is not ok: the next start tries again
     if (ok) setupDone = true; else console.error('shared computer setup failed:', (r.stdout + r.stderr).trim().slice(-300));
@@ -211,7 +216,7 @@ function spawnLogged(name, cmd, args, env, input = null) {
 
 export function desktopInfo(botId) {
   const d = desks.get(botId);
-  return d ? { running: true, takeover: !!d.takeover, shared: !!d.shared, teaching: !!d.teach, width: d.w || W, height: d.h || H, ...(d.sock ? { vncSocket: d.sock, vncPort: null } : { vncPort: 5900 + d.n }) } : { running: false };
+  return d ? { running: true, takeover: !!d.takeover, shared: !!d.shared, teaching: !!d.teach, width: d.w || W, height: d.h || H, vncSocket: d.sock, vncPort: null } : { running: false };
 }
 // Not a bot: the administrator's desktop and the owner's own one ("mypc", server/mypc.mjs) have no bot user to set up.
 const notBot = (id) => id === 'admin' || id === 'mypc';
@@ -237,11 +242,12 @@ export async function ensureDesktop(bot, size = null) {
   const rdp = spawnLogged('rdp', XFREERDP, [`/v:127.0.0.1:${RDP_PORT}`, `/u:${bot.pcUser}`, secret ? '/from-stdin:force' : `/p:${bot.pcPass}`, '/cert:ignore',
     `/size:${w}x${h}`, '/f', '/bpp:24', '+clipboard', '/network:lan', '/auto-reconnect', '/auto-reconnect-max-retries:20', '-grab-keyboard',
     '/audio-mode:2'], { DISPLAY: disp }, secret ? bot.pcPass + '\n' : null);
-  // The owner's desktop is never on a TCP port: every loopback port of this server is reachable from inside the machine
-  // (QEMU's NAT presents it as 10.0.2.2), so a bot could watch and drive it. Its VNC is a unix socket in a folder only
-  // the server's user can enter (-rfbport 0 -rfbportv6 0: no TCP at all, also not on [::]).
-  const sock = secret ? ownerVncSock() : null;
-  const vnc = spawnLogged('vnc', 'x11vnc', ['-display', disp, ...(sock ? ['-rfbport', '0', '-rfbportv6', '0', '-unixsock', sock] : ['-localhost', '-rfbport', String(5900 + n)]), '-forever', '-shared', '-nopw', '-quiet', '-noxdamage', '-repeat', '-xkb']);
+  // No desktop's VNC is ever on a TCP port: every loopback port of this server is reachable from inside the machine
+  // (QEMU's NAT presents it as 10.0.2.2 / fec0::2), so a bot could watch and drive another bot's, the administrator's
+  // or the owner's desktop. Each one is a unix socket in data/run, a folder only the server's user can enter
+  // (-rfbport 0 -rfbportv6 0: no TCP at all, also not on [::]).
+  const sock = vncSockPath(n);
+  const vnc = spawnLogged('vnc', 'x11vnc', ['-display', disp, '-rfbport', '0', '-rfbportv6', '0', '-unixsock', sock, '-forever', '-shared', '-nopw', '-quiet', '-noxdamage', '-repeat', '-xkb']);
   d = { n, disp, w, h, sock, procs: { xvfb, rdp, vnc }, takeover: false, teach: null };
   desks.set(bot.id, d);
   rdp.on('exit', () => { if (desks.get(bot.id) === d) { stopDesktop(bot.id); } });
@@ -251,9 +257,12 @@ export async function ensureDesktop(bot, size = null) {
   emit('desktop', { botId: bot.id, desktop: desktopInfo(bot.id) });
   return d;
 }
-function ownerVncSock() {
-  const dir = path.join(DATA, 'run'); fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); fs.chmodSync(dir, 0o700);
-  const f = path.join(dir, 'mypc-vnc.sock'); fs.rmSync(f, { force: true }); return f;
+/** data/run: private sockets of the server (0700, also when it existed with other rights). */
+export function runDir() { const dir = path.join(DATA, 'run'); fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); fs.chmodSync(dir, 0o700); return dir; }
+function vncSockPath(n) {
+  const f = path.join(runDir(), `vnc-${n}.sock`);
+  if (f.length > 100) throw new Error('the path of a desktop\'s VNC socket is too long (' + f + '); move the data folder to a shorter path');
+  fs.rmSync(f, { force: true }); return f;
 }
 /** The X display on this server that shows a desktop (the owner's stream captures it), or null. */
 export const displayOf = (id) => desks.get(id)?.disp || null;
@@ -263,6 +272,7 @@ export function stopDesktop(botId) {
   if (!d) return;
   desks.delete(botId);
   for (const p of Object.values(d.procs)) { try { p.kill('SIGTERM'); } catch {} }
+  if (d.sock) fs.rmSync(d.sock, { force: true }); // now, not later: a new desktop may soon take the same display number
   if (d.teach?.timer) clearInterval(d.teach.timer);
   emit('desktop', { botId, desktop: desktopInfo(botId) });
 }
@@ -420,7 +430,7 @@ u="$(cat /etc/witbox/owner-user 2>/dev/null)"; uid="$(id -u "$u" 2>/dev/null)" |
 command -v nft >/dev/null 2>&1 || exit 1
 v4="10.0.2.2"; v6="fec0::2"
 for a in $(cat /etc/witbox/owner-fence 2>/dev/null); do case "$a" in *:*) v6="$v6, $a";; *.*) v4="$v4, $a";; esac; done
-printf 'table inet witbox_owner\\ndelete table inet witbox_owner\\ntable inet witbox_owner {\\n chain out { type filter hook output priority 0; policy accept; meta skuid %s ip daddr { %s } reject; meta skuid %s ip6 daddr { %s } reject; }\\n}\\n' "$uid" "$v4" "$uid" "$v6" | nft -f -
+printf 'table inet witbox_owner\\ndelete table inet witbox_owner\\ntable inet witbox_owner {\\n chain out { type filter hook output priority 0; policy accept; ct state established,related accept; meta skuid %s ip daddr { %s } reject; meta skuid %s ip6 daddr { %s } reject; }\\n}\\n' "$uid" "$v4" "$uid" "$v6" | nft -f -
 FW
 chmod 755 /usr/local/sbin/witbox-owner-fw
 command -v nft >/dev/null 2>&1 || apt-get -o DPkg::Lock::Timeout=180 -y -q install nftables >/dev/null 2>&1 || true

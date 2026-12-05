@@ -27,7 +27,9 @@ case "${1:-status}" in
     case "$(cfg PC_BACKEND)" in
       containers) printf "bots' computer:   containers%s\n" "$(podman image exists "$(v="$(cfg CONTAINER_IMAGE)"; echo "${v:-localhost/witbox-desktop:latest}")" 2>/dev/null || echo ' (image not built — run: witbox setup computer)')" ;;
       none)       printf "bots' computer:   none\n" ;;
-      *)          printf 'shared computer:  %s%s\n' "$(systemctl is-active witbox-vm 2>/dev/null)" "$([ -f "$DATA/vm_ready" ] || echo ' (not built — run: witbox setup computer)')" ;;
+      *)          printf 'shared computer:  %s%s\n' "$(systemctl is-active witbox-vm 2>/dev/null)" "$([ -f "$DATA/vm_ready" ] || echo ' (not built — run: witbox setup computer)')"
+                  # started by an older version: its console is still on a loopback TCP port that the bots can reach
+                  v="$(cfg VM_NAME)"; pgrep -af "name ${v:-witbox-pc}( |,|\$)" 2>/dev/null | grep -Eq -- ' -vnc +[^u n]' && printf '                  security fix waiting: restart the shared computer when it suits you (Settings → Computer → Restart)\n' ;;
     esac
     printf 'claude account:   %s\n' "$("$CLAUDE_BIN" auth status 2>/dev/null | grep -q '"loggedIn": *true' && echo 'signed in' || echo 'not signed in (witbox setup model connects Claude or another provider)')"
     printf 'address:          %s\n' "$(url)"
