@@ -269,7 +269,7 @@ def part(he, en, body, tag=None):
     return f'<div class="part"><h3>{t(he, en)}{tg}</h3>{body}</div>'
 def panel(os_, name, he_sub, en_sub, body):
     return f'''<div class="ospanel" data-os="{os_}" id="os-{os_}" role="tabpanel">
-  <div class="oshead">{brand(os_)}<div><h2>{name} <span class="tag det">{t('זוהה במכשיר שלך', 'Detected on your device')}</span></h2>{t(he_sub, en_sub, 'p')}</div></div>
+  <div class="oshead"><div><h2>{brand(os_)}{name} <span class="tag det">{t('זוהה במכשיר שלך', 'Detected on your device')}</span></h2>{t(he_sub, en_sub, 'p')}</div></div>
   {body}
 </div>'''
 NEED_SERVER = t('האפליקציה מתחברת לשרת WitBox שלכם. אם עוד אין שרת, מתקינים אותו קודם: <a href="?os=linux#os-linux" data-pick="linux">שרת לינוקס</a>.', 'The app connects to your own WitBox server. If you have none yet, install it first: <a href="?os=linux#os-linux" data-pick="linux">Linux server</a>.', 'p').replace('<p ', '<p class="hint" ')
