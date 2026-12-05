@@ -289,6 +289,28 @@ await test('VM: a machine that does not come up with the card starts without it,
   fs.rmSync(calls); fs.rmSync(path.join(D, 'vm-gpu.env'));
   execFileSync('bash', [path.join(import.meta.dirname, '../vm/run-vm.sh')], { env: { ...process.env, PATH: BIN + ':' + process.env.PATH, WITBOX_DATA: D }, stdio: 'ignore', timeout: 30000 });
   const one = fs.readFileSync(calls, 'utf8').trim().split('\n'); eq(one.length, 1, 'one start'); ok(/-vga std/.test(one[0]) && !/gl/.test(one[0].replace(/-enable-kvm/, '')), 'plain: ' + one[0]);
+  // ... word for word, in the same order, as the run-vm.sh of 1.20 (git main), also with extra arguments
+  const old = path.join(TMP, 'run-vm-1.20.sh');
+  try { fs.writeFileSync(old, execFileSync('git', ['-C', path.join(import.meta.dirname, '..'), 'show', 'main:vm/run-vm.sh'])); } catch {}
+  if (fs.existsSync(old)) for (const extra of [[], ['-drive', 'file=x.iso,media=cdrom']]) {
+    fs.rmSync(calls, { force: true });
+    const vmDir = path.join(import.meta.dirname, '../vm'), oldIn = path.join(vmDir, '.run-vm-1.20.test.sh'); fs.copyFileSync(old, oldIn); // same folder: it cd's there
+    try {
+      for (const s of [oldIn, path.join(vmDir, 'run-vm.sh')]) execFileSync('bash', [s, ...extra], { env: { ...process.env, PATH: BIN + ':' + process.env.PATH, WITBOX_DATA: D }, stdio: 'ignore', timeout: 30000 });
+    } finally { fs.rmSync(oldIn, { force: true }); }
+    const [a, b] = fs.readFileSync(calls, 'utf8').trim().split('\n'); eq(b, a, 'the command line of 1.20' + (extra.length ? ' with extra arguments' : ''));
+  }
+  // with the card, a QEMU that was told to stop soon after its start (a powerdown: 0; SIGTERM: 143) is not a failure:
+  // the machine must stay off, not start again without the card
+  for (const code of [0, 143]) {
+    fs.rmSync(calls, { force: true }); fs.rmSync(path.join(D, 'vm-gpu.failed'), { force: true });
+    fs.writeFileSync(path.join(D, 'vm-gpu.env'), `VM_GPU_RENDERNODE=/dev/null\n`);
+    script('qemu-system-x86_64', `echo "$*" >> ${calls}; exit ${code}`);
+    try { execFileSync('bash', [path.join(import.meta.dirname, '../vm/run-vm.sh')], { env: { ...process.env, PATH: BIN + ':' + process.env.PATH, WITBOX_DATA: D }, stdio: 'ignore', timeout: 30000 }); } catch (e) { eq(e.status, code, 'the script ends with QEMU\'s code'); }
+    eq(fs.readFileSync(calls, 'utf8').trim().split('\n').length, 1, `exit ${code} with the card: one start only`);
+    ok(!fs.existsSync(path.join(D, 'vm-gpu.failed')), `exit ${code}: not reported as a failure`);
+  }
+  fs.rmSync(path.join(D, 'vm-gpu.env'));
   // the server's side: what run-vm.sh left is read when the machine is up, smooth mode is switched off, the owner told
   gpu.setVmGpu(path.join(DEV, 'renderD128')); fs.writeFileSync(gpu._test.FAILED, 'QEMU exited with code 1 right after starting with the graphics card');
   const m = state.myPc; m.smooth = { on: true, card: '0000:04:00.0', applied: null, pending: { node: 'x' } };
@@ -363,7 +385,9 @@ await test('a real server process: sleep with a countdown, the server stops and 
   const D = path.join(TMP, 'srvdata'); fs.mkdirSync(D, { recursive: true });
   const alive = path.join(TMP, 'owner-alive');
   const PORT = 47970 + Math.floor(Math.random() * 6);
-  const start = () => { const p = spawn(process.execPath, ['--import', path.join(import.meta.dirname, 'helpers/fake-pc-register.mjs'), path.join(import.meta.dirname, '../server/index.mjs')], { env: { ...process.env, WITBOX_DATA: D, PORT: String(PORT), WITBOX_NO_SCHEDULER: '1', PC_BACKEND: 'containers', WITBOX_MYPC_TICK_MS: '300', WITBOX_MYPC_VANISH_MS: '1500', FAKE_OWNER_ALIVE: alive, WITBOX_DESK_PORT: String(PORT + 10) }, stdio: ['ignore', 'pipe', 'pipe'] }); let out = ''; p.stdout.on('data', (d) => (out += d)); p.stderr.on('data', (d) => (out += d)); p.out = () => out; return p; };
+  // a stand-in for the desktop's VNC (a unix socket): it greets like an RFB server and then stays quiet
+  const vncSock = path.join(TMP, 'owner-vnc.sock'), vncSrv = net.createServer((c) => { c.on('error', () => {}); c.write('RFB 003.008\n'); }).listen(vncSock);
+  const start = () => { const p = spawn(process.execPath, ['--import', path.join(import.meta.dirname, 'helpers/fake-pc-register.mjs'), path.join(import.meta.dirname, '../server/index.mjs')], { env: { ...process.env, WITBOX_DATA: D, PORT: String(PORT), WITBOX_NO_SCHEDULER: '1', PC_BACKEND: 'containers', WITBOX_MYPC_TICK_MS: '300', WITBOX_MYPC_VANISH_MS: '1500', FAKE_OWNER_ALIVE: alive, FAKE_OWNER_VNC: vncSock, WITBOX_DESK_PORT: String(PORT + 10) }, stdio: ['ignore', 'pipe', 'pipe'] }); let out = ''; p.stdout.on('data', (d) => (out += d)); p.stderr.on('data', (d) => (out += d)); p.out = () => out; return p; };
   const call = (method, p, body) => new Promise((res, rej) => { const r = http.request({ host: '127.0.0.1', port: PORT, path: '/api' + p, method, headers: { 'x-cb': '1', 'content-type': 'application/json' } }, (rs) => { let b = ''; rs.on('data', (d) => (b += d)); rs.on('end', () => { try { res({ status: rs.statusCode, body: JSON.parse(b) }); } catch { res({ status: rs.statusCode, body: b }); } }); }); r.on('error', rej); r.end(body ? JSON.stringify(body) : undefined); });
   const up = async () => { for (let i = 0; i < 100; i++) { try { await call('GET', '/mypc'); return; } catch { await sleep(100); } } throw new Error('server did not start'); };
   let srv = start();
@@ -372,7 +396,13 @@ await test('a real server process: sleep with a countdown, the server stops and 
     eq((await call('GET', '/state')).body.mypc.enabled, false, 'fresh: off');
     await call('POST', '/mypc', { action: 'enable' }); for (let i = 0; i < 50 && (await call('GET', '/mypc')).body.install?.state !== 'done'; i++) await sleep(100);
     let r = await call('POST', '/mypc', { action: 'open', w: 1280, h: 800 }); eq(r.body.session?.state, 'open', 'open: ' + JSON.stringify(r.body).slice(0, 200));
+    // two devices look at it; one of them chooses: the other device's view ends too (it must not keep a desktop that
+    // was put to sleep or closed, and must not count as "back" and cancel the choice)
+    const views = await Promise.all([0, 1].map(() => new Promise((res, rej) => { const w = new WebSocket(`ws://127.0.0.1:${PORT}/ws/vnc/mypc`); w.binaryType = 'arraybuffer'; w.onmessage = () => res(w); w.onerror = () => rej(new Error('ws error')); setTimeout(() => rej(new Error('no RFB greeting through /ws/vnc/mypc')), 5000); })));
+    const ended = views.map((w) => new Promise((res) => { w.onclose = (e) => res(e.code); setTimeout(() => res('still open'), 4000); }));
     r = await call('POST', '/mypc', { action: 'leave', choice: 'sleep' }); eq(r.body.session.state, 'sleep', 'asleep');
+    eq(await Promise.all(ended), [4000, 4000], 'every view ended by the choice');
+    await sleep(300); eq((await call('GET', '/mypc')).body.session.state, 'sleep', 'still asleep (the ended views did not count as coming back)');
     const nox = await call('POST', '/mypc', { action: 'leave' }); eq(nox.status, 400, 'a leave without a choice');
     const noh = await new Promise((res) => { const q = http.request({ host: '127.0.0.1', port: PORT, path: '/api/mypc', method: 'POST', headers: { 'content-type': 'application/json' } }, (rs) => res(rs.statusCode)); q.end('{"action":"keep"}'); });
     eq(noh, 403, 'a change without X-CB');
@@ -391,7 +421,7 @@ await test('a real server process: sleep with a countdown, the server stops and 
     srv.kill('SIGTERM'); await new Promise((r2) => srv.on('exit', r2)); srv = start(); await up();
     for (let i = 0; i < 40 && (await call('GET', '/mypc')).body.session.state !== 'sleep'; i++) await sleep(200);
     eq((await call('GET', '/mypc')).body.session.state, 'sleep', 'an open desktop nobody looks at after a restart falls asleep');
-  } finally { srv.kill('SIGKILL'); }
+  } finally { srv.kill('SIGKILL'); vncSrv.close(); }
 });
 
 // ======================================================================================================================

@@ -135,6 +135,7 @@ export function open({ w, h, dpr } = {}) {
     if (m.install.state !== 'done') throw bad(m.install.state === 'failed' ? T('ההתקנה של שולחן העבודה נכשלה: ', 'Installing the desktop failed: ') + m.install.msg : T('שולחן העבודה עוד מותקן', 'The desktop is still being installed'), 409);
     const size = fitSize({ w, h, dpr }) || m.size || { w: 1920, h: 1080 };
     const wasClosed = m.session.state === 'closed' && !(await pc.owner.alive());
+    if (wasClosed) await pc.owner.fence?.(); // VM: the firewall gets the server's current addresses (fails closed: no desktop without it)
     if (wasClosed) { await pc.owner.sudo(!!m.sudo); m.sudoApplied = !!m.sudo; } // applied at every open from closed (idempotent; also right after the machine was reset)
     if (wasClosed) await pc.owner.look?.({ smooth: !!(m.smooth.on && m.smooth.applied) }).catch(() => {});
     const info = await pc.owner.open(pass(), size, { sudo: !!m.sudoApplied, gpu: C && m.smooth.on && m.smooth.card ? m.gpuNode : null, share: shareMount() });

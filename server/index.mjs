@@ -764,9 +764,11 @@ server.on('upgrade', (req, socket, head) => {
       const target = mypc.vncTarget(); if (!target) return ws.close();
       const release = mypc.viewerJoin();
       let tcp; try { tcp = net.connect(target); } catch { release(); return ws.close(); }
+      // a choice made on another device (close, sleep) ends this view too, like the stream's
+      const unreg = mypc.addStream({ stop: () => { try { ws.close(4000, 'left'); } catch {} } });
       tcp.on('data', (d) => { if (ws.readyState === 1) ws.send(d); });
       tcp.on('close', () => ws.close()); tcp.on('error', () => ws.close());
-      ws.on('message', (d) => tcp.write(d)); ws.on('close', () => { tcp.destroy(); release(); }); ws.on('error', () => tcp.destroy());
+      ws.on('message', (d) => tcp.write(d)); ws.on('close', () => { tcp.destroy(); unreg(); release(); }); ws.on('error', () => tcp.destroy());
     } else if (p === '/ws/mypc/stream') { // smooth mode: the same desktop as H.264 video (stream.mjs)
       const release = mypc.viewerJoin();
       stream.serve(ws, { display: mypc.captureTarget, size: () => { const d = vm.owner.info(); return d.running ? { w: d.width, h: d.height } : null; }, encoder: mypc.encoder, vnc: mypc.vncTarget }, { register: mypc.addStream, onEnd: release });

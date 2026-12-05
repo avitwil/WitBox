@@ -175,8 +175,15 @@ export async function openViewer() {
   });
   const connect = async () => { if (V !== v) return; say(h('div', { class: 'mpspin' }), h('div', {}, T('מתחבר…', 'Connecting…'))); return MP().smooth?.on && canStream() && !v.noStream ? stream() : vnc(); };
   // the connection dropped: the desktop may be changing size, or the server restarted — try again, re-opening it
-  const lost = () => {
+  const lost = async () => {
     v.conn = null;
+    // closed or put to sleep on purpose (here or on another device): never opened again by itself
+    if (!v.retries) { try { S.mypc = await api('/mypc'); } catch {} if (V !== v) return; }
+    const st = MP().session || {};
+    if (st.state === 'closed' || (st.state === 'sleep' && st.reason === 'chosen')) {
+      return say(h('div', {}, st.state === 'closed' ? T('המחשב שלי נסגר', 'My computer was closed') : T(`המחשב שלי ישן עד ${hhmm(st.closeAt)}`, `My computer is asleep until ${hhmm(st.closeAt)}`)),
+        h('div', { class: 'row', style: { justifyContent: 'center', marginTop: '12px' } }, h('button', { class: 'btn primary', onclick: async () => { v.retries = 0; try { S.mypc = await post('/mypc', { action: 'open', ...size() }); } catch (e) { return toast(e.message); } connect(); } }, st.state === 'closed' ? T('פתח שוב', 'Open again') : T('חזור למחשב', 'Back to the desktop')), h('button', { class: 'btn', onclick: () => { closeViewer(); go('#/'); } }, T('חזרה', 'Back'))));
+    }
     if (v.retries++ < 8) { say(h('div', { class: 'mpspin' }), h('div', {}, T('מתחבר מחדש…', 'Reconnecting…'))); later(async () => { try { S.mypc = await post('/mypc', { action: 'open', ...size() }); } catch {} connect(); }, 900 + 600 * v.retries); }
     else say(h('div', {}, T('החיבור למחשב שלי נותק', 'The connection to My computer was lost')), h('div', { class: 'row', style: { justifyContent: 'center', marginTop: '12px' } }, h('button', { class: 'btn primary', onclick: () => { v.retries = 0; lost(); } }, T('התחבר מחדש', 'Reconnect')), h('button', { class: 'btn', onclick: () => { closeViewer(); go('#/'); } }, T('חזרה', 'Back'))));
   };
@@ -195,9 +202,8 @@ export async function openViewer() {
 export function leaveDialog() {
   const m = MP(), def = m.leave === 'close' ? 'close' : 'sleep';
   const choose = async (choice) => {
-    close();
+    close(); closeViewer(); go('#/'); // first: the server ends this view as it carries out the choice
     try { S.mypc = await post('/mypc', { action: 'leave', choice }); } catch (e) { return toast(e.message); }
-    closeViewer(); go('#/');
     toast(choice === 'close' ? T('המחשב שלי נסגר. כל התוכנות נסגרו.', 'My computer is closed. All programs were closed.') : T(`המחשב שלי ישן ונשאר פתוח עד ${hhmm(S.mypc.session.closeAt)}. נשלח תזכורת 5 דקות לפני.`, `My computer is asleep and stays open until ${hhmm(S.mypc.session.closeAt)}. You get a reminder 5 minutes before.`), 6000);
   };
   const b = { sleep: h('button', { class: 'mpchoice' + (def === 'sleep' ? ' def' : ''), onclick: () => choose('sleep') }, h('b', {}, T('שינה', 'Sleep')), h('span', {}, T(`הכל נשאר פתוח ונסגר אחרי ${m.sleepMin} דקות`, `Everything stays open and closes after ${m.sleepMin} minutes`))),

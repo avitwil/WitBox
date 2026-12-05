@@ -2,11 +2,12 @@
 // Each bot = its own Linux user + its own XFCE desktop session (xrdp), rendered into a private
 // headless X display (Xvfb) on the host by xfreerdp. The bot drives it with xdotool/screenshots,
 // the user watches / takes over through x11vnc -> WebSocket -> noVNC in the UI.
-import { spawn, execFile } from 'node:child_process';
+import { spawn, execFile, execFileSync } from 'node:child_process';
 import net from 'node:net';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import os from 'node:os';
 import { DATA, ROOT, CONFIG, state, save, emit, botDir, shareDir } from './store.mjs';
 
 const onPath = (bin) => (process.env.PATH || '').split(':').some((d) => d && fs.existsSync(path.join(d, bin)));
@@ -210,7 +211,7 @@ function spawnLogged(name, cmd, args, env, input = null) {
 
 export function desktopInfo(botId) {
   const d = desks.get(botId);
-  return d ? { running: true, takeover: !!d.takeover, shared: !!d.shared, teaching: !!d.teach, width: d.w || W, height: d.h || H, vncPort: 5900 + d.n } : { running: false };
+  return d ? { running: true, takeover: !!d.takeover, shared: !!d.shared, teaching: !!d.teach, width: d.w || W, height: d.h || H, ...(d.sock ? { vncSocket: d.sock, vncPort: null } : { vncPort: 5900 + d.n }) } : { running: false };
 }
 // Not a bot: the administrator's desktop and the owner's own one ("mypc", server/mypc.mjs) have no bot user to set up.
 const notBot = (id) => id === 'admin' || id === 'mypc';
@@ -236,8 +237,12 @@ export async function ensureDesktop(bot, size = null) {
   const rdp = spawnLogged('rdp', XFREERDP, [`/v:127.0.0.1:${RDP_PORT}`, `/u:${bot.pcUser}`, secret ? '/from-stdin:force' : `/p:${bot.pcPass}`, '/cert:ignore',
     `/size:${w}x${h}`, '/f', '/bpp:24', '+clipboard', '/network:lan', '/auto-reconnect', '/auto-reconnect-max-retries:20', '-grab-keyboard',
     '/audio-mode:2'], { DISPLAY: disp }, secret ? bot.pcPass + '\n' : null);
-  const vnc = spawnLogged('vnc', 'x11vnc', ['-display', disp, '-localhost', '-rfbport', String(5900 + n), '-forever', '-shared', '-nopw', '-quiet', '-noxdamage', '-repeat', '-xkb']);
-  d = { n, disp, w, h, procs: { xvfb, rdp, vnc }, takeover: false, teach: null };
+  // The owner's desktop is never on a TCP port: every loopback port of this server is reachable from inside the machine
+  // (QEMU's NAT presents it as 10.0.2.2), so a bot could watch and drive it. Its VNC is a unix socket in a folder only
+  // the server's user can enter (-rfbport 0 -rfbportv6 0: no TCP at all, also not on [::]).
+  const sock = secret ? ownerVncSock() : null;
+  const vnc = spawnLogged('vnc', 'x11vnc', ['-display', disp, ...(sock ? ['-rfbport', '0', '-rfbportv6', '0', '-unixsock', sock] : ['-localhost', '-rfbport', String(5900 + n)]), '-forever', '-shared', '-nopw', '-quiet', '-noxdamage', '-repeat', '-xkb']);
+  d = { n, disp, w, h, sock, procs: { xvfb, rdp, vnc }, takeover: false, teach: null };
   desks.set(bot.id, d);
   rdp.on('exit', () => { if (desks.get(bot.id) === d) { stopDesktop(bot.id); } });
   await new Promise((r) => setTimeout(r, secret ? 3500 : 6000));
@@ -245,6 +250,10 @@ export async function ensureDesktop(bot, size = null) {
   if (!notBot(bot.id) && bot.pcUser) pcExec(`[ -x /usr/local/sbin/witbox-sessions ] && /usr/local/sbin/witbox-sessions ${bot.pcUser}`, { timeout: 200000 }).catch(() => {});
   emit('desktop', { botId: bot.id, desktop: desktopInfo(bot.id) });
   return d;
+}
+function ownerVncSock() {
+  const dir = path.join(DATA, 'run'); fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); fs.chmodSync(dir, 0o700);
+  const f = path.join(dir, 'mypc-vnc.sock'); fs.rmSync(f, { force: true }); return f;
 }
 /** The X display on this server that shows a desktop (the owner's stream captures it), or null. */
 export const displayOf = (id) => desks.get(id)?.disp || null;
@@ -384,7 +393,7 @@ export const DESKTOP_SIZE = { W: BW, H: BH }; // what the bot sees
 // through xrdp exactly like the bots' desktops; it is installed once, in the background (installStart / installStatus).
 const OWNER = 'owner';
 const OWNER_DESKTOP_PKGS = 'ubuntu-session gnome-shell gnome-session-bin gnome-settings-daemon gnome-shell-extension-ubuntu-dock gnome-shell-extension-appindicator gnome-shell-extension-desktop-icons-ng yaru-theme-gnome-shell yaru-theme-gtk yaru-theme-icon yaru-theme-sound fonts-ubuntu ubuntu-wallpapers gnome-terminal nautilus gnome-control-center gnome-text-editor gnome-system-monitor gnome-calculator eog evince file-roller xdg-desktop-portal-gnome xdg-user-dirs-gtk dbus-user-session at-spi2-core language-pack-gnome-he';
-const OWNER_PREP = (pass) => `
+const OWNER_PREP = (pass, fence = serverAddrs()) => `
 set -e
 U=${OWNER}
 getent group witbox-gpu >/dev/null || groupadd -r witbox-gpu
@@ -397,13 +406,18 @@ install -d -m 755 /etc/witbox; echo $U > /etc/witbox/owner-user
 for h in /home/*; do [ "$h" = /home/$U ] || [ ! -d "$h" ] || chmod o-rwx "$h"; done
 # Chrome without the bots' browser channel
 install -d -o $U -g $U -m 700 /home/$U/.witbox; [ -e /home/$U/.witbox/chrome-plain ] || { : > /home/$U/.witbox/chrome-plain; chown $U:$U /home/$U/.witbox/chrome-plain; }
-# no route from the owner's session to the server
+# no route from the owner's session to the server: not its QEMU aliases (10.0.2.2, fec0::2: the server's loopback),
+# and not any address the server has (its LAN, tailnet, container bridges, public IPv6 — QEMU's NAT reaches them all)
+printf '%s\n' ${fence.map(shq).join(' ')} > /etc/witbox/owner-fence
 cat > /usr/local/sbin/witbox-owner-fw <<'FW'
 #!/bin/sh
-# WitBox: the owner's user may not reach the server (10.0.2.2, QEMU's address for the host); see server/vm.mjs
+# WitBox: the owner's user may not reach the server (QEMU's aliases for the host and the host's own addresses, in
+# /etc/witbox/owner-fence, written by the server); see server/vm.mjs
 u="$(cat /etc/witbox/owner-user 2>/dev/null)"; uid="$(id -u "$u" 2>/dev/null)" || exit 0
 command -v nft >/dev/null 2>&1 || exit 1
-printf 'table inet witbox_owner\\ndelete table inet witbox_owner\\ntable inet witbox_owner {\\n chain out { type filter hook output priority 0; policy accept; meta skuid %s ip daddr 10.0.2.2 reject; }\\n}\\n' "$uid" | nft -f -
+v4="10.0.2.2"; v6="fec0::2"
+for a in $(cat /etc/witbox/owner-fence 2>/dev/null); do case "$a" in *:*) v6="$v6, $a";; *.*) v4="$v4, $a";; esac; done
+printf 'table inet witbox_owner\\ndelete table inet witbox_owner\\ntable inet witbox_owner {\\n chain out { type filter hook output priority 0; policy accept; meta skuid %s ip daddr { %s } reject; meta skuid %s ip6 daddr { %s } reject; }\\n}\\n' "$uid" "$v4" "$uid" "$v6" | nft -f -
 FW
 chmod 755 /usr/local/sbin/witbox-owner-fw
 command -v nft >/dev/null 2>&1 || apt-get -o DPkg::Lock::Timeout=180 -y -q install nftables >/dev/null 2>&1 || true
@@ -453,6 +467,18 @@ apt-get -o DPkg::Lock::Timeout=900 -y -q --no-install-recommends -o APT::Status-
 systemctl disable --now gdm3 >/dev/null 2>&1; systemctl set-default multi-user.target >/dev/null 2>&1
 [ -x /usr/bin/gnome-shell ] && [ -f /usr/share/gnome-session/sessions/ubuntu.session ] || { say failed 0 "The desktop was installed but its session is missing"; exit 1; }
 say done 100 ok`;
+/** Every address of this server (but loopback and link-local): the owner's firewall refuses them all. */
+export function serverAddrs() {
+  // `ip` lists every address, also of an interface that is down (a container bridge without containers): the kernel
+  // still answers on it; Node's own list leaves those out
+  const all = [];
+  try { for (const m of execFileSync('ip', ['-o', 'addr', 'show'], { encoding: 'utf8', timeout: 5000 }).matchAll(/\binet6? ([0-9a-fA-F:.]+)\//g)) all.push(m[1]); } catch {}
+  for (const list of Object.values(os.networkInterfaces())) for (const a of list || []) all.push(String(a.address || '').split('%')[0]);
+  return [...new Set(all.filter((ip) => net.isIP(ip) && !/^fe80:/i.test(ip) && !/^127\./.test(ip) && ip !== '::1'))].sort();
+}
+// The server's addresses change (another network, a new tailnet address): the owner's firewall is set again at every
+// open from closed, so it never lags more than one session behind.
+const OWNER_FENCE = (fence = serverAddrs()) => `[ -x /usr/local/sbin/witbox-owner-fw ] || exit 0; printf '%s\n' ${fence.map(shq).join(' ')} > /etc/witbox/owner-fence.new && mv -f /etc/witbox/owner-fence.new /etc/witbox/owner-fence && /usr/local/sbin/witbox-owner-fw && nft list table inet witbox_owner >/dev/null && echo fenced`;
 const ownerDesk = (pass) => ({ id: 'mypc', name: 'My computer', pcUser: OWNER, pcPass: pass });
 export const owner = {
   user: OWNER,
@@ -483,6 +509,8 @@ export const owner = {
     const r = await pcExec(on ? `echo '${OWNER} ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/witbox-owner && chmod 440 /etc/sudoers.d/witbox-owner && echo ok` : 'rm -f /etc/sudoers.d/witbox-owner && echo ok', { timeout: 30000 });
     if (!r.stdout.includes('ok')) throw new Error('the administrator switch could not be applied: ' + (r.stderr || r.stdout).slice(-200));
   },
+  /** The owner's firewall with the server's current addresses (VM: at every open from closed). */
+  async fence() { const r = await pcExec(OWNER_FENCE(), { timeout: 30000 }); if (!r.stdout.includes('fenced')) throw new Error('the owner\'s firewall could not be set: ' + (r.stderr || r.stdout).trim().slice(-200)); },
   /** Animations of the desktop (smooth mode), read at each login. */
   async look({ smooth }) { await pcExec(`install -d -m 755 /etc/witbox && echo SMOOTH=${smooth ? 1 : 0} > /etc/witbox/owner.conf`, { timeout: 30000 }); },
   /** Is anything of the owner running on the machine (an open or sleeping session)? */
