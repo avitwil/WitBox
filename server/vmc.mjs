@@ -587,8 +587,9 @@ export const owner = {
       const r = await cx(bot.id, ['sh', '-c', 'grep -q " /mnt/witbox-owner/share " /proc/self/mounts && mkdir -p ~/witbox && ln -sfn /mnt/witbox-owner/share ~/witbox/owner-share && echo ok || echo gone'], { timeout: 20000 });
       return { ok: true, needsRestart: !r.stdout.includes('ok') }; // "gone": an administrator bot's computer had it taken out
     }
-    // closing: the gate is shut (above); a program that is inside the folder right now is stopped; the link goes
-    await cx(bot.id, ['sh', '-c', 'rm -f ~/witbox/owner-share; for p in /proc/[0-9]*; do k=""; case "$(readlink $p/cwd 2>/dev/null)" in /mnt/witbox-owner/share*) k=1;; esac; [ -z "$k" ] && for f in $p/fd/*; do case "$(readlink $f 2>/dev/null)" in /mnt/witbox-owner/share*) k=1; break;; esac; done; [ -n "$k" ] && kill -KILL ${p#/proc/} 2>/dev/null; done; true'], { timeout: 30000 });
+    // closing: the gate is shut (above); a program that is inside the folder right now (its folder, an open file, or a
+    // file mapped into its memory — a mapping outlives the file's descriptor) is stopped; the link goes
+    await cx(bot.id, ['sh', '-c', 'rm -f ~/witbox/owner-share; for p in /proc/[0-9]*; do k=""; case "$(readlink $p/cwd 2>/dev/null)" in /mnt/witbox-owner/share*) k=1;; esac; [ -z "$k" ] && for f in $p/fd/*; do case "$(readlink $f 2>/dev/null)" in /mnt/witbox-owner/share*) k=1; break;; esac; done; [ -z "$k" ] && grep -q " /mnt/witbox-owner/share" $p/maps 2>/dev/null && k=1; [ -n "$k" ] && kill -KILL ${p#/proc/} 2>/dev/null; done; true'], { timeout: 30000 });
     // root inside (a bot with administrator rights) could open the gate again: take the folder out of its computer
     if (bot.pcSudoApplied) { await pm(['exec', '--privileged', '--user', '0', containerName(bot.id), 'umount', '-l', '/mnt/witbox-owner/share'], { timeout: 20000 }); return { ok: true, needsRestart: false }; }
     return { ok: true };
