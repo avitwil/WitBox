@@ -33,4 +33,26 @@
   }
   var io = new IntersectionObserver(function (es) { es.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }); }, { threshold: 0.14 });
   document.querySelectorAll('.reveal,.heroshot').forEach(function (el) { io.observe(el); });
+  // download page: show the panel of the visitor's system; the tabs switch to the others
+  var tabs = document.querySelectorAll('.ostab');
+  if (tabs.length) {
+    root.classList.add('js');
+    var ua = navigator.userAgent || '', pf = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '';
+    var found = /Android/i.test(ua) ? 'android' : /Win/i.test(pf) || /Windows/i.test(ua) ? 'windows'
+      : /iPhone|iPad|iPod/i.test(ua) || (/Mac/i.test(pf) && navigator.maxTouchPoints > 1) ? 'ios' : /Mac/i.test(pf) ? 'mac'
+      : /Linux|X11|CrOS/i.test(ua + pf) ? 'linux' : null;
+    var asked = /[?&]os=(android|windows|linux)/.exec(location.search);
+    var pick = function (os) {
+      tabs.forEach(function (b) { var on = b.dataset.os === os; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
+      document.querySelectorAll('.ospanel').forEach(function (p) { p.classList.toggle('on', p.dataset.os === os); });
+    };
+    document.querySelectorAll('.ospanel').forEach(function (p) { p.classList.toggle('detected', p.dataset.os === found); });
+    var note = document.querySelector('.osnote[data-for="' + found + '"]'); if (note) note.hidden = false;
+    pick(asked ? asked[1] : found === 'android' || found === 'windows' || found === 'linux' ? found : 'linux');
+    document.addEventListener('click', function (e) {
+      var b = e.target.closest('.ostab'), a = e.target.closest('[data-pick]');
+      if (b) pick(b.dataset.os);
+      if (a) { e.preventDefault(); pick(a.dataset.pick); document.getElementById('os-' + a.dataset.pick).scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+    });
+  }
 })();

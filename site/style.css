@@ -219,3 +219,43 @@ html.intro,html.intro body{overflow:hidden}
 .ver ul{margin:0;padding-inline-start:20px;color:var(--tx2);font-size:15.5px;line-height:1.6}.ver li{margin:5px 0}.ver li b{color:var(--tx)}
 .ver .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
 .ver .old{margin-top:14px;font-size:14px;color:var(--tx2)}.ver .old a{color:var(--acc2)}
+/* ---- download page: one panel per system, picked from the visitor's device */
+.oschoose{color:var(--tx3);font-size:14px;font-weight:600;margin-bottom:10px}
+.ostabs{display:flex;gap:10px;flex-wrap:wrap}
+.ostab{display:flex;align-items:center;gap:10px;border:1px solid var(--line2);background:var(--bg2);color:var(--tx2);border-radius:14px;padding:12px 22px;font:700 16px "Heebo",sans-serif;cursor:pointer;transition:border-color .15s,color .15s,background .15s}
+.ostab .brand-ic{width:22px;height:22px}
+.ostab:hover{color:var(--tx);border-color:var(--acc)}
+.ostab.on{color:var(--tx);border-color:var(--acc);background:#e07a521c}
+.ostab:focus-visible,.more summary:focus-visible{outline:2px solid var(--acc2);outline-offset:2px}
+.ospanel{border:1px solid var(--line);border-radius:var(--r);background:linear-gradient(135deg,#1a1210,#111113 45%);padding:30px;margin-top:16px}
+.js .ospanel:not(.on){display:none}
+.oshead{display:flex;gap:18px;align-items:center;margin-bottom:8px}
+.oshead .brand-ic{flex:none;width:54px;height:54px;color:var(--tx)}
+.ospanel[data-os=android] .oshead .brand-ic{color:#3ddc84}
+.ospanel[data-os=windows] .oshead .brand-ic{color:#4cc2ff}
+.oshead h2{font-size:30px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.oshead p{color:var(--tx2);font-size:16px}
+.tag.det{display:none;background:#4cc38a22;color:var(--ok)}
+.ospanel.detected .tag.det{display:inline-block}
+.hint{color:var(--tx2);font-size:15px;margin-top:10px}
+.ospanel a:not(.btn),.tsbox a{color:var(--acc2)}
+.part{margin-top:26px}
+.part h3{font-size:20px;display:flex;align-items:center;gap:10px}
+.howto{list-style:none;counter-reset:h;margin:14px 0 0;padding:0;display:grid;gap:14px}
+.howto>li{counter-increment:h;position:relative;padding-inline-start:44px;color:var(--tx2);font-size:16px;min-width:0}
+.howto>li::before{content:counter(h);position:absolute;inset-inline-start:0;top:0;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:var(--acc);color:#1a0d07;font-weight:800;font-size:14px}
+.howto b{color:var(--tx)}
+.ospanel .row,.morebody .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+.more{margin-top:14px;border:1px solid var(--line);border-radius:14px;background:#0d0d0f}
+.more summary{cursor:pointer;padding:14px 18px;font-weight:700;color:var(--tx);border-radius:14px}
+.more summary:hover{color:var(--acc2)}
+.morebody{padding:0 18px 18px;color:var(--tx2);font-size:15.5px}
+.morebody p{margin-top:10px}
+.osnote{margin-bottom:22px}
+.tsbox{border:1px solid var(--line);border-radius:var(--r);background:var(--bg2);padding:30px;margin-top:60px;scroll-margin-top:90px}
+.tsbox h2{font-size:28px;margin-bottom:8px}
+.tsbox>p{color:var(--tx2)}
+.tsnotes{margin-top:22px;border-top:1px solid var(--line);padding-top:6px}
+.tsnotes p{color:var(--tx2);font-size:15px;margin-top:12px}
+.tsnotes b{color:var(--tx)}
+@media (max-width:640px){.ospanel,.tsbox{padding:20px}.oshead .brand-ic{width:42px;height:42px}.oshead h2{font-size:25px}.ostab{flex:1 1 0;justify-content:center;padding:12px 10px}.howto>li{padding-inline-start:38px}}
