@@ -80,6 +80,15 @@ async function setup() {
   m.install = now0?.state === 'done' ? now0 : { state: 'running', pct: 1, msg: '' }; changed();
   if (m.install.state === 'running') pollInstall();
 }
+// The machine (re)started — possibly reset to its snapshot, which takes the owner's user and desktop with it: they are
+// put back (idempotent: a quick check when all is there), and the desktop is installed again when it is missing.
+async function reprepare() {
+  const m = M(); if (!m || C || m.install.state === 'running') return;
+  const r = await pc.owner.prepare({ pass: pass() }); if (!r.ok) return console.error('my computer: the owner\'s user could not be checked:', r.error);
+  const s = await pc.owner.installStatus().catch(() => null);
+  if (s && s.state !== 'done') { const st = await pc.owner.installStart(); if (st.ok && M()) { M().install = { state: 'running', pct: 0, msg: '' }; changed(); pollInstall(); } }
+  if (m.sudoApplied && !(await pc.owner.alive())) m.sudoApplied = false; // a fresh user has no rights: the switch is applied again at the next open
+}
 let installT = null;
 function pollInstall() {
   clearTimeout(installT);
@@ -226,7 +235,7 @@ export function start() {
   if (m?.session.state === 'open') goneAt = now(); // nobody can be looking right after a start: open counts as vanished from now
   if (m?.install.state === 'running') pollInstall();
   if (m?.smooth?.pending) setTimeout(() => smoothCheck().catch(() => {}), 20000).unref?.();
-  pc.hooks.vmReady = () => { reshare('vm ready').catch(() => {}); smoothCheck().catch(() => {}); };
+  pc.hooks.vmReady = () => { reprepare().then(() => reshare('vm ready')).catch(() => {}); smoothCheck().catch(() => {}); };
   pc.hooks.botPcReady = (bot) => botPcReady(bot);
   pc.hooks.ownerShareHost = () => (C && M()?.share.created ? hostShareDir() : null);
   ticker = setInterval(() => tick().catch((e) => console.error('my computer:', e.message)), TICK_MS); ticker.unref?.();

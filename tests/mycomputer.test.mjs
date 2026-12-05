@@ -193,7 +193,7 @@ await test('token cost: one line when open, nothing at all when closed', async (
   const open = await turn(sbot, []); await mypc.setSettings({ share: { bots: { [sbot.id]: false } } }); const closed = await turn(sbot, []);
   const d = open.system.length - closed.system.length, line = mypc.promptLine({ id: 'x' }) || '- The user shared a folder with you: ~/witbox/owner-share on your computer (read and write; it is the user\'s, keep it tidy). Access may be closed at any moment.\n';
   ok(d > 0 && d <= line.length + 2, `prompt delta ${d} chars`); ok(!/owner-share/.test(closed.system), 'closed: nothing');
-  console.log(`       prompt delta when open: ${d} chars ≈ ${Math.ceil(d / 4)} tokens; closed: 0`);
+  console.log(`Token cost of the shared folder: +${d} characters (≈${Math.ceil(d / 4)} tokens) in the prompt of a bot it is open to; 0 when closed`);
   await mypc.setSettings({ share: { bots: { [sbot.id]: true } } });
 });
 await test('closing applies in the middle of a turn: the next file call of the same turn is refused (writes too)', async () => {
