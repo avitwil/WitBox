@@ -87,7 +87,6 @@ async function reprepare() {
   const r = await pc.owner.prepare({ pass: pass() }); if (!r.ok) return console.error('my computer: the owner\'s user could not be checked:', r.error);
   const s = await pc.owner.installStatus().catch(() => null);
   if (s && s.state !== 'done') { const st = await pc.owner.installStart(); if (st.ok && M()) { M().install = { state: 'running', pct: 0, msg: '' }; changed(); pollInstall(); } }
-  if (m.sudoApplied && !(await pc.owner.alive())) m.sudoApplied = false; // a fresh user has no rights: the switch is applied again at the next open
 }
 let installT = null;
 function pollInstall() {
@@ -136,7 +135,7 @@ export function open({ w, h, dpr } = {}) {
     if (m.install.state !== 'done') throw bad(m.install.state === 'failed' ? T('ההתקנה של שולחן העבודה נכשלה: ', 'Installing the desktop failed: ') + m.install.msg : T('שולחן העבודה עוד מותקן', 'The desktop is still being installed'), 409);
     const size = fitSize({ w, h, dpr }) || m.size || { w: 1920, h: 1080 };
     const wasClosed = m.session.state === 'closed' && !(await pc.owner.alive());
-    if (wasClosed && !!m.sudo !== !!m.sudoApplied) { await pc.owner.sudo(!!m.sudo); m.sudoApplied = !!m.sudo; }
+    if (wasClosed) { await pc.owner.sudo(!!m.sudo); m.sudoApplied = !!m.sudo; } // applied at every open from closed (idempotent; also right after the machine was reset)
     if (wasClosed) await pc.owner.look?.({ smooth: !!(m.smooth.on && m.smooth.applied) }).catch(() => {});
     const info = await pc.owner.open(pass(), size, { sudo: !!m.sudoApplied, gpu: C && m.smooth.on && m.smooth.card ? m.gpuNode : null, share: shareMount() });
     m.size = size; m.session = { state: 'open', closeAt: null, since: now(), warned: false }; goneAt = viewers ? null : now();
