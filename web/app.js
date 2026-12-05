@@ -97,7 +97,7 @@ function onEvent(e) {
     case 'learning': { const b = botById(e.botId); if (b) { b._learning = e.on; if (route.name === 'bot' && route.id === e.botId) renderStatus(); } break; }
     case 'bots': case 'routines': case 'settings': case 'devices': case 'inbox': case 'dashboard': softRefresh(); break;
     case 'brain': case 'skills': if (route.name === 'brain') V.brainChanged?.(); break;
-    case 'mypc': S.mypc = e.mypc; MyPc.onMypcEvent(); renderSidebarSoon(); break;
+    case 'mypc': S.mypc = e.mypc; MyPc.onMypcEvent(); renderSidebarSoon(); if (route.name === 'dashboard') Dash.update(); break;
   }
 }
 function webNotify(n) {

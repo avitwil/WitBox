@@ -18,6 +18,8 @@ export const canStream = () => typeof window.VideoDecoder === 'function' && type
 // ---------------------------------------------------------------- the viewer
 let V = null; // {root, screen, over, conn, ...}
 export const viewerOpen = () => !!V;
+/** What the viewer shows right now (for tests and the a11y name): {kind: 'vnc'|'stream', encoder} */
+export const viewerInfo = () => (V ? { kind: V.conn?.kind || null, encoder: V.encoder || null, fallback: V.noStream || null } : null);
 
 /** Close the viewer without a choice (the route changed, the app goes away): the server counts it as sleep after a minute. */
 export function closeViewer() { if (!V) return; const v = V; V = null; v.teardown(); }
@@ -252,7 +254,7 @@ export function mypcSettings(content) {
   const working = S.bots.filter((b) => b.status).map((b) => b.name);
   const sm = m.smooth, gpus = m.gpus;
   const shareRows = !m.share.created ? [row(T('תיקייה משותפת', 'Shared folder'), T(`תיקייה אחת בבית שלך ("${T('קבצים לבוטים', 'Files for bots')}") שבוטים שתבחר רואים במחשב שלהם.`, `One folder in your home ("${T('קבצים לבוטים', 'Files for bots')}") that the bots you choose see on their computer.`), h('button', { class: 'btn sm', onclick: () => act('share-create') }, T('צור תיקייה', 'Create folder')))]
-    : [row(h('b', {}, T('התיקייה ', 'The folder ') + '"' + m.share.name + '"'), T('פתוחה לבוטים שמסומנים כאן, ב-~/witbox/owner-share במחשב שלהם. סגירה חלה מיד, גם על בוט באמצע משימה.', 'Open to the bots switched on here, at ~/witbox/owner-share on their computer. Closing applies at once, also to a bot in the middle of a task.'), swb(m.share.on, (v) => set({ share: { on: v } }), { label: T('שיתוף עם הבוטים', 'Share with the bots') })),
+    : [row(h('b', {}, T('התיקייה ', 'The folder ') + '"' + m.share.name + '"'), [T('פתוחה לבוטים שמסומנים כאן, במחשב שלהם בתיקייה ', 'Open to the bots switched on here, on their computer at '), h('bdi', { dir: 'ltr' }, '~/witbox/owner-share'), T('. סגירה חלה מיד, גם על בוט באמצע משימה.', '. Closing applies at once, also to a bot in the middle of a task.')], swb(m.share.on, (v) => set({ share: { on: v } }), { label: T('שיתוף עם הבוטים', 'Share with the bots') })),
       ...S.bots.map((b) => row(h('span', { dir: 'auto' }, b.name), m.share.needsRestart?.[b.id] ? T('יקבל את התיקייה אחרי איפוס המחשב שלו (הגדרות ← מחשב)', 'Gets the folder after its computer is reset (Settings → Computer)') : null, swb(!!m.share.bots[b.id], (v) => set({ share: { bots: { [b.id]: v } } }), { disabled: !m.share.on, label: b.name })))];
   const gpuRows = !gpus ? [row(T('כרטיסי המסך של השרת', 'The server\'s graphics cards'), T('הבדיקה מריצה כל כרטיס באמת, כמו שמצב חלק ישתמש בו.', 'The test really runs each card the way smooth mode will use it.'), h('button', { class: 'btn sm', onclick: (e) => { e.currentTarget.disabled = true; e.currentTarget.textContent = T('בודק…', 'Testing…'); act('gpu-test'); } }, T('בדוק', 'Test')))]
     : [...gpus.map((g) => row(h('span', {}, g.name, ' ', h('span', { class: 'pill ' + (g.ok ? 'ok' : 'bad') }, g.ok ? T('נבדק ועובד', 'Tested and works') : T('לא נתמך', 'Not supported'))),

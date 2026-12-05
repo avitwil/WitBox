@@ -4,7 +4,7 @@
 // an Xvfb screen inside the container, driven with xdotool / ImageMagick / xclip through "podman exec", watched through
 // x11vnc on a unix socket (no TCP port anywhere). The Linux user inside is always "bot" (uid 1000, mapped to the
 // server's own user); bot.pcUser stays the per-bot name vm.mjs uses, only as the handle callers pass to pcExec.
-import { spawn, execFile } from 'node:child_process';
+import { spawn, execFile, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -454,7 +454,8 @@ const ownerSock = () => path.join(OWNER_RUN, 'vnc.sock'), ownerX = () => path.jo
 const oexec = (args, { root = false, ...o } = {}) => pm(['exec', ...(o.input != null ? ['-i'] : []), '--user', root ? '0' : 'bot', '--workdir', root ? '/' : HOME, '-e', 'DISPLAY=:0', OWNER_C, ...args], o);
 const ostate = async () => { const r = await pm(['inspect', '--type', 'container', '-f', '{{.State.Status}} {{index .Config.Labels "witbox.mypc"}}', OWNER_C], { timeout: 20000 }); return r.code === 0 ? r.stdout.trim().split(' ') : ['absent', '']; };
 let odesk = null; // {watch, w, h}
-const cfgOf = (size, gpu, share) => crypto.createHash('sha1').update(JSON.stringify([size.w, size.h, gpu || null, share?.host || null, share?.name || null])).digest('hex').slice(0, 12);
+let imageId = '';
+const cfgOf = (size, gpu, share) => crypto.createHash('sha1').update(JSON.stringify([size.w, size.h, gpu || null, share?.host || null, share?.name || null, imageId])).digest('hex').slice(0, 12);
 function ownerCreate(size, gpu, share) {
   for (const d of [OWNER_RUN, ownerX()]) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
   fs.chmodSync(RUN_DIR, 0o700); fs.chmodSync(OWNER_RUN, 0o700); fs.chmodSync(ownerX(), 0o700);
@@ -475,7 +476,6 @@ async function ownerSeed() {
   try {
     fs.mkdirSync(path.join(t, '.config/autostart'), { recursive: true }); fs.mkdirSync(path.join(t, '.witbox'), { recursive: true, mode: 0o700 });
     fs.writeFileSync(path.join(t, '.config/autostart/witbox-chat.desktop'), '[Desktop Entry]\nType=Application\nName=WitBox chat\nHidden=true\n');
-    fs.writeFileSync(path.join(t, '.witbox/chrome-plain'), 'WitBox: no browser channel on the owner\'s desktop\n');
     const r = await pm(['cp', t + '/.', `${OWNER_C}:${HOME}/`], { timeout: 60000 });
     if (r.code !== 0) console.error('my computer: seeding the home folder:', (r.stderr || '').trim().slice(-200));
   } finally { fs.rmSync(t, { recursive: true, force: true }); }
@@ -497,9 +497,16 @@ function ownerWatch(size) {
 // cannot change it; mode 755 = open, 700 = closed — at once, for every new access.
 const GATES = () => path.join(DATA, 'mypc', 'gates');
 const gateDir = (id) => path.join(GATES(), safeId(id));
+// A new gate is made closed, before any container can see it; it is opened by shareGate when the owner allows that bot.
+function newGate(id) {
+  const g = gateDir(id); if (fs.existsSync(g)) return g;
+  fs.mkdirSync(path.join(g, 'share'), { recursive: true });
+  for (const a of [['chown', '1:1', g], ['chmod', '700', g]]) execFileSync('podman', ['unshare', ...a], { timeout: 30000, stdio: 'ignore' });
+  return g;
+}
 function ownerShareArgs(id) {
   const host = hooks.ownerShareHost?.(); if (!host) return [];
-  fs.mkdirSync(path.join(gateDir(id), 'share'), { recursive: true });
+  newGate(id);
   return ['-v', `${gateDir(id)}:/mnt/witbox-owner`, '-v', `${host}:/mnt/witbox-owner/share`];
 }
 const unshare = (args) => pm(['unshare', ...args], { timeout: 30000 });
@@ -517,6 +524,7 @@ export const owner = {
   async open(pass, size, { sudo = false, gpu = null, share = null } = {}) {
     return locked('mypc', async () => {
       await podmanInfo();
+      imageId = (await pm(['image', 'inspect', '-f', '{{.Id}}', IMAGE], { timeout: 20000 })).stdout.trim(); // a new image (an update) is taken at the next start
       const [st, cfg] = await ostate(), want = cfgOf(size, gpu, share);
       if (st === 'running') {
         if (!odesk) ownerWatch(await ownerGeom(size));
@@ -535,6 +543,8 @@ export const owner = {
       for (let i = 0; i < 150 && !fs.existsSync(ownerSock()); i++) await sleep(200);
       if (!fs.existsSync(ownerSock())) throw new Error('the desktop of my computer did not come up');
       await ownerApplySudo(sudo);
+      // no browser channel on the owner's desktop (vm/desktop/witbox-chrome reads this file); Chrome is not running yet
+      await oexec(['sh', '-c', 'mkdir -p ~/.witbox && chmod 700 ~/.witbox && echo "WitBox: no browser channel on the owner\'s desktop" > ~/.witbox/chrome-plain'], { timeout: 20000 });
       ownerWatch(size);
       for (let i = 0; i < 40; i++) { if ((await oexec(['sh', '-c', 'xdotool search --onlyvisible --class xfce4-panel >/dev/null 2>&1'], { timeout: 10000 })).code === 0) break; await sleep(500); }
       emit('desktop', { botId: 'mypc', desktop: owner.info() });
@@ -566,16 +576,15 @@ export const owner = {
    */
   async shareGate(bot, open, { host } = {}) {
     if (!bot?.id || bot.id === 'admin') return { ok: true };
-    const g = gateDir(bot.id);
-    fs.mkdirSync(path.join(g, 'share'), { recursive: true });
-    await unshare(['chown', '1:1', g]); await unshare(['chmod', open ? '755' : '700', g]);
+    const g = newGate(bot.id);
+    await unshare(['chmod', open ? '755' : '700', g]);
     const st = await cstate(bot.id); if (st === 'absent') return { ok: true };
     const mnt = await pm(['inspect', '-f', '{{range .Mounts}}{{.Destination}} {{end}}', containerName(bot.id)], { timeout: 20000 });
     const has = /\/mnt\/witbox-owner\/share\b/.test(mnt.stdout || '');
     if (st !== 'running') return { ok: true, needsRestart: open && !has };
     if (open) {
       if (!has) return { ok: true, needsRestart: true };
-      const r = await cx(bot.id, ['sh', '-c', 'test -r /mnt/witbox-owner/share/. && mkdir -p ~/witbox && ln -sfn /mnt/witbox-owner/share ~/witbox/owner-share && echo ok || echo gone'], { timeout: 20000 });
+      const r = await cx(bot.id, ['sh', '-c', 'grep -q " /mnt/witbox-owner/share " /proc/self/mounts && mkdir -p ~/witbox && ln -sfn /mnt/witbox-owner/share ~/witbox/owner-share && echo ok || echo gone'], { timeout: 20000 });
       return { ok: true, needsRestart: !r.stdout.includes('ok') }; // "gone": an administrator bot's computer had it taken out
     }
     // closing: the gate is shut (above); a program that is inside the folder right now is stopped; the link goes

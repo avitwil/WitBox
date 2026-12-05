@@ -98,8 +98,11 @@ function drawSuggestions() {
 }
 
 function drawTeam() {
-  const bots = S.bots.filter((b) => !b.hidden);
-  $team.replaceChildren(...bots.map((b) => h('button', { class: 'tm' + (b.status ? ' busy' : ''), title: b.title || b.name, onclick: () => open('#/bot/' + b.id) },
+  const bots = S.bots.filter((b) => !b.hidden), m = S.mypc, ms = m?.session?.state;
+  // "My computer" (web/mypc.js) comes first in the strip once it is on
+  const mine = m?.enabled ? h('button', { class: 'tm mypc-tm', title: T('המחשב שלי', 'My computer'), onclick: () => open('#/mypc') }, h('span', { class: 'mpico' + (ms === 'open' ? ' on' : ms === 'sleep' ? ' zz' : '') }, icon('mypc')),
+    h('span', {}, h('b', {}, T('המחשב שלי', 'My computer')), h('small', {}, m.install?.state === 'running' ? T('מותקן…', 'Installing…') : ms === 'open' ? T('פתוח', 'Open') : ms === 'sleep' ? T('ישן', 'Asleep') : T('סגור', 'Closed')))) : null;
+  $team.replaceChildren(mine, ...bots.map((b) => h('button', { class: 'tm' + (b.status ? ' busy' : ''), title: b.title || b.name, onclick: () => open('#/bot/' + b.id) },
     avatar(b, '', b.status || null), h('span', {}, h('b', { dir: 'auto' }, b.name), h('small', {}, b.status ? statusText(b.status) : b.unread ? T(`${b.unread} חדשות`, `${b.unread} new`) : T('זמין', 'Idle'))),
     b.unread ? h('i', { class: 'badge' }, b.unread) : null)));
 }
