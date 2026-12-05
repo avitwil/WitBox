@@ -112,6 +112,7 @@ function createArgs(bot) {
     '-e', `WITBOX_SCREEN=${W}x${H}`,
     '-v', `${home}:${HOME}`, '-v', `${runDir(id)}:/run/witbox`,
     '-v', `${path.join(share, 'user-files')}:${HOME}/witbox/user-files`, '-v', `${path.join(share, 'projects')}:${HOME}/witbox/projects`, '-v', `${path.join(share, 'sessions')}:${HOME}/witbox/sessions:ro`,
+    ...ownerShareArgs(id), // only after the owner created a folder to share with the bots (My computer); closed by default
     IMAGE];
 }
 async function ensureContainer(bot) {
@@ -279,7 +280,7 @@ export function desktopInfo(botId) {
   return d ? { running: true, takeover: !!d.takeover, shared: !!d.shared, teaching: !!d.teach, width: W, height: H, vncSocket: vncSock(botId), vncPort: null } : { running: false };
 }
 
-export const hooks = { beforeDesktop: null, pcReset: null }; // set by desk.mjs: beforeDesktop writes the chat sidebar's settings (see writeDeskConfig); pcReset: the home folder may be a new one
+export const hooks = { beforeDesktop: null, pcReset: null, ownerShareHost: null, botPcReady: null }; // set by desk.mjs: beforeDesktop writes the chat sidebar's settings (see writeDeskConfig); pcReset: the home folder may be a new one
 // The sidebar's settings file in the bot's home; only that bot's container can see it.
 export async function writeDeskConfig(bot, cfg) {
   const r = await cx(bot.id, ['sh', '-c', 'mkdir -p ~/.config && umask 077 && cat > ~/.config/witbox-chat.json.new && mv -f ~/.config/witbox-chat.json.new ~/.config/witbox-chat.json && echo cfgok'], { input: typeof cfg === 'string' ? cfg : JSON.stringify(cfg), timeout: 20000 });
@@ -300,6 +301,7 @@ export function ensureDesktop(bot) {
     await startContainer(bot);
     await applySudo(bot);
     await ensureShare(bot).catch(() => false);
+    hooks.botPcReady?.(bot);
     await hooks.beforeDesktop?.(bot)?.catch?.(() => {});
     // "podman wait" ends when the container does (the session was closed, it crashed, it was reset): the desktop is then off
     const watch = spawn('podman', ['wait', containerName(bot.id)], { stdio: 'ignore' });
@@ -437,3 +439,156 @@ export function teachStop(botId) {
 }
 
 export const DESKTOP_SIZE = { W: BW, H: BH }; // what the bot sees
+
+// ---- "My computer": the owner's own container ----------------------------------------------------------------------
+// server/mypc.mjs decides; this does it. One container, witbox-mypc, from the same image as the bots' (the same XFCE
+// desktop), labelled witbox.mypc (never witbox.bot: the bots' lists and "turn all computers off" leave it alone, and it
+// outlives a restart of the server like the session on the VM does). Its home is the volume witbox-mypc-home. No route
+// to the server: plain pasta (no forwarded port), no chat sidebar (its autostart entry is hidden in the owner's home),
+// no browser channel (~/.witbox/chrome-plain). Its X server's socket folder is mounted from the server (run/mypc/x11),
+// so the owner's H.264 stream can capture the screen from outside. The container is created again (home kept) when it
+// is off and the screen size, the graphics device or the shared folder changed.
+const OWNER_C = 'witbox-mypc', OWNER_VOL = 'witbox-mypc-home', OWNER_RUN = path.join(RUN_DIR, 'mypc');
+const OWNER_MEM = num(CONFIG.MYPC_MEM_GB, 4);
+const ownerSock = () => path.join(OWNER_RUN, 'vnc.sock'), ownerX = () => path.join(OWNER_RUN, 'x11');
+const oexec = (args, { root = false, ...o } = {}) => pm(['exec', ...(o.input != null ? ['-i'] : []), '--user', root ? '0' : 'bot', '--workdir', root ? '/' : HOME, '-e', 'DISPLAY=:0', OWNER_C, ...args], o);
+const ostate = async () => { const r = await pm(['inspect', '--type', 'container', '-f', '{{.State.Status}} {{index .Config.Labels "witbox.mypc"}}', OWNER_C], { timeout: 20000 }); return r.code === 0 ? r.stdout.trim().split(' ') : ['absent', '']; };
+let odesk = null; // {watch, w, h}
+const cfgOf = (size, gpu, share) => crypto.createHash('sha1').update(JSON.stringify([size.w, size.h, gpu || null, share?.host || null, share?.name || null])).digest('hex').slice(0, 12);
+function ownerCreate(size, gpu, share) {
+  for (const d of [OWNER_RUN, ownerX()]) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
+  fs.chmodSync(RUN_DIR, 0o700); fs.chmodSync(OWNER_RUN, 0o700); fs.chmodSync(ownerX(), 0o700);
+  if (ownerSock().length > 100) throw new Error('the path of the VNC socket is too long (' + ownerSock() + '); set CONTAINER_RUN_DIR to a short folder');
+  return ['create', '--name', OWNER_C, '--hostname', 'my-computer', '--label', 'witbox.mypc=' + cfgOf(size, gpu, share), '--init', '--tz=local', '--stop-timeout', '5',
+    '--userns=keep-id:uid=1000,gid=1000', '--security-opt', 'seccomp=' + SECCOMP,
+    '--network', 'pasta',                                        // the internet, and nothing of the server: no port of its loopback is forwarded
+    '--shm-size', SHM_MB + 'm', '--memory', OWNER_MEM + 'g', '--pids-limit', String(PIDS),
+    ...(info?.controllers.includes('cpu') ? ['--cpus', String(VM_CPUS)] : []),
+    '-e', `WITBOX_SCREEN=${size.w}x${size.h}`, '-e', 'WITBOX_OWNER=1', ...(gpu ? ['--device', gpu] : []),
+    '-v', `${OWNER_VOL}:${HOME}`, '-v', `${OWNER_RUN}:/run/witbox`, '-v', `${ownerX()}:/tmp/.X11-unix`,
+    ...(share ? ['-v', `${share.host}:${HOME}/${share.name}`] : []),
+    IMAGE];
+}
+// files put into the owner's home before the first start: no chat sidebar, no browser channel
+async function ownerSeed() {
+  const t = fs.mkdtempSync(path.join(OWNER_RUN, 'seed-'));
+  try {
+    fs.mkdirSync(path.join(t, '.config/autostart'), { recursive: true }); fs.mkdirSync(path.join(t, '.witbox'), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(path.join(t, '.config/autostart/witbox-chat.desktop'), '[Desktop Entry]\nType=Application\nName=WitBox chat\nHidden=true\n');
+    fs.writeFileSync(path.join(t, '.witbox/chrome-plain'), 'WitBox: no browser channel on the owner\'s desktop\n');
+    const r = await pm(['cp', t + '/.', `${OWNER_C}:${HOME}/`], { timeout: 60000 });
+    if (r.code !== 0) console.error('my computer: seeding the home folder:', (r.stderr || '').trim().slice(-200));
+  } finally { fs.rmSync(t, { recursive: true, force: true }); }
+}
+async function ownerApplySudo(on) {
+  const r = await oexec(['sh', '-c', on ? "echo 'bot ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/bot && chmod 440 /etc/sudoers.d/bot && echo ok" : 'rm -f /etc/sudoers.d/bot && echo ok'], { root: true, timeout: 20000 });
+  if (!r.stdout.includes('ok')) throw new Error('the administrator switch could not be applied: ' + (r.stderr || r.stdout).slice(-200));
+}
+// the size the owner's X server really has (an older image cannot change it while it runs)
+const ownerGeom = async (size) => { const r = await oexec(['xdotool', 'getdisplaygeometry'], { timeout: 10000 }).catch(() => ({ stdout: '' })); const m = /^(\d+) (\d+)/.exec(r.stdout || ''); return m ? { w: Number(m[1]), h: Number(m[2]) } : size; };
+function ownerWatch(size) {
+  try { odesk?.watch.kill('SIGTERM'); } catch {}
+  const watch = spawn('podman', ['wait', OWNER_C], { stdio: 'ignore' }); watch.on('error', () => {});
+  const d = { watch, w: size.w, h: size.h }; odesk = d;
+  watch.on('exit', () => { if (odesk === d) { odesk = null; emit('desktop', { botId: 'mypc', desktop: owner.info() }); } });
+}
+// gates of the folder shared with the bots: data/mypc/gates/<botId> is mounted at /mnt/witbox-owner in that bot's
+// container and the shared folder below it. The gate belongs to the container's root (podman unshare), so the bot
+// cannot change it; mode 755 = open, 700 = closed — at once, for every new access.
+const GATES = () => path.join(DATA, 'mypc', 'gates');
+const gateDir = (id) => path.join(GATES(), safeId(id));
+function ownerShareArgs(id) {
+  const host = hooks.ownerShareHost?.(); if (!host) return [];
+  fs.mkdirSync(path.join(gateDir(id), 'share'), { recursive: true });
+  return ['-v', `${gateDir(id)}:/mnt/witbox-owner`, '-v', `${host}:/mnt/witbox-owner/share`];
+}
+const unshare = (args) => pm(['unshare', ...args], { timeout: 30000 });
+export const owner = {
+  user: 'bot',
+  async prepare() {
+    const s = await vmStatus(); if (!s.ready) return { ok: false, error: s.problem };
+    const v = await pm(['volume', 'create', '--ignore', OWNER_VOL], { timeout: 30000 });
+    return v.code === 0 ? { ok: true } : { ok: false, error: (v.stderr || '').trim().slice(-200) };
+  },
+  installStart: async () => ({ ok: true }), // the same desktop as the bots': nothing to install
+  installStatus: async () => ({ state: 'done', pct: 100, msg: '' }),
+  sudo: async () => {}, // applied when the container starts (open), from the switch
+  async alive() { return (await ostate())[0] === 'running'; },
+  async open(pass, size, { sudo = false, gpu = null, share = null } = {}) {
+    return locked('mypc', async () => {
+      await podmanInfo();
+      const [st, cfg] = await ostate(), want = cfgOf(size, gpu, share);
+      if (st === 'running') {
+        if (!odesk) ownerWatch(await ownerGeom(size));
+        if (odesk.w !== size.w || odesk.h !== size.h) await owner._live(size).catch(() => {});
+        return owner.info();
+      }
+      if (st !== 'absent' && cfg !== want) await pm(['rm', '-f', '-t', '3', OWNER_C], { timeout: 60000 });
+      if (st === 'absent' || cfg !== want) {
+        const r = await pm(ownerCreate(size, gpu, share), { timeout: 120000 });
+        if (r.code !== 0) throw new Error('my computer could not be created: ' + (r.stderr || '').trim().slice(-300));
+        await ownerSeed();
+      }
+      try { fs.rmSync(ownerSock(), { force: true }); } catch {}
+      const r = await pm(['start', OWNER_C], { timeout: 120000 });
+      if (r.code !== 0) throw new Error('my computer did not start: ' + (r.stderr || '').trim().slice(-300));
+      for (let i = 0; i < 150 && !fs.existsSync(ownerSock()); i++) await sleep(200);
+      if (!fs.existsSync(ownerSock())) throw new Error('the desktop of my computer did not come up');
+      await ownerApplySudo(sudo);
+      ownerWatch(size);
+      for (let i = 0; i < 40; i++) { if ((await oexec(['sh', '-c', 'xdotool search --onlyvisible --class xfce4-panel >/dev/null 2>&1'], { timeout: 10000 })).code === 0) break; await sleep(500); }
+      emit('desktop', { botId: 'mypc', desktop: owner.info() });
+      return owner.info();
+    });
+  },
+  /** A new size while it runs: an X server that can change size (Xvnc in newer images) changes; otherwise it stays and is scaled. */
+  async resize(pass, size) { if (odesk) await owner._live(size).catch(() => {}); return owner.info(); },
+  async _live(size) {
+    const r = await oexec(['sh', '-c', `pgrep -x Xvnc >/dev/null || exit 3; m=${size.w}x${size.h}; xrandr --newmode $m 0 ${size.w} 0 0 0 ${size.h} 0 0 0 2>/dev/null; xrandr --addmode VNC-0 $m 2>/dev/null; xrandr --output VNC-0 --mode $m`], { timeout: 20000 });
+    if (odesk) { const g = await ownerGeom({ w: odesk.w, h: odesk.h }); odesk.w = g.w; odesk.h = g.h; }
+    void r;
+  },
+  info: () => (odesk ? { running: true, width: odesk.w, height: odesk.h, vncSocket: ownerSock(), vncPort: null } : { running: false }),
+  display: () => (odesk && fs.existsSync(path.join(ownerX(), 'X0')) ? path.join(ownerX(), 'X0') : null),
+  vnc: () => (odesk ? ownerSock() : null),
+  async logout() { try { odesk?.watch.kill('SIGTERM'); } catch {} odesk = null; await pm(['stop', '-t', '5', OWNER_C], { timeout: 60000 }); emit('desktop', { botId: 'mypc', desktop: owner.info() }); },
+  async remove({ files }) {
+    await owner.logout().catch(() => {});
+    await pm(['rm', '-f', '-t', '3', OWNER_C], { timeout: 60000 });
+    if (files) { await pm(['volume', 'rm', '-f', OWNER_VOL], { timeout: 60000 }); await unshare(['rm', '-rf', path.join(DATA, 'mypc')]); }
+    fs.rmSync(OWNER_RUN, { recursive: true, force: true });
+  },
+  share: async () => ({ ok: true }), // containers: see shareGate
+  /**
+   * Open or close the shared folder for one bot. → {ok, needsRestart}: needsRestart when the bot's computer was created
+   * before the folder existed (it gets the folder when it is reset), or when closing had to take the folder out of a
+   * running computer of a bot with administrator rights (it comes back when that computer starts again).
+   */
+  async shareGate(bot, open, { host } = {}) {
+    if (!bot?.id || bot.id === 'admin') return { ok: true };
+    const g = gateDir(bot.id);
+    fs.mkdirSync(path.join(g, 'share'), { recursive: true });
+    await unshare(['chown', '1:1', g]); await unshare(['chmod', open ? '755' : '700', g]);
+    const st = await cstate(bot.id); if (st === 'absent') return { ok: true };
+    const mnt = await pm(['inspect', '-f', '{{range .Mounts}}{{.Destination}} {{end}}', containerName(bot.id)], { timeout: 20000 });
+    const has = /\/mnt\/witbox-owner\/share\b/.test(mnt.stdout || '');
+    if (st !== 'running') return { ok: true, needsRestart: open && !has };
+    if (open) {
+      if (!has) return { ok: true, needsRestart: true };
+      const r = await cx(bot.id, ['sh', '-c', 'test -r /mnt/witbox-owner/share/. && mkdir -p ~/witbox && ln -sfn /mnt/witbox-owner/share ~/witbox/owner-share && echo ok || echo gone'], { timeout: 20000 });
+      return { ok: true, needsRestart: !r.stdout.includes('ok') }; // "gone": an administrator bot's computer had it taken out
+    }
+    // closing: the gate is shut (above); a program that is inside the folder right now is stopped; the link goes
+    await cx(bot.id, ['sh', '-c', 'rm -f ~/witbox/owner-share; for p in /proc/[0-9]*; do k=""; case "$(readlink $p/cwd 2>/dev/null)" in /mnt/witbox-owner/share*) k=1;; esac; [ -z "$k" ] && for f in $p/fd/*; do case "$(readlink $f 2>/dev/null)" in /mnt/witbox-owner/share*) k=1; break;; esac; done; [ -n "$k" ] && kill -KILL ${p#/proc/} 2>/dev/null; done; true'], { timeout: 30000 });
+    // root inside (a bot with administrator rights) could open the gate again: take the folder out of its computer
+    if (bot.pcSudoApplied) { await pm(['exec', '--privileged', '--user', '0', containerName(bot.id), 'umount', '-l', '/mnt/witbox-owner/share'], { timeout: 20000 }); return { ok: true, needsRestart: false }; }
+    return { ok: true };
+  },
+  async setClipboard(text) { await oexec(['sh', '-c', 'xclip -selection clipboard >/dev/null 2>&1'], { input: String(text), timeout: 5000 }); },
+  async getClipboard() { const r = await oexec(['timeout', '3', 'xclip', '-selection', 'clipboard', '-o'], { timeout: 8000 }); return r.code === 0 ? r.stdout : ''; },
+  async type(text) {
+    text = String(text);
+    if (/^[\x20-\x7e\n\t]*$/.test(text) && text.length < 400) await oexec(['xdotool', 'type', '--delay', '14', '--file', '-'], { input: text, timeout: 30000 });
+    else { await owner.setClipboard(text); await sleep(300); await oexec(['xdotool', 'key', 'ctrl+v'], { timeout: 10000 }); }
+  },
+};

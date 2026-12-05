@@ -30,3 +30,24 @@ export const screenshot = async () => { log.shots++; return Buffer.from('/9j/4AA
 export const desktopAction = async (id, a) => { log.actions.push(a); }, typeSecret = async (id, text) => { log.typed.push(text); };
 export const teachStart = () => {}, teachStop = () => null, shutdown = async () => {}, scpArgs = () => [], ADMIN_USER = 'admin';
 export const copyFile = async (bot, dir, pcPath, local) => { try { if (dir === 'from_pc') fs.copyFileSync(pcPath, local); else fs.copyFileSync(local, pcPath); return { code: 0, stderr: '' }; } catch (e) { return { code: 1, stderr: e.message }; } }; export const writeDeskConfig = async () => true; export const resetPc = async () => {};
+// "My computer" (server/mypc.mjs) on the stand-in: every call is recorded in owner.log; FAKE_OWNER_ALIVE (a file) says
+// whether a session of the owner is still running (a server restarted in a test sees the same answer).
+const ownerDesk = { running: false };
+export const owner = {
+  user: 'bot', log: [], openTo: new Set(), gates: {}, sudoOn: false,
+  prepare: async (o) => { owner.log.push(['prepare']); return { ok: !!o.pass }; },
+  installStart: async () => ({ ok: true }), installStatus: async () => ({ state: 'done', pct: 100, msg: '' }),
+  sudo: async (on) => { owner.log.push(['sudo', on]); owner.sudoOn = on; },
+  look: async (o) => { owner.log.push(['look', o]); },
+  alive: async () => (process.env.FAKE_OWNER_ALIVE ? fs.existsSync(process.env.FAKE_OWNER_ALIVE) : ownerDesk.running),
+  open: async (pass, size, o = {}) => { owner.log.push(['open', size, o]); Object.assign(ownerDesk, { running: true, width: size.w, height: size.h }); if (process.env.FAKE_OWNER_ALIVE) fs.writeFileSync(process.env.FAKE_OWNER_ALIVE, '1'); if (o.sudo !== undefined) owner.sudoOn = o.sudo; return { ...ownerDesk }; },
+  resize: async (pass, size) => { owner.log.push(['resize', size]); Object.assign(ownerDesk, { width: size.w, height: size.h }); return { ...ownerDesk }; },
+  info: () => ({ ...ownerDesk }), display: () => (ownerDesk.running ? process.env.FAKE_OWNER_DISPLAY || null : null), vnc: () => (ownerDesk.running ? process.env.FAKE_OWNER_VNC || null : null),
+  logout: async () => { owner.log.push(['logout']); ownerDesk.running = false; if (process.env.FAKE_OWNER_ALIVE) fs.rmSync(process.env.FAKE_OWNER_ALIVE, { force: true }); },
+  remove: async (o) => { owner.log.push(['remove', o]); ownerDesk.running = false; },
+  share: async ({ openTo }) => { owner.openTo = new Set(openTo); owner.log.push(['share', [...openTo]]); return { ok: true }; },
+  shareGate: async (bot, open) => { owner.gates[bot.id] = open; return { ok: true }; },
+  setClipboard: async (t) => { owner.log.push(['clip', t]); }, getClipboard: async () => 'from the desktop', type: async (t) => { owner.log.push(['type', t]); },
+};
+export const vmRestart = async () => { owner.log.push(['vmRestart']); };
+export const IMAGE = 'fake-image';

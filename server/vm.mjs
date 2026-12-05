@@ -13,7 +13,9 @@ const onPath = (bin) => (process.env.PATH || '').split(':').some((d) => d && fs.
 const XFREERDP = ['xfreerdp3', 'xfreerdp'].find(onPath) || 'xfreerdp'; // FreeRDP 3 is the default on newer distributions
 export const VM_CPUS = Number(CONFIG.VM_CPUS) || 6, VM_RAM_GB = Number(CONFIG.VM_RAM_GB) || 16;
 
-const RDP_PORT = 13389, SSH_PORT = 10022;
+// A second machine for development or testing sets its own name and ports in its data/config.env (vm/run-vm.sh reads the same).
+const RDP_PORT = Number(CONFIG.VM_RDP_PORT) || 13389, SSH_PORT = Number(CONFIG.VM_SSH_PORT) || 10022, VM_NAME = /^[\w.-]{1,40}$/.test(CONFIG.VM_NAME || '') ? CONFIG.VM_NAME : 'witbox-pc';
+export const VM_SERVICE = CONFIG.VM_SERVICE === 'none' ? null : /^[\w.@-]{1,60}$/.test(CONFIG.VM_SERVICE || '') ? CONFIG.VM_SERVICE : 'witbox-vm';
 export const ADMIN_USER = 'cbadmin', OS_NAME = 'Ubuntu Server 24.04';
 const KEY = path.join(DATA, 'vm_key');
 // The desktop is drawn large (sharp for the person watching it) and at 150%; the bot works from pictures scaled down to
@@ -34,14 +36,14 @@ export function run(cmd, args, { input, timeout = 60000, env, maxBuffer = 32 * 1
     const c = execFile(cmd, args, { timeout, env: { ...process.env, ...(env || {}) }, maxBuffer, encoding }, (err, stdout, stderr) => {
       resolve({ code: err ? (err.code ?? 1) : 0, stdout, stderr, err });
     });
-    if (input != null) { c.stdin.write(input); c.stdin.end(); }
+    if (input != null) { c.stdin.on('error', () => {}); c.stdin.write(input); c.stdin.end(); } // a program that exits at once (ssh to a machine still booting) closes its stdin
   });
 }
 
 let vmCache = { t: 0, v: null };
 export async function vmStatus() {
   if (Date.now() - vmCache.t < 4000 && vmCache.v) return vmCache.v;
-  const running = (await run('pgrep', ['-f', 'name witbox-pc'])).code === 0;
+  const running = (await run('pgrep', ['-f', `name ${VM_NAME}( |,|$)`])).code === 0;
   const [rdp, ssh] = await Promise.all([portOpen(RDP_PORT), portOpen(SSH_PORT)]);
   const ready = running && rdp && ssh && fs.existsSync(path.join(DATA, 'vm_ready'));
   vmCache = { t: Date.now(), v: { running, rdp, ssh, ready, cpus: VM_CPUS, memGb: VM_RAM_GB, os: OS_NAME } };
@@ -126,7 +128,7 @@ export function health({ force = false } = {}) {
 }
 function onVmReady() {
   if (pcChecked) return; pcChecked = true;
-  (async () => { await ensurePcSetup(); const h = await health({ force: true }); if (!h.ok) console.log('shared computer health:', h.problems.join('; ')); })().catch(() => {});
+  (async () => { await ensurePcSetup(); const h = await health({ force: true }); if (!h.ok) console.log('shared computer health:', h.problems.join('; ')); hooks.vmReady?.(); })().catch(() => {});
 }
 setTimeout(() => vmStatus().catch(() => {}), 15000).unref(); // a VM that is already up when the server starts
 
@@ -179,7 +181,7 @@ export async function ensureShare(bot) {
     echo shareok`, { timeout: 180000 });
   const ok = r.stdout.includes('shareok');
   if (/noshare/.test(r.stdout) && !ensureShare.told) { ensureShare.told = true; emit('share-missing'); }
-  if (ok) shared.set(bot.id, Date.now()); else { shared.delete(bot.id); if (!/noshare/.test(r.stdout)) console.error('shared folder', bot.id, (r.stdout + r.stderr).trim().slice(-300)); }
+  if (ok) { shared.set(bot.id, Date.now()); hooks.botPcReady?.(bot); } else { shared.delete(bot.id); if (!/noshare/.test(r.stdout)) console.error('shared folder', bot.id, (r.stdout + r.stderr).trim().slice(-300)); }
   return ok;
 }
 export const forgetShares = () => shared.clear();
@@ -198,45 +200,54 @@ export async function removePcUser(bot) {
 const desks = new Map(); // botId -> {n, procs:{xvfb,rdp,vnc}, takeover, teach}
 const usedDisplays = () => new Set([...desks.values()].map((d) => d.n));
 
-function spawnLogged(name, cmd, args, env) {
-  const p = spawn(cmd, args, { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+function spawnLogged(name, cmd, args, env, input = null) {
+  const p = spawn(cmd, args, { env: { ...process.env, ...env }, stdio: [input == null ? 'ignore' : 'pipe', 'pipe', 'pipe'] });
   p.stderr.on('data', () => {}); p.stdout.on('data', () => {});
+  if (input != null) { p.stdin.on('error', () => {}); p.stdin.end(input); }
   p.on('error', (e) => console.error(name, e.message));
   return p;
 }
 
 export function desktopInfo(botId) {
   const d = desks.get(botId);
-  return d ? { running: true, takeover: !!d.takeover, shared: !!d.shared, teaching: !!d.teach, width: W, height: H, vncPort: 5900 + d.n } : { running: false };
+  return d ? { running: true, takeover: !!d.takeover, shared: !!d.shared, teaching: !!d.teach, width: d.w || W, height: d.h || H, vncPort: 5900 + d.n } : { running: false };
 }
+// Not a bot: the administrator's desktop and the owner's own one ("mypc", server/mypc.mjs) have no bot user to set up.
+const notBot = (id) => id === 'admin' || id === 'mypc';
 
-export const hooks = { beforeDesktop: null }; // set by desk.mjs: writes the chat sidebar's settings into the bot user's home
-export async function ensureDesktop(bot) {
+export const hooks = { beforeDesktop: null, vmReady: null, botPcReady: null }; // beforeDesktop (desk.mjs): writes the chat sidebar's settings into the bot user's home; vmReady (mypc.mjs): the machine (re)started
+// size {w, h}: the owner's desktop follows the screen of the device that shows it (a different size = the connection is
+// made again at that size; the session inside the machine stays, xrdp fits it to the new size). Bots: always W x H.
+export async function ensureDesktop(bot, size = null) {
   let d = desks.get(bot.id);
-  if (d && d.procs.rdp.exitCode === null && d.procs.xvfb.exitCode === null) return d;
+  const w = size?.w || d?.w || W, h = size?.h || d?.h || H;
+  if (d && d.procs.rdp.exitCode === null && d.procs.xvfb.exitCode === null && d.w === w && d.h === h) return d;
   if (d) stopDesktop(bot.id);
   const vm = await vmStatus();
   if (!vm.ready) throw new Error('The shared computer is not ready yet (VM ' + (vm.running ? 'is still starting' : 'is off') + ').');
-  if (bot.id !== 'admin') { await ensurePcUser(bot); await ensureShare(bot).catch(() => false); await hooks.beforeDesktop?.(bot)?.catch?.(() => {}); }
+  if (!notBot(bot.id)) { await ensurePcUser(bot); await ensureShare(bot).catch(() => false); await hooks.beforeDesktop?.(bot)?.catch?.(() => {}); }
   let n = 100; const used = usedDisplays();
   while (used.has(n) || fs.existsSync(`/tmp/.X11-unix/X${n}`)) n++;
   const disp = ':' + n;
-  const xvfb = spawnLogged('xvfb', 'Xvfb', [disp, '-screen', '0', `${W}x${H}x24`, '-nolisten', 'tcp', '-ac']);
+  const xvfb = spawnLogged('xvfb', 'Xvfb', [disp, '-screen', '0', `${w}x${h}x24`, '-nolisten', 'tcp', '-ac']);
   await new Promise((r) => setTimeout(r, 700));
-  const startRdp = () => spawnLogged('rdp', XFREERDP, [`/v:127.0.0.1:${RDP_PORT}`, `/u:${bot.pcUser}`, `/p:${bot.pcPass}`, '/cert:ignore',
-    `/size:${W}x${H}`, '/f', '/bpp:24', '+clipboard', '/network:lan', '/auto-reconnect', '/auto-reconnect-max-retries:20', '-grab-keyboard',
-    '/audio-mode:2'], { DISPLAY: disp });
-  const rdp = startRdp();
+  // The owner's password is handed over on stdin, not as an argument: arguments of running programs are readable by every user of the server.
+  const secret = bot.id === 'mypc';
+  const rdp = spawnLogged('rdp', XFREERDP, [`/v:127.0.0.1:${RDP_PORT}`, `/u:${bot.pcUser}`, secret ? '/from-stdin:force' : `/p:${bot.pcPass}`, '/cert:ignore',
+    `/size:${w}x${h}`, '/f', '/bpp:24', '+clipboard', '/network:lan', '/auto-reconnect', '/auto-reconnect-max-retries:20', '-grab-keyboard',
+    '/audio-mode:2'], { DISPLAY: disp }, secret ? bot.pcPass + '\n' : null);
   const vnc = spawnLogged('vnc', 'x11vnc', ['-display', disp, '-localhost', '-rfbport', String(5900 + n), '-forever', '-shared', '-nopw', '-quiet', '-noxdamage', '-repeat', '-xkb']);
-  d = { n, disp, procs: { xvfb, rdp, vnc }, takeover: false, teach: null };
+  d = { n, disp, w, h, procs: { xvfb, rdp, vnc }, takeover: false, teach: null };
   desks.set(bot.id, d);
   rdp.on('exit', () => { if (desks.get(bot.id) === d) { stopDesktop(bot.id); } });
-  await new Promise((r) => setTimeout(r, 6000));
+  await new Promise((r) => setTimeout(r, secret ? 3500 : 6000));
   // the session may have just changed size (or be brand new): let the desktop look and the sidebar settle for it
-  if (bot.id !== 'admin' && bot.pcUser) pcExec(`[ -x /usr/local/sbin/witbox-sessions ] && /usr/local/sbin/witbox-sessions ${bot.pcUser}`, { timeout: 200000 }).catch(() => {});
+  if (!notBot(bot.id) && bot.pcUser) pcExec(`[ -x /usr/local/sbin/witbox-sessions ] && /usr/local/sbin/witbox-sessions ${bot.pcUser}`, { timeout: 200000 }).catch(() => {});
   emit('desktop', { botId: bot.id, desktop: desktopInfo(bot.id) });
   return d;
 }
+/** The X display on this server that shows a desktop (the owner's stream captures it), or null. */
+export const displayOf = (id) => desks.get(id)?.disp || null;
 
 export function stopDesktop(botId) {
   const d = desks.get(botId);
@@ -364,3 +375,165 @@ export function teachStop(botId) {
 }
 
 export const DESKTOP_SIZE = { W: BW, H: BH }; // what the bot sees
+
+// ---- "My computer": the owner's own user and desktop on this machine ----------------------------------------------------
+// server/mypc.mjs decides what should be; this makes it so. The owner is the Linux user "owner": not in the bots' group,
+// home folder 700 (no bot can read it, and the owner cannot read a bot's), no route to the server (the host as QEMU's
+// NAT presents it, 10.0.2.2, is refused for this user by a firewall rule), no browser channel, and — with smooth mode —
+// the only user who may open the machine's graphics device. Its desktop is the standard Ubuntu (GNOME) session, reached
+// through xrdp exactly like the bots' desktops; it is installed once, in the background (installStart / installStatus).
+const OWNER = 'owner';
+const OWNER_DESKTOP_PKGS = 'ubuntu-session gnome-shell gnome-session-bin gnome-settings-daemon gnome-shell-extension-ubuntu-dock gnome-shell-extension-appindicator gnome-shell-extension-desktop-icons-ng yaru-theme-gnome-shell yaru-theme-gtk yaru-theme-icon yaru-theme-sound fonts-ubuntu ubuntu-wallpapers gnome-terminal nautilus gnome-control-center gnome-text-editor gnome-system-monitor gnome-calculator eog evince file-roller xdg-desktop-portal-gnome xdg-user-dirs-gtk dbus-user-session at-spi2-core language-pack-gnome-he';
+const OWNER_PREP = (pass) => `
+set -e
+U=${OWNER}
+getent group witbox-gpu >/dev/null || groupadd -r witbox-gpu
+id $U >/dev/null 2>&1 || useradd -m -s /bin/bash -c 'WitBox owner' $U
+usermod -aG witbox-gpu $U; gpasswd -d $U bots >/dev/null 2>&1 || true; chmod 700 /home/$U
+echo ${shq(OWNER + ':' + pass)} | chpasswd
+install -d -m 755 /etc/witbox; echo $U > /etc/witbox/owner-user
+# the bots' places stay theirs: their shared folder and their homes are closed to this user
+[ -d /srv/shared ] && { setfacl -m u:$U:--- /srv/shared 2>/dev/null || chmod o-rwx /srv/shared; }
+for h in /home/*; do [ "$h" = /home/$U ] || [ ! -d "$h" ] || chmod o-rwx "$h"; done
+# Chrome without the bots' browser channel
+install -d -o $U -g $U -m 700 /home/$U/.witbox; [ -e /home/$U/.witbox/chrome-plain ] || { : > /home/$U/.witbox/chrome-plain; chown $U:$U /home/$U/.witbox/chrome-plain; }
+# no route from the owner's session to the server
+cat > /usr/local/sbin/witbox-owner-fw <<'FW'
+#!/bin/sh
+# WitBox: the owner's user may not reach the server (10.0.2.2, QEMU's address for the host); see server/vm.mjs
+u="$(cat /etc/witbox/owner-user 2>/dev/null)"; uid="$(id -u "$u" 2>/dev/null)" || exit 0
+command -v nft >/dev/null 2>&1 || exit 1
+printf 'table inet witbox_owner\\ndelete table inet witbox_owner\\ntable inet witbox_owner {\\n chain out { type filter hook output priority 0; policy accept; meta skuid %s ip daddr 10.0.2.2 reject; }\\n}\\n' "$uid" | nft -f -
+FW
+chmod 755 /usr/local/sbin/witbox-owner-fw
+command -v nft >/dev/null 2>&1 || apt-get -o DPkg::Lock::Timeout=180 -y -q install nftables >/dev/null 2>&1 || true
+printf '[Unit]\\nDescription=WitBox: the owner'"'"'s user cannot reach the server\\nAfter=local-fs.target\\n\\n[Service]\\nType=oneshot\\nRemainAfterExit=yes\\nExecStart=/usr/local/sbin/witbox-owner-fw\\n\\n[Install]\\nWantedBy=multi-user.target\\n' > /etc/systemd/system/witbox-owner-fw.service
+systemctl daemon-reload; systemctl enable witbox-owner-fw.service >/dev/null 2>&1 || true
+/usr/local/sbin/witbox-owner-fw
+nft list table inet witbox_owner >/dev/null 2>&1 || { echo "nofw"; exit 1; }
+# the graphics device (smooth mode): its group only, and only the owner is in that group
+printf 'SUBSYSTEM=="drm", KERNEL=="renderD*|card*", GROUP="witbox-gpu", MODE="0660", TAG-="uaccess"\\n' > /etc/udev/rules.d/71-witbox-gpu.rules
+udevadm control --reload 2>/dev/null; udevadm trigger -s drm 2>/dev/null || true
+# the session: Ubuntu's GNOME when it is installed, else the bots' XFCE until it is
+cat > /home/$U/.xsession <<'XS'
+#!/bin/sh
+if [ -x /usr/bin/gnome-shell ] && [ -f /usr/share/gnome-session/sessions/ubuntu.session ]; then
+  export XDG_SESSION_TYPE=x11 XDG_CURRENT_DESKTOP=ubuntu:GNOME XDG_SESSION_DESKTOP=ubuntu DESKTOP_SESSION=ubuntu GNOME_SHELL_SESSION_MODE=ubuntu
+  exec gnome-session --session=ubuntu
+fi
+exec xfce4-session
+XS
+chown $U:$U /home/$U/.xsession; chmod 755 /home/$U/.xsession
+cat > /usr/local/bin/witbox-owner-session <<'OS'
+#!/bin/sh
+# WitBox: every login of the owner's GNOME session — no lock screen (the owner never types this user's password),
+# English + Hebrew keyboard (Alt+Shift), Chrome in the dock, animations only in smooth mode (/etc/witbox/owner.conf)
+SMOOTH=0; [ -f /etc/witbox/owner.conf ] && . /etc/witbox/owner.conf
+g() { gsettings set "$@" 2>/dev/null; }
+[ "$SMOOTH" = 1 ] && g org.gnome.desktop.interface enable-animations true || g org.gnome.desktop.interface enable-animations false
+g org.gnome.desktop.screensaver lock-enabled false; g org.gnome.desktop.lockdown disable-lock-screen true; g org.gnome.desktop.session idle-delay 0
+g org.gnome.desktop.input-sources sources "[('xkb', 'us'), ('xkb', 'il')]"; g org.gnome.desktop.input-sources xkb-options "['grp:alt_shift_toggle']"
+if [ ! -e "$HOME/.config/witbox-owner.first" ]; then
+  g org.gnome.shell favorite-apps "['google-chrome.desktop', 'org.gnome.Nautilus.desktop', 'org.gnome.Terminal.desktop', 'org.gnome.TextEditor.desktop']"
+  g org.gnome.desktop.interface color-scheme prefer-dark; mkdir -p "$HOME/.config" && : > "$HOME/.config/witbox-owner.first"
+fi
+OS
+chmod 755 /usr/local/bin/witbox-owner-session
+printf '[Desktop Entry]\\nType=Application\\nName=WitBox owner session\\nExec=/usr/local/bin/witbox-owner-session\\nOnlyShowIn=GNOME;\\nNoDisplay=true\\nX-GNOME-Autostart-Phase=Initialization\\n' > /etc/xdg/autostart/witbox-owner-session.desktop
+echo prepared`;
+const OWNER_INSTALL = `#!/bin/bash
+# WitBox: installs Ubuntu's desktop (GNOME) for the owner. Started by the server with systemd-run; progress in $P.
+P=/var/lib/witbox/owner-desktop.state; say() { printf '%s %s %s\\n' "$1" "$2" "$3" > $P.tmp && mv -f $P.tmp $P; }
+export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 NEEDRESTART_MODE=l
+say running 1 "Updating the package lists"
+apt-get -o DPkg::Lock::Timeout=900 update -q >/dev/null 2>&1 || { say failed 0 "The package lists could not be updated (no internet?)"; exit 1; }
+want=""; for p in ${OWNER_DESKTOP_PKGS}; do apt-cache show "$p" >/dev/null 2>&1 && want="$want $p"; done
+apt-get -o DPkg::Lock::Timeout=900 -y -q --no-install-recommends -o APT::Status-Fd=3 install $want 3> >(while IFS=: read -r k _ pct msg; do pct="\${pct%%.*}"; case "$k" in dlstatus) say running $(( 2 + pct * 38 / 100 )) "Downloading";; pmstatus) say running $(( 40 + pct * 58 / 100 )) "Installing";; esac; done) >/var/lib/witbox/owner-desktop.log 2>&1 || { say failed 0 "Installing the desktop failed: $(tail -n 2 /var/lib/witbox/owner-desktop.log | tr '\\n' ' ' | cut -c1-200)"; exit 1; }
+# never a login screen on the machine's own display: the owner's desktop is reached through xrdp, like the bots' ones
+systemctl disable --now gdm3 >/dev/null 2>&1; systemctl set-default multi-user.target >/dev/null 2>&1
+[ -x /usr/bin/gnome-shell ] && [ -f /usr/share/gnome-session/sessions/ubuntu.session ] || { say failed 0 "The desktop was installed but its session is missing"; exit 1; }
+say done 100 ok`;
+const ownerDesk = (pass) => ({ id: 'mypc', name: 'My computer', pcUser: OWNER, pcPass: pass });
+export const owner = {
+  user: OWNER,
+  /** The owner's user exists, is isolated, and has this password (idempotent). */
+  async prepare({ pass }) {
+    const r = await pcExec(OWNER_PREP(pass), { timeout: 300000 });
+    return r.stdout.includes('prepared') ? { ok: true } : { ok: false, error: (r.stdout + r.stderr).trim().slice(-300) || 'no answer from the bots\' computer' };
+  },
+  /** Ubuntu's desktop: start installing it in the background (no-op when it is there). */
+  async installStart() {
+    const r = await pcExec(`[ -x /usr/bin/gnome-shell ] && [ -f /usr/share/gnome-session/sessions/ubuntu.session ] && { echo "done 100 ok" > /var/lib/witbox/owner-desktop.state; echo already; exit 0; }
+      systemctl is-active --quiet witbox-owner-desktop && { echo busy; exit 0; }
+      install -d -m 700 /var/lib/witbox; cat > /var/lib/witbox/owner-desktop.sh <<'WBI'\n${OWNER_INSTALL}\nWBI
+      echo "running 0 Starting" > /var/lib/witbox/owner-desktop.state
+      systemd-run --unit=witbox-owner-desktop --collect --quiet bash /var/lib/witbox/owner-desktop.sh && echo started`, { timeout: 60000 });
+    return { ok: /already|busy|started/.test(r.stdout), error: r.stderr.trim().slice(-200) };
+  },
+  /** → {state: 'none'|'running'|'done'|'failed', pct, msg} */
+  async installStatus() {
+    const r = await pcExec(`cat /var/lib/witbox/owner-desktop.state 2>/dev/null || echo "none 0 -"; systemctl is-active witbox-owner-desktop 2>/dev/null | head -n1`, { timeout: 30000 });
+    const [line, unit] = r.stdout.trim().split('\n'), m = /^(\w+) (\d+) (.*)$/.exec(line || '');
+    if (!m) return { state: 'none', pct: 0, msg: '' };
+    const st = m[1] === 'running' && unit !== 'active' && unit !== 'activating' ? 'failed' : m[1]; // the machine restarted in the middle
+    return { state: st, pct: Number(m[2]), msg: st === 'failed' && m[1] === 'running' ? 'The installation was interrupted' : m[3] };
+  },
+  /** Administrator rights for the owner (applied by mypc.mjs only while the desktop is closed). */
+  async sudo(on) {
+    const r = await pcExec(on ? `echo '${OWNER} ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/witbox-owner && chmod 440 /etc/sudoers.d/witbox-owner && echo ok` : 'rm -f /etc/sudoers.d/witbox-owner && echo ok', { timeout: 30000 });
+    if (!r.stdout.includes('ok')) throw new Error('the administrator switch could not be applied: ' + (r.stderr || r.stdout).slice(-200));
+  },
+  /** Animations of the desktop (smooth mode), read at each login. */
+  async look({ smooth }) { await pcExec(`install -d -m 755 /etc/witbox && echo SMOOTH=${smooth ? 1 : 0} > /etc/witbox/owner.conf`, { timeout: 30000 }); },
+  /** Is anything of the owner running on the machine (an open or sleeping session)? */
+  async alive() { const r = await pcExec(`pgrep -u ${OWNER} -c >/dev/null 2>&1 && echo yes || echo no`, { timeout: 30000 }).catch(() => ({ stdout: '' })); return r.stdout.includes('yes'); },
+  async open(pass, size) { await ensureDesktop(ownerDesk(pass), size); return desktopInfo('mypc'); },
+  info: () => desktopInfo('mypc'),
+  display: () => displayOf('mypc'),
+  /** Log the owner out: every program closed, the memory is the bots' again. */
+  async logout() {
+    stopDesktop('mypc');
+    await pcExec(`loginctl terminate-user ${OWNER} >/dev/null 2>&1; sleep 1; pkill -KILL -u ${OWNER} >/dev/null 2>&1; true`, { timeout: 60000 }).catch(() => {});
+  },
+  /** The owner's user and (files: true) its home folder go. */
+  async remove({ files }) {
+    await owner.logout();
+    await pcExec(`rm -f /etc/sudoers.d/witbox-owner /etc/witbox/owner-user /etc/witbox/owner.conf; nft delete table inet witbox_owner 2>/dev/null; systemctl disable witbox-owner-fw.service >/dev/null 2>&1
+      for m in $(awk '$2 ~ /\\/witbox\\/owner-share$/ { print $2 }' /proc/mounts); do pkill -KILL -f -- " $m\\$" ; umount -l "$m"; rmdir "$m"; done 2>/dev/null
+      ${files ? `userdel -r ${OWNER} 2>/dev/null` : `userdel ${OWNER} 2>/dev/null`}; true`, { timeout: 120000 }).catch(() => {});
+  },
+  /**
+   * The folder shared with the bots: "name" in the owner's home; each bot in openTo sees it at ~/witbox/owner-share
+   * (bindfs as that bot, files created there belong to the owner), every other bot does not. Closing kills that bot's
+   * bindfs process: at that moment every access through it fails, also of a program that is inside the folder right now.
+   */
+  async share({ name, openTo }) {
+    const src = '/home/' + OWNER + '/' + name, users = state.bots.filter((b) => b.pcUser).map((b) => [b.pcUser, openTo.has(b.id)]);
+    const r = await pcExec(`
+      S=${shq(src)}; id ${OWNER} >/dev/null 2>&1 || { echo noowner; exit 0; }
+      install -d -o ${OWNER} -g ${OWNER} -m 700 "$S"
+      command -v bindfs >/dev/null || apt-get install -y -q bindfs >/dev/null 2>&1 || { echo nobindfs; exit 0; }
+      close() { m=/home/$1/witbox/owner-share; pkill -KILL -f -- "bindfs.* $m\\$" 2>/dev/null; mountpoint -q "$m" 2>/dev/null || grep -q " $m " /proc/mounts && umount -l "$m" 2>/dev/null; [ -d "$m" ] && rmdir "$m" 2>/dev/null; true; }
+      open() { id "$1" >/dev/null 2>&1 || return 0; m=/home/$1/witbox/owner-share; mountpoint -q "$m" && return 0; grep -q " $m " /proc/mounts && umount -l "$m"
+        install -d -o "$1" -g "$1" /home/$1/witbox "$m" && bindfs -o attr_timeout=0,entry_timeout=0,negative_timeout=0 --force-user="$1" --force-group="$1" --create-for-user=${OWNER} --create-for-group=${OWNER} --perms=u=rwX:go= --chown-ignore --chgrp-ignore "$S" "$m" || echo "mountfail $1"; }
+      ${users.map(([u, o]) => `${o ? 'open' : 'close'} ${u}`).join('\n      ')}
+      echo shared`, { timeout: 120000 });
+    return r.stdout.includes('shared') ? { ok: !/mountfail/.test(r.stdout) } : { ok: false, error: (r.stdout + r.stderr).trim().slice(-200) };
+  },
+  async setClipboard(text) { const d = desks.get('mypc'); if (!d) throw new Error('desktop not running'); await setClipboard(d.disp, String(text)); },
+  async getClipboard() { const d = desks.get('mypc'); if (!d) throw new Error('desktop not running'); const r = await run('xclip', ['-selection', 'clipboard', '-o', '-display', d.disp], { timeout: 5000 }); return r.code === 0 ? r.stdout : ''; },
+  async type(text) { await desktopAction('mypc', { action: 'type', text }); },
+};
+// ---- restarting the machine itself (smooth mode changes its graphics device) --------------------------------------
+/** Turn the machine off and on again: through its service, or — a development machine without one — by itself. */
+export async function vmRestart() {
+  stopAllDesktops(); forgetShares();
+  if (VM_SERVICE) { await run('sudo', ['-n', 'systemctl', 'stop', VM_SERVICE], { timeout: 180000 }); await run('sudo', ['-n', 'systemctl', 'start', VM_SERVICE], { timeout: 60000 }); }
+  else {
+    await pcExec('systemctl poweroff', { timeout: 15000 }).catch(() => {});
+    for (let i = 0; i < 90 && (await run('pgrep', ['-f', `name ${VM_NAME}( |,|$)`])).code === 0; i++) await new Promise((r) => setTimeout(r, 2000));
+    vmCache.t = 0; await vmStart();
+  }
+  vmCache.t = 0; pcChecked = setupDone = false;
+}
+export const vmName = () => VM_NAME;

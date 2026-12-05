@@ -503,3 +503,27 @@ body:has(> #recovery){display:flex;flex-direction:column} body:has(> #recovery) 
 .recovery .recov{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:13.5px;line-height:1.45;color:var(--tx)} .recovery .recov.warn{color:var(--tx)} .recovery .recov.bad b{color:var(--bad)} .recovery .recov.warn b{color:var(--warn)}
 .recovery .recov .grow{flex:1 1 260px;min-width:0;overflow-wrap:anywhere} .recovery .path{font:12px ui-monospace,monospace;color:var(--tx2)}
 .msg.notice{align-self:center;max-width:100%}
+
+/* ---- "My computer": the owner's desktop, full screen (web/mypc.js) ---- */
+body.mypc-on{overflow:hidden}
+.mypc{position:fixed;inset:0;z-index:45;background:#000;display:flex;flex-direction:column;touch-action:none;user-select:none;-webkit-user-select:none}
+.mpscreen{flex:1;min-height:0;position:relative;display:flex;align-items:center;justify-content:center;outline:none;overflow:hidden}
+.mpscreen>div{width:100%;height:100%}
+.mpcanvas{max-width:100%;max-height:100%;width:auto;height:auto;display:block;outline:none;image-rendering:auto;touch-action:none}
+.mpover{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:#ddd;background:#000c;text-align:center;padding:20px;z-index:2}
+.mpover[hidden]{display:none}
+.mpspin{width:28px;height:28px;border:3px solid var(--acc);border-top-color:transparent;border-radius:50%;animation:spin .8s linear infinite}
+.mptools{position:absolute;top:calc(8px + var(--sat));inset-inline-end:8px;display:flex;gap:4px;z-index:3;background:#000a;border-radius:14px;padding:3px;opacity:.55;transition:opacity .2s}
+.mptools:hover,.mptools:focus-within{opacity:1}
+.mptools .iconbtn{color:#eee;width:38px;height:38px}
+.mpkeys{display:flex;gap:5px;padding:6px 6px calc(6px + var(--sab));background:#111;border-top:1px solid #222;overflow-x:auto;flex:none;z-index:3}
+.mpkeys[hidden]{display:none}
+.mpkeys button{flex:1 1 0;min-width:34px;height:40px;border-radius:10px;background:#26262b;color:#eee;font-weight:600;font-size:14px;display:grid;place-items:center;padding:0 6px}
+.mpkeys button.on{background:var(--acc);color:#fff} .mpkeys button.wide{min-width:44px} .mpkeys svg{width:20px;height:20px}
+.mpkbd{position:fixed;bottom:0;left:0;width:1px;height:1px;opacity:0;border:0;padding:0;font-size:16px;z-index:-1}
+.mpchoices{display:flex;flex-direction:column;gap:10px}
+.mpchoice{display:flex;flex-direction:column;align-items:flex-start;gap:3px;text-align:start;padding:14px 16px;border-radius:14px;border:1px solid var(--line2);background:var(--bg3);color:var(--tx)}
+.mpchoice span{font-size:13px;color:var(--tx2)} .mpchoice.def{border-color:var(--acc);background:#d9775718} .mpchoice:hover,.mpchoice:focus{border-color:var(--acc);outline:none}
+.mppage .fi{width:64px;height:64px;border-radius:20px;background:#d9775722;color:var(--acc);display:grid;place-items:center;margin-bottom:10px} .mppage .fi svg{width:34px;height:34px}
+.mypcrow .mpico{width:44px;height:44px;border-radius:14px;background:var(--bg3);color:var(--tx2);display:grid;place-items:center;flex:none;position:relative}
+.mypcrow .mpico svg{width:24px;height:24px} .mypcrow .mpico.on{background:#d9775722;color:var(--acc)} .mypcrow .mpico.zz{color:var(--warn)}

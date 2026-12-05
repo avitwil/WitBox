@@ -31,6 +31,8 @@ import * as providers from './providers/store.mjs';
 import * as netw from './net.mjs';
 import * as setup from './setup.mjs';
 import * as persist from './persist.mjs';
+import * as mypc from './mypc.mjs';
+import * as stream from './stream.mjs';
 import { inRecovery, STATE_PATH, validState } from './store.mjs';
 import { openChecked, writeChecked } from './engine/filegate.mjs';
 
@@ -141,6 +143,7 @@ async function fullState() {
     dashboard: dash.publicState(),
     vm: await vm.vmStatus(),
     adminDesktop: pubDesk(vm.desktopInfo('admin')),
+    mypc: mypc.pub(), // "My computer": the owner's own desktop ({enabled:false} until it is switched on)
     server: { host: os.hostname(), version: VERSION, faults: safe.faults }, // faults: { count, last: { where, message, at } } — internal errors the server recovered from since it started
     update: update.status(),
     claude: claudeauth.current(),
@@ -408,7 +411,7 @@ async function api(req, res, url) {
       // a running turn is stopped first and given a moment to end: it must not write into a folder that is gone
       state.bots = state.bots.filter((x) => x.id !== bot.id); state.routines = state.routines.filter((r) => r.botId !== bot.id);
       if (state.settings.mainBotId === bot.id) state.settings.mainBotId = null;
-      await agent.stopAndWait(bot.id, 6000); vm.stopDesktop(bot.id);
+      await agent.stopAndWait(bot.id, 6000); vm.stopDesktop(bot.id); mypc.forgetBot(bot.id);
       vm.removePcUser(bot).catch(() => {});
       await dash.removeBot(bot.id);
       fs.rmSync(botDir(bot.id), { recursive: true, force: true });
@@ -656,6 +659,26 @@ async function api(req, res, url) {
     catch (e) { if (e.status) return json(res, e.status, { error: e.message }); throw e; }
   }
   if (p === '/vm/bots' && M === 'GET') return json(res, 200, { bots: await vm.pcList() });
+  // ---- "My computer": the owner's own desktop inside the bots' computer (mypc.mjs)
+  if (seg[0] === 'mypc') {
+    try {
+      if (!seg[1] && M === 'GET') return json(res, 200, mypc.pub());
+      if (!seg[1] && M === 'PATCH') return json(res, 200, await mypc.setSettings(await readJson(req)));
+      if (seg[1] === 'clipboard' && M === 'GET') return json(res, 200, await mypc.clipboard(null));
+      if (!seg[1] && M === 'POST') {
+        const b = await readJson(req), size = { w: b.w, h: b.h, dpr: b.dpr };
+        const A = {
+          enable: () => mypc.enable(), disable: () => mypc.disable({ files: b.files === true }), retry: () => mypc.retryInstall(),
+          open: () => mypc.open(size), size: () => mypc.resize(size), leave: () => mypc.leave(String(b.choice || '')), keep: () => mypc.keep(),
+          clipboard: () => mypc.clipboard(String(b.text ?? '')), type: () => mypc.type(String(b.text ?? '')),
+          'share-create': () => mypc.createShare(), 'gpu-test': () => mypc.testGpus(), 'smooth-apply': () => mypc.smoothApply(),
+        }[String(b.action || '')];
+        if (!A) return json(res, 400, { error: 'unknown action' });
+        return json(res, 200, await A());
+      }
+    } catch (e) { if (e.status) return json(res, e.status, { error: String(e.message) }); throw e; }
+    return json(res, 404, { error: 'not found' });
+  }
   return json(res, 404, { error: 'not found' });
 }
 
@@ -737,7 +760,17 @@ server.on('upgrade', (req, socket, head) => {
       ws.on('close', () => { uiClients.delete(ws); clearInterval(t); }); ws.on('error', () => {});
     } else if (p === '/ws/notify') devices.attachNotify(ws, url.searchParams);
     else if (p === '/ws/device') devices.attachDevice(ws, url.searchParams);
-    else if (p.startsWith('/ws/vnc/')) {
+    else if (p === '/ws/vnc/mypc') { // the owner's own desktop: no take-over or shared control, only presence (leaving without a choice = sleep)
+      const target = mypc.vncTarget(); if (!target) return ws.close();
+      const release = mypc.viewerJoin();
+      let tcp; try { tcp = net.connect(target); } catch { release(); return ws.close(); }
+      tcp.on('data', (d) => { if (ws.readyState === 1) ws.send(d); });
+      tcp.on('close', () => ws.close()); tcp.on('error', () => ws.close());
+      ws.on('message', (d) => tcp.write(d)); ws.on('close', () => { tcp.destroy(); release(); }); ws.on('error', () => tcp.destroy());
+    } else if (p === '/ws/mypc/stream') { // smooth mode: the same desktop as H.264 video (stream.mjs)
+      const release = mypc.viewerJoin();
+      stream.serve(ws, { display: mypc.captureTarget, size: () => { const d = vm.owner.info(); return d.running ? { w: d.width, h: d.height } : null; }, encoder: mypc.encoder, vnc: mypc.vncTarget }, { register: mypc.addStream, onEnd: release });
+    } else if (p.startsWith('/ws/vnc/')) {
       const bid = p.slice(8), target = vm.vncTarget(bid);
       if (!target) return ws.close();
       // when the last viewer of a desktop goes away (tab closed, reload, network), the user's control goes with it:
@@ -820,7 +853,7 @@ server.listen(SOCK, () => {
 });
 const devServer = !process.env.PORT ? null : http.createServer((q, s) => server.emit('request', q, s)).on('upgrade', (q, s, h) => server.emit('upgrade', q, s, h)).listen(Number(process.env.PORT), '127.0.0.1', () => console.log('dev TCP port ' + process.env.PORT));
 setup.start({ api, allModels }); // a fresh install: the wizard's own loopback address (nothing opens on an existing install)
-mobile.start(); desk.start(); update.start(); claudeauth.start(); // the chat sidebar inside the bots' desktops talks to this (loopback only, per-bot token)
+mobile.start(); desk.start(); update.start(); claudeauth.start(); mypc.start(); // the chat sidebar inside the bots' desktops talks to this (loopback only, per-bot token)
 if (!process.env.WITBOX_NO_SCHEDULER) { routines.startScheduler(); learn.startDaily(); connectors.startDaily(); } // WITBOX_NO_SCHEDULER=1: demo / development instance, never runs routines on its own
 // First run: nobody is allowed in yet — let in the tailnet user who owns this machine (and nobody else).
 if (!state.settings.allowedLogins?.length && netw.MODE !== 'builtin') vm.run('tailscale', ['status', '--json'], { timeout: 8000 }).then((r) => { try { const j = JSON.parse(r.stdout); const login = j.User?.[j.Self?.UserID]?.LoginName; if (login) { state.settings.allowedLogins = [login]; save(); console.log('access granted to the tailnet owner: ' + login); } else console.log('could not detect the tailnet owner; add it to settings.allowedLogins in data/state.json'); } catch { console.log('tailscale is not running: nobody can connect until it is, then restart witbox'); } });

@@ -4,6 +4,7 @@ import { go, pageHead, rerender, botById } from './app.js';
 import { openComputer } from './panel.js';
 import * as Upd from './update.js';
 import { netGroup } from './net.js';
+import { mypcSettings } from './mypc.js';
 import { P as PV, providersView, modelBtn, modelName, canUseConnectors, connectorsWarning, connectorsHint, botsWithConnectors, botModelGroups, tierPill, swc, errText, hint, TIER_HINT } from './providers.js';
 
 const field = (label, el, hint) => [h('label', { class: 'f' }, label), el, hint ? h('div', { class: 'tiny', style: { marginTop: '4px' } }, hint) : null];
@@ -357,7 +358,7 @@ export function settingsPage(arg) {
   loadConn();
   const vm = S.vm || {};
   const cat = arg || (matchMedia('(min-width: 821px)').matches ? 'general' : '');
-  const CATS = [['general', 'gear', T('כללי', 'General')], ['computer', 'monitor', T('מחשב', 'Computer')], ['permissions', 'shield', T('הרשאות', 'Permissions')], ['vault', 'vault', T('כספת', 'Vault')], ['providers', 'plug', T('ספקים', 'Providers')], ['models', 'spark', T('מודלים', 'Models')], ['connectors', 'cloud', T('קונקטורים', 'Connectors')], ['addons', 'grid', T('תוספות', 'Add-ons')], ['usage', 'usage', T('שימוש', 'Usage')], ['updates', 'dl', T('עדכונים', 'Updates')]].filter(Boolean);
+  const CATS = [['general', 'gear', T('כללי', 'General')], ['computer', 'monitor', T('מחשב', 'Computer')], ['mypc', 'mypc', T('המחשב שלי', 'My computer')], ['permissions', 'shield', T('הרשאות', 'Permissions')], ['vault', 'vault', T('כספת', 'Vault')], ['providers', 'plug', T('ספקים', 'Providers')], ['models', 'spark', T('מודלים', 'Models')], ['connectors', 'cloud', T('קונקטורים', 'Connectors')], ['addons', 'grid', T('תוספות', 'Add-ons')], ['usage', 'usage', T('שימוש', 'Usage')], ['updates', 'dl', T('עדכונים', 'Updates')]].filter(Boolean);
   const row = (title, sub, ctl) => h('div', { class: 'srow' }, h('div', { class: 'grow' }, h('div', {}, title), sub ? h('div', { class: 'tiny' }, sub) : null), ctl);
   const group = (title, ...rows) => [h('h4', { class: 'sgt' }, title), h('div', { class: 'sgroup' }, rows)];
   const pref = (k, d) => localStorage[k] ?? d;
@@ -447,6 +448,7 @@ export function settingsPage(arg) {
         h('p', { class: 'tiny', style: { marginTop: '14px' } }, T('הכללים חלים על כל הבוטים. הרשאות לבוט בודד: הגדרות הבוט › הרשאות.', 'Rules apply to all bots. Per-bot permissions: bot settings → Permissions.')));
     },
     vault: () => vaultView(content),
+    mypc: () => mypcSettings(content),
     providers: () => providersView(content),
     models: () => content.replaceChildren(h('h2', {}, T('מודלים', 'Models')),
       h('div', { class: 'sgroup' }, row(T('החיבור ל-Claude ולספקים אחרים', 'The Claude sign-in and other providers'), T('ההתחברות ל-Claude, מפתחות API ומודלים מקומיים עברו למסך "ספקים".', 'The Claude sign-in, API keys and local models moved to the "Providers" screen.'), h('button', { class: 'btn sm', onclick: () => go('#/settings/providers') }, T('פתח', 'Open')))),

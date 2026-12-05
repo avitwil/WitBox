@@ -13,6 +13,7 @@ import { auxRun, auxModel, autoPool, tierOf, builderModel } from './engine/aux.m
 import os from 'node:os';
 import * as memory from './memory.mjs';
 import { state, save, emit, uid, createBot, botDir, shareDir, realOf, botFile, getBot, addMessage, updateMessage, messages, MODELS, SHARED_DIR, SKILLS_DIR, BRAIN, memFile, journal, DATA, inside, tz } from './store.mjs';
+import * as mypc from './mypc.mjs';
 import * as vm from './pc.mjs';
 const OWN_PC = vm.BACKEND === 'containers'; // each bot has a computer of its own (a container) instead of a user on the shared machine: the words to the bot differ
 import * as dash from './dashboard.mjs';
@@ -113,7 +114,7 @@ ${OWN_PC ? 'You have your own Ubuntu Linux PC' : 'You have your own desktop on a
   · ./uploads  =  ~/witbox/user-files — everything the user sends you in chat lands here.
   · ./projects  =  ~/witbox/projects — every coding or building task lives in its own sub-folder here.
   · ~/witbox/sessions — your Claude Code session logs (read-only).
-- Coding tasks (a tool, a script, a site, an app): create and edit the files with Write/Edit under ./projects/<project-name>/, and run everything — installs, builds, tests, the program itself — with mcp__bot__pc_shell inside ~/witbox/projects/<project-name>/. Never look for another place to run code.
+${mypc.promptLine(bot)}- Coding tasks (a tool, a script, a site, an app): create and edit the files with Write/Edit under ./projects/<project-name>/, and run everything — installs, builds, tests, the program itself — with mcp__bot__pc_shell inside ~/witbox/projects/<project-name>/. Never look for another place to run code.
 - Every other kind of task (browsing, documents, apps, downloads, installs) is done only on your computer.
 ${OWN_PC ? '' : '- The shared folders are slow with thousands of small files. Keep dependency folders and caches out of them when the tool allows it (e.g. python3 -m venv ~/.venvs/<project-name>), and keep big downloads in your home folder.\n'}- Passwords, 2FA codes, CAPTCHAs, payments: never ask for them in chat. Use mcp__bot__secure_input (a secure form) or mcp__bot__request_takeover (the user does it on your desktop).
 - Your workspace (this working directory) is private storage on the server: ./files for things you send to the user, small note files at its top level, and the shared folders above. Nothing else on the server can be written or reached, and no command runs there — only on your own computer, with mcp__bot__pc_shell. There is no tool called Bash; never call it. For a file in your workspace use Read / Write / Edit / Glob / Grep.${(() => { vm.health?.().catch(() => {}); const lh = vm.lastHealth?.(); const hp = lh && Date.now() - lh.checkedAt < 30 * 60000 ? lh.problems || [] : []; return hp.length ? `\n- Known problems on ${OWN_PC ? 'your' : 'the shared'} computer right now (checked automatically): ` + hp.join('; ') + '. Work around them or tell the user; do not rediscover them by trial and error.' : ''; })()}
@@ -329,10 +330,13 @@ const WRITE_WHERE = 'On the server you may only write inside ./projects (code an
  */
 function fileAccess(bot) {
   const home = realOf(botDir(bot.id)), share = realOf(shareDir(bot.id)), brain = realOf(BRAIN), mine = realOf(path.dirname(memFile(bot)));
-  const readable = (r) => under(r, home) || under(r, share) || under(r, brain);
+  // the folder the owner shares from "My computer" (containers keep it on the server): only while it is open to this bot,
+  // asked again at every call — closing it applies to a turn that is already running
+  const ownerShare = (r) => { const d = mypc.hostShareFor(bot); return !!d && under(r, realOf(d)); };
+  const readable = (r) => under(r, home) || under(r, share) || under(r, brain) || ownerShare(r);
   const writeRule = (r) => { // → null when the path may be written, else the sentence the bot is told
     if (/[\u0000-\u001f\u007f]/.test(r)) return 'The file name contains a control character (a line break, a tab…); use a plain name. Nothing was written.';
-    if (under(r, path.join(share, 'projects')) || under(r, path.join(share, 'user-files')) || under(r, path.join(home, 'files'))) return null;
+    if (under(r, path.join(share, 'projects')) || under(r, path.join(share, 'user-files')) || under(r, path.join(home, 'files')) || ownerShare(r)) return null;
     if (under(r, brain)) {
       const rel = path.relative(brain, r), top = rel.split(path.sep)[0].toLowerCase(); // protected names in any case: "skills/" is the same folder to the people and the apps that open the Brain
       if (top === 'skills') return 'Skills are saved and changed only with mcp__bot__save_skill (it keeps the skill, its code and the skill list consistent). Nothing was written.';

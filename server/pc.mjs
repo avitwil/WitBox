@@ -45,6 +45,10 @@ export const { DESKTOP_SIZE, hooks, run, vmStart, health, lastHealth, ensurePcSe
   desktopInfo, ensureDesktop, stopDesktop, stopAllDesktops, setTakeover, setShared, waitTakeoverEnd, screenshot, desktopAction, typeSecret, teachStart, teachStop } = m;
 
 export const vmStatus = async () => ({ backend: BACKEND, ...(await m.vmStatus()) });
+// "My computer" (mypc.mjs): the owner's own user / container and desktop; restarting the machine itself (VM only).
+export const owner = m.owner, IMAGE = m.IMAGE || null;
+export const vmRestart = m.vmRestart || (async () => { await m.stopAll(); });
+export const vmName = m.vmName || (() => null);
 export const DESK_HOST = m.DESK_HOST || '10.0.2.2'; // the host as the virtual machine sees it (QEMU user networking)
 export const vncTarget = (botId) => { const d = m.desktopInfo(botId); return !d.running ? null : d.vncSocket || { port: d.vncPort, host: '127.0.0.1' }; };
 
@@ -92,9 +96,9 @@ export async function machine(action, { bot = null, wipeHome = false, notify = (
     return vmStatus();
   }
   if (bot) return resetPc(bot);
-  const svc = (verb, timeout) => m.run('sudo', ['-n', 'systemctl', verb, 'witbox-vm'], { timeout });
+  const svc = (verb, timeout) => (m.VM_SERVICE ? m.run('sudo', ['-n', 'systemctl', verb, m.VM_SERVICE], { timeout }) : verb === 'start' ? m.vmStart() : m.pcExec('systemctl poweroff', { timeout: 15000 }).catch(() => {}));
   if (action === 'start') await m.vmStart();
-  if (action === 'restart') { m.stopAllDesktops(); m.forgetShares(); (async () => { await svc('stop', 120000); await svc('start', 60000); })(); return { started: true }; }
+  if (action === 'restart') { m.vmRestart().catch((e) => console.error('restart of the shared computer:', e.message)); return { started: true }; }
   if (action === 'update') { m.pcExec('apt-get update -q && apt-get -y -q dist-upgrade && apt-get -y -q autoremove', { timeout: 40 * 60000 }).then((r) => notify(r.code === 0 ? 'המחשב המשותף עודכן' : 'עדכון המחשב המשותף נכשל', r.code === 0 ? 'כל החבילות מעודכנות.' : (r.stderr || '').slice(-300))); return { started: true }; }
   if (action === 'snapshot' || action === 'reset') {
     const reset = action === 'reset'; m.stopAllDesktops(); m.forgetShares();

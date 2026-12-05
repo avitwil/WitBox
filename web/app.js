@@ -6,6 +6,7 @@ import * as V from './views.js';
 import * as Dash from './dashboard.js';
 import * as Upd from './update.js';
 import * as Prov from './providers.js';
+import * as MyPc from './mypc.js';
 import { startDictation, stopDictation, voiceMode, dictating } from './voice.js';
 
 const $app = document.getElementById('app'), $side = document.getElementById('sidebar'), $main = document.getElementById('main');
@@ -96,6 +97,7 @@ function onEvent(e) {
     case 'learning': { const b = botById(e.botId); if (b) { b._learning = e.on; if (route.name === 'bot' && route.id === e.botId) renderStatus(); } break; }
     case 'bots': case 'routines': case 'settings': case 'devices': case 'inbox': case 'dashboard': softRefresh(); break;
     case 'brain': case 'skills': if (route.name === 'brain') V.brainChanged?.(); break;
+    case 'mypc': S.mypc = e.mypc; MyPc.onMypcEvent(); renderSidebarSoon(); break;
   }
 }
 function webNotify(n) {
@@ -117,11 +119,12 @@ function parse() {
   const p = location.hash.replace(/^#\/?/, '').split('/');
   if (p[0] === 'bot' && p[1]) return { name: 'bot', id: p[1] };
   if (p[0] === 'dashboard') return { name: 'dashboard' };
-  if (['brain', 'routines', 'inbox', 'devices', 'settings', 'new'].includes(p[0])) return { name: p[0], arg: decodeURIComponent(p.slice(1).join('/')) };
+  if (['brain', 'routines', 'inbox', 'devices', 'settings', 'new', 'mypc'].includes(p[0])) return { name: p[0], arg: decodeURIComponent(p.slice(1).join('/')) };
   return { name: 'home' };
 }
 async function onRoute() {
   route = parse();
+  if (route.name !== 'mypc' && MyPc.viewerOpen()) MyPc.closeViewer(); // left without choosing: the server counts it as sleep after a minute
   if (route.name === 'bot' && !botById(route.id)) route = { name: 'home' };
   if (route.name === 'home' && matchMedia('(min-width: 821px)').matches && botById(S.settings.mainBotId)) route = { name: 'bot', id: S.settings.mainBotId }; // desktop opens on the main bot
   $app.classList.toggle('in-main', route.name !== 'home');
@@ -173,6 +176,14 @@ function groupMenu(name, x, y) {
     { icon: 'trash', label: T('פירוק הקבוצה', 'Remove group'), danger: true, onclick: () => { for (const b of S.bots.filter((q) => q.group === name)) saveBot(b, { group: '' }); saveSettings({ groups: (S.settings.groups || []).filter((g) => g !== name) }); } },
   ]);
 }
+// "My computer" at the top of the main list: the owner's own desktop (web/mypc.js), with its state
+function myPcRow() {
+  const m = S.mypc, s = m.session?.state, inst = m.install?.state;
+  const sub = inst === 'running' ? T(`מותקן… ${m.install.pct}%`, `Installing… ${m.install.pct}%`) : inst === 'failed' ? T('ההתקנה נכשלה', 'The installation failed') : s === 'open' ? T('פתוח', 'Open') : s === 'sleep' ? T('ישן', 'Asleep') : T('שולחן העבודה שלך', 'Your own desktop');
+  return h('button', { class: 'botrow mypcrow' + (route.name === 'mypc' ? ' active' : ''), 'data-nav': 'mypc', onclick: () => go('#/mypc') },
+    h('span', { class: 'mpico' + (s === 'open' ? ' on' : s === 'sleep' ? ' zz' : '') }, icon('mypc')),
+    h('div', { class: 'meta' }, h('div', { class: 'nm' }, h('b', {}, T('המחשב שלי', 'My computer'))), h('div', { class: 'pv' }, sub)));
+}
 function renderSidebar() {
   const unread = S.inbox.filter((n) => n.ts > Number(localStorage.cbInboxSeen || 0)).length;
   const mainId = S.settings.mainBotId;
@@ -184,7 +195,7 @@ function renderSidebar() {
   const rest = all.filter((b) => !b.hidden && !isTop(b)).sort(byAct);
   const hidden = all.filter((b) => b.hidden).sort(byAct);
   const col = collapsed();
-  const navBtn = (name, ic, label, badge) => h('button', { class: route.name === name ? 'active' : '', onclick: () => go('#/' + name) }, icon(ic), h('span', {}, label), badge ? h('i', { class: 'badge' }, badge) : null);
+  const navBtn = (name, ic, label, badge) => h('button', { class: route.name === name ? 'active' : '', 'data-nav': name, onclick: () => go('#/' + name) }, icon(ic), h('span', {}, label), badge ? h('i', { class: 'badge' }, badge) : null);
   const keepFocus = document.activeElement?.id === 'botsearch';
   const active = (b) => (route.name === 'bot' && route.id === b.id ? ' active' : '');
   const row = (b) => onMenu(h('button', { class: 'botrow' + active(b), onclick: () => go('#/bot/' + b.id) },
@@ -204,6 +215,7 @@ function renderSidebar() {
     h('div', { class: 'brand' }, h('img', { src: '/assets/icon-96.png', alt: '', title: T('WitBox · נוצר ע"י Avi Twil', 'WitBox · created by Avi Twil') }), h('b', {}, 'WitBox'), Upd.updateButton(), ibtn('grid', T('דשבורד', 'Dashboard'), () => go('#/dashboard')), ibtn('plus', T('בוט חדש', 'New bot'), () => go('#/new'))),
     h('div', { class: 'search' }, icon('search', 16), h('input', { id: 'botsearch', placeholder: T('חיפוש', 'Search'), value: filter, oninput: (e) => { filter = e.target.value.toLowerCase(); renderSidebar(); } })),
     h('div', { class: 'botlist' },
+      S.mypc?.enabled && !filter ? myPcRow() : null,
       tiles.length ? h('div', { class: 'tiles' }, tiles.map(tile)) : null,
       rest.filter((b) => !b.group).map(row),
       groups.map((g) => { const bots = rest.filter((b) => b.group === g); return bots.length || !filter ? section('g:' + g, g, bots, (x, y) => groupMenu(g, x, y)) : null; }),
@@ -222,7 +234,7 @@ function renderMain() {
   if (route.name === 'bot') return renderChat();
   if (route.name === 'dashboard') { if ($main.firstChild !== Dash.root || $main.childNodes.length !== 1) $main.replaceChildren(Dash.root); return Dash.update(); } // the same node is kept so widget iframes do not reload
   if (route.name === 'home') return $main.replaceChildren(h('div', { class: 'empty' }, h('img', { src: '/assets/icon-192.png', style: { width: '74px', borderRadius: '20px', marginBottom: '14px' } }), h('h2', { style: { margin: '0 0 6px', color: 'var(--tx)' } }, 'WitBox'), h('p', {}, T('צוות הבוטים האישי שלך. בחר בוט או צור חדש.', 'Your personal team of bots. Pick one or create a new one.')), h('div', { class: 'chips' }, h('button', { class: 'btn primary', onclick: () => go('#/new') }, icon('plus'), T('בוט חדש', 'New bot')))));
-  const view = { brain: V.brain, routines: V.routinesPage, inbox: V.inbox, devices: V.devicesPage, settings: V.settingsPage, new: V.newBot }[route.name];
+  const view = { brain: V.brain, routines: V.routinesPage, inbox: V.inbox, devices: V.devicesPage, settings: V.settingsPage, new: V.newBot, mypc: MyPc.mypcPage }[route.name];
   $main.replaceChildren(...[view(route.arg)].flat());
 }
 export const rerender = () => renderMain();
