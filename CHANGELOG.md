@@ -2,6 +2,21 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.21.0](https://github.com/avitwil/WitBox/releases/tag/v1.21.0) — 6 December 2026
+
+**"My computer": a personal desktop inside WitBox, and a security fix**
+
+- **My computer:** a personal desktop of your own inside the bots' computer, opened from every WitBox app: phone, tablet, Windows, Linux and the browser. Switch it on once in Settings → My computer; everything travels only over your Tailscale network.
+- **A full Ubuntu desktop:** when the bots' computer is a virtual machine you get a full Ubuntu desktop, with Chrome, a file manager, a terminal and a Hebrew keyboard. With containers you get a desktop like the bots'. The resolution follows your device's screen.
+- **Close or sleep:** on leaving you choose "Close", which logs out and closes every program, or "Sleep", which keeps the desktop up for 30 minutes (changeable). Five minutes before it closes you get a notification with "Keep open".
+- **A separate, isolated user:** the bots cannot see your files and you cannot see theirs. Administrator rights (sudo) are a switch in the settings, off by default.
+- **A folder shared with the bots:** create it from the settings, with one switch for all and one per bot. Closing access takes effect at once, also for a bot in the middle of a task.
+- **Smooth mode (experimental):** share one of the server's graphics cards with your desktop and receive it as a video stream. The settings show which cards were tested and work. It applies to your desktop only; the bots' desktops do not change. Needs a restart of the bots' computer.
+- **Touch:** full screen, keyboard, a key bar (Esc, Tab, Ctrl, Alt and arrows), long press as right click and two-finger scrolling.
+- **Security fix, desktops:** the display of the bots' desktops and of the administrator's desktop, and the virtual machine's console, can no longer be reached from inside the bots' computer. To complete the fix, restart the bots' computer once (Settings → Computer); until then a note is shown there.
+- Limits: the desktop has no sound, and on a phone it is usable but more comfortable on a tablet or a computer.
+- Update the server. For the "Keep open" button on the notification, update the Android app too.
+
 ## [1.20.0](https://github.com/avitwil/WitBox/releases/tag/v1.20.0) — 4 December 2026
 
 **A bot team on Claude Code, ChatGPT and Grok Build, with security and stability fixes**
