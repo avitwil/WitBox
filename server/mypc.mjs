@@ -164,10 +164,11 @@ export async function leave(choice) {
 export function close(reason = 'chosen') {
   return locked(async () => {
     const m = M(); if (!m) return pub();
-    stopStreams();
-    await pc.owner.logout();
+    // the state first: a viewer that loses its connection now asks for it, and must see "closed" (not reopen it)
     m.session = { state: 'closed', closeAt: null, since: now(), warned: false, reason };
-    changed(); return pub();
+    stopStreams();
+    try { await pc.owner.logout(); } finally { changed(); }
+    return pub();
   });
 }
 export function sleep(reason = 'chosen') {

@@ -524,7 +524,7 @@ body.mypc-on{overflow:hidden}
 .mpchoices{display:flex;flex-direction:column;gap:10px}
 .mpchoice{display:flex;flex-direction:column;align-items:flex-start;gap:3px;text-align:start;padding:14px 16px;border-radius:14px;border:1px solid var(--line2);background:var(--bg3);color:var(--tx)}
 .mpchoice span{font-size:13px;color:var(--tx2)} .mpchoice.def{border-color:var(--acc);background:#d9775718} .mpchoice:hover,.mpchoice:focus{border-color:var(--acc);outline:none}
-.mppage .fi{width:64px;height:64px;border-radius:20px;background:#d9775722;color:var(--acc);display:grid;place-items:center;margin-bottom:10px} .mppage .fi svg{width:34px;height:34px}
+.mppage .fi{width:64px;height:64px;border-radius:20px;background:#d9775722;color:var(--acc);display:grid;place-items:center;margin:0 auto 10px} .mppage .fi svg{width:34px;height:34px}
 .mypc-tm .mpico{width:34px;height:34px;border-radius:11px;background:var(--bg3);color:var(--tx2);display:grid;place-items:center;flex:none} .mypc-tm .mpico svg{width:20px;height:20px} .mypc-tm .mpico.on{background:#d9775722;color:var(--acc)} .mypc-tm .mpico.zz{color:var(--warn)}
 .mypcrow .mpico{width:44px;height:44px;border-radius:14px;background:var(--bg3);color:var(--tx2);display:grid;place-items:center;flex:none;position:relative}
 .mypcrow .mpico svg{width:24px;height:24px} .mypcrow .mpico.on{background:#d9775722;color:var(--acc)} .mypcrow .mpico.zz{color:var(--warn)}

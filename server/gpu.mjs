@@ -45,6 +45,19 @@ export async function cards() {
 // ---- the tests --------------------------------------------------------------------------------------------------------
 /** Can this server's own user open the render node for reading and writing? */
 function canOpen(node) { try { fs.closeSync(fs.openSync(node, fs.constants.O_RDWR)); return true; } catch { return false; } }
+/**
+ * Is that right a lasting one (owner, group, everyone) — or only the access list that the login manager gives whoever
+ * sits at the server's screen ("uaccess"), which goes away when that session ends or is switched? A test passed on
+ * such a right says nothing about the next start of the machine.
+ */
+function lastingAccess(node) {
+  try {
+    const st = fs.statSync(node), uid = process.getuid?.(), groups = process.getgroups?.() || [];
+    if (uid === 0 || st.uid === uid) return (st.mode & 0o600) === 0o600;
+    if (groups.includes(st.gid) && (st.mode & 0o060) === 0o060) return true;
+    return (st.mode & 0o006) === 0o006;
+  } catch { return false; }
+}
 
 /** One second of H.264 on the card → {ok, encoder, why} */
 export async function encodeTest(card) {
@@ -92,6 +105,7 @@ export async function testAll({ backend, image } = {}) {
     if (!c.driver) r.why = c.vendor === 'nvidia' ? T('לא טעון לכרטיס דרייבר בשרת (צריך להתקין את הדרייבר של NVIDIA)', 'No driver is loaded for this card on the server (the NVIDIA driver must be installed)') : T('לא טעון לכרטיס דרייבר בשרת', 'No driver is loaded for this card on the server');
     else if (!c.render) r.why = T('לכרטיס אין התקן ציור (render node) בשרת', 'The card has no render node on the server');
     else if (!canOpen(c.render)) r.why = T(`למשתמש של השרת אין הרשאה ל-${c.render} (צריך להוסיף אותו לקבוצה render)`, `The server's user may not use ${c.render} (add it to the "render" group)`);
+    else if (!lastingAccess(c.render) && !process.env.WITBOX_GPU_DEV) r.why = T(`למשתמש של השרת יש גישה ל-${c.render} רק כל עוד מישהו מחובר למסך של השרת. צריך להוסיף אותו לקבוצה render ולהפעיל מחדש את WitBox`, `The server's user can use ${c.render} only while someone is logged in at the server's screen. Add it to the "render" group, then restart WitBox`);
     else {
       const t = backend === 'containers' ? await containerTest(c, image) : await qemuTest(c);
       r.ok = t.ok; r.why = t.ok ? '' : t.why;

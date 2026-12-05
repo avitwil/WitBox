@@ -43,7 +43,7 @@ export const owner = {
   open: async (pass, size, o = {}) => { owner.log.push(['open', size, o]); Object.assign(ownerDesk, { running: true, width: size.w, height: size.h }); if (process.env.FAKE_OWNER_ALIVE) fs.writeFileSync(process.env.FAKE_OWNER_ALIVE, '1'); if (o.sudo !== undefined) owner.sudoOn = o.sudo; return { ...ownerDesk }; },
   resize: async (pass, size) => { owner.log.push(['resize', size]); Object.assign(ownerDesk, { width: size.w, height: size.h }); return { ...ownerDesk }; },
   info: () => ({ ...ownerDesk }), display: () => (ownerDesk.running ? process.env.FAKE_OWNER_DISPLAY || null : null), vnc: () => (ownerDesk.running ? process.env.FAKE_OWNER_VNC || null : null),
-  logout: async () => { owner.log.push(['logout']); ownerDesk.running = false; if (process.env.FAKE_OWNER_ALIVE) fs.rmSync(process.env.FAKE_OWNER_ALIVE, { force: true }); },
+  logout: async () => { owner.log.push(['logout']); await new Promise((r) => setTimeout(r, Number(process.env.FAKE_OWNER_LOGOUT_MS) || 0)); ownerDesk.running = false; if (process.env.FAKE_OWNER_ALIVE) fs.rmSync(process.env.FAKE_OWNER_ALIVE, { force: true }); },
   remove: async (o) => { owner.log.push(['remove', o]); ownerDesk.running = false; },
   share: async ({ openTo }) => { owner.openTo = new Set(openTo); owner.log.push(['share', [...openTo]]); return { ok: true }; },
   shareGate: async (bot, open) => { owner.gates[bot.id] = open; return { ok: true }; },

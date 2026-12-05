@@ -273,7 +273,7 @@ export function mypcSettings(content) {
   const pending = vmB && sm.pending;
   content.replaceChildren(head,
     h('div', { class: 'sgroup' },
-      row(h('b', {}, T('המחשב שלי', 'My computer')), vmB ? T('Ubuntu עם שולחן העבודה הרגיל שלו · משתמש: ', 'Ubuntu with its standard desktop · user: ') + m.user : T('אותו שולחן עבודה כמו של הבוטים, במחשב קטן נפרד', 'The same desktop as the bots\', in a separate small computer'), status),
+      row(h('b', {}, T('המחשב שלי', 'My computer')), inst.state === 'failed' && inst.msg ? h('span', { class: 'bad', dir: 'auto' }, inst.msg) : vmB ? T('Ubuntu עם שולחן העבודה הרגיל שלו · משתמש: ', 'Ubuntu with its standard desktop · user: ') + m.user : T('אותו שולחן עבודה כמו של הבוטים, במחשב קטן נפרד', 'The same desktop as the bots\', in a separate small computer'), status),
       row(T('פתיחה', 'Open'), T('נפתח גם מהרשימה הראשית', 'Also opens from the main list'), h('span', { class: 'row' }, h('button', { class: 'btn sm primary', disabled: inst.state !== 'done', onclick: () => { go('#/mypc'); } }, T('פתח', 'Open')), !closed ? h('button', { class: 'btn sm', onclick: async () => { if (await confirmDlg(T('לסגור את המחשב שלי? כל התוכנות שפתוחות בו ייסגרו.', 'Close My computer? Every program open on it closes.'), T('סגירה', 'Close'), true)) act('leave', { choice: 'close' }); } }, T('סגור', 'Close')) : null))),
     ...group(T('יציאה', 'Leaving'),
       row(T('ברירת המחדל ביציאה', 'Default when leaving'), T('מה מודגש בחלון שנפתח ביציאה', 'What the dialog shown when leaving offers first'), seg([['sleep', T('שינה', 'Sleep')], ['close', T('סגירה', 'Close')]], m.leave, (v) => set({ leave: v }))),

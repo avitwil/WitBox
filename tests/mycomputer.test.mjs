@@ -387,7 +387,7 @@ await test('a real server process: sleep with a countdown, the server stops and 
   const PORT = 47970 + Math.floor(Math.random() * 6);
   // a stand-in for the desktop's VNC (a unix socket): it greets like an RFB server and then stays quiet
   const vncSock = path.join(TMP, 'owner-vnc.sock'), vncSrv = net.createServer((c) => { c.on('error', () => {}); c.write('RFB 003.008\n'); }).listen(vncSock);
-  const start = () => { const p = spawn(process.execPath, ['--import', path.join(import.meta.dirname, 'helpers/fake-pc-register.mjs'), path.join(import.meta.dirname, '../server/index.mjs')], { env: { ...process.env, WITBOX_DATA: D, PORT: String(PORT), WITBOX_NO_SCHEDULER: '1', PC_BACKEND: 'containers', WITBOX_MYPC_TICK_MS: '300', WITBOX_MYPC_VANISH_MS: '1500', FAKE_OWNER_ALIVE: alive, FAKE_OWNER_VNC: vncSock, WITBOX_DESK_PORT: String(PORT + 10) }, stdio: ['ignore', 'pipe', 'pipe'] }); let out = ''; p.stdout.on('data', (d) => (out += d)); p.stderr.on('data', (d) => (out += d)); p.out = () => out; return p; };
+  const start = () => { const p = spawn(process.execPath, ['--import', path.join(import.meta.dirname, 'helpers/fake-pc-register.mjs'), path.join(import.meta.dirname, '../server/index.mjs')], { env: { ...process.env, WITBOX_DATA: D, PORT: String(PORT), WITBOX_NO_SCHEDULER: '1', PC_BACKEND: 'containers', WITBOX_MYPC_TICK_MS: '300', WITBOX_MYPC_VANISH_MS: '1500', FAKE_OWNER_ALIVE: alive, FAKE_OWNER_VNC: vncSock, FAKE_OWNER_LOGOUT_MS: '1500', WITBOX_DESK_PORT: String(PORT + 10) }, stdio: ['ignore', 'pipe', 'pipe'] }); let out = ''; p.stdout.on('data', (d) => (out += d)); p.stderr.on('data', (d) => (out += d)); p.out = () => out; return p; };
   const call = (method, p, body) => new Promise((res, rej) => { const r = http.request({ host: '127.0.0.1', port: PORT, path: '/api' + p, method, headers: { 'x-cb': '1', 'content-type': 'application/json' } }, (rs) => { let b = ''; rs.on('data', (d) => (b += d)); rs.on('end', () => { try { res({ status: rs.statusCode, body: JSON.parse(b) }); } catch { res({ status: rs.statusCode, body: b }); } }); }); r.on('error', rej); r.end(body ? JSON.stringify(body) : undefined); });
   const up = async () => { for (let i = 0; i < 100; i++) { try { await call('GET', '/mypc'); return; } catch { await sleep(100); } } throw new Error('server did not start'); };
   let srv = start();
@@ -403,6 +403,13 @@ await test('a real server process: sleep with a countdown, the server stops and 
     r = await call('POST', '/mypc', { action: 'leave', choice: 'sleep' }); eq(r.body.session.state, 'sleep', 'asleep');
     eq(await Promise.all(ended), [4000, 4000], 'every view ended by the choice');
     await sleep(300); eq((await call('GET', '/mypc')).body.session.state, 'sleep', 'still asleep (the ended views did not count as coming back)');
+    // "close" from another device: a view that is cut asks at once what happened — and must already read "closed"
+    await call('POST', '/mypc', { action: 'open', w: 1280, h: 800 });
+    const v3 = await new Promise((res, rej) => { const w = new WebSocket(`ws://127.0.0.1:${PORT}/ws/vnc/mypc`); w.onmessage = () => res(w); w.onerror = () => rej(new Error('ws error')); });
+    const seen = new Promise((res) => { v3.onclose = () => call('GET', '/mypc').then((x) => res(x.body.session.state)); });
+    await call('POST', '/mypc', { action: 'leave', choice: 'close' });
+    eq(await seen, 'closed', 'the state a cut view reads right away');
+    await call('POST', '/mypc', { action: 'open', w: 1280, h: 800 }); r = await call('POST', '/mypc', { action: 'leave', choice: 'sleep' }); eq(r.body.session.state, 'sleep', 'asleep again');
     const nox = await call('POST', '/mypc', { action: 'leave' }); eq(nox.status, 400, 'a leave without a choice');
     const noh = await new Promise((res) => { const q = http.request({ host: '127.0.0.1', port: PORT, path: '/api/mypc', method: 'POST', headers: { 'content-type': 'application/json' } }, (rs) => res(rs.statusCode)); q.end('{"action":"keep"}'); });
     eq(noh, 403, 'a change without X-CB');
@@ -414,6 +421,7 @@ await test('a real server process: sleep with a countdown, the server stops and 
     eq((await call('GET', '/mypc')).body.session.state, 'sleep', 'still asleep after the restart');
     for (let i = 0; i < 60 && (await call('GET', '/mypc')).body.session.state !== 'closed'; i++) await sleep(200);
     eq((await call('GET', '/mypc')).body.session.state, 'closed', 'closed on time by the new process');
+    for (let i = 0; i < 30 && fs.existsSync(alive); i++) await sleep(100); // "closed" is said first, the logout follows
     ok(!fs.existsSync(alive), 'the owner was logged out');
     const inbox = (await call('GET', '/state')).body.inbox; ok(inbox.some((n) => /closed|נסגר/.test(n.title)), 'the owner was told');
     // open, then the server restarts: nobody can be looking — counts as sleep after the grace time
