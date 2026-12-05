@@ -6,6 +6,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = 'https://github.com/avitwil/WitBox'
 REL = REPO + '/releases/latest/download/'
 MAIL = 'witbox@avitwil.io'
+import hashlib
+# style.css and app.js are linked with a hash of their content, so a browser never keeps showing an old copy
+ASSET_V = hashlib.sha256(open(os.path.join(HERE, 'style.css'), 'rb').read() + open(os.path.join(HERE, 'app.js'), 'rb').read()).hexdigest()[:10]
 
 def t(he, en, tag='span'):
     return f'<{tag} data-l="he">{he}</{tag}><{tag} data-l="en">{en}</{tag}>'
@@ -65,7 +68,7 @@ def page(name, title_he, title_en, desc, body, active=''):
 <link rel="icon" type="image/png" href="img/icon-192.png"><link rel="apple-touch-icon" href="img/icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v={ASSET_V}">
 <script>(function(){{var l;try{{l=localStorage.witboxLang}}catch(e){{}}var q=/[?&]lang=(he|en)/.exec(location.search);l=q?q[1]:l||(/^he|^iw/i.test(navigator.language||'')?'he':'en');var d=document.documentElement;d.dataset.lang=l;d.lang=l;d.dir=l==='he'?'rtl':'ltr'}})()</script>
 </head>
 <body>
@@ -73,7 +76,7 @@ def page(name, title_he, title_en, desc, body, active=''):
 {nav}
 {body}
 {foot}
-<script src="app.js"></script>
+<script src="app.js?v={ASSET_V}"></script>
 </body></html>
 '''
     open(os.path.join(HERE, name), 'w').write(doc)
