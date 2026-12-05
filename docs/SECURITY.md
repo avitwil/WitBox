@@ -161,6 +161,34 @@ Containers are weaker than a virtual machine: a vulnerability in the kernel or i
 reach the server's account, where the data folder is. Use the virtual machine where the machine can run one, and keep
 the server's kernel updated when you use containers. Both kinds of computer have full internet access.
 
+### Your own desktop ("My computer")
+
+Off until you switch it on in Settings → My computer. Then:
+
+- **Who opens it.** The same as the rest of WitBox: only your tailnet identity, over the existing desktop route
+  (`/ws/vnc/mypc`) or, in smooth mode, the video stream (`/ws/mypc/stream`). No new port is opened anywhere. Every
+  change needs the app's request header, like every other change.
+- **Its own account.** On the virtual machine it is a Linux user of its own (`owner`), not in the bots' group, with a
+  home folder only it can open; bots' homes are closed to it, and so is the bots' shared folder. A firewall rule
+  inside the machine refuses this user any connection to the server (the address under which the machine reaches the
+  server's loopback), so your desktop cannot talk to WitBox's own channels. On containers it is a separate container
+  with no forwarded port of the server's loopback. Its password is random, sealed with the vault key on the server,
+  and handed to the desktop connection on standard input, never as a program argument.
+- **No bot control.** No chat sidebar and no browser channel run on your desktop: a bot cannot read or drive your
+  browser. Administrator rights (sudo) are off unless you switch them on; the switch changes only while your desktop
+  is closed.
+- **The folder you share with bots.** Each bot that you allow sees it through a mount of its own, as itself; files it
+  creates there belong to you. Links are followed as the bot, so a link to your home folder (or to another bot's) is
+  refused. Closing ends the mount at once (virtual machine) or shuts the folder's gate and stops any program of that
+  bot that is inside it (containers); the server's own file tools follow the same switch at every call. A bot with
+  administrator rights on containers would be root of its own container: closing then also takes the folder out of
+  that container, and it returns when that computer starts again.
+- **Smooth mode.** The graphics card is shared with the virtual machine (virtio-gpu with OpenGL), not handed over;
+  inside, the device belongs to a group that only your user is in, so bots keep rendering in software exactly as
+  before. Sharing a card means a graphics driver of the server now handles commands that come from inside the
+  machine — one more way in, which is why the mode is off by default. On containers the card's render device is
+  given to your container only.
+
 ## 7. What leaves the server
 
 - A bot's conversation, with whatever it read while working, goes to the provider of the model that bot runs on, and

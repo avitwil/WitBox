@@ -15,7 +15,7 @@ import { DATA, state } from './store.mjs';
 
 const T = (he, en) => (state.settings.language === 'en' ? en : he);
 const sh = (cmd, args, { timeout = 30000, input } = {}) => new Promise((resolve) => {
-  const c = execFile(cmd, args, { timeout, maxBuffer: 8 * 1024 * 1024, encoding: 'buffer' }, (err, stdout, stderr) => resolve({ code: err ? (typeof err.code === 'number' ? err.code : 1) : 0, out: stdout || Buffer.alloc(0), err: String(stderr || ''), missing: err?.code === 'ENOENT' }));
+  const c = execFile(cmd, args, { timeout, maxBuffer: 8 * 1024 * 1024, encoding: 'buffer' }, (err, stdout, stderr) => resolve({ code: err ? (typeof err.code === 'number' ? err.code : err.signal === 'SIGSEGV' ? 139 : 1) : 0, out: stdout || Buffer.alloc(0), err: String(stderr || ''), missing: err?.code === 'ENOENT' }));
   if (input != null) { c.stdin.on('error', () => {}); c.stdin.end(input); }
 });
 // Tests may point these elsewhere (a fake /sys, a fake QEMU); real servers never set them.
@@ -61,8 +61,11 @@ export async function qemuTest(card) {
   if (h.missing) return { ok: false, why: T('QEMU לא מותקן בשרת', 'QEMU is not installed on the server') };
   if (!/virtio-vga-gl/.test(String(h.out)) || !/egl-headless/.test(String(dh.out))) return { ok: false, why: T('ל-QEMU בשרת חסר רכיב ה-OpenGL שלו (בדביאן ובאובונטו: החבילה qemu-system-modules-opengl)', 'QEMU on this server lacks its OpenGL part (on Debian and Ubuntu: the package qemu-system-modules-opengl)') };
   const r = await sh(QEMU(), ['-machine', 'q35', '-accel', 'tcg', '-m', '128', '-nodefaults', '-S', '-vga', 'none', '-device', 'virtio-vga-gl', '-display', `egl-headless,rendernode=${card.render}`, '-monitor', 'stdio', '-serial', 'none', '-name', 'witbox-gpu-test'], { timeout: 40000, input: 'info status\nquit\n' });
-  const err = r.err.trim();
-  return r.code === 0 && /VM status/i.test(String(r.out)) && !/error|failed|cannot/i.test(err) ? { ok: true } : { ok: false, why: (err.split('\n').pop() || 'QEMU ' + r.code).slice(0, 200) };
+  // Mesa's notices are not errors. Some QEMU builds crash while quitting after an OpenGL display (exit 139): the card
+  // was already set up by then and the monitor answered, so that counts; a failure to set it up never gets that far.
+  const err = r.err.split('\n').filter((l) => l.trim() && !/^ATTENTION:/.test(l)).join('\n').trim();
+  const answered = /VM status/i.test(String(r.out)), fine = r.code === 0 || (r.code === 139 && answered);
+  return fine && answered && !/error|failed|cannot|unable/i.test(err) ? { ok: true } : { ok: false, why: (err.split('\n').pop() || 'QEMU ' + r.code).slice(0, 200) };
 }
 
 // The driver of the card, asked from inside a container through the render node (DRM_IOCTL_VERSION).

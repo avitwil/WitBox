@@ -93,7 +93,11 @@ The page learns what to install from `GET /api/update` → `{current, latest, av
 WebSocket: `wss://<host>/ws/notify?deviceId=<id>&name=<name>&platform=<platform>`
 Server → client JSON text frames:
 `{"type":"notification","id":"...","botId":"...","botName":"...","title":"...","body":"...","url":"/#/bot/<botId>","priority":"high"|"normal"}`
-and `{"type":"ping"}` every 25 s (reply `{"type":"pong"}`). Reconnect with backoff (2s→60s) forever.
+and `{"type":"ping"}` every 25 s (reply `{"type":"pong"}`).
+Optional fields (since 1.21): `actions: [{"id","label","url"}]` — buttons to show on the notification (at most two);
+tapping one opens the app at its `url` (a path on the server, e.g. `/#/mypc/keep`, which keeps "My computer" open for
+another period). `tag` groups notifications of one feature. A client without buttons shows the notification as before;
+its own `url` leads to a page that offers the same choice. Android shows the buttons; the desktop app opens `url`. Reconnect with backoff (2s→60s) forever.
 Show an OS notification (Android: notification channel "WitBox alerts", high importance,
 POST_NOTIFICATIONS runtime permission, foreground service with a low-priority persistent
 "WitBox connected" notification so the socket survives; start on boot. Desktop: native toast +

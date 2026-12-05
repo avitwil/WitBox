@@ -216,6 +216,17 @@ virtual machine: the bots' programs run on the server's own kernel, as an unpriv
 so a kernel vulnerability matters more than with the virtual machine. What each backend isolates is described in
 [SECURITY.md](SECURITY.md). Prefer the virtual machine where the machine can run one.
 
+### Your own desktop ("My computer") and its smooth mode
+
+Nothing to install for it: it is switched on later in Settings → My computer. On the virtual machine, the first time
+downloads and installs Ubuntu's desktop inside the machine (10–20 minutes, about 3 GB of the machine's disk).
+
+Smooth mode (optional) shares a graphics card of the server with the virtual machine. It needs QEMU's OpenGL part —
+on Debian, Ubuntu and Kali the package `qemu-system-modules-opengl`, on Fedora `qemu-device-display-virtio-gpu-gl`
+and `qemu-ui-egl-headless` — and a card whose driver is loaded, with its render node (`/dev/dri/renderD128`)
+usable by the account WitBox runs under (the `render` group). The installer does not add any of this; Settings → My
+computer tests every card and says what is missing.
+
 ## 5. After the install: the setup wizard
 
 A new server prints, at the end of its install, a link like `http://127.0.0.1:41873/setup?t=…`. It opens only on the

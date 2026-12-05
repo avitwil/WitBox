@@ -20,7 +20,8 @@ vm() {
 # with the machine through virtio-gpu with OpenGL (virgl) — not handed over to it. When the machine cannot start that
 # way, it starts as before, without the card, and data/vm-gpu.failed says why (the server tells the owner).
 VM_GPU_RENDERNODE=""; [ -f "$DATA/vm-gpu.env" ] && . "$DATA/vm-gpu.env"
-if [ -n "$VM_GPU_RENDERNODE" ] && [ -c "$VM_GPU_RENDERNODE" ]; then
+if [ -n "$VM_GPU_RENDERNODE" ] && [ ! -c "$VM_GPU_RENDERNODE" ]; then echo "The graphics device $VM_GPU_RENDERNODE does not exist on the server" > "$DATA/vm-gpu.failed"
+elif [ -n "$VM_GPU_RENDERNODE" ]; then
   rm -f "$DATA/vm-gpu.failed"; t0=$(date +%s)
   vm -vga none -device virtio-vga-gl -display egl-headless,rendernode="$VM_GPU_RENDERNODE" "$@" 2> >(tail -c 4000 > "$DATA/vm-gpu.log")
   rc=$?; [ $(( $(date +%s) - t0 )) -ge 30 ] && exit $rc   # it ran: this was an ordinary shutdown

@@ -513,8 +513,8 @@ body.mypc-on{overflow:hidden}
 .mpover{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:#ddd;background:#000c;text-align:center;padding:20px;z-index:2}
 .mpover[hidden]{display:none}
 .mpspin{width:28px;height:28px;border:3px solid var(--acc);border-top-color:transparent;border-radius:50%;animation:spin .8s linear infinite}
-.mptools{position:absolute;top:calc(8px + var(--sat));inset-inline-end:8px;display:flex;gap:4px;z-index:3;background:#000a;border-radius:14px;padding:3px;opacity:.55;transition:opacity .2s}
-.mptools:hover,.mptools:focus-within{opacity:1}
+.mptools{position:absolute;top:50%;transform:translateY(-50%);inset-inline-end:4px;display:flex;flex-direction:column;gap:4px;z-index:3;background:#000b;border-radius:14px;padding:3px;opacity:.6;transition:opacity .2s}
+.mptools:hover,.mptools:focus-within,.mptools.open{opacity:1} .mptools:not(.open)>:not(.mpfold){display:none}
 .mptools .iconbtn{color:#eee;width:38px;height:38px}
 .mpkeys{display:flex;gap:5px;padding:6px 6px calc(6px + var(--sab));background:#111;border-top:1px solid #222;overflow-x:auto;flex:none;z-index:3}
 .mpkeys[hidden]{display:none}

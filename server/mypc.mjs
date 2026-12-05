@@ -350,6 +350,7 @@ async function smoothCheck(force = false) {
     setTimeout(() => smoothCheck().catch(() => {}), 20000).unref?.(); return;
   }
   const active = await gpu.vmGpuActive(pc.vmName?.() || 'witbox-pc');
+  if (wanted && !active) { fs.writeFileSync(path.join(DATA, 'vm-gpu.failed'), 'The machine started without the graphics card'); return smoothCheck(force); }
   m.smooth.applied = active; m.smooth.pending = null; changed();
   await pc.owner.look?.({ smooth: active && m.smooth.on }).catch(() => {});
 }

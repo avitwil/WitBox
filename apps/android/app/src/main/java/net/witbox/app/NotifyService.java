@@ -15,6 +15,7 @@ import android.util.Log;
 import androidx.core.app.NotificationCompat;
 import androidx.core.content.ContextCompat;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
@@ -203,6 +204,20 @@ public class NotifyService extends Service implements ReconnectingSocket.Listene
                 .setDefaults(NotificationCompat.DEFAULT_ALL)
                 .setContentIntent(pi);
         if (!botName.isEmpty() && !botName.equals(title)) b.setSubText(botName);
+        // Buttons the server offers with the notification (e.g. "Keep open" of My computer): each opens its address in the app.
+        JSONArray acts = msg.optJSONArray("actions");
+        for (int i = 0; acts != null && i < Math.min(2, acts.length()); i++) {
+            JSONObject a = acts.optJSONObject(i);
+            if (a == null) continue;
+            String label = a.optString("label", ""), aurl = a.optString("url", "");
+            if (label.isEmpty() || !aurl.startsWith("/")) continue;
+            Intent ai = new Intent(this, MainActivity.class)
+                    .setAction(Intent.ACTION_VIEW)
+                    .setData(Uri.parse("witbox://notification/" + Uri.encode(id) + "/action/" + i))
+                    .putExtra(MainActivity.EXTRA_URL, aurl)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            b.addAction(0, label, PendingIntent.getActivity(this, 3 + i, ai, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
+        }
 
         try {
             NotificationManager nm = getSystemService(NotificationManager.class);

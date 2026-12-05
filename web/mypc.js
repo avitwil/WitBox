@@ -87,7 +87,10 @@ export async function openViewer() {
         h('button', { class: 'btn primary', onclick: async () => { try { await post('/mypc', { action: 'clipboard', text: ta.value }); close(); toast(T('בלוח ההעתקה של המחשב שלי. הדביקו שם עם Ctrl+V', 'On My computer\'s clipboard. Paste there with Ctrl+V')); } catch (e) { toast(e.message); } } }, T('שלח למחשב שלי', 'Send to My computer')))));
   };
   const fs = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }))?.catch?.(() => toast(T('מסך מלא לא זמין כאן', 'Full screen is not available here')));
-  tools.append(
+  // the tools sit folded at the edge, out of the way of the desktop's own bars; one tap unfolds them
+  const fold = ibtn('dots', T('כלים', 'Tools'), () => { tools.classList.toggle('open'); fold.setAttribute('aria-expanded', String(tools.classList.contains('open'))); }, 'mpfold');
+  fold.setAttribute('aria-expanded', 'false');
+  tools.append(fold,
     ibtn('kbd', T('מקלדת', 'Keyboard'), () => kbd.focus()),
     ibtn('grid', T('סרגל מקשים', 'Key bar'), () => { keybar.hidden = !keybar.hidden; }),
     ibtn('clip', T('לוח העתקה', 'Clipboard'), clip),
