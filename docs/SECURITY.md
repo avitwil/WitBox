@@ -166,17 +166,26 @@ the server's kernel updated when you use containers. Both kinds of computer have
 Off until you switch it on in Settings → My computer. Then:
 
 - **Who opens it.** The same as the rest of WitBox: only your tailnet identity, over the existing desktop route
-  (`/ws/vnc/mypc`) or, in smooth mode, the video stream (`/ws/mypc/stream`). No new port is opened anywhere. Every
-  change needs the app's request header, like every other change.
+  (`/ws/vnc/mypc`) or, in smooth mode, the video stream (`/ws/mypc/stream`). No new port is opened anywhere: the
+  desktop's own VNC is a unix socket in a folder only the server's account can enter, never a loopback port (the bots'
+  machine reaches the server's loopback). Every change needs the app's request header, like every other change.
 - **Its own account.** On the virtual machine it is a Linux user of its own (`owner`), not in the bots' group, with a
   home folder only it can open; bots' homes are closed to it, and so is the bots' shared folder. A firewall rule
-  inside the machine refuses this user any connection to the server (the address under which the machine reaches the
-  server's loopback), so your desktop cannot talk to WitBox's own channels. On containers it is a separate container
-  with no forwarded port of the server's loopback. Its password is random, sealed with the vault key on the server,
-  and handed to the desktop connection on standard input, never as a program argument.
+  inside the machine refuses this user any connection to the server: the addresses under which the machine reaches
+  the server's loopback (10.0.2.2 and, over IPv6, fec0::2) and every address the server has on its networks (LAN,
+  tailnet, container bridges), taken again each time your desktop opens. So your desktop cannot talk to WitBox's own
+  channels. On containers it is a separate container with no forwarded port of the server's loopback; like the bots'
+  containers, it can still reach the server's other addresses on your networks, as any machine there could. Its
+  password is random, sealed with the vault key on the server, and handed to the desktop connection on standard input,
+  never as a program argument.
 - **No bot control.** No chat sidebar and no browser channel run on your desktop: a bot cannot read or drive your
   browser. Administrator rights (sudo) are off unless you switch them on; the switch changes only while your desktop
   is closed.
+- **Administrator rights cut both ways.** With them on, your user is root of the whole bots' computer: it can read
+  every bot's files, drive their desktops and lift its own firewall — the separation above then holds by your choice
+  only. The other way round, on the virtual machine a bot with administrator rights is root of the same machine and
+  can read your home folder and watch your desktop. Give a bot administrator rights there only if you would also give
+  it your desktop. (On containers a bot's rights end at its own container.)
 - **The folder you share with bots.** Each bot that you allow sees it through a mount of its own, as itself; files it
   creates there belong to you. Links are followed as the bot, so a link to your home folder (or to another bot's) is
   refused. Closing ends the mount at once (virtual machine) or shuts the folder's gate and stops any program of that

@@ -80,7 +80,7 @@ The bots' desktop looks and behaves like a modern PC, and it is built for two �
 "My computer" is a desktop for you, inside the bots' computer, opened from every WitBox app: the standard Ubuntu
 (GNOME) desktop on the virtual machine, or the same desktop as the bots' with containers. It fills the screen and
 follows its size and rotation; on a phone or tablet it has touch gestures and a key bar. It is yours alone — the bots
-cannot see your files and it cannot see theirs — and you can share one folder with the bots you choose, closed again
+cannot see your files (unless you give one administrator rights on the virtual machine) and it cannot see theirs — and you can share one folder with the bots you choose, closed again
 with one switch. Leaving asks whether to close it now or let it sleep for a while. An optional smooth mode shares the
 server's graphics card with your desktop only and streams it as H.264 video.
 

@@ -398,6 +398,9 @@ set -e
 U=${OWNER}
 getent group witbox-gpu >/dev/null || groupadd -r witbox-gpu
 id $U >/dev/null 2>&1 || useradd -m -s /bin/bash -c 'WitBox owner' $U
+# a home kept from an earlier "turn off, keep my files": the user is new and may have another number — the files that
+# belonged to the old one are its own again (no link is followed; hard links to others' files are refused by the kernel)
+old="$(stat -c %u /home/$U)"; [ "$old" = "$(id -u $U)" ] || chown -R -h --from="$old" $U:$U /home/$U
 usermod -aG witbox-gpu $U; gpasswd -d $U bots >/dev/null 2>&1 || true; chmod 700 /home/$U
 echo ${shq(OWNER + ':' + pass)} | chpasswd
 install -d -m 755 /etc/witbox; echo $U > /etc/witbox/owner-user
@@ -459,10 +462,12 @@ const OWNER_INSTALL = `#!/bin/bash
 # WitBox: installs Ubuntu's desktop (GNOME) for the owner. Started by the server with systemd-run; progress in $P.
 P=/var/lib/witbox/owner-desktop.state; say() { printf '%s %s %s\\n' "$1" "$2" "$3" > $P.tmp && mv -f $P.tmp $P; }
 export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 NEEDRESTART_MODE=l
+# the bots work on this disk too: never fill it (the desktop takes about 3 GB; 2 GB more stay free for them)
+free=$(df -Pm / | awk 'NR==2 {print $4}'); [ "\${free:-0}" -ge 5120 ] || { say failed 0 "Not enough free disk space in the bots' computer: \${free:-0} MB free, 5120 MB needed"; exit 1; }
 say running 1 "Updating the package lists"
 apt-get -o DPkg::Lock::Timeout=900 update -q >/dev/null 2>&1 || { say failed 0 "The package lists could not be updated (no internet?)"; exit 1; }
 want=""; for p in ${OWNER_DESKTOP_PKGS}; do apt-cache show "$p" >/dev/null 2>&1 && want="$want $p"; done
-apt-get -o DPkg::Lock::Timeout=900 -y -q --no-install-recommends -o APT::Status-Fd=3 install $want 3> >(while IFS=: read -r k _ pct msg; do pct="\${pct%%.*}"; case "$k" in dlstatus) say running $(( 2 + pct * 38 / 100 )) "Downloading";; pmstatus) say running $(( 40 + pct * 58 / 100 )) "Installing";; esac; done) >/var/lib/witbox/owner-desktop.log 2>&1 || { say failed 0 "Installing the desktop failed: $(tail -n 2 /var/lib/witbox/owner-desktop.log | tr '\\n' ' ' | cut -c1-200)"; exit 1; }
+apt-get -o DPkg::Lock::Timeout=900 -y -q --no-install-recommends -o APT::Status-Fd=3 install $want 3> >(while IFS=: read -r k _ pct msg; do pct="\${pct%%.*}"; case "$k" in dlstatus) say running $(( 2 + pct * 38 / 100 )) "Downloading";; pmstatus) say running $(( 40 + pct * 58 / 100 )) "Installing";; esac; done) >/var/lib/witbox/owner-desktop.log 2>&1 || { dpkg --configure -a >>/var/lib/witbox/owner-desktop.log 2>&1; apt-get clean; say failed 0 "Installing the desktop failed: $(tail -n 2 /var/lib/witbox/owner-desktop.log | tr '\\n' ' ' | cut -c1-200)"; exit 1; }
 # never a login screen on the machine's own display: the owner's desktop is reached through xrdp, like the bots' ones
 systemctl disable --now gdm3 >/dev/null 2>&1; systemctl set-default multi-user.target >/dev/null 2>&1
 [ -x /usr/bin/gnome-shell ] && [ -f /usr/share/gnome-session/sessions/ubuntu.session ] || { say failed 0 "The desktop was installed but its session is missing"; exit 1; }
