@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://witbox.avitwil.io/sitemap.xml

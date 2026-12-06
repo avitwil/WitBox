@@ -1,17 +1,14 @@
 // WitBox website — language switch, 3D logo tilt, reveal on scroll, copy buttons.
 (function () {
   var root = document.documentElement;
-  function setLang(l, save) {
-    root.dataset.lang = l; root.lang = l; root.dir = l === 'he' ? 'rtl' : 'ltr';
-    document.querySelectorAll('img[data-shot]').forEach(function (i) { i.src = 'img/' + l + '/' + i.dataset.shot + '.webp'; });
-    document.querySelectorAll('[data-title-' + l + ']').forEach(function (e) { document.title = e.getAttribute('data-title-' + l); });
-    if (save) { try { localStorage.witboxLang = l; } catch (e) {} }
-  }
-  var q = /[?&]lang=(he|en)/.exec(location.search), saved = null;
+  // Every page exists in English (at the root) and in Hebrew (under /he/). A visitor whose choice, or whose browser,
+  // is Hebrew is taken from an English page to its Hebrew twin; the language link remembers a choice.
+  var here = root.lang === 'he' ? 'he' : 'en', q = /[?&]lang=(he|en)/.exec(location.search), saved = null;
   try { saved = localStorage.witboxLang; } catch (e) {}
-  setLang(q ? q[1] : saved || (/^he|^iw/i.test(navigator.language || '') ? 'he' : 'en'), !!q);
+  var want = q ? q[1] : saved || (/^he|^iw/i.test(navigator.language || '') ? 'he' : 'en');
+  if (here === 'en' && want === 'he') { var other = document.querySelector('.langbtn'); if (other) { location.replace(other.getAttribute('href') + location.hash); return; } }
   document.addEventListener('click', function (e) {
-    var b = e.target.closest('.langbtn'); if (b) setLang(root.dataset.lang === 'he' ? 'en' : 'he', true);
+    var b = e.target.closest('.langbtn'); if (b) { try { localStorage.witboxLang = b.getAttribute('data-to'); } catch (x) {} }
     var c = e.target.closest('.copy');
     if (c) { navigator.clipboard.writeText(c.parentNode.querySelector('code').innerText.trim()).then(function () { var t = c.textContent; c.textContent = '✓'; setTimeout(function () { c.textContent = t; }, 1300); }); }
   });

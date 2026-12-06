@@ -1,18 +1,26 @@
 #!/usr/bin/env python3
 """Generates the WitBox website (index.html, download.html, whatsnew.html, terms.html) and CHANGELOG.md / CHANGELOG.he.md — every text in Hebrew and English.
 Run:  python3 site/build.py     (writes next to this file; the site is plain static files)"""
-import os, html
+import os, html, json, re, sys, subprocess
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = 'https://github.com/avitwil/WitBox'
 REL = REPO + '/releases/latest/download/'
 MAIL = 'witbox@avitwil.io'
 import hashlib
 # style.css and app.js are linked with a hash of their content, so a browser never keeps showing an old copy
+INSTALL_SHA = hashlib.sha256(open(os.path.join(HERE, 'install.sh'), 'rb').read()).hexdigest() if os.path.exists(os.path.join(HERE, 'install.sh')) else ''
 ASSET_V = hashlib.sha256(open(os.path.join(HERE, 'style.css'), 'rb').read() + open(os.path.join(HERE, 'app.js'), 'rb').read()).hexdigest()[:10]
 
+# One language per page: the site is built twice, in English at the root and in Hebrew under /he/ (SITE_LANG picks
+# the pass; a plain run does both). A reader, a search engine or a tool that fetches a page gets one language only.
+LANG = 'he' if os.environ.get('SITE_LANG') == 'he' else 'en'
+OUT = os.path.join(HERE, 'he') if LANG == 'he' else HERE
+SITE = 'https://witbox.avitwil.io/'
+PAGES = []
 def t(he, en, tag='span'):
-    return f'<{tag} data-l="he">{he}</{tag}><{tag} data-l="en">{en}</{tag}>'
+    return f'<{tag} data-l="{LANG}">{he if LANG == "he" else en}</{tag}>'
 def tb(he, en): return t(he, en, 'div')
+JSONLD = '<script type="application/ld+json">' + json.dumps({"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "WitBox", "applicationCategory": "DeveloperApplication", "operatingSystem": "Linux, Windows, Android, Wear OS", "url": SITE, "downloadUrl": SITE + "download.html", "license": "https://opensource.org/licenses/MIT", "author": {"@type": "Person", "name": "Avi Twil"}, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "codeRepository": "https://github.com/avitwil/WitBox", "description": "A self-hosted team of personal AI bots, each with its own computer, reachable only over your Tailscale network."}) + '</script>\n'
 IC = {
  'team': '<path d="M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM16 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2 20c0-3 2.700-5 6-5s6 2 6 5M14 15.200c.600-.100 1.300-.200 2-.200 3.300 0 6 2 6 5"/>',
  'pc': '<path d="M3 5h18v11H3zM8 20h8M12 16v4"/>', 'brain': '<path d="M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 2 5 3 3 0 0 0 6 0V7a3 3 0 0 0-3-3zM15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-2 5 3 3 0 0 1-6 0"/>',
@@ -40,11 +48,17 @@ var p;try{p=v.play()}catch(e){end()}if(p&&p.catch)p.catch(end);
 setTimeout(function(){if(!(v.currentTime>0))end()},3500);setTimeout(end,15000);
 v.parentNode.addEventListener('click',end)})()</script>'''
 
-def page(name, title_he, title_en, desc, body, active=''):
+def page(name, title_he, title_en, desc, body, active='', desc_he=None):
+    he = LANG == 'he'
+    title = title_he if he else title_en
+    desc = (desc_he or title_he) if he else desc
+    path = '' if name == 'index.html' else name
+    other = ('../' + path if he else 'he/' + path) or './'
+    PAGES.append(path)
     nav = f'''<header class="nav"><div class="wrap">
 <a class="brand" href="index.html" aria-label="WitBox"><img src="img/icon-192.png" alt="" width="34" height="34"><span class="bn">WitBox</span></a>
 <nav><a href="index.html#features">{t('יכולות','Features')}</a><a href="index.html#private">{t('פרטיות','Privacy')}</a><a href="index.html#compare">{t('השוואה','Compare')}</a><a href="whatsnew.html">{t('מה חדש','What\'s new')}</a><a href="download.html" class="keep">{t('הורדה','Download')}</a><a href="mobile.html" class="keep"><span class="wb">WitBox </span>Mobile</a><a href="watch.html" class="keep"><span class="wb">WitBox </span>Watch</a><a href="{REPO}" rel="noopener">GitHub</a></nav>
-<button class="langbtn" type="button" aria-label="Language">{t('English','עברית')}</button>
+<a class="langbtn" href="{other}" hreflang="{'en' if he else 'he'}" data-to="{'en' if he else 'he'}">{'English' if he else 'עברית'}</a>
 </div></header>'''
     foot = f'''<footer><div class="wrap">
 <div><b style="color:var(--tx)">WitBox</b> · {t('נוצר ע"י Avi Twil','Created by Avi Twil')} · <a href="mailto:{MAIL}">{MAIL}</a></div>
@@ -52,23 +66,24 @@ def page(name, title_he, title_en, desc, body, active=''):
 <div style="flex-basis:100%;font-size:13px">{t('WitBox הוא פרויקט עצמאי בקוד פתוח (רישיון MIT). אינו קשור ל-Anthropic, ל-xAI, ל-Nous Research או ל-Tailscale. כל סימני המסחר שייכים לבעליהם.','WitBox is an independent open-source project (MIT licence). Not affiliated with Anthropic, xAI, Nous Research or Tailscale. All trademarks belong to their owners.')}</div>
 </div></footer>'''
     doc = f'''<!doctype html>
-<html lang="en" dir="ltr" data-lang="en">
+<html lang="{LANG}" dir="{'rtl' if he else 'ltr'}" data-lang="{LANG}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title data-title-he="{html.escape(title_he)}" data-title-en="{html.escape(title_en)}">{html.escape(title_en)}</title>
+<title>{html.escape(title)}</title>
+<link rel="canonical" href="{SITE}{'he/' if he else ''}{path}">
+<link rel="alternate" hreflang="en" href="{SITE}{path}"><link rel="alternate" hreflang="he" href="{SITE}he/{path}"><link rel="alternate" hreflang="x-default" href="{SITE}{path}">
 <meta name="description" content="{html.escape(desc)}">
 <meta name="author" content="Avi Twil">
 <meta name="theme-color" content="#0b0b0c">
-<meta property="og:title" content="{html.escape(title_en)}"><meta property="og:description" content="{html.escape(desc)}">
-<meta property="og:image" content="https://witbox.avitwil.io/img/og.jpg"><meta property="og:type" content="website"><meta property="og:url" content="https://witbox.avitwil.io/{'' if name == 'index.html' else name}">
+<meta property="og:title" content="{html.escape(title)}"><meta property="og:description" content="{html.escape(desc)}">
+<meta property="og:image" content="https://witbox.avitwil.io/img/og.jpg"><meta property="og:type" content="website"><meta property="og:url" content="{SITE}{'he/' if he else ''}{path}"><meta property="og:locale" content="{'he_IL' if he else 'en_US'}">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/png" href="img/icon-192.png"><link rel="apple-touch-icon" href="img/icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css?v={ASSET_V}">
-<script>(function(){{var l;try{{l=localStorage.witboxLang}}catch(e){{}}var q=/[?&]lang=(he|en)/.exec(location.search);l=q?q[1]:l||(/^he|^iw/i.test(navigator.language||'')?'he':'en');var d=document.documentElement;d.dataset.lang=l;d.lang=l;d.dir=l==='he'?'rtl':'ltr'}})()</script>
-</head>
+{JSONLD if name == 'index.html' else ''}</head>
 <body>
 {nav}
 {body}
@@ -76,12 +91,15 @@ def page(name, title_he, title_en, desc, body, active=''):
 <script src="app.js?v={ASSET_V}"></script>
 </body></html>
 '''
-    open(os.path.join(HERE, name), 'w').write(doc)
+    if he:  # the Hebrew pages live one folder down: what they share with the English ones is one folder up
+        doc = re.sub(r'((?:src|href|poster)=")(img/|style\.css|app\.js|install\.sh|install\.ps1)', r'\1../\2', doc)
+    os.makedirs(OUT, exist_ok=True)
+    open(os.path.join(OUT, name), 'w').write(doc)
 
 def shot(n, alt, bar=True):
-    return f'<div class="frame">{"<div class=bar><i></i><i></i><i></i></div>" if bar else ""}<img data-shot="{n}" src="img/en/{n}.webp" alt="{alt}" loading="lazy" width="1800" height="1125"></div>'
-def pic(n, alt, w, h): return f'<div class="frame"><img data-shot="{n}" src="img/en/{n}.webp" alt="{alt}" loading="lazy" width="{w}" height="{h}"></div>'
-def phone(n, alt): return f'<div class="phone"><img data-shot="{n}" src="img/en/{n}.webp" alt="{alt}" loading="lazy" width="780" height="1688"></div>'
+    return f'<div class="frame">{"<div class=bar><i></i><i></i><i></i></div>" if bar else ""}<img data-shot="{n}" src="img/{LANG}/{n}.webp" alt="{alt}" loading="lazy" width="1800" height="1125"></div>'
+def pic(n, alt, w, h): return f'<div class="frame"><img data-shot="{n}" src="img/{LANG}/{n}.webp" alt="{alt}" loading="lazy" width="{w}" height="{h}"></div>'
+def phone(n, alt): return f'<div class="phone"><img data-shot="{n}" src="img/{LANG}/{n}.webp" alt="{alt}" loading="lazy" width="780" height="1688"></div>'
 def feature(num, he_h, en_h, he_p, en_p, bullets, media):
     lis = ''.join(f'<li>{t(a, b)}</li>' for a, b in bullets)
     return f'<div class="feature reveal"><div class="ftext"><div class="num">{num}</div><h3>{t(he_h, en_h)}</h3>{t(he_p, en_p, "p")}<ul>{lis}</ul></div><div class="fmedia">{media}</div></div>'
@@ -126,6 +144,7 @@ home = f'''
      'A personal team of AI bots that works for you around the clock. Every bot has its own computer, a memory that improves over time and the model you choose. It all runs on your own server, and your data stays with you.', 'p').replace('<p ', '<p class="sub" ')}
   <div class="cta"><a class="btn primary" href="download.html">{ic('dl')}{t('הורדה והתקנה', 'Download and install')}</a><a class="btn" href="{REPO}" rel="noopener">{ic('gh')}{t('קוד המקור ב-GitHub', 'Source on GitHub')}</a></div>
   <div class="chips"><span class="chip"><i></i>{t('פרטי: רק ברשת ה-Tailscale שלכם', 'Private: on your Tailscale network only')}</span><span class="chip">{t('קוד פתוח · MIT', 'Open source · MIT')}</span><span class="chip">{t('מנוי, מפתח API או מודל מקומי', 'A subscription, an API key or a local model')}</span></div>
+  {t('צריך מחשב לינוקס שנשאר דלוק, עם 8GB זיכרון (16GB עם המכונה הווירטואלית של הבוטים) וכ-15GB דיסק. <a href="download.html">כל הדרישות</a>.', 'It needs a Linux machine that stays on, with 8 GB of RAM (16 GB with the bots\' virtual machine) and about 15 GB of disk. <a href="download.html">All requirements</a>.', 'p').replace('<p ', '<p class="fine" style="margin-top:14px" ')}
   <div class="heroshot">{shot('dashboard', 'WitBox dashboard')}</div>
 </div></section>
 
@@ -314,7 +333,7 @@ p_windows = panel('windows', 'Windows', 'אפליקציה למחשב שיושב�
 p_linux = panel('linux', 'Linux', 'השרת של WitBox רץ על לינוקס. יש גם אפליקציה למחשב שולחני.', 'The WitBox server runs on Linux. There is a desktop app too.',
   part('התקנת השרת', 'Install the server', steps(
     (f'מכינים חשבון {TS} ומפעילים בו MagicDNS ו-HTTPS (הסבר למטה).', f'Prepare a {TS} account and enable MagicDNS and HTTPS in it (explained below).', ''),
-    ('מריצים בטרמינל, כמשתמש רגיל (לא root). הסיסמה מתבקשת פעם אחת, בתחילת ההתקנה:', 'Run in a terminal as your normal user (not root). The password is asked for once, at the start:', pre('curl -fsSL https://witbox.avitwil.io/install.sh -o install.sh && bash install.sh')),
+    ('מריצים בטרמינל, כמשתמש רגיל (לא root). הסיסמה מתבקשת פעם אחת, בתחילת ההתקנה:', 'Run in a terminal as your normal user (not root). The password is asked for once, at the start:', pre('curl -fsSL https://witbox.avitwil.io/install.sh -o install.sh && bash install.sh') + t(f'הסקריפט פתוח לקריאה לפני ההרצה: <a href="install.sh">install.sh</a>. טביעת SHA-256 שלו: <code dir="ltr">{INSTALL_SHA}</code> (בודקים עם <code dir="ltr">sha256sum install.sh</code>). לכל הקבצים שבגרסה יש קובץ <a href="{REL}SHA256SUMS">SHA256SUMS</a>.', f'The script is open to read before you run it: <a href="install.sh">install.sh</a>. Its SHA-256: <code>{INSTALL_SHA}</code> (check with <code>sha256sum install.sh</code>). Every file of a release is listed in <a href="{REL}SHA256SUMS">SHA256SUMS</a>.', 'p').replace('<p ', '<p class="fine" ')),
     ('עונים על שאלות המתקין: מה להתקין ואיפה, איך להתחבר לרשת (Tailscale של המחשב, או חיבור מובנה ניסיוני), ומה יהיה המחשב של הבוטים (מכונה וירטואלית, קונטיינרים או בלי). לכל שאלה יש המלצה לפי המחשב שלכם.', 'Answer the installer\'s questions: what to install and where, how to join the network (the machine\'s Tailscale, or the experimental built-in connection), and what the bots\' computer will be (a virtual machine, containers or none). Each question comes with a recommendation for your machine.', ''),
     ('בסוף ההתקנה מודפס קישור לאשף ההגדרה. פותחים אותו בדפדפן במחשב השרת: שפה ושם, אישור החיבור לרשת, ספק המודלים (מנוי, מפתח API או מודל מקומי) והמחשב של הבוטים. אותו אשף בטרמינל: <code>witbox setup</code>.', 'The install ends by printing a link to the setup wizard. Open it in a browser on the server machine: language and name, approving the network connection, your model provider (subscription, API key or local model) and the bots\' computer. The same wizard in a terminal: <code>witbox setup</code>.', '<div style="max-width:640px;margin-top:12px">' + pic('providers', 'The Providers settings screen', 1280, 860) + '</div>'),
     ('הכתובת של השרת, שאותה מזינים באפליקציות:', 'The server address, which you enter in the apps:', pre('witbox url'))))
@@ -412,7 +431,7 @@ def _date(d, he):
 def _ver(i, x):
     lis = lambda items: '<ul>' + ''.join(f'<li>{b}</li>' for b in items) + '</ul>'
     about = t(x['about'][0], x['about'][1], 'p').replace('<p ', '<p class="about" ') if x.get('about') else ''
-    figs = ''.join(f'<figure class="vshot"><div class="frame"><img data-shot="{n}" src="img/en/{n}.webp" alt="{html.escape(en)}" loading="lazy" width="{w}" height="{h}"></div><figcaption>{t(he, en)}</figcaption></figure>' for n, w, h, he, en in x.get('show', []))
+    figs = ''.join(f'<figure class="vshot"><div class="frame"><img data-shot="{n}" src="img/{LANG}/{n}.webp" alt="{html.escape(en)}" loading="lazy" width="{w}" height="{h}"></div><figcaption>{t(he, en)}</figcaption></figure>' for n, w, h, he, en in x.get('show', []))
     tag = (f' <span class="tag">{t("הגרסה הנוכחית", "Current version")}</span>' if i == 0 else '') + (f' <span class="tag new">{t("פיצ׳ר חדש", "New feature")}</span>' if x.get('show') else '')
     body = t(lis(x["he"]), lis(x["en"]), "div")
     return f'<article class="ver reveal" id="v{x["v"]}"><h2>{x["v"]}{tag}</h2><div class="when">{t(_date(x["date"], True), _date(x["date"], False))}</div><h3>{t(x["he_title"], x["en_title"])}</h3>{about}{figs + body if about else body + figs}</article>'
@@ -436,8 +455,9 @@ def _changelog(he):
         out += [f'## [{x["v"]}]({REPO}/releases/tag/v{x["v"]}) — {_date(x["date"], he)}', '', '**' + (x['he_title'] if he else x['en_title']) + '**', ''] + ['- ' + _md(b) for b in (x['he'] if he else x['en'])] + ['']
     return '\n'.join(out)
 _root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-open(os.path.join(_root, 'CHANGELOG.md'), 'w').write(_changelog(False))
-open(os.path.join(_root, 'CHANGELOG.he.md'), 'w').write(_changelog(True))
+if LANG == 'en':
+    open(os.path.join(_root, 'CHANGELOG.md'), 'w').write(_changelog(False))
+    open(os.path.join(_root, 'CHANGELOG.he.md'), 'w').write(_changelog(True))
 
 # ------------------------------------------------------------------ WitBox Mobile
 SOON = lambda: f'<span class="tag soon">{t("בקרוב", "Coming soon")}</span>'
@@ -499,3 +519,10 @@ watch = f"""
 </div></section>
 </main>"""
 page('watch.html', 'WitBox Watch — האפליקציה לשעון', 'WitBox Watch — the app for your watch', 'WitBox Watch: the WitBox app for Wear OS watches, with install instructions.', watch)
+
+# ---- the second language, and what search engines read: the site map and robots.txt
+if LANG == 'en' and 'SITE_LANG' not in os.environ:
+    subprocess.run([sys.executable, os.path.abspath(__file__)], env={**os.environ, 'SITE_LANG': 'he'}, check=True)
+    urls = ''.join(f'<url><loc>{SITE}{pre}{p}</loc><xhtml:link rel="alternate" hreflang="en" href="{SITE}{p}"/><xhtml:link rel="alternate" hreflang="he" href="{SITE}he/{p}"/></url>\n' for p in PAGES for pre in ('', 'he/'))
+    open(os.path.join(HERE, 'sitemap.xml'), 'w').write('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n' + urls + '</urlset>\n')
+    open(os.path.join(HERE, 'robots.txt'), 'w').write('User-agent: *\nAllow: /\nSitemap: ' + SITE + 'sitemap.xml\n')
