@@ -5,10 +5,13 @@
 // is refused, and its open sockets are closed. Requests from the server machine itself carry no such header and are
 // never refused here, so the owner can always undo a block from the server.
 import net from 'node:net';
+import fs from 'node:fs';
 import { state, save, emit } from './store.mjs';
 import * as vm from './vm.mjs';
 import * as netw from './net.mjs';
 
+// the service's PATH has no sbin, where some systems keep the tailscale program
+const TAILSCALE = () => ['/usr/bin/tailscale', '/usr/sbin/tailscale', '/usr/local/bin/tailscale', '/sbin/tailscale', '/bin/tailscale'].find((f) => fs.existsSync(f)) || 'tailscale';
 const sockets = new Map();   // tailnet address -> Set of open web sockets
 let lastSave = 0;
 
@@ -36,7 +39,7 @@ export function track(ws, req) {
 
 async function tailnet() {
   if (netw.MODE === 'builtin') return null;   // the built-in node has no list of the tailnet's devices to offer
-  try { const r = await vm.run('tailscale', ['status', '--json'], { timeout: 8000 }); return r.code === 0 ? JSON.parse(r.stdout) : null; } catch { return null; }
+  try { const r = await vm.run(TAILSCALE(), ['status', '--json'], { timeout: 8000 }); return r.code === 0 ? JSON.parse(r.stdout) : null; } catch { return null; }
 }
 
 /** Every device of the owner on the tailnet, and every address that used WitBox: { devices, me }. */
