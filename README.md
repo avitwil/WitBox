@@ -1,23 +1,32 @@
 <p align="center">
-  <img src="assets/logo.jpg" alt="WitBox — by Avi Twil" width="360">
+  <img src="assets/logo.jpg" alt="WitBox — by Avi Twil" width="300">
 </p>
 
 <h1 align="center">WitBox</h1>
-<p align="center"><b>Simple on the outside. Brilliant on the inside.</b></p>
+<p align="center"><b>Your own team of AI bots, on your own server.</b></p>
 <p align="center">
-  A personal team of AI bots that works for you around the clock,<br>
-  on your own server, with your data staying with you.
+  Every bot has a role, a computer of its own and a memory that improves over time.<br>
+  Runs on Claude Code, ChatGPT, Grok Build, an API key or a local model. Private: reachable only over your Tailscale network.
 </p>
 <p align="center">
   <a href="https://witbox.avitwil.io">Website</a> ·
-  <a href="https://witbox.avitwil.io/download.html">Download</a> ·
-  <a href="README.he.md">עברית</a> · <a href="CHANGELOG.md">What's new</a> ·
-  <a href="mailto:witbox@avitwil.io">witbox@avitwil.io</a>
+  <a href="https://witbox.avitwil.io/download.html">Install</a> ·
+  <a href="docs/INSTALL.md">Docs</a> ·
+  <a href="CHANGELOG.md">What's new</a> ·
+  <a href="README.he.md">עברית</a>
 </p>
 
----
+<p align="center">
+  <a href="https://github.com/avitwil/WitBox/releases/latest"><img src="https://img.shields.io/github/v/release/avitwil/WitBox?label=release&color=d97757" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2ea44f" alt="MIT licence"></a>
+  <a href="https://github.com/avitwil/WitBox/stargazers"><img src="https://img.shields.io/github/stars/avitwil/WitBox?style=flat&color=e5b454" alt="Stars"></a>
+  <a href="https://github.com/avitwil/WitBox/commits/main"><img src="https://img.shields.io/github/last-commit/avitwil/WitBox?color=6fa8dc" alt="Last commit"></a>
+</p>
 
-![The WitBox dashboard](docs/screenshots/en/dashboard.jpg)
+<p align="center">
+  <a href="https://witbox.avitwil.io"><img src="docs/screenshots/en/demo.gif" alt="WitBox demo: a live question to a bot, the bots' computers, the phone and the watch" width="820"></a><br>
+  <sub>▶ <a href="https://witbox.avitwil.io">Watch the full demo (1 minute) on the website</a></sub>
+</p>
 
 ## What is WitBox?
 
@@ -39,16 +48,120 @@ local model on your own machine. Claude is one option, not a requirement. WitBox
 > never exposed to the internet. Every device you want to use WitBox from (phone, laptop) needs Tailscale installed and
 > signed in to the same account.
 
-## What you get
+## Features
 
-### A proactive team of bots
+<table>
+<tr>
+<td width="50%" valign="top">
+
+### A team, not a single bot
+
+A main bot that delegates, and specialists for mail, research, code and money. They work on schedules and report on one dashboard.
+
+<img src="docs/screenshots/en/dashboard.jpg" alt="A team, not a single bot" width="100%">
+
+</td>
+<td width="50%" valign="top">
+
+### A computer for every bot
+
+Each bot has its own Linux desktop and browser. Watch it live, and take over the mouse for a login or a CAPTCHA.
+
+<img src="docs/screenshots/en/computer.jpg" alt="A computer for every bot" width="100%">
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+### Answers with an interface
+
+Tables, charts, forms and buttons, drawn natively in the chat, on the dashboard, on the phone and on the watch.
+
+<img src="docs/screenshots/en/ui.jpg" alt="Answers with an interface" width="100%">
+
+</td>
+<td width="50%" valign="top">
+
+### A memory that improves
+
+A shared Brain of plain Markdown notes: preferences, people, projects. Repeated work becomes a skill.
+
+<img src="docs/screenshots/en/brain.jpg" alt="A memory that improves" width="100%">
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+### Routines
+
+Put a bot on a schedule, or let an email wake it. A coded pre-check keeps routine runs cheap.
+
+<img src="docs/screenshots/en/routines.jpg" alt="Routines" width="100%">
+
+</td>
+<td width="50%" valign="top">
+
+### The model you choose
+
+A subscription you already have, an API key or a local model, per bot or picked automatically.
+
+<img src="docs/screenshots/en/models.jpg" alt="The model you choose" width="100%">
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+### Phone, widgets and watch
+
+Android app with home-screen widgets, and a Wear OS app with a hands-free conversation and tiles.
+
+<img src="docs/screenshots/en/watch-tiles.jpg" alt="Phone, widgets and watch" width="100%">
+
+</td>
+<td width="50%" valign="top">
+
+### Every device in one place
+
+See every device that reaches WitBox and disconnect any of them with one tap.
+
+<img src="docs/screenshots/en/devices.jpg" alt="Every device in one place" width="100%">
+
+</td>
+</tr>
+</table>
+
+## Quick start
+
+One line, on a Linux machine that stays on (8 GB of RAM; 16 GB with the bots' virtual machine):
+
+```bash
+curl -fsSL https://witbox.avitwil.io/install.sh -o install.sh && bash install.sh
+```
+
+The installer asks what to install and where, then prints a link to the setup wizard. You can
+[read the script](https://witbox.avitwil.io/install.sh) first, and check any release file against
+[SHA256SUMS](https://github.com/avitwil/WitBox/releases/latest/download/SHA256SUMS). Windows, the graphical installer and
+every other route are under [Install](#install); phone and watch under [The apps](#the-apps).
+
+## Everything in detail
+
+<details>
+<summary><b>A proactive team of bots</b></summary>
+
 Bots don't just wait for a prompt. Give a bot a routine ("every morning at 7:30", "every 10 minutes", "when new mail
 arrives") and it works in the background, notifies your phone when something matters, and puts **suggestions** on your
 dashboard — *"Your car insurance ends this month. Compare insurers?"* — one tap starts the work.
 
 ![Chat with the main bot](docs/screenshots/en/chat.jpg)
 
-### A personal computer for every bot
+</details>
+
+<details>
+<summary><b>A personal computer for every bot</b></summary>
+
 Every bot gets its own desktop (Ubuntu + XFCE, with Chrome, Firefox, LibreOffice and a terminal) on your server. Where
 the machine can run a virtual machine, all bots share one, each with its own Linux user; where it cannot (most cloud
 VPS plans), each bot gets a small container of its own instead (experimental; weaker isolation than a virtual
@@ -59,7 +172,11 @@ CAPTCHA, or **teach a task** by demonstrating it once.
 
 ![A bot's own computer, live](docs/screenshots/en/computer.jpg)
 
-### Work alongside your bot
+</details>
+
+<details>
+<summary><b>Work alongside your bot</b></summary>
+
 The bots' desktop looks and behaves like a modern PC, and it is built for two — the bot and you.
 
 - **Taskbar and start menu** — pinned apps and open windows at the bottom, a start button with every installed app and
@@ -75,7 +192,11 @@ The bots' desktop looks and behaves like a modern PC, and it is built for two �
 
 ![The bot's desktop in dark mode, with the chat sidebar](docs/screenshots/en/desktop.jpg)
 
-### My computer
+</details>
+
+<details>
+<summary><b>My computer</b></summary>
+
 "My computer" is a desktop for you, inside the bots' computer, opened from every WitBox app: the standard Ubuntu
 (GNOME) desktop on the virtual machine, or the same desktop as the bots' with containers. It fills the screen and
 follows its size and rotation; on a phone or tablet it has touch gestures and a key bar. It is yours alone — the bots
@@ -87,7 +208,11 @@ server's graphics card with your desktop only and streams it as H.264 video.
 
 ![The My computer settings screen](docs/screenshots/en/mypc-settings.jpg)
 
-### Continuous learning — the Brain
+</details>
+
+<details>
+<summary><b>Continuous learning — the Brain</b></summary>
+
 WitBox learns you over time: after conversations, a learning loop files what it found out —
 your preferences, people, projects, corrections — into a shared **Brain**, and turns repeated work into reusable
 **skills**. The Brain is a plain [Obsidian](https://obsidian.md)-compatible folder of Markdown notes on your disk: read
@@ -102,12 +227,20 @@ embeddings to host.
 
 ![The shared Brain](docs/screenshots/en/brain.jpg)
 
-### A dashboard your bots build for you
+</details>
+
+<details>
+<summary><b>A dashboard your bots build for you</b></summary>
+
 The app opens on a full-screen dashboard. Ask in plain words — *"add a weather widget"*, *"show my team's last
 result"*, *"summarise today's important mail"* — and a bot builds the widget and keeps it up to date. Widgets are
 small live apps; suggestion cards turn what the bots noticed into one-tap actions.
 
-### Visual answers
+</details>
+
+<details>
+<summary><b>Visual answers</b></summary>
+
 A bot does not have to answer in paragraphs. When the answer is numbers, a comparison, a plan, a schedule or a choice,
 it draws it: cards, key figures with trends, charts, tables, timelines, checklists, forms and buttons — right inside
 the chat, while it is still writing.
@@ -124,7 +257,11 @@ the chat, while it is still writing.
 - **Everywhere** — the same blocks make dashboard widgets, stay tappable on the Android home screen, and shrink to a
   few native cards on the watch.
 
-### Home-screen widgets and a smartwatch
+</details>
+
+<details>
+<summary><b>Home-screen widgets and a smartwatch</b></summary>
+
 Your team is within reach without opening the app. On Android there are three home-screen widgets, and Wear OS
 watches get an app of their own.
 
@@ -157,7 +294,11 @@ long-press the home screen → Widgets → WitBox.
 
 ![WitBox tiles, volume and conversation on a watch](docs/screenshots/en/watch-tiles.jpg)
 
-### The right model for every bot — or automatic
+</details>
+
+<details>
+<summary><b>The right model for every bot — or automatic</b></summary>
+
 Pin a model and thinking effort to each bot (a fast one for mail triage, the strongest for code), or leave it on
 **Auto**: WitBox picks the cheapest model that is good enough for each task. Auto chooses only among the models you
 tick under Settings → Models ("Models allowed in auto mode"): the Claude models, and models of other providers that
@@ -193,7 +334,11 @@ is a Gemini API key.
   <img src="docs/screenshots/en/models.jpg" width="49%" alt="Models allowed in auto mode">
 </p>
 
-### One server, every device
+</details>
+
+<details>
+<summary><b>One server, every device</b></summary>
+
 The brain of the system runs on one machine. You reach it from native apps for **Android, Windows and Linux** (or any
 browser on your tailnet). Start a task at your desk, follow it from your phone, and the team keeps working. The Android
 app and the desktop apps carry a built-in Tailscale connection that they use only when the device has no Tailscale of
@@ -205,7 +350,10 @@ its own, so a phone without the Tailscale app can still reach the server (this i
   <img src="docs/screenshots/en/m-chat.jpg" width="24%" alt="Chat on a phone">
 </p>
 
-### Every device in one place
+</details>
+
+<details>
+<summary><b>Every device in one place</b></summary>
 
 **Settings → Devices** lists all your devices on the Tailscale network that can reach WitBox — computers, phones,
 tablets, the watch — with the system, the app version and when each last used WitBox. **Disconnect** closes a device's
@@ -215,7 +363,10 @@ its connection, with buttons to install, update and connect it.
 
 ![Settings, Devices: every device, disconnect, and what the watch shows](docs/screenshots/en/devices.jpg)
 
-### Updates in one tap
+</details>
+
+<details>
+<summary><b>Updates in one tap</b></summary>
 
 WitBox checks GitHub for a new release by itself. When there is one, a blue **Update** button appears at the top of
 the bot list — on the web, on the phone and in the desktop apps. One tap downloads the release, checks it, updates the
@@ -230,7 +381,10 @@ the installer over your install. See [docs/INSTALL.md](docs/INSTALL.md#2-the-lin
 
 ![Updates](docs/screenshots/en/update.jpg)
 
-### Connecting to services without depending on Claude
+</details>
+
+<details>
+<summary><b>Connecting to services without depending on Claude</b></summary>
 
 Every bot has its own full Chrome with a permanent profile that belongs to it alone. You sign in there once (to
 Google, for example) and the bot keeps working in that account.
@@ -253,7 +407,11 @@ Google, for example) and the bot keeps working in that account.
 
 ![Secure form](docs/screenshots/en/secure-form.jpg)
 
-### And also
+</details>
+
+<details>
+<summary><b>And also</b></summary>
+
 - **Voice chat** that answers like a phone call (with a natural, fully local Hebrew voice as an option).
 - **Connectors** — two kinds. The connectors of your Claude account (Gmail, Calendar, Drive and whatever else is connected at claude.ai) reach bots that run on a Claude model, when Claude is connected with a regular claude.ai sign-in. Connectors the bots build themselves (above) work with every provider.
 - **Permissions you control** — per connector: no access / read only / read, write and delete; per device: always / ask me / never; plus plain-language rules. One approval card per task, in plain words (who sent the email and its subject — never ids or raw data).
@@ -265,6 +423,8 @@ Google, for example) and the bot keeps working in that account.
 - **A desktop you can work on together** — every bot's computer has a modern desktop (taskbar, start menu, pinned apps). A chat sidebar on the right edge of the desktop opens and closes with one click; share mouse and keyboard with the bot while it works, write to it from there and talk to it by voice.
 - **Add-ons** — packages that add capabilities to the server, off until switched on in Settings → Add-ons. The first one: **OpenAI** — tools for every bot: image generation, speech and transcription (with an API key), and consulting GPT (also with a ChatGPT subscription). Bots that *run* on GPT models are set up in Settings → Providers, with an API key or a ChatGPT subscription. Package format: [docs/ADDONS.md](docs/ADDONS.md).
 - Hebrew and English interface, light and dark themes.
+
+</details>
 
 ## How WitBox compares
 
@@ -419,6 +579,9 @@ A fuller guide (Hebrew) is in [docs/GUIDE.he.md](docs/GUIDE.he.md).
 
 ## Security model
 
+<details>
+<summary><b>Show</b></summary>
+
 The short version; the full description, with what each protection does not cover, is in
 **[docs/SECURITY.md](docs/SECURITY.md)**.
 
@@ -457,7 +620,12 @@ The short version; the full description, with what each protection does not cove
 AI agents make mistakes. Review what your bots do, keep approvals on for anything that matters, and read the
 [terms of use](https://witbox.avitwil.io/terms.html).
 
+</details>
+
 ## Build from source
+
+<details>
+<summary><b>Show</b></summary>
 
 ```bash
 git clone https://github.com/avitwil/WitBox && cd WitBox
@@ -469,6 +637,8 @@ packaging/build-release.sh       # → dist/ (tarball, installers, apps)
 
 Layout: `server/` (Node.js, no build step) · `web/` (vanilla ES modules) · `apps/` (Android, desktop, Windows
 installer) · `vm/` (the bots' computer) · `tts/` (local voice worker) · `packaging/` · `site/` (the website).
+
+</details>
 
 ## Uninstall
 
