@@ -1,6 +1,11 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.21.1', date='2026-12-06', wear=True, he_title='המחשב שלי: מסך מלא בלי פקדים', en_title='My computer: full screen without controls',
+         he=['<b>מסך מלא בלי פקדים:</b> כפתור חדש בכלים של "המחשב שלי" פותח את שולחן העבודה על כל המסך, בלי סרגל המקשים ובלי כפתור הכלים. מתאים לטאבלט עם מקלדת ועכבר. יוצאים עם כפתור החזרה, או עם Esc במחשב.',
+             'מספיק לעדכן את השרת.'],
+         en=['<b>Full screen without controls:</b> a new button in the tools of "My computer" opens the desktop on the whole screen, without the key bar and without the tools button. Made for a tablet with a keyboard and a mouse. Leave it with Back, or with Esc on a computer.',
+             'Updating the server is enough.']),
     dict(v='1.21.0', date='2026-12-06', wear=True, he_title='"המחשב שלי": שולחן עבודה אישי בתוך WitBox, ותיקון אבטחה', en_title='"My computer": a personal desktop inside WitBox, and a security fix',
          he=['<b>המחשב שלי:</b> שולחן עבודה אישי משלכם בתוך מחשב הבוטים, שנפתח מכל אפליקציה של WitBox: טלפון, טאבלט, Windows, לינוקס ודפדפן. מפעילים פעם אחת בהגדרות › המחשב שלי, והכול עובר רק ברשת ה-Tailscale שלכם.',
              '<b>שולחן Ubuntu מלא:</b> כשמחשב הבוטים הוא מכונה וירטואלית מקבלים שולחן עבודה מלא של Ubuntu, עם Chrome, מנהל קבצים, טרמינל ומקלדת עברית. בקונטיינרים מקבלים שולחן כמו של הבוטים. הרזולוציה מתאימה את עצמה למסך של המכשיר.',

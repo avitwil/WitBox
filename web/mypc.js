@@ -87,6 +87,12 @@ export async function openViewer() {
         h('button', { class: 'btn primary', onclick: async () => { try { await post('/mypc', { action: 'clipboard', text: ta.value }); close(); toast(T('בלוח ההעתקה של המחשב שלי. הדביקו שם עם Ctrl+V', 'On My computer\'s clipboard. Paste there with Ctrl+V')); } catch (e) { toast(e.message); } } }, T('שלח למחשב שלי', 'Send to My computer')))));
   };
   const fs = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }))?.catch?.(() => toast(T('מסך מלא לא זמין כאן', 'Full screen is not available here')));
+  // full screen with nothing of ours over the desktop (a tablet with a keyboard and a mouse needs no controls); Back or Esc leaves it
+  const bare = async () => {
+    try { if (!document.fullscreenElement) await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); } catch { return toast(T('מסך מלא לא זמין כאן', 'Full screen is not available here')); }
+    root.classList.add('bare'); tools.classList.remove('open'); fold.setAttribute('aria-expanded', 'false'); screen.focus();
+    toast(touchDevice() ? T('מסך מלא בלי פקדים. יציאה: כפתור החזרה', 'Full screen without controls. Leave it with Back') : T('מסך מלא בלי פקדים. יציאה: Esc', 'Full screen without controls. Leave it with Esc'));
+  };
   // the tools sit folded at the edge, out of the way of the desktop's own bars; one tap unfolds them
   const fold = ibtn('dots', T('כלים', 'Tools'), () => { tools.classList.toggle('open'); fold.setAttribute('aria-expanded', String(tools.classList.contains('open'))); }, 'mpfold');
   fold.setAttribute('aria-expanded', 'false');
@@ -95,6 +101,7 @@ export async function openViewer() {
     ibtn('grid', T('סרגל מקשים', 'Key bar'), () => { keybar.hidden = !keybar.hidden; }),
     ibtn('clip', T('לוח העתקה', 'Clipboard'), clip),
     ibtn('expand', T('מסך מלא', 'Full screen'), fs),
+    ibtn('bare', T('מסך מלא בלי פקדים', 'Full screen without controls'), bare),
     ibtn('x', T('יציאה', 'Leave'), () => leaveDialog()));
 
   // ---- the two ways to show the desktop
@@ -191,7 +198,7 @@ export async function openViewer() {
   let rT = null, lastSize = '';
   const onResize = () => { clearTimeout(rT); rT = later(async () => { const s = size(), k = s.w + 'x' + s.h; if (k === lastSize) return; lastSize = k; try { S.mypc = await post('/mypc', { action: 'size', ...s }); } catch (e) { toast(e.message); } }, 800); };
   on(window, 'resize', onResize); if (window.screen?.orientation) on(window.screen.orientation, 'change', onResize);
-  on(document, 'fullscreenchange', onResize);
+  on(document, 'fullscreenchange', () => { if (!document.fullscreenElement) root.classList.remove('bare'); onResize(); });
 
   try { S.mypc = await post('/mypc', { action: 'open', ...size() }); lastSize = size().w + 'x' + size().h; }
   catch (e) { if (V !== v) return; say(h('div', {}, '⚠ ' + e.message), h('div', { style: { marginTop: '12px' } }, h('button', { class: 'btn', onclick: () => { closeViewer(); go('#/settings/mypc'); } }, T('להגדרות', 'Settings')))); return; }

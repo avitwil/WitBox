@@ -2,6 +2,13 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.21.1](https://github.com/avitwil/WitBox/releases/tag/v1.21.1) — 6 December 2026
+
+**My computer: full screen without controls**
+
+- **Full screen without controls:** a new button in the tools of "My computer" opens the desktop on the whole screen, without the key bar and without the tools button. Made for a tablet with a keyboard and a mouse. Leave it with Back, or with Esc on a computer.
+- Updating the server is enough.
+
 ## [1.21.0](https://github.com/avitwil/WitBox/releases/tag/v1.21.0) — 6 December 2026
 
 **"My computer": a personal desktop inside WitBox, and a security fix**

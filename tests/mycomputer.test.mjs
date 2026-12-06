@@ -289,9 +289,9 @@ await test('VM: a machine that does not come up with the card starts without it,
   fs.rmSync(calls); fs.rmSync(path.join(D, 'vm-gpu.env'));
   execFileSync('bash', [path.join(import.meta.dirname, '../vm/run-vm.sh')], { env: { ...process.env, PATH: BIN + ':' + process.env.PATH, WITBOX_DATA: D }, stdio: 'ignore', timeout: 30000 });
   const one = fs.readFileSync(calls, 'utf8').trim().split('\n'); eq(one.length, 1, 'one start'); ok(/-vga std/.test(one[0]) && !/gl/.test(one[0].replace(/-enable-kvm/, '')), 'plain: ' + one[0]);
-  // ... word for word, in the same order, as the run-vm.sh of 1.20 (git main), also with extra arguments
+  // ... word for word, in the same order, as the run-vm.sh of 1.20 (git tag v1.20.0), also with extra arguments
   const old = path.join(TMP, 'run-vm-1.20.sh');
-  try { fs.writeFileSync(old, execFileSync('git', ['-C', path.join(import.meta.dirname, '..'), 'show', 'main:vm/run-vm.sh'])); } catch {}
+  try { fs.writeFileSync(old, execFileSync('git', ['-C', path.join(import.meta.dirname, '..'), 'show', 'v1.20.0:vm/run-vm.sh'])); } catch {}
   if (fs.existsSync(old)) for (const extra of [[], ['-drive', 'file=x.iso,media=cdrom']]) {
     fs.rmSync(calls, { force: true });
     const vmDir = path.join(import.meta.dirname, '../vm'), oldIn = path.join(vmDir, '.run-vm-1.20.test.sh'); fs.copyFileSync(old, oldIn); // same folder: it cd's there
