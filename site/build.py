@@ -413,13 +413,13 @@ def _ver(i, x):
 whatsnew = f"""
 <main><section class="page-head"><div class="wrap">
   <div class="kicker">{t('מה חדש', "What's new")}</div><h1 style="font-size:clamp(34px,5.4vw,58px);font-weight:900">{t('כל הגרסאות של WitBox', 'Every version of WitBox')}</h1>
-  {t('מה נוסף ומה עודכן בכל גרסה, מהאחרונה ועד הראשונה. פיצ׳רים חדשים מוצגים עם צילומי מסך והסבר.', 'What was added and what was updated in every version, from the latest to the first. New features are shown with screenshots and an explanation.', 'p')}
+  {t('מה נוסף ומה עודכן בכל גרסה, מהאחרונה ועד הראשונה.', 'What was added and what was updated in every version, from the latest to the first.', 'p')}
 </div></section>
 <section style="padding-top:26px"><div class="wrap vers">
 {''.join(_ver(i, x) for i, x in enumerate(VERSIONS))}
 </div></section>
 </main>"""
-page('whatsnew.html', 'מה חדש — WitBox', "What's new — WitBox", 'What was added and updated in every version of WitBox, with screenshots of the new features.', whatsnew)
+page('whatsnew.html', 'מה חדש — WitBox', "What's new — WitBox", 'What was added and updated in every version of WitBox.', whatsnew)
 
 # CHANGELOG.md / CHANGELOG.he.md in the repository, from the same list
 _md = lambda h: re.sub(r'</?b>', '**', h)
