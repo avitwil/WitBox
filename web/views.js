@@ -391,7 +391,7 @@ export function settingsPage(arg) {
   loadConn();
   const vm = S.vm || {};
   const cat = arg || (matchMedia('(min-width: 821px)').matches ? 'general' : '');
-  const CATS = [['general', 'gear', T('כללי', 'General')], ['computer', 'monitor', T('מחשב', 'Computer')], ['mypc', 'mypc', T('המחשב שלי', 'My computer')], ['permissions', 'shield', T('הרשאות', 'Permissions')], ['vault', 'vault', T('כספת', 'Vault')], ['providers', 'plug', T('ספקים', 'Providers')], ['models', 'spark', T('מודלים', 'Models')], ['connectors', 'cloud', T('קונקטורים', 'Connectors')], ['addons', 'grid', T('תוספות', 'Add-ons')], ['usage', 'usage', T('שימוש', 'Usage')], ['updates', 'dl', T('עדכונים', 'Updates')]].filter(Boolean);
+  const CATS = [['general', 'gear', T('כללי', 'General')], ['computer', 'monitor', T('מחשב', 'Computer')], ['mypc', 'mypc', T('המחשב שלי', 'My computer')], ['devices', 'devices', T('מכשירים', 'Devices')], ['permissions', 'shield', T('הרשאות', 'Permissions')], ['vault', 'vault', T('כספת', 'Vault')], ['providers', 'plug', T('ספקים', 'Providers')], ['models', 'spark', T('מודלים', 'Models')], ['connectors', 'cloud', T('קונקטורים', 'Connectors')], ['addons', 'grid', T('תוספות', 'Add-ons')], ['usage', 'usage', T('שימוש', 'Usage')], ['updates', 'dl', T('עדכונים', 'Updates')]].filter(Boolean);
   const row = (title, sub, ctl) => h('div', { class: 'srow' }, h('div', { class: 'grow' }, h('div', {}, title), sub ? h('div', { class: 'tiny' }, sub) : null), ctl);
   const group = (title, ...rows) => [h('h4', { class: 'sgt' }, title), h('div', { class: 'sgroup' }, rows)];
   const pref = (k, d) => localStorage[k] ?? d;
@@ -552,6 +552,32 @@ export function settingsPage(arg) {
         h('h3', { style: { marginTop: '22px' } }, T('קונקטורים של חשבון Claude', 'Connectors of the Claude account')), S.claude?.connectors ? connBox : h('p', { class: 'muted small' }, T('הקונקטורים של חשבון Claude זמינים רק כש-Claude מחובר בהתחברות רגילה לחשבון claude.ai. פרטים בהגדרות › ספקים.', 'The connectors of the Claude account are available only when Claude is connected with a regular claude.ai sign-in. See Settings → Providers.')));
     },
     usage: () => { drawRoutines(); content.replaceChildren(h('h2', {}, T('שימוש', 'Usage')), usageBox, h('p', { class: 'tiny' }, T('WitBox עצמו לא גובה דבר. השימוש נספר אצל מי שמריץ את המודל: במנוי (Claude, ChatGPT ואחרים) הוא חלק מהמכסה של המנוי, במפתח API הספק מחייב לפי שימוש, ומודל מקומי רץ אצלך בלי תשלום.', 'WitBox itself charges nothing. Usage is counted by whoever runs the model: on a subscription (Claude, ChatGPT and others) it comes out of the subscription\'s quota, with an API key the provider bills per use, and a local model runs on your own machine at no charge.')), h('h3', {}, T('כמה עולה כל שגרה', 'What each routine costs')), h('p', { class: 'tiny' }, T('המדידה מתחילה מגרסה 1.7. שגרה עם בדיקה מקדימה בקוד מעירה מודל רק כשיש משהו חדש.', 'Measured from version 1.7 on. A routine with a coded pre-check wakes a model only when something is new.')), routBox); },
+    devices: () => {
+      const box = h('div', { class: 'sgroup' }, row('…'));
+      const OS = { android: 'Android', windows: 'Windows', linux: 'Linux', macOS: 'macOS', iOS: 'iOS' };
+      const draw = (r) => {
+        const rows = r.devices.map((d) => {
+          const facts = [OS[d.os] || d.os, d.app ? 'WitBox ' + d.app : null, d.ip,
+            d.blocked || d.server ? null : d.open ? T('WitBox פתוח עכשיו', 'WitBox is open now') : d.lastUsed ? T('השתמש ב-WitBox ', 'Used WitBox ') + fmtTime(d.lastUsed) : T('עוד לא השתמש ב-WitBox', 'Has not used WitBox yet'),
+            d.server || d.online || d.name === d.ip ? null : T('לא מחובר לרשת', 'Off the network')].filter(Boolean).join(' · ');
+          const tags = [d.server ? h('span', { class: 'pill acc' }, T('השרת', 'Server')) : null, d.me ? h('span', { class: 'pill' }, T('המכשיר הזה', 'This device')) : null, d.blocked ? h('span', { class: 'pill warn' }, T('מנותק', 'Disconnected')) : d.online && !d.server ? h('span', { class: 'pill ok' }, T('מחובר', 'Connected')) : null];
+          const set = async (on) => {
+            if (on && !await confirmDlg(d.me ? T('זה המכשיר שאתם משתמשים בו עכשיו. אחרי הניתוק WitBox ייסגר בו, ואפשר יהיה לחבר אותו מחדש רק ממכשיר אחר או מהשרת. לנתק?', 'This is the device you are using now. After disconnecting, WitBox closes on it, and it can be connected again only from another device or from the server. Disconnect?') : T(`לנתק את ${d.name} מ-WitBox? המכשיר לא יוכל לפתוח את WitBox עד שתחברו אותו מחדש מכאן.`, `Disconnect ${d.name} from WitBox? The device cannot open WitBox until you connect it again from here.`), T('נתק', 'Disconnect'))) return;
+            try { draw(await post('/access', { ip: d.ip, blocked: on })); } catch (e) { toast(String(e.message || e)); }
+          };
+          return row([h('b', { dir: 'auto' }, d.name), ' ', ...tags.filter(Boolean)], facts, d.server ? null : d.blocked ? h('button', { class: 'btn sm', onclick: () => set(false) }, T('חבר מחדש', 'Connect again')) : h('button', { class: 'btn sm danger', onclick: () => set(true) }, T('נתק', 'Disconnect')));
+        });
+        box.replaceChildren(...(rows.length ? rows : [row(T('אין מכשירים להצגה.', 'No devices to show.'))]));
+        note.textContent = r.tailnet ? T('כל המכשירים שלכם ברשת ה-Tailscale. מכשיר מנותק לא יכול לפתוח את WitBox; הוא נשאר ברשת ה-Tailscale עצמה, ומשם מסירים אותו בלוח הבקרה של Tailscale.', 'All your devices on the Tailscale network. A disconnected device cannot open WitBox; it stays on the Tailscale network itself, and is removed from there in the Tailscale admin console.') : T('מוצגים המכשירים שהשתמשו ב-WitBox. מכשיר מנותק לא יכול לפתוח את WitBox.', 'The devices that have used WitBox are shown. A disconnected device cannot open WitBox.');
+      };
+      const note = h('p', { class: 'tiny' });
+      api('/access').then(draw).catch((e) => box.replaceChildren(row(String(e.message || e))));
+      const w = Upd.U.watch;
+      const watch = native.platform === 'android' && w?.connected ? [h('h4', { class: 'sgt' }, T('השעון של הטלפון הזה', 'This phone\'s watch')), h('div', { class: 'sgroup' }, row(h('b', {}, w.name || T('שעון', 'Watch')), [T('מחובר דרך הטלפון הזה', 'Connected through this phone'), w.version ? ' · WitBox ' + w.version : ''])), watchCard()] : [];
+      content.replaceChildren(h('h2', {}, T('מכשירים', 'Devices')),
+        h('p', { class: 'muted small' }, T('המכשירים שיכולים להגיע ל-WitBox. אפשר לנתק כל מכשיר חוץ מהשרת.', 'The devices that can reach WitBox. Any device except the server can be disconnected.')),
+        box, note, ...watch);
+    },
     updates: () => {
       const box = h('div', { class: 'sgroup' }, row('…'));
       const names = { 'WitBox-Setup.exe': ['Windows', T('מתקין: האפליקציה, ואופציונלית השרת (WSL2)', 'Installer: the app and, optionally, the server (WSL2)')], 'WitBox.apk': ['Android', T('טלפון וטאבלט', 'Phone and tablet')], 'WitBox-full.apk': [T('Android — מלאה', 'Android — full'), T('כולל שליטת בוטים בטלפון; התקנה דרך adb', 'With device control; install via adb')], 'WitBox-wear.apk': ['Wear OS', T('אפליקציית השעון; התקנה דרך adb', 'The watch app; install via adb')], 'WitBox-windows-x64.exe': ['Windows', T('קובץ יחיד, ללא התקנה', 'Single file, no install')], 'witbox-linux-x86_64': ['Linux', 'x86_64'] };
@@ -569,7 +595,6 @@ export function settingsPage(arg) {
       content.replaceChildren(h('h2', {}, T('עדכונים', 'Updates')),
         h('p', { class: 'muted small' }, T('WitBox בודק לבד אם יצאה גרסה חדשה ב-GitHub. כשיש, מופיע כפתור כחול "עדכון" בראש הרשימה: לחיצה אחת מעדכנת את השרת, ואחריו את האפליקציה במכשיר הזה — בלי להוריד ולהתקין מחדש.', 'WitBox checks GitHub for a new version by itself. When there is one, a blue "Update" button appears at the top of the list: one tap updates the server and then the app on this device — nothing to download or reinstall.')),
         h('div', { class: 'sgroup' }, srv, app, watch, row(T('בדיקה אוטומטית', 'Check automatically'), T('פעם בכמה שעות, מול GitHub', 'Every few hours, against GitHub'), sw(u.auto !== false, async (on) => { S.settings.updateCheck = on; await patch('/settings', { updateCheck: on }); }))),
-        native.platform === 'android' && w?.connected ? watchCard() : null,
         u.available && why ? h('p', { class: 'tiny' }, why) : null,
         h('p', { class: 'tiny' }, T('העדכון מכאן מחליף את הקבצים של WitBox בלבד. רכיבי מערכת שגרסה חדשה צריכה (למשל bubblewrap לארגז החול של תוכנות הספקים, או מה שנדרש למחשבי הבוטים) מותקנים כשמריצים במחשב השרת: ', 'Updating from here replaces WitBox\'s own files only. System components a new version needs (for example bubblewrap for the vendor apps\' sandbox, or what the bots\' computers require) are installed by running on the server machine: '), h('code', { dir: 'ltr' }, 'witbox update')), ...notes, h('h4', { class: 'sgt' }, T('הורדה ידנית (דרך Tailscale בלבד)', 'Manual download (Tailscale only)')), box,
         h('h4', { class: 'sgt' }, T('אבטחה ורשת', 'Security and network')), netGroup(),

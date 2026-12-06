@@ -44,6 +44,8 @@ act in your accounts; no setting makes that risk-free. This page is meant to hel
   in the way. A machine started by an older version keeps its console on a loopback TCP port until its next restart:
   `witbox status` and Settings → Computer say so.
 
+**Disconnecting one device.** Settings → Devices lists your devices on the tailnet and lets you disconnect any of them except the server. The server recognises a device by its tailnet address, which the tailnet proxy sets and a client cannot choose; a disconnected device is refused and its open connections are closed, until you connect it again from that screen. The device stays on your Tailscale network itself: to remove it from there, use the Tailscale admin console. Requests made on the server machine are never refused this way, so a mistake can always be undone from the server.
+
 ## 2. What a bot can and cannot do
 
 - **No commands on the server.** A bot's shell, browser and programs run on the bot's own computer, as an

@@ -2,6 +2,15 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.23.0](https://github.com/avitwil/WitBox/releases/tag/v1.23.0) — 6 December 2026
+
+**Settings → Devices: every device in one place, with disconnect**
+
+- **A Devices tab in Settings:** a list of all your devices on the Tailscale network that can reach WitBox: computers, phones, tablets and the watch. Each one shows its system, the app version, when it last used WitBox and whether it is connected now.
+- **Disconnect a device:** "Disconnect" closes that device's access to WitBox at once, open connections included, until you connect it again from the same screen. The server itself cannot be disconnected.
+- **The watch:** on the phone the same tab also shows the watch connected to it, with the "Connect the watch" button.
+- Updating the server is enough.
+
 ## [1.22.3](https://github.com/avitwil/WitBox/releases/tag/v1.22.3) — 6 December 2026
 
 **A "Connect the watch" button in the phone app**

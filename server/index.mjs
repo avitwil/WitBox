@@ -16,6 +16,7 @@ import * as vm from './pc.mjs';
 import * as agent from './agent.mjs';
 import * as routines from './routines.mjs';
 import * as devices from './devices.mjs';
+import * as access from './access.mjs';
 import * as vault from './vault.mjs';
 import * as browser from './browser.mjs';
 import * as connectors from './connectors.mjs';
@@ -123,6 +124,7 @@ function appCsp(req) {
 function authorized(req) {
   const viaProxy = !!req.headers['x-forwarded-for'];
   if (!viaProxy) return true; // direct loopback (local machine only; the socket is bound to 127.0.0.1)
+  if (access.blocked(req)) return false; // a device the owner disconnected (Settings → Devices)
   const login = String(req.headers['tailscale-user-login'] || '').toLowerCase();
   return !!login && state.settings.allowedLogins.map((x) => x.toLowerCase()).includes(login);
 }
@@ -584,6 +586,8 @@ async function api(req, res, url) {
   if (seg[0] === 'hooks' && seg[1] && M === 'POST') { const body = (await readBody(req, 1024 * 1024)).toString(); return json(res, routines.webhook(seg[1], body) ? 200 : 404, { accepted: true }); }
 
   // ---- devices / inbox / vm
+  if (p === '/access' && M === 'GET') return json(res, 200, await access.list(req));
+  if (p === '/access' && M === 'POST') { const b = await readJson(req); try { await access.setBlocked(String(b.ip || ''), !!b.blocked); } catch (e) { throw bad(e.message); } return json(res, 200, await access.list(req)); }
   if (seg[0] === 'devices' && seg[1] && M === 'DELETE') { devices.forgetDevice(seg[1]); return json(res, 200, { ok: true }); }
   if (p === '/inbox' && M === 'DELETE') { state.inbox = []; save(); emit('inbox'); return json(res, 200, { ok: true }); }
   if (p === '/notify/test' && M === 'POST') { devices.notify({ botId: state.bots[0]?.id || '', botName: 'WitBox', title: 'בדיקת התראה', body: 'ההתראות עובדות ✔', priority: 'high' }); return json(res, 200, { ok: true }); }
@@ -699,7 +703,8 @@ const server = http.createServer(async (req, res) => {
   try {
     // on every response: the type that is declared is the type, and no address of this app leaks to another site
     res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('Referrer-Policy', 'no-referrer'); res.setHeader('X-Frame-Options', 'SAMEORIGIN');
-    if (!authorized(req)) { res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' }); return res.end('WitBox: access is limited to the owner\'s tailnet identity.'); }
+    if (!authorized(req)) { res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' }); return res.end(access.blocked(req) ? 'WitBox: this device was disconnected by the owner.' : 'WitBox: access is limited to the owner\'s tailnet identity.'); }
+    access.seen(req);
     let url, pathname; try { url = new URL(req.url, 'http://x'); pathname = decodeURIComponent(url.pathname); } catch { return json(res, 400, { error: 'the address is not valid' }); }
     if (pathname.includes('\0')) return json(res, 400, { error: 'the address is not valid' });
     if (url.pathname.startsWith('/api/')) return await api(req, res, url);
@@ -752,6 +757,7 @@ server.on('upgrade', (req, socket, head) => {
   if (!authorized(req) || !sameOrigin(req)) { console.log(`[ws] rejected ${url.pathname} auth=${authorized(req)} origin=${req.headers.origin || '-'} host=${req.headers.host} xfh=${req.headers['x-forwarded-host'] || '-'}`); socket.destroy(); return; }
   wss.handleUpgrade(req, socket, head, (ws) => {
     const p = url.pathname;
+    access.track(ws, req);
     if (p === '/ws/ui') {
       uiClients.add(ws);
       const t0 = Date.now(); const ua = /Android/.test(req.headers['user-agent'] || '') ? 'android' : 'other';

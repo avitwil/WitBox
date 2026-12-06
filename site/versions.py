@@ -1,6 +1,15 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.23.0', date='2026-12-06', wear=True, he_title='הגדרות › מכשירים: כל המכשירים במקום אחד, עם ניתוק', en_title='Settings → Devices: every device in one place, with disconnect',
+         he=['<b>לשונית מכשירים בהגדרות:</b> רשימה של כל המכשירים שלכם ברשת ה-Tailscale שיכולים להגיע ל-WitBox: מחשבים, טלפונים, טאבלטים והשעון. לכל מכשיר מוצגים המערכת, גרסת האפליקציה, מתי השתמש ב-WitBox ואם הוא מחובר עכשיו.',
+             '<b>ניתוק מכשיר:</b> כפתור "נתק" סוגר למכשיר את הגישה ל-WitBox מיד, כולל חיבורים פתוחים, עד שמחברים אותו מחדש מאותו מסך. את השרת עצמו אי אפשר לנתק.',
+             '<b>השעון:</b> בטלפון מוצג באותה לשונית גם השעון המחובר אליו, עם הכפתור "חבר את השעון".',
+             'מספיק לעדכן את השרת.'],
+         en=['<b>A Devices tab in Settings:</b> a list of all your devices on the Tailscale network that can reach WitBox: computers, phones, tablets and the watch. Each one shows its system, the app version, when it last used WitBox and whether it is connected now.',
+             '<b>Disconnect a device:</b> "Disconnect" closes that device\'s access to WitBox at once, open connections included, until you connect it again from the same screen. The server itself cannot be disconnected.',
+             '<b>The watch:</b> on the phone the same tab also shows the watch connected to it, with the "Connect the watch" button.',
+             'Updating the server is enough.']),
     dict(v='1.22.3', date='2026-12-06', wear=True, he_title='כפתור "חבר את השעון" באפליקציית הטלפון', en_title='A "Connect the watch" button in the phone app',
          he=['<b>חבר את השעון:</b> בהגדרות › מכשירים באפליקציית Android יש כפתור שמצרף את השעון לרשת ה-Tailscale שלכם, כדי שיגיע ל-WitBox גם כשהטלפון רחוק. המסך מציג כל שלב: השעון מפעיל את החיבור, קישור ההתחברות, והאישור שהשעון מחובר. אם השעון לא מצליח, מוצגת הסיבה.',
              'צריך לעדכן את אפליקציית Android ואת אפליקציית השעון.'],
