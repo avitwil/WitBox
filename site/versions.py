@@ -1,6 +1,11 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.21.3', date='2026-12-06', wear=True, he_title='שעון: כפתור הרמקול קובע את עוצמת הקול', en_title='Watch: the speaker button sets the volume',
+         he=['<b>עוצמת קול בשעון:</b> הקשה על כפתור הרמקול פותחת מסך עוצמת קול. מגבירים ומנמיכים בסיבוב הכתר או החוגה, או בכפתורי פלוס ומינוס שעל המסך. עוצמה 0 מכבה את ההקראה.',
+             'צריך לעדכן את אפליקציית השעון בלבד.'],
+         en=['<b>Volume on the watch:</b> tapping the speaker button opens a volume screen. Turn the crown or the bezel, or tap plus and minus on the screen, to make the answers louder or quieter. Volume 0 turns reading aloud off.',
+             'Only the watch app needs updating.']),
     dict(v='1.21.2', date='2026-12-06', wear=True, he_title='המחשב שלי: הלוגו של WitBox כרקע ברירת המחדל', en_title='My computer: the WitBox logo as the default wallpaper',
          he=['<b>רקע ברירת מחדל:</b> שולחן העבודה של "המחשב שלי" נפתח עם הלוגו של WitBox כרקע, גם בשולחן Ubuntu וגם בקונטיינרים. הרקע נקבע פעם אחת; רקע שתבחרו אחר כך נשאר.',
              'מספיק לעדכן את השרת. בקונטיינרים הרקע מגיע אחרי בנייה מחדש של תמונת המחשב.'],

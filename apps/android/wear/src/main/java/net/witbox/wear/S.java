@@ -36,8 +36,6 @@ final class S {
     String sendFailed() { return t("Couldn't send to the phone. Keep it nearby and try again.", "השליחה לטלפון נכשלה. ודאו שהוא קרוב ונסו שוב."); }
     String botError() { return t("The bot couldn't answer.", "הבוט לא הצליח לענות."); }
     String doneNoText() { return t("Done.", "בוצע."); }
-    String voiceOn() { return t("Answers are read aloud", "התשובות יוקראו בקול"); }
-    String voiceOff() { return t("Reading aloud is off", "ההקראה כבויה"); }
     String mic() { return t("Speak", "דיבור"); }
     String stop() { return t("Stop", "עצירה"); }
     String bots() { return t("Bots", "בוטים"); }
@@ -51,5 +49,8 @@ final class S {
     String updUnsupported() { return t("This watch doesn't let WitBox update itself. Install the new version from a computer.", "השעון הזה לא מאפשר ל-WitBox לעדכן את עצמו. התקינו את הגרסה החדשה מהמחשב."); }
     String updCancelled() { return t("The update was cancelled.", "העדכון בוטל."); }
     String back() { return t("Tap to go back", "הקישו כדי לחזור"); }
-    String speaker() { return t("Read aloud", "הקראה"); }
+    String speaker() { return t("Volume", "עוצמת קול"); }
+    String volume() { return t("Volume", "עוצמת קול"); }
+    String quieter() { return t("Quieter", "הנמכה"); }
+    String louder() { return t("Louder", "הגברה"); }
 }

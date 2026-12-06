@@ -2,6 +2,13 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.21.3](https://github.com/avitwil/WitBox/releases/tag/v1.21.3) — 6 December 2026
+
+**Watch: the speaker button sets the volume**
+
+- **Volume on the watch:** tapping the speaker button opens a volume screen. Turn the crown or the bezel, or tap plus and minus on the screen, to make the answers louder or quieter. Volume 0 turns reading aloud off.
+- Only the watch app needs updating.
+
 ## [1.21.2](https://github.com/avitwil/WitBox/releases/tag/v1.21.2) — 6 December 2026
 
 **My computer: the WitBox logo as the default wallpaper**

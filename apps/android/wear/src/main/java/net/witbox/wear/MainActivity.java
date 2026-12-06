@@ -12,6 +12,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.speech.RecognizerIntent;
 import android.media.AudioAttributes;
+import android.media.AudioManager;
 import android.media.MediaPlayer;
 import android.speech.tts.TextToSpeech;
 import android.text.TextUtils;
@@ -78,6 +79,13 @@ public class MainActivity extends Activity implements Transport.Listener {
     private JSONArray cards, shownCards;    // what the bot showed besides its words (see Cards); gone when a new question starts
     private int dots;
     private boolean voiceOn, ttsReady;
+    private AudioManager audio;
+    private FrameLayout volBox;
+    private VolumeRing volRing;
+    private TextView volNum;
+    private ImageView volIcon;
+    private float volAcc;
+    private final Runnable volHide = this::hideVolume;
     private TextToSpeech tts;
     private MediaPlayer player;
     private String voiceReq, voiceText;
@@ -119,6 +127,8 @@ public class MainActivity extends Activity implements Transport.Listener {
         prefs = getSharedPreferences("wear", MODE_PRIVATE);
         round = getResources().getConfiguration().isScreenRound();
         voiceOn = prefs.getBoolean("voice", true);
+        audio = (AudioManager) getSystemService(AUDIO_SERVICE);
+        setVolumeControlStream(AudioManager.STREAM_MUSIC);
         String lang = prefs.getString("lang", null);
         if (lang == null) {
             String dl = Locale.getDefault().getLanguage();
@@ -630,7 +640,7 @@ public class MainActivity extends Activity implements Transport.Listener {
         bar.addView(micBtn);
         speakerBtn = roundButton(48, 0, null, 12);
         speakerBtn.setContentDescription(s.speaker());
-        speakerBtn.setOnClickListener(v -> toggleVoice());
+        speakerBtn.setOnClickListener(v -> openVolume());
         bar.addView(speakerBtn);
         FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         blp.bottomMargin = dp(round ? 8 : 4);
@@ -714,7 +724,7 @@ public class MainActivity extends Activity implements Transport.Listener {
         micBtn.setImageDrawable(new Icon(waiting ? Icon.STOP : Icon.MIC, waiting ? ACCENT : 0xFF1A0F0A, false));
         micBtn.setBackground(circle(waiting ? SURFACE_HI : ACCENT));
         micBtn.setContentDescription(waiting ? s.stop() : s.mic());
-        speakerBtn.setImageDrawable(new Icon(voiceOn ? Icon.SPEAKER : Icon.SPEAKER_OFF, voiceOn ? TEXT : DIM, s.he));
+        speakerBtn.setImageDrawable(new Icon(volLevel() > 0 ? Icon.SPEAKER : Icon.SPEAKER_OFF, volLevel() > 0 ? TEXT : DIM, s.he));
         renderStatus();
     }
 
@@ -912,11 +922,12 @@ public class MainActivity extends Activity implements Transport.Listener {
         if (!voiceOn) return;
         try {
             player = new MediaPlayer();
-            player.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT)
+            player.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
             player.setDataSource(audio.getPath());
             player.setOnCompletionListener(mp -> stopPlayer());
             player.prepare();
+            if (volFixed()) player.setVolume(ownGain(), ownGain());
             player.start();
         } catch (Throwable t) {
             stopPlayer();
@@ -936,7 +947,12 @@ public class MainActivity extends Activity implements Transport.Listener {
         if (!voiceOn || text == null || !hasVoice()) return;
         try {
             tts.setLanguage(voiceLocale());
-            tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "answer");
+            Bundle params = null;
+            if (volFixed()) {
+                params = new Bundle();
+                params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, ownGain());
+            }
+            tts.speak(text, TextToSpeech.QUEUE_FLUSH, params, "answer");
         } catch (Throwable ignored) {
         }
     }
@@ -959,15 +975,157 @@ public class MainActivity extends Activity implements Transport.Listener {
         }
     }
 
-    private void toggleVoice() {
-        voiceOn = !voiceOn;
+    // ---------------------------------------------------------------- volume
+
+    /** A watch whose volume cannot be changed by apps: the answers are then made quieter by the app itself. */
+    private boolean volFixed() {
+        try {
+            return audio == null || audio.isVolumeFixed();
+        } catch (Throwable t) {
+            return true;
+        }
+    }
+
+    private int volMax() {
+        return volFixed() ? 10 : Math.max(1, audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
+    }
+
+    /** 0 = the answers are not read aloud. */
+    private int volLevel() {
+        if (!voiceOn) return 0;
+        return volFixed() ? Math.max(1, Math.min(10, prefs.getInt("vol", 10))) : audio.getStreamVolume(AudioManager.STREAM_MUSIC);
+    }
+
+    private float ownGain() {
+        return Math.max(1, Math.min(10, prefs.getInt("vol", 10))) / 10f;
+    }
+
+    private void setVol(int n) {
+        n = Math.max(0, Math.min(volMax(), n));
+        if (n == volLevel() && (n > 0) == voiceOn) return;
+        if (n == 0) {
+            voiceOn = false;
+            stopSpeaking();
+        } else {
+            voiceOn = true;
+            if (volFixed()) {
+                prefs.edit().putInt("vol", n).apply();
+                try {
+                    if (player != null) player.setVolume(ownGain(), ownGain());
+                } catch (Throwable ignored) {
+                }
+            } else {
+                try {
+                    audio.setStreamVolume(AudioManager.STREAM_MUSIC, n, 0);
+                } catch (Throwable ignored) {       // do not disturb can refuse it
+                }
+            }
+        }
         prefs.edit().putBoolean("voice", voiceOn).apply();
-        if (!voiceOn) stopSpeaking();
-        Toast.makeText(this, voiceOn ? s.voiceOn() : s.voiceOff(), Toast.LENGTH_SHORT).show();
-        renderTalk();
+        renderVolume();
+    }
+
+    private void renderVolume() {
+        if (volBox == null) return;
+        int n = volLevel(), max = volMax();
+        volRing.set(n / (float) max);
+        volNum.setText(String.valueOf(n));
+        volNum.setTextColor(n > 0 ? TEXT : DIM);
+        volIcon.setImageDrawable(new Icon(n > 0 ? Icon.SPEAKER : Icon.SPEAKER_OFF, n > 0 ? TEXT : DIM, s.he));
+        volBox.setContentDescription(s.volume() + " " + n + "/" + max);
+    }
+
+    private void volTouched() {
+        h.removeCallbacks(volHide);
+        h.postDelayed(volHide, 4000);
+    }
+
+    /** The speaker button: how loud the answers are read, set with the crown / bezel or with the two buttons. */
+    private void openVolume() {
+        if (screen != TALK) return;
+        if (volBox != null && volBox.getParent() != null) {
+            hideVolume();
+            return;
+        }
+        volBox = new FrameLayout(this);
+        volBox.setBackgroundColor(0xFB0B0B0C);
+        volBox.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);     // quieter on the left, louder on the right, in any language
+        volBox.setOnClickListener(v -> hideVolume());
+        volRing = new VolumeRing(this, dp(6), SURFACE_HI, ACCENT);
+        volBox.addView(volRing, matchParent());
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(Gravity.CENTER_HORIZONTAL);
+        volIcon = new ImageView(this);
+        col.addView(volIcon, new LinearLayout.LayoutParams(dp(22), dp(22)));
+        volNum = text("", 30, TEXT);
+        volNum.setTypeface(Typeface.DEFAULT_BOLD);
+        volNum.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        nlp.topMargin = dp(4);
+        nlp.bottomMargin = dp(8);
+        col.addView(volNum, nlp);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        TextView minus = volButton("\u2212", s.quieter());
+        minus.setOnClickListener(v -> {
+            setVol(volLevel() - 1);
+            volTouched();
+        });
+        row.addView(minus);
+        TextView plus = volButton("+", s.louder());
+        plus.setOnClickListener(v -> {
+            setVol(volLevel() + 1);
+            volTouched();
+        });
+        ((LinearLayout.LayoutParams) plus.getLayoutParams()).leftMargin = dp(14);
+        row.addView(plus);
+        col.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        volBox.addView(col, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+
+        volAcc = 0f;
+        root.addView(volBox, matchParent());
+        renderVolume();
+        volTouched();
+    }
+
+    private TextView volButton(String sign, String label) {
+        TextView b = text(sign, 24, TEXT);
+        b.setGravity(Gravity.CENTER);
+        b.setBackground(circle(SURFACE_HI));
+        b.setContentDescription(label);
+        b.setLayoutParams(new LinearLayout.LayoutParams(dp(46), dp(46)));
+        return b;
+    }
+
+    private void hideVolume() {
+        h.removeCallbacks(volHide);
+        if (volBox == null) return;
+        root.removeView(volBox);
+        volBox = null;
+        if (screen == TALK && talkScroll != null) {
+            renderTalk();
+        }
     }
 
     // ---------------------------------------------------------------- keys
+
+    /** On the volume screen the crown / bezel sets the volume: one step for each click of turning. */
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent ev) {
+        if (volBox != null && volBox.getParent() != null && ev.getAction() == MotionEvent.ACTION_SCROLL
+                && ev.isFromSource(InputDevice.SOURCE_ROTARY_ENCODER)) {
+            volAcc -= ev.getAxisValue(MotionEvent.AXIS_SCROLL);
+            if (Math.abs(volAcc) >= 0.25f) {     // a bezel's click is a whole unit, a crown sends small parts of one
+                setVol(volLevel() + (volAcc > 0 ? 1 : -1));
+                volAcc = 0f;
+            }
+            volTouched();
+            return true;
+        }
+        return super.dispatchGenericMotionEvent(ev);
+    }
 
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent e) {
@@ -980,7 +1138,8 @@ public class MainActivity extends Activity implements Transport.Listener {
 
     @Override
     public void onBackPressed() {
-        if (screen == TALK) backToList();
+        if (volBox != null && volBox.getParent() != null) hideVolume();
+        else if (screen == TALK) backToList();
         else if (screen == UPDATE) leaveUpdate();
         else super.onBackPressed();
     }
