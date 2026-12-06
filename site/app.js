@@ -48,10 +48,12 @@
     };
     document.querySelectorAll('.ospanel').forEach(function (p) { p.classList.toggle('detected', p.dataset.os === found); });
     var note = document.querySelector('.osnote[data-for="' + found + '"]'); if (note) note.hidden = false;
-    pick(asked ? asked[1] : found === 'android' || found === 'windows' || found === 'linux' ? found : 'linux');
+    var have = []; tabs.forEach(function (b) { if (b.dataset.os && !b.disabled) have.push(b.dataset.os); });
+    var want = asked ? asked[1] : found;
+    pick(have.indexOf(want) >= 0 ? want : have.indexOf('linux') >= 0 ? 'linux' : have[0]);
     document.addEventListener('click', function (e) {
       var b = e.target.closest('.ostab'), a = e.target.closest('[data-pick]');
-      if (b) pick(b.dataset.os);
+      if (b && b.dataset.os && !b.disabled) pick(b.dataset.os);
       if (a) { e.preventDefault(); pick(a.dataset.pick); document.getElementById('os-' + a.dataset.pick).scrollIntoView({ behavior: 'smooth', block: 'start' }); }
     });
   }
