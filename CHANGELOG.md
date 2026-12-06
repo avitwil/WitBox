@@ -2,6 +2,15 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.25.2](https://github.com/avitwil/WitBox/releases/tag/v1.25.2) — 6 December 2026
+
+**The watch shows what each user chooses**
+
+- **Your own elements on the watch:** ask a bot in chat, for example "show my next shift on my watch", and it creates a short element (a label and a value, or progress towards a goal) that appears on the WitBox tile, and refreshes it on the schedule you set.
+- **Every dashboard widget reaches the watch:** each widget now has a short summary for the watch, including widgets built as web pages. The bot can set what the summary shows.
+- **Choose what is shown:** under Settings → Devices → "What the watch shows", remove elements and switch off widgets you do not want on the watch. Also from a widget's menu on the dashboard, or by asking a bot.
+- Update the server and the watch app.
+
 ## [1.25.1](https://github.com/avitwil/WitBox/releases/tag/v1.25.1) — 6 December 2026
 
 **WitBox as the watch's digital assistant**

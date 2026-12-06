@@ -20,9 +20,75 @@ const botName = (id) => getBot(id)?.name || '';
 export const getWidget = (id) => D().widgets.find((w) => w.id === id);
 export const publicState = () => ({ widgets: D().widgets, suggestions: D().suggestions });
 export const describe = () => ({
-  widgets: D().widgets.map((w) => ({ id: w.id, title: w.title, size: w.size, owner: botName(w.botId), refresh_minutes: w.refresh?.minutes || null, refresh_prompt: w.refresh?.prompt || null, updated: new Date(w.updatedAt).toISOString(), data_bytes: readOr(file(w.id, 'json'), '').length })),
+  widgets: D().widgets.map((w) => ({ id: w.id, title: w.title, size: w.size, owner: botName(w.botId), refresh_minutes: w.refresh?.minutes || null, refresh_prompt: w.refresh?.prompt || null, on_watch: w.watch !== false, glance: w.glance || null, updated: new Date(w.updatedAt).toISOString(), data_bytes: readOr(file(w.id, 'json'), '').length })),
   suggestions: D().suggestions.map((s) => ({ id: s.id, title: s.title, text: s.text, owner: botName(s.botId), actions: s.actions.map((a) => a.label) })),
 });
+// ---- a widget at a glance: one to three short values with labels, for the surfaces too small to draw the widget
+// itself (the watch's tile and watch faces). The bot may say what they are ("glance" on the widget, with {path} or
+// $path into the widget's data, so a data refresh keeps them current); otherwise they are read from the widget's own
+// interface, and for a widget written as a web page from the shape of its data.
+const cleanGlance = (g) => (Array.isArray(g) ? g : []).filter((x) => x && typeof x === 'object' && x.value != null).slice(0, 3).map((x) => ({ value: String(x.value).slice(0, 60), label: String(x.label ?? '').slice(0, 40) }));
+const at = (data, p) => String(p).split('.').filter(Boolean).reduce((v, k) => (v == null ? v : v[k]), data);
+const fill = (t, data) => { t = String(t ?? ''); const whole = /^\$([\w.]+)$/.exec(t); const v = whole ? at(data, whole[1]) : t.replace(/\{([\w.]+)\}/g, (_, p) => { const x = at(data, p); return x == null || typeof x === 'object' ? '' : String(x); }); return v == null || typeof v === 'object' ? '' : String(v).trim(); };
+export function glanceOf(w, cards) {
+  const src = widgetSource(w.id); let data = null; try { data = JSON.parse(src.data); } catch {}
+  const out = [], push = (value, label) => { value = String(value ?? '').trim(); if (value && out.length < 3) out.push({ value: value.slice(0, 40), label: String(label || '').trim().slice(0, 40) }); };
+  for (const g of w.glance || []) push(fill(g.value, data), fill(g.label, data));
+  if (out.length) return out;
+  for (const c of cards || []) {                       // its own interface: numbers first, then rows
+    if (c.t === 'stat') push(c.value, c.label || w.title); else if (c.t === 'progress') push(c.value + '%', c.label || w.title); else if (c.t === 'kv') push(c.v, c.k);
+  }
+  if (!out.length) for (const c of cards || []) if ((c.t === 'item' || c.t === 'note') && c.text) push(c.text, w.title);
+  if (out.length) return out;
+  // a widget written as a web page: its first value with a number in it, or how many rows its first list holds
+  const vals = data && typeof data === 'object' && !Array.isArray(data) ? Object.values(data) : [];
+  const num = vals.find((v) => typeof v === 'number' || (typeof v === 'string' && v.length <= 16 && /\d/.test(v)));
+  const list = Array.isArray(data) ? data : vals.find((v) => Array.isArray(v));
+  if (num != null) push(num, w.title); else if (list) push(list.length, w.title);
+  return out;
+}
+// ---- watch elements: short things the owner asked to see on the watch that are not a dashboard widget ("my next
+// shift", "open tickets"). A bot keeps each one: a label and a value, optionally out of a maximum (drawn as progress),
+// optionally refreshed on a schedule like a widget.
+const MAX_WATCH = 12;
+const W = () => (D().watch ||= []);
+export const watchElements = () => W().map((e) => ({ id: e.id, botId: e.botId, label: e.label, value: e.value, max: e.max || 0, updated: e.updatedAt, refresh_minutes: e.refresh?.minutes || null }));
+async function syncWatchRefresh(e) {
+  const R = await import('./routines.mjs');
+  const old = state.routines.find((r) => r.watchId === e.id);
+  if (!e.refresh?.minutes) { if (old) R.deleteRoutine(old.id); return; }
+  const prompt = `Refresh the element "${e.label}" you keep on the user's watch (id ${e.id}). ${e.refresh.prompt || 'Get its current value.'}\nThen update it with mcp__bot__watch (op "set", id "${e.id}", the new value). Do not notify the user and do not write a reply beyond one short line.`;
+  if (old) { old.prompt = prompt; old.name = 'רענון לשעון: ' + e.label; old.trigger = { type: 'interval', minutes: e.refresh.minutes }; old.botId = e.botId; save(); emit('routines'); }
+  else { const r = R.createRoutine({ botId: e.botId, name: 'רענון לשעון: ' + e.label, prompt, trigger: { type: 'interval', minutes: e.refresh.minutes } }); r.watchId = e.id; r.lastRun = Date.now(); save(); }
+}
+export async function setWatchElement(bot, a) {
+  const list = W();
+  let e = a.id ? list.find((x) => x.id === String(a.id)) : null;
+  if (a.id && !e) throw new Error(`no watch element with id ${a.id} — call the watch tool with op "list" to see the ids`);
+  if (!e) {
+    if (!String(a.label || '').trim() || a.value == null || !String(a.value).trim()) throw new Error('a new watch element needs "label" and "value"');
+    if (list.length >= MAX_WATCH) throw new Error('the watch already has ' + MAX_WATCH + ' elements — remove one first');
+    e = { id: uid(8), botId: bot.id, label: '', value: '', createdAt: Date.now() }; list.push(e);
+  }
+  if (a.label != null && String(a.label).trim()) e.label = String(a.label).trim().slice(0, 24);
+  if (a.value != null && String(a.value).trim()) e.value = String(a.value).trim().slice(0, 40);
+  if (a.max !== undefined) { const m = Number(a.max) || 0; if (m > 0) e.max = m; else delete e.max; }
+  if (a.refresh_minutes !== undefined) {
+    const m = Math.round(Number(a.refresh_minutes) || 0);
+    e.refresh = m > 0 ? { minutes: Math.max(5, m), prompt: String(a.refresh_prompt || e.refresh?.prompt || '').slice(0, 2000) } : null;
+    await syncWatchRefresh(e);
+  } else if (a.refresh_prompt && e.refresh) { e.refresh.prompt = String(a.refresh_prompt).slice(0, 2000); await syncWatchRefresh(e); }
+  e.updatedAt = Date.now();
+  changed();
+  return e;
+}
+export async function removeWatchElement(id) {
+  const list = W(), e = list.find((x) => x.id === id); if (!e) return false;
+  D().watch = list.filter((x) => x.id !== id);
+  const r = state.routines.find((x) => x.watchId === id); if (r) (await import('./routines.mjs')).deleteRoutine(r.id);
+  changed();
+  return true;
+}
 export const widgetSource = (id) => ({ html: readOr(file(id, 'html'), ''), ui: readOr(file(id, 'ui'), ''), data: readOr(file(id, 'json'), 'null') });
 
 async function syncRefresh(w) {
@@ -58,6 +124,8 @@ export async function upsertWidget(bot, a) {
     const s = JSON.stringify(v ?? null); if (s.length > MAX_DATA) throw new Error('data is too large (max 200 KB)');
     writeAtomic(file(w.id, 'json'), s, { mode: 0o644 });
   }
+  if (a.glance !== undefined) { const g = cleanGlance(a.glance); if (g.length) w.glance = g; else delete w.glance; }
+  if (typeof a.watch === 'boolean') w.watch = a.watch;
   if (a.refresh_minutes !== undefined) {
     const m = Math.round(Number(a.refresh_minutes) || 0);
     w.refresh = m > 0 ? { minutes: Math.max(5, m), prompt: String(a.refresh_prompt || w.refresh?.prompt || '').slice(0, 2000) } : null;
@@ -72,6 +140,7 @@ export async function patchWidget(id, b) {
   const d = D(); const w = getWidget(id); if (!w) return null;
   if (SIZES.includes(b.size)) w.size = b.size;
   if (typeof b.title === 'string' && b.title.trim()) w.title = b.title.trim().slice(0, 80);
+  if (typeof b.watch === 'boolean') w.watch = b.watch;
   if (b.move) { const i = d.widgets.indexOf(w), j = b.move === 'first' ? 0 : Math.max(0, Math.min(d.widgets.length - 1, i + (b.move === 'back' ? -1 : 1))); d.widgets.splice(i, 1); d.widgets.splice(j, 0, w); }
   if (Array.isArray(b.order)) d.widgets.sort((x, y) => (b.order.indexOf(x.id) + 1 || 1e6) - (b.order.indexOf(y.id) + 1 || 1e6));
   if (b.refresh_minutes !== undefined) { const m = Math.round(Number(b.refresh_minutes) || 0); w.refresh = m > 0 ? { minutes: Math.max(5, m), prompt: w.refresh?.prompt || '' } : null; await syncRefresh(w); }
@@ -111,6 +180,7 @@ export function removeSuggestion(id) { const d = D(); const n = d.suggestions.le
 export async function removeBot(botId) {
   const d = D();
   for (const w of d.widgets.filter((x) => x.botId === botId)) await removeWidget(w.id);
+  for (const e of W().filter((x) => x.botId === botId)) await removeWatchElement(e.id);
   d.suggestions = d.suggestions.filter((s) => s.botId !== botId);
   changed();
 }

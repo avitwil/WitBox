@@ -1,6 +1,15 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.25.2', date='2026-12-06', wear=True, he_title='השעון מציג מה שכל משתמש בוחר', en_title='The watch shows what each user chooses',
+         he=['<b>אלמנטים משלכם בשעון:</b> מבקשים מבוט בצ\'אט, למשל "תציג לי בשעון את המשמרת הבאה שלי", והוא יוצר אלמנט קצר (תווית וערך, או התקדמות מתוך יעד) שמופיע בכרטיס של WitBox בשעון, ומרענן אותו בזמנים שקבעתם.',
+             '<b>כל וידג\'ט בדשבורד מופיע בשעון:</b> לכל וידג\'ט יש עכשיו תקציר קצר לשעון, גם לווידג\'טים שנבנו כדף אינטרנט. הבוט יכול לקבוע מה התקציר מציג.',
+             '<b>בוחרים מה מוצג:</b> בהגדרות › מכשירים › "מה מוצג בשעון" מסירים אלמנטים ומכבים וידג\'טים שלא רוצים בשעון. אפשר גם מתפריט הווידג\'ט בדשבורד, או לבקש מבוט.',
+             'צריך לעדכן את השרת ואת אפליקציית השעון.'],
+         en=['<b>Your own elements on the watch:</b> ask a bot in chat, for example "show my next shift on my watch", and it creates a short element (a label and a value, or progress towards a goal) that appears on the WitBox tile, and refreshes it on the schedule you set.',
+             '<b>Every dashboard widget reaches the watch:</b> each widget now has a short summary for the watch, including widgets built as web pages. The bot can set what the summary shows.',
+             '<b>Choose what is shown:</b> under Settings → Devices → "What the watch shows", remove elements and switch off widgets you do not want on the watch. Also from a widget\'s menu on the dashboard, or by asking a bot.',
+             'Update the server and the watch app.']),
     dict(v='1.25.1', date='2026-12-06', wear=True, he_title='WitBox כעוזר הדיגיטלי של השעון', en_title='WitBox as the watch\'s digital assistant',
          he=['<b>עוזר דיגיטלי בשעון:</b> אפליקציית השעון מציעה את עצמה כעוזר דיגיטלי. בשעון שמאפשר זאת, בוחרים את WitBox בהגדרות › אפליקציות › בחירת אפליקציות ברירת מחדל › אפליקציית עוזר דיגיטלי. כשקוראים לעוזר, נפתחת שיחה עם הבוט הראשי והשעון מקשיב מיד.',
              'יש יצרנים שמגבילים את רשימת העוזרים או את הכפתור שקורא להם; בשעון כזה WitBox לא יופיע ברשימה, או יופיע בלי שיוך לכפתור.',

@@ -47,13 +47,17 @@ export function summary() {
 // list: it comes with its title only.
 export function watch() {
   const sum = summary();
-  const widgets = sum.widgets.map((w) => {
-    let cards = [];
+  // the widgets the owner keeps on the watch (all, until one is switched off), each at a glance (dashboard.mjs, glanceOf)
+  const widgets = dash.publicState().widgets.filter((w) => w.watch !== false).map((w) => {
+    let cards = [], glance = [];
     try { const src = dash.widgetSource(w.id); let data = null; try { data = JSON.parse(src.data); } catch {} cards = widgetCards(src.ui, data).filter((c) => c.t !== 'button').slice(0, 6); } catch {}
-    return { id: w.id, title: w.title, bot: w.bot, botId: w.botId, updated: w.updated, cards };
+    try { glance = dash.glanceOf(w, cards); } catch {}
+    return { id: w.id, title: w.title, bot: getBot(w.botId)?.name || '', botId: w.botId, updated: w.updatedAt, glance, cards };
   });
   const order = state.bots.map((b) => b.id);
-  return { lang: sum.lang, user: sum.user, mainId: sum.mainId, unread: sum.unread, ts: Date.now(),
+  // what the owner asked to see on the watch that is not a widget (dashboard.mjs, watch elements): they come first
+  const elements = dash.watchElements().map((e) => ({ id: e.id, label: e.label, value: e.value, max: e.max, bot: getBot(e.botId)?.name || '' }));
+  return { lang: sum.lang, user: sum.user, mainId: sum.mainId, unread: sum.unread, ts: Date.now(), elements,
     // the bots in their own fixed order (the main one first), not by last activity: each has a tile of its own on the watch
     bots: sum.bots.map((b) => ({ ...b, last: b.last.slice(0, 160) })).sort((a, b) => (b.main - a.main) || (order.indexOf(a.id) - order.indexOf(b.id))), suggestions: sum.suggestions.slice(0, 4), widgets };
 }

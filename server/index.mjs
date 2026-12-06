@@ -589,6 +589,8 @@ async function api(req, res, url) {
   // ---- devices / inbox / vm
   if (p === '/access' && M === 'GET') return json(res, 200, await access.list(req));
   if (p === '/access' && M === 'POST') { const b = await readJson(req); try { await access.setBlocked(String(b.ip || ''), !!b.blocked); } catch (e) { throw bad(e.message); } return json(res, 200, await access.list(req)); }
+  if (p === '/watch' && M === 'GET') return json(res, 200, { elements: dash.watchElements().map((e) => ({ ...e, bot: getBot(e.botId)?.name || '' })), widgets: dash.publicState().widgets.map((w) => ({ id: w.id, title: w.title, watch: w.watch !== false })) });
+  if (seg[0] === 'watch' && seg[1] === 'elements' && seg[2] && M === 'DELETE') return json(res, (await dash.removeWatchElement(seg[2])) ? 200 : 404, { ok: true });
   if (seg[0] === 'devices' && seg[1] && M === 'DELETE') { devices.forgetDevice(seg[1]); return json(res, 200, { ok: true }); }
   if (p === '/inbox' && M === 'DELETE') { state.inbox = []; save(); emit('inbox'); return json(res, 200, { ok: true }); }
   if (p === '/notify/test' && M === 'POST') { devices.notify({ botId: state.bots[0]?.id || '', botName: 'WitBox', title: 'בדיקת התראה', body: 'ההתראות עובדות ✔', priority: 'high' }); return json(res, 200, { ok: true }); }

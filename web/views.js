@@ -641,9 +641,18 @@ export function settingsPage(arg) {
       const drawWatch = () => watchBox.replaceChildren(...(native.platform === 'android' && Upd.U.watch?.connected ? [h('h4', { class: 'sgt' }, T('השעון של הטלפון הזה', 'This phone\'s watch')), watchCard(drawWatch)] : []));
       drawWatch();
       if (native.platform === 'android') native.call('getWatchInfo').then((r) => { if (!r.error) { Upd.U.watch = r; drawWatch(); } });
+      // what the watch shows: the elements a bot keeps there for the owner, and which dashboard widgets appear
+      const onWatch = h('div', { class: 'sgroup' }, row('…'));
+      const drawOnWatch = () => api('/watch').then((r) => onWatch.replaceChildren(
+        ...r.elements.map((e) => row([h('b', { dir: 'auto' }, e.label), ' · ', h('span', { dir: 'auto' }, e.value + (e.max ? ' / ' + e.max : ''))], [e.bot, e.refresh_minutes ? T(`מתרענן כל ${e.refresh_minutes} דק׳`, `refreshed every ${e.refresh_minutes} min`) : null].filter(Boolean).join(' · '), ibtn('trash', T('הסר מהשעון', 'Remove from the watch'), async () => { await del('/watch/elements/' + e.id); drawOnWatch(); }))),
+        ...r.widgets.map((w) => row(h('span', { dir: 'auto' }, w.title), T('וידג׳ט בדשבורד', 'Dashboard widget'), sw(w.watch, async (on) => { await patch('/dashboard/widgets/' + w.id, { watch: on }); }, w.title))),
+        ...(r.elements.length || r.widgets.length ? [] : [row(T('עדיין אין מה להציג.', 'Nothing to show yet.'))]))).catch(() => onWatch.replaceChildren(row('—')));
+      drawOnWatch();
       content.replaceChildren(h('h2', {}, T('מכשירים', 'Devices')),
         h('p', { class: 'muted small' }, T('המכשירים שיכולים להגיע ל-WitBox. אפשר לנתק כל מכשיר חוץ מהשרת.', 'The devices that can reach WitBox. Any device except the server can be disconnected.')),
-        box, note, watchBox);
+        box, note, watchBox,
+        h('h4', { class: 'sgt' }, T('מה מוצג בשעון', 'What the watch shows')), onWatch,
+        h('p', { class: 'tiny' }, T('הכרטיס ופני השעון של WitBox מציגים את האלמנטים האלה. כדי להוסיף אלמנט משלכם, בקשו מבוט בצ׳אט, למשל: "תציג לי בשעון את המשמרת הבאה שלי".', 'The WitBox tile and watch face show these elements. To add one of your own, ask a bot in chat, for example: "show my next shift on my watch".')));
     },
     updates: () => {
       const box = h('div', { class: 'sgroup' }, row('…'));

@@ -104,32 +104,36 @@ final class Tiles {
 
     // ---------------------------------------------------------------- the dashboard
 
-    /** Up to three things worth a glance: a number from each dashboard widget first, then what the bots suggest. */
+    /**
+     * Up to three things worth a glance: what each dashboard widget says about itself (its "glance", worked out by
+     * the server for every kind of widget), one from each widget first and then more from the first ones; after
+     * them what the bots suggest.
+     */
     static List<String[]> highlights(JSONObject view) {
         List<String[]> out = new ArrayList<>();
+        JSONArray el = view.optJSONArray("elements");        // what the owner asked a bot to keep on the watch: first
+        for (int i = 0; el != null && i < el.length() && out.size() < 3; i++) {
+            JSONObject e = el.optJSONObject(i);
+            if (e == null || e.optString("value").isEmpty()) continue;
+            double max = e.optDouble("max", 0), v = 0;
+            boolean pct = false;
+            if (max > 0) {
+                try {
+                    v = Double.parseDouble(e.optString("value").replaceAll("[^0-9.\\-]", ""));
+                    pct = true;
+                } catch (Exception ignored) {
+                }
+            }
+            out.add(new String[]{pct ? Math.round(Math.max(0, Math.min(100, v / max * 100))) + "%" : e.optString("value"), e.optString("label")});
+        }
         JSONArray ws = view.optJSONArray("widgets");
-        for (int i = 0; ws != null && i < ws.length() && out.size() < 3; i++) {
-            JSONObject w = ws.optJSONObject(i);
-            JSONArray cards = w == null ? null : w.optJSONArray("cards");
-            for (int j = 0; cards != null && j < cards.length(); j++) {
-                JSONObject k = cards.optJSONObject(j);
-                String t = k == null ? "" : k.optString("t");
-                if ("stat".equals(t) && !k.optString("value").isEmpty()) {
-                    out.add(new String[]{k.optString("value"), k.optString("label").isEmpty() ? w.optString("title") : k.optString("label")});
-                    break;
-                }
-                if ("progress".equals(t)) {
-                    out.add(new String[]{k.optInt("value") + "%", k.optString("label").isEmpty() ? w.optString("title") : k.optString("label")});
-                    break;
-                }
-                if ("kv".equals(t) && !k.optString("v").isEmpty()) {
-                    out.add(new String[]{k.optString("v"), k.optString("k")});
-                    break;
-                }
-                if (("item".equals(t) || "note".equals(t)) && !k.optString("text").isEmpty()) {
-                    out.add(new String[]{k.optString("text"), w.optString("title")});
-                    break;
-                }
+        for (int round = 0; round < 3 && out.size() < 3; round++) {
+            for (int i = 0; ws != null && i < ws.length() && out.size() < 3; i++) {
+                JSONObject w = ws.optJSONObject(i);
+                JSONArray g = w == null ? null : w.optJSONArray("glance");
+                JSONObject k = g == null ? null : g.optJSONObject(round);
+                if (k == null || k.optString("value").isEmpty()) continue;
+                out.add(new String[]{k.optString("value"), k.optString("label").isEmpty() ? w.optString("title") : k.optString("label")});
             }
         }
         JSONArray sg = view.optJSONArray("suggestions");
