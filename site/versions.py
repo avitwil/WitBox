@@ -1,6 +1,11 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.25.3', date='2026-12-06', wear=True, he_title='כרטיס הדשבורד בשעון: לוגו, שעה ותאריך במרכז', en_title='The dashboard tile on the watch: logo, time and date in the middle',
+         he=['<b>עיצוב חדש לכרטיס הדשבורד:</b> הלוגו של WitBox, השעה והתאריך במרכז, ועד ארבעה אלמנטים מסביב, בעיצוב של האפליקציה.',
+             'צריך לעדכן את אפליקציית השעון.'],
+         en=['<b>A new design for the dashboard tile:</b> the WitBox mark, the time and the date in the middle, and up to four elements around them, in the app\'s own style.',
+             'Update the watch app.']),
     dict(v='1.25.2', date='2026-12-06', wear=True, he_title='השעון מציג מה שכל משתמש בוחר', en_title='The watch shows what each user chooses',
          he=['<b>אלמנטים משלכם בשעון:</b> מבקשים מבוט בצ\'אט, למשל "תציג לי בשעון את המשמרת הבאה שלי", והוא יוצר אלמנט קצר (תווית וערך, או התקדמות מתוך יעד) שמופיע בכרטיס של WitBox בשעון, ומרענן אותו בזמנים שקבעתם.',
              '<b>כל וידג\'ט בדשבורד מופיע בשעון:</b> לכל וידג\'ט יש עכשיו תקציר קצר לשעון, גם לווידג\'טים שנבנו כדף אינטרנט. הבוט יכול לקבוע מה התקציר מציג.',
@@ -17,7 +22,7 @@ VERSIONS = [
          en=['<b>Digital assistant on the watch:</b> the watch app offers itself as a digital assistant. On a watch that allows it, choose WitBox under Settings → Apps → Choose default apps → Digital assistant app. Calling the assistant then opens a conversation with the main bot, listening at once.',
              'Some makers limit the assistant list or the button that calls it; on such a watch WitBox does not appear in the list, or appears without the button.',
              'Update the watch app.']),
-    dict(v='1.25.0', date='2026-12-06', wear=True, he_title='כרטיסי מידע בשעון: הדשבורד, וכרטיס לכל בוט', en_title='Tiles on the watch: the dashboard, and one per bot',
+    dict(v='1.25.0', date='2026-12-06', wear=True, show=[('watch-tiles', 1960, 560, 'כרטיס הדשבורד, כרטיס של בוט, מסך עוצמת הקול ושיחה במצב הקשבה.', 'The dashboard tile, a bot\'s tile, the volume screen and a conversation while listening.')], he_title='כרטיסי מידע בשעון: הדשבורד, וכרטיס לכל בוט', en_title='Tiles on the watch: the dashboard, and one per bot',
          he=['<b>כרטיס הדשבורד:</b> כרטיס מידע בשעון שמציג במבט אחד עד שלושה נתונים מהדשבורד: מספרים מהווידג\'טים, ואחריהם מה שהבוטים מציעים.',
              '<b>כרטיס לכל בוט:</b> הפנים של הבוט, המצב שלו וההודעה האחרונה. הקשה פותחת את השיחה איתו. מספר הכרטיסים שהשעון מציע תואם את מספר הבוטים (עד 12).',
              'מוסיפים כרטיסים ברשימת הכרטיסים של השעון: "הדשבורד של WitBox" ו-"WitBox בוט 1", "בוט 2" וכן הלאה, לפי סדר הבוטים.',
@@ -26,7 +31,7 @@ VERSIONS = [
              '<b>A tile per bot:</b> the bot\'s face, its state and its last message. A tap opens the conversation with it. The watch offers as many bot tiles as there are bots (up to 12).',
              'Add tiles from the watch\'s tile list: "WitBox dashboard" and "WitBox bot 1", "bot 2" and so on, in the order of the bots.',
              'Update the server, the Android app and the watch app.']),
-    dict(v='1.24.0', date='2026-12-06', wear=True, he_title='התקנת אפליקציית השעון ישירות מהטלפון', en_title='Installing the watch app straight from the phone',
+    dict(v='1.24.0', date='2026-12-06', wear=True, show=[('m-watch-install', 780, 1688, 'התקנת WitBox בשעון מתוך אפליקציית הטלפון: מקלידים את הקוד שהשעון מציג.', 'Installing WitBox on the watch from the phone app: type the code the watch shows.')], he_title='התקנת אפליקציית השעון ישירות מהטלפון', en_title='Installing the watch app straight from the phone',
          he=['<b>התקנה בשעון מהטלפון:</b> בהגדרות › מכשירים באפליקציית Android, הכפתור "התקנה בשעון" מתקין את WitBox בשעון Wear OS בלי מחשב. מפעילים בשעון ניפוי באגים אלחוטי, בוחרים "התאמת מכשיר חדש", ומקלידים בטלפון את הקוד שהשעון מציג. הטלפון מוריד את האפליקציה מהשרת שלכם, מתקין אותה בשעון ופותח אותה.',
              '<b>מוצא את השעון לבד:</b> הטלפון מאתר את השעון ברשת ה-Wi-Fi. אם הרשת לא מאפשרת זאת, מקלידים את הכתובת שהשעון מציג.',
              'אותו כפתור משמש גם לשעון שמותקנת בו גרסה ישנה שלא יודעת להתעדכן מהטלפון.',
@@ -44,7 +49,7 @@ VERSIONS = [
              '<b>Changing the watch\'s connection:</b> from the same card you connect the watch to the server, connect it again after changing servers, or switch its own connection off.',
              '<b>Bug fix:</b> on some servers the device list showed addresses instead of names.',
              'Update the server, the Android app and the watch app.']),
-    dict(v='1.23.0', date='2026-12-06', wear=True, he_title='הגדרות › מכשירים: כל המכשירים במקום אחד, עם ניתוק', en_title='Settings → Devices: every device in one place, with disconnect',
+    dict(v='1.23.0', date='2026-12-06', wear=True, show=[('devices', 1280, 860, 'הגדרות › מכשירים: כל המכשירים, ניתוק בלחיצה, ומה מוצג בשעון.', 'Settings → Devices: every device, disconnect with one tap, and what the watch shows.')], he_title='הגדרות › מכשירים: כל המכשירים במקום אחד, עם ניתוק', en_title='Settings → Devices: every device in one place, with disconnect',
          he=['<b>לשונית מכשירים בהגדרות:</b> רשימה של כל המכשירים שלכם ברשת ה-Tailscale שיכולים להגיע ל-WitBox: מחשבים, טלפונים, טאבלטים והשעון. לכל מכשיר מוצגים המערכת, גרסת האפליקציה, מתי השתמש ב-WitBox ואם הוא מחובר עכשיו.',
              '<b>ניתוק מכשיר:</b> כפתור "נתק" סוגר למכשיר את הגישה ל-WitBox מיד, כולל חיבורים פתוחים, עד שמחברים אותו מחדש מאותו מסך. את השרת עצמו אי אפשר לנתק.',
              '<b>השעון:</b> בטלפון מוצג באותה לשונית גם השעון המחובר אליו, עם הכפתור "חבר את השעון".',

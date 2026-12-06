@@ -2,6 +2,13 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.25.3](https://github.com/avitwil/WitBox/releases/tag/v1.25.3) — 6 December 2026
+
+**The dashboard tile on the watch: logo, time and date in the middle**
+
+- **A new design for the dashboard tile:** the WitBox mark, the time and the date in the middle, and up to four elements around them, in the app's own style.
+- Update the watch app.
+
 ## [1.25.2](https://github.com/avitwil/WitBox/releases/tag/v1.25.2) — 6 December 2026
 
 **The watch shows what each user chooses**

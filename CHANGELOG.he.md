@@ -2,6 +2,13 @@
 
 כל הגרסאות, מהאחרונה לראשונה. את כל הגרסאות אפשר להוריד מ-[GitHub Releases](https://github.com/avitwil/WitBox/releases). [English](CHANGELOG.md)
 
+## [1.25.3](https://github.com/avitwil/WitBox/releases/tag/v1.25.3) — 6 בדצמבר 2026
+
+**כרטיס הדשבורד בשעון: לוגו, שעה ותאריך במרכז**
+
+- **עיצוב חדש לכרטיס הדשבורד:** הלוגו של WitBox, השעה והתאריך במרכז, ועד ארבעה אלמנטים מסביב, בעיצוב של האפליקציה.
+- צריך לעדכן את אפליקציית השעון.
+
 ## [1.25.2](https://github.com/avitwil/WitBox/releases/tag/v1.25.2) — 6 בדצמבר 2026
 
 **השעון מציג מה שכל משתמש בוחר**

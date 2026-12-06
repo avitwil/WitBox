@@ -134,11 +134,19 @@ watches get an app of their own.
   in a small sheet over the home screen and is read aloud, and the conversation is kept in the bot's normal chat.
 - **A widget from a bot** — any widget a bot built on the dashboard can also sit on the home screen. Ask in words —
   *"put today's tasks on my phone's home screen"* — and the bot builds it and keeps it up to date.
-- **Smartwatch (Wear OS)** — open WitBox on the watch, pick a bot, tap the microphone and speak. The answer is shown
-  on the watch and read aloud, then the watch listens again for a hands-free conversation, and a bot that has permission can act on the phone meanwhile. The watch normally talks
-  only to the app on the phone, which is what reaches your server. It can also reach the server by itself when the
-  phone is away (Wi-Fi or LTE): that is off by default and is switched on from the phone's server screen ("Watch:
-  connect by itself when this phone is away"); the watch then signs in to your Tailscale network as a device of its own.
+- **Smartwatch (Wear OS)** — open WitBox on the watch, pick a bot and tap the microphone: the watch listens inside
+  WitBox, sends the question, reads the answer aloud and listens again, for a hands-free conversation. The speaker
+  button sets the volume (crown, bezel or on-screen buttons). A bot that has permission can act on the phone meanwhile.
+- **Watch tiles** — one tile for the dashboard (the WitBox mark, the time and the date in the middle, your elements
+  around them) and one tile per bot with its face, state and last message; a tap opens the conversation.
+- **Your own elements on the watch** — ask a bot in chat, *"show my next shift on my watch"*, and it keeps a short
+  element there (a value and a label, or progress towards a goal) and refreshes it. Every dashboard widget also has a
+  short summary for the watch. **Settings → Devices → What the watch shows** is where you choose.
+- **The watch as assistant** — on a watch that allows it, WitBox can be chosen as the digital assistant; calling the
+  assistant opens the main bot, listening.
+- The watch normally talks only to the app on the phone, which is what reaches your server. It can also reach the
+  server by itself when the phone is away (Wi-Fi or LTE): tap **Connect the watch** under Settings → Devices in the
+  phone app and sign in to Tailscale once; the watch is then a device of its own on your Tailscale network.
 
 Add a widget from inside the app (on the dashboard: the pin button; in the menu of a bot or of a widget), or
 long-press the home screen → Widgets → WitBox.
@@ -146,6 +154,8 @@ long-press the home screen → Widgets → WitBox.
 ![WitBox widgets on an Android home screen](docs/screenshots/en/widgets.jpg)
 
 ![The WitBox app for Wear OS watches](docs/screenshots/en/watch.jpg)
+
+![WitBox tiles, volume and conversation on a watch](docs/screenshots/en/watch-tiles.jpg)
 
 ### The right model for every bot — or automatic
 Pin a model and thinking effort to each bot (a fast one for mail triage, the strongest for code), or leave it on
@@ -194,6 +204,16 @@ its own, so a phone without the Tailscale app can still reach the server (this i
   <img src="docs/screenshots/en/m-list.jpg" width="24%" alt="Bot list on a phone">
   <img src="docs/screenshots/en/m-chat.jpg" width="24%" alt="Chat on a phone">
 </p>
+
+### Every device in one place
+
+**Settings → Devices** lists all your devices on the Tailscale network that can reach WitBox — computers, phones,
+tablets, the watch — with the system, the app version and when each last used WitBox. **Disconnect** closes a device's
+access at once, open connections included, until you connect it again from the same screen; the server itself cannot
+be disconnected. On the phone the same tab shows the paired watch: whether WitBox is installed on it, its version and
+its connection, with buttons to install, update and connect it.
+
+![Settings, Devices: every device, disconnect, and what the watch shows](docs/screenshots/en/devices.jpg)
 
 ### Updates in one tap
 
@@ -372,11 +392,13 @@ device. The same files are on the [release page](https://github.com/avitwil/WitB
 install the apps update themselves from the blue **Update** button (Android and the watch ask once for permission to
 install updates).
 
+<p><img src="docs/screenshots/en/m-watch-install.jpg" alt="Installing WitBox on the watch from the phone" width="260"></p>
+
 | Device | File | Notes |
 |---|---|---|
 | Android | `WitBox.apk` | Allow installing from this source, open, enter the server address, allow notifications. About 16 MB: it includes the built-in Tailscale connection, used only when the phone has no Tailscale of its own (choose on the app's server screen: Automatic, This phone's Tailscale or Built-in connection). |
 | Android (full) | `WitBox-full.apk` | Adds device control through an accessibility service, and direct device tools: SMS, call log, dialling, contacts, calendar, location and the notifications of other apps (as text, no screenshots). Each tool is a switch on the device, off by default. Play Protect blocks such apps from the browser and Android restricts their permissions when sideloaded — install it with `adb` from a computer: `adb install -r WitBox-full.apk`, over USB or wireless debugging. (The source repository has a helper script for this, `apps/android/install-full.sh`; an installed server does not carry it.) |
-| Wear OS watch | `WitBox-wear.apk` | The watch app: pick a bot and talk to it. It works through the WitBox app on the paired phone (same version, from this page), so the phone normally has to be in reach and connected; it can reach the server by itself when the phone is away, if you switch that on from the phone's server screen (off by default; first use needs the phone nearby to approve the watch's sign-in link). About 19 MB (the built-in connection is in it). Install with `adb` over the watch's wireless debugging. |
+| Wear OS watch | `WitBox-wear.apk` | The watch app: talk to a bot, tiles for the dashboard and for each bot. It works through the WitBox app on the paired phone (same version), so the phone normally has to be in reach and connected; it can reach the server by itself when the phone is away, after **Connect the watch** in the phone app (Settings → Devices). About 22 MB. **Install it from the phone**, without a computer: switch on Wireless debugging in the watch, choose "Pair new device", and in WitBox on the phone open Settings → Devices → **Install on the watch** and type the code the watch shows ([step by step](https://witbox.avitwil.io/watch.html)). `adb` from a computer works too. |
 | Windows | `WitBox-Setup.exe` or the portable `WitBox-windows-x64.exe` | Lives in the system tray, shows notifications. |
 | Linux | `witbox-app_<version>_amd64.deb`, `witbox-app-<version>-1.x86_64.rpm` (Fedora package names; built only where `rpmbuild` exists, so a release may come without one), or `./install.sh --app-only` | Menu entry and the `witbox-app` command. The plain `witbox-linux-x86_64` also runs by itself (needs WebKitGTK 4.1). |
 | Any browser | your server address | Works on every device signed in to your tailnet. |

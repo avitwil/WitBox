@@ -105,14 +105,14 @@ final class Tiles {
     // ---------------------------------------------------------------- the dashboard
 
     /**
-     * Up to three things worth a glance: what each dashboard widget says about itself (its "glance", worked out by
+     * Up to four things worth a glance: what each dashboard widget says about itself (its "glance", worked out by
      * the server for every kind of widget), one from each widget first and then more from the first ones; after
      * them what the bots suggest.
      */
     static List<String[]> highlights(JSONObject view) {
         List<String[]> out = new ArrayList<>();
         JSONArray el = view.optJSONArray("elements");        // what the owner asked a bot to keep on the watch: first
-        for (int i = 0; el != null && i < el.length() && out.size() < 3; i++) {
+        for (int i = 0; el != null && i < el.length() && out.size() < 4; i++) {
             JSONObject e = el.optJSONObject(i);
             if (e == null || e.optString("value").isEmpty()) continue;
             double max = e.optDouble("max", 0), v = 0;
@@ -127,8 +127,8 @@ final class Tiles {
             out.add(new String[]{pct ? Math.round(Math.max(0, Math.min(100, v / max * 100))) + "%" : e.optString("value"), e.optString("label")});
         }
         JSONArray ws = view.optJSONArray("widgets");
-        for (int round = 0; round < 3 && out.size() < 3; round++) {
-            for (int i = 0; ws != null && i < ws.length() && out.size() < 3; i++) {
+        for (int round = 0; round < 3 && out.size() < 4; round++) {
+            for (int i = 0; ws != null && i < ws.length() && out.size() < 4; i++) {
                 JSONObject w = ws.optJSONObject(i);
                 JSONArray g = w == null ? null : w.optJSONArray("glance");
                 JSONObject k = g == null ? null : g.optJSONObject(round);
@@ -137,11 +137,61 @@ final class Tiles {
             }
         }
         JSONArray sg = view.optJSONArray("suggestions");
-        for (int i = 0; sg != null && i < sg.length() && out.size() < 3; i++) {
+        for (int i = 0; sg != null && i < sg.length() && out.size() < 4; i++) {
             JSONObject x = sg.optJSONObject(i);
             if (x != null && !x.optString("title").isEmpty()) out.add(new String[]{x.optString("title"), x.optString("bot")});
         }
         return out;
+    }
+
+    /** One element beside the clock: its value over its label, on a small surface like the app's cards. */
+    private static LayoutElement chip(String[] h, float widthDp) {
+        Column col = new Column.Builder().setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
+                .addContent(text(h[0], h[0].length() <= 6 ? 14 : 11, TEXT, true, h[0].length() <= 6 ? 1 : 2))
+                .addContent(text(h[1], 9, DIM, false, 1)).build();
+        return new Box.Builder().setWidth(DimensionBuilders.dp(widthDp)).setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
+                .setModifiers(new ModifiersBuilders.Modifiers.Builder()
+                        .setBackground(new ModifiersBuilders.Background.Builder().setColor(ColorBuilders.argb(MainActivity.SURFACE))
+                                .setCorner(new ModifiersBuilders.Corner.Builder().setRadius(DimensionBuilders.dp(12)).build()).build())
+                        .setPadding(new ModifiersBuilders.Padding.Builder().setStart(DimensionBuilders.dp(4)).setEnd(DimensionBuilders.dp(4))
+                                .setTop(DimensionBuilders.dp(3)).setBottom(DimensionBuilders.dp(3)).build())
+                        .build())
+                .addContent(col).build();
+    }
+
+    private static Spacer side(float dp) {
+        return new Spacer.Builder().setWidth(DimensionBuilders.dp(dp)).build();
+    }
+
+    /**
+     * The dashboard tile: the WitBox mark, the time and the date in the middle, and up to four elements around them
+     * (above, on both sides, below). A tile is a still picture, so the clock is a timeline: one layout per minute.
+     */
+    private static LayoutElement dashLayout(Context c, JSONObject view, boolean he, long at) {
+        java.util.Locale loc = he ? new java.util.Locale("he", "IL") : java.util.Locale.US;
+        java.util.Date d = new java.util.Date(at);
+        String time = new java.text.SimpleDateFormat(android.text.format.DateFormat.is24HourFormat(c) ? "HH:mm" : "h:mm", loc).format(d);
+        String date = new java.text.SimpleDateFormat(he ? "EEE, d בMMM" : "EEE, d MMM", loc).format(d);
+        List<String[]> hi = highlights(view);
+        Column.Builder clock = new Column.Builder().setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
+                .addContent(new Image.Builder().setResourceId("logo").setWidth(DimensionBuilders.dp(30)).setHeight(DimensionBuilders.dp(30)).build())
+                .addContent(text(time, 26, TEXT, true, 1))
+                .addContent(text(date, 10, ACCENT, false, 1));
+        LayoutElementBuilders.Row.Builder mid = new LayoutElementBuilders.Row.Builder().setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER);
+        if (hi.size() > 1) mid.addContent(chip(hi.get(1), 50)).addContent(side(3));
+        mid.addContent(clock.build());
+        if (hi.size() > 2) mid.addContent(side(3)).addContent(chip(hi.get(2), 50));
+        else if (hi.size() > 1) mid.addContent(side(53));          // keeps the clock in the middle
+        Column.Builder col = new Column.Builder().setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER);
+        if (hi.size() > 0) col.addContent(chip(hi.get(0), 92)).addContent(gap(4));
+        col.addContent(mid.build());
+        if (hi.size() > 3) col.addContent(gap(4)).addContent(chip(hi.get(3), 92));
+        ActionBuilders.AndroidActivity open = new ActionBuilders.AndroidActivity.Builder().setPackageName(c.getPackageName()).setClassName(MainActivity.class.getName()).build();
+        return new Box.Builder().setWidth(DimensionBuilders.expand()).setHeight(DimensionBuilders.expand())
+                .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER).setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
+                .setModifiers(new ModifiersBuilders.Modifiers.Builder().setClickable(new ModifiersBuilders.Clickable.Builder().setId("open")
+                        .setOnClick(new ActionBuilders.LaunchAction.Builder().setAndroidActivity(open).build()).build()).build())
+                .addContent(col.build()).build();
     }
 
     public static class Dash extends TileService {
@@ -150,26 +200,25 @@ final class Tiles {
             JSONObject view = WatchData.get(this);
             if (view == null || WatchData.age(this) > 60_000) WatchData.refresh(this);
             boolean he = he(view, this);
-            if (view == null) return now(tile(empty(this, he), "0"));
-            Column.Builder col = new Column.Builder().setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER);
-            int unread = view.optInt("unread");
-            col.addContent(text("WitBox" + (unread > 0 ? "  ·  " + unread : ""), 12, ACCENT, true, 1));
-            List<String[]> hi = highlights(view);
-            if (hi.isEmpty()) {
-                col.addContent(gap(6)).addContent(text(he ? "אין עדיין מה להציג מהדשבורד." : "Nothing on the dashboard yet.", 13, DIM, false, 3));
+            if (view == null) view = new JSONObject();
+            long minute = 60_000L, start = System.currentTimeMillis() / minute * minute;
+            TimelineBuilders.Timeline.Builder line = new TimelineBuilders.Timeline.Builder();
+            for (int i = 0; i < 30; i++) {
+                long from = start + i * minute, to = i == 29 ? from + 30 * minute : from + minute;
+                line.addTimelineEntry(new TimelineBuilders.TimelineEntry.Builder()
+                        .setLayout(new LayoutElementBuilders.Layout.Builder().setRoot(dashLayout(this, view, he, from)).build())
+                        .setValidity(new TimelineBuilders.TimeInterval.Builder().setStartMillis(i == 0 ? 0 : from).setEndMillis(to).build()).build());
             }
-            for (String[] h : hi) {
-                boolean shortValue = h[0].length() <= 12;
-                col.addContent(gap(hi.size() > 2 ? 5 : 8));
-                col.addContent(text(h[0], shortValue ? (hi.size() > 2 ? 17 : 20) : 13, TEXT, shortValue, shortValue ? 1 : 2));
-                if (!h[1].isEmpty()) col.addContent(text(h[1], 11, DIM, false, 1));
-            }
-            return now(tile(frame(this, col.build(), null), "0"));
+            return now(new TileBuilders.Tile.Builder().setResourcesVersion("logo1").setFreshnessIntervalMillis(Math.min(FRESH_MS, 20 * minute))
+                    .setTileTimeline(line.build()).build());
         }
 
         @Override
         protected ListenableFuture<ResourceBuilders.Resources> onTileResourcesRequest(RequestBuilders.ResourcesRequest req) {
-            return now(noResources("0"));
+            return now(new ResourceBuilders.Resources.Builder().setVersion("logo1")
+                    .addIdToImageMapping("logo", new ResourceBuilders.ImageResource.Builder()
+                            .setAndroidResourceByResId(new ResourceBuilders.AndroidImageResourceByResId.Builder().setResourceId(R.drawable.ic_launcher_foreground).build()).build())
+                    .build());
         }
     }
 
