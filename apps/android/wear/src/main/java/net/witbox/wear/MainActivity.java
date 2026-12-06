@@ -192,6 +192,7 @@ public class MainActivity extends Activity implements Transport.Listener {
         loadSummary();
         Env.seedWatchView(this);                // always nothing in release builds
         openFromTile(getIntent());
+        openAsAssistant(getIntent());
         WatchData.refresh(this);   // the tiles: fresh whenever the app is opened
 
         Update.ui = this;
@@ -214,6 +215,29 @@ public class MainActivity extends Activity implements Transport.Listener {
         super.onNewIntent(intent);
         String say = Env.cannedSpeech(intent);   // always null in release builds
         if (say != null && screen == TALK && !waiting) heard(say);        openFromTile(intent);
+        openAsAssistant(intent);
+    }
+
+    /** Called up as the watch's assistant (the owner chose WitBox as the digital assistant): the main bot, listening. */
+    private void openAsAssistant(Intent intent) {
+        String action = intent == null ? null : intent.getAction();
+        if (!Intent.ACTION_ASSIST.equals(action) && !Intent.ACTION_VOICE_COMMAND.equals(action)) return;
+        intent.setAction(Intent.ACTION_MAIN);
+        JSONObject main = null;
+        JSONObject view = WatchData.get(this);
+        JSONArray[] lists = {bots, view == null ? null : view.optJSONArray("bots")};
+        for (JSONArray list : lists) {
+            for (int i = 0; main == null && list != null && i < list.length(); i++) {
+                JSONObject o = list.optJSONObject(i);
+                if (o != null && o.optBoolean("main")) main = o;
+            }
+        }
+        if (main == null) main = bot;                       // no list yet: the bot used last
+        if (main == null) return;                           // nothing known yet: the list is shown
+        if (bot == null || !str(main, "id").equals(str(bot, "id")) || screen != TALK) choose(main);
+        h.postDelayed(() -> {
+            if (screen == TALK && !waiting && !listening && !hearing) mainButton();
+        }, 350);
     }
 
     /** A bot's tile was tapped: open the conversation with that bot. */

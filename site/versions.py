@@ -1,6 +1,13 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.25.1', date='2026-12-06', wear=True, he_title='WitBox כעוזר הדיגיטלי של השעון', en_title='WitBox as the watch\'s digital assistant',
+         he=['<b>עוזר דיגיטלי בשעון:</b> אפליקציית השעון מציעה את עצמה כעוזר דיגיטלי. בשעון שמאפשר זאת, בוחרים את WitBox בהגדרות › אפליקציות › בחירת אפליקציות ברירת מחדל › אפליקציית עוזר דיגיטלי. כשקוראים לעוזר, נפתחת שיחה עם הבוט הראשי והשעון מקשיב מיד.',
+             'יש יצרנים שמגבילים את רשימת העוזרים או את הכפתור שקורא להם; בשעון כזה WitBox לא יופיע ברשימה, או יופיע בלי שיוך לכפתור.',
+             'צריך לעדכן את אפליקציית השעון.'],
+         en=['<b>Digital assistant on the watch:</b> the watch app offers itself as a digital assistant. On a watch that allows it, choose WitBox under Settings → Apps → Choose default apps → Digital assistant app. Calling the assistant then opens a conversation with the main bot, listening at once.',
+             'Some makers limit the assistant list or the button that calls it; on such a watch WitBox does not appear in the list, or appears without the button.',
+             'Update the watch app.']),
     dict(v='1.25.0', date='2026-12-06', wear=True, he_title='כרטיסי מידע בשעון: הדשבורד, וכרטיס לכל בוט', en_title='Tiles on the watch: the dashboard, and one per bot',
          he=['<b>כרטיס הדשבורד:</b> כרטיס מידע בשעון שמציג במבט אחד עד שלושה נתונים מהדשבורד: מספרים מהווידג\'טים, ואחריהם מה שהבוטים מציעים.',
              '<b>כרטיס לכל בוט:</b> הפנים של הבוט, המצב שלו וההודעה האחרונה. הקשה פותחת את השיחה איתו. מספר הכרטיסים שהשעון מציע תואם את מספר הבוטים (עד 12).',

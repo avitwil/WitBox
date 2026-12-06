@@ -2,6 +2,14 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.25.1](https://github.com/avitwil/WitBox/releases/tag/v1.25.1) — 6 December 2026
+
+**WitBox as the watch's digital assistant**
+
+- **Digital assistant on the watch:** the watch app offers itself as a digital assistant. On a watch that allows it, choose WitBox under Settings → Apps → Choose default apps → Digital assistant app. Calling the assistant then opens a conversation with the main bot, listening at once.
+- Some makers limit the assistant list or the button that calls it; on such a watch WitBox does not appear in the list, or appears without the button.
+- Update the watch app.
+
 ## [1.25.0](https://github.com/avitwil/WitBox/releases/tag/v1.25.0) — 6 December 2026
 
 **Tiles on the watch: the dashboard, and one per bot**
