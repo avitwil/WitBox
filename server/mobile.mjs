@@ -57,7 +57,14 @@ export function watch() {
   const order = state.bots.map((b) => b.id);
   // what the owner asked to see on the watch that is not a widget (dashboard.mjs, watch elements): they come first
   const elements = dash.watchElements().map((e) => ({ id: e.id, label: e.label, value: e.value, max: e.max, bot: getBot(e.botId)?.name || '' }));
-  return { lang: sum.lang, user: sum.user, mainId: sum.mainId, unread: sum.unread, ts: Date.now(), elements,
+  // the watch face the owner chose (dashboard.mjs): its style and colour, and what each place around the clock says
+  const wf = dash.watchFace(); let face = null;
+  if (wf.on) {
+    const pct = (e) => { const v = parseFloat(String(e.value).replace(/[^0-9.\-]/g, '')); return e.max > 0 && !isNaN(v) ? Math.round(Math.max(0, Math.min(100, (v / e.max) * 100))) + '%' : e.value; };
+    const of = (id) => { const e = elements.find((x) => x.id === id); if (e) return { value: pct(e), label: e.label }; const w = widgets.find((x) => x.id === id); const g = w?.glance?.[0]; return g ? { value: g.value, label: g.label || w.title } : null; };
+    face = { style: wf.style, color: wf.color, items: wf.slots.some(Boolean) ? [0, 1, 2, 3].map((i) => (wf.slots[i] ? of(wf.slots[i]) : null)) : null };
+  }
+  return { lang: sum.lang, user: sum.user, mainId: sum.mainId, unread: sum.unread, ts: Date.now(), elements, face,
     // the bots in their own fixed order (the main one first), not by last activity: each has a tile of its own on the watch
     bots: sum.bots.map((b) => ({ ...b, last: b.last.slice(0, 160) })).sort((a, b) => (b.main - a.main) || (order.indexOf(a.id) - order.indexOf(b.id))), suggestions: sum.suggestions.slice(0, 4), widgets };
 }

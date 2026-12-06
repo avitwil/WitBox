@@ -23,7 +23,7 @@ def wearVersionCode = vp[0] * 10000 + vp[1] * 100 + vp[2]
 
 android {
     namespace 'net.witbox.wear'
-    compileSdk 35
+    compileSdk 36
     buildToolsVersion '35.0.0'
 
     defaultConfig {
@@ -107,4 +107,8 @@ dependencies {
     implementation 'androidx.wear.tiles:tiles:1.4.1'
     implementation 'androidx.wear.protolayout:protolayout:1.2.1'
     implementation 'androidx.concurrent:concurrent-futures:1.2.0'
+    // WitBox's watch faces: the data sources for the places around the clock (Comp), and installing the face from
+    // inside the app on Wear OS 6 (FacePush; the library asks for API 33, the calls are guarded)
+    implementation 'androidx.wear.watchface:watchface-complications-data-source:1.2.1'
+    implementation 'androidx.wear.watchfacepush:watchfacepush:1.0.0'
 }

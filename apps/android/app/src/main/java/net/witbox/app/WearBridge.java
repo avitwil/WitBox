@@ -360,6 +360,7 @@ public class WearBridge extends WearableListenerService {
                         JSONObject a = f.get(4, TimeUnit.SECONDS);
                         String v = a.optString("version");
                         if (!v.isEmpty()) o.put("version", v).put("hasApp", true);
+                        if (a.optJSONObject("face") != null) o.put("face", a.optJSONObject("face")); // WitBox's watch face: {supported, installed, active, error}
                         if (a.optJSONObject("direct") != null) o.put("own", a.optJSONObject("direct")); // the watch's own connection: {on, signedIn, server, available}
                     } catch (Throwable t) { // an old watch app, or none at all: no answer
                         VERSION_WAIT.remove(n.getId(), f);

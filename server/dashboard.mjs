@@ -89,6 +89,31 @@ export async function removeWatchElement(id) {
   changed();
   return true;
 }
+// ---- the watch face: WitBox's own faces for the watch (apps/android/wear/faces): a ready style, a colour, and what
+// each place around the clock shows (a watch element or a dashboard widget; nothing chosen = the first ones by
+// themselves). The owner sets it in Settings or asks a bot; a set may be saved under a name and brought back.
+export const FACE_STYLES = ['orbit', 'minimal', 'corners', 'bold'], FACE_COLORS = ['coral', 'blue', 'green', 'purple', 'yellow', 'white'];
+const faceClean = (f) => ({ style: FACE_STYLES.includes(f?.style) ? f.style : 'orbit', color: FACE_COLORS.includes(f?.color) ? f.color : 'coral', slots: (Array.isArray(f?.slots) ? f.slots : []).slice(0, 4).map((x) => String(x || '').slice(0, 40)) });
+export const watchFace = () => { const f = D().face; return f ? { on: true, ...faceClean(f), saved: Object.keys(f.saved || {}) } : { on: false, ...faceClean(null), saved: [] }; };
+export function setWatchFace(a = {}) {
+  const d = D();
+  if (a.off) { delete d.face; changed(); return watchFace(); }
+  const f = (d.face ||= { saved: {} }); f.saved ||= {};
+  if (a.use != null) { const s = f.saved[String(a.use)]; if (!s) throw new Error(`no saved watch face named "${a.use}" — saved: ${Object.keys(f.saved).join(', ') || 'none'}`); Object.assign(f, faceClean(s)); }
+  if (a.style != null) { if (!FACE_STYLES.includes(a.style)) throw new Error('style is one of: ' + FACE_STYLES.join(', ')); f.style = a.style; }
+  if (a.color != null) { if (!FACE_COLORS.includes(a.color)) throw new Error('color is one of: ' + FACE_COLORS.join(', ')); f.color = a.color; }
+  if (a.slots != null) {
+    const known = new Set([...W().map((e) => e.id), ...d.widgets.map((w) => w.id)]);
+    const bad = (Array.isArray(a.slots) ? a.slots : []).filter((x) => x && !known.has(String(x)));
+    if (bad.length) throw new Error(`unknown id ${bad.join(', ')} — slots take the ids of watch elements or dashboard widgets (watch tool, op "list"); an empty string leaves a place to WitBox`);
+    f.slots = faceClean({ slots: a.slots }).slots;
+  }
+  Object.assign(f, faceClean(f), { saved: f.saved });
+  if (a.forget != null) delete f.saved[String(a.forget)];
+  if (a.save_as != null && String(a.save_as).trim()) { if (Object.keys(f.saved).length >= 12 && !f.saved[a.save_as]) throw new Error('12 watch faces are saved already — forget one first'); f.saved[String(a.save_as).trim().slice(0, 30)] = faceClean(f); }
+  changed();
+  return watchFace();
+}
 export const widgetSource = (id) => ({ html: readOr(file(id, 'html'), ''), ui: readOr(file(id, 'ui'), ''), data: readOr(file(id, 'json'), 'null') });
 
 async function syncRefresh(w) {

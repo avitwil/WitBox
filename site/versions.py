@@ -1,6 +1,17 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.26.0', date='2026-12-07', wear=True, show=[('watch-faces', 1960, 560, 'ארבעת הסגנונות של פני השעון, כל אחד בצבע אחר.', 'The four watch face styles, each in a different colour.')], he_title='פני שעון של WitBox', en_title='WitBox watch faces',
+         he=['<b>ארבעה סגנונות מוכנים בשישה צבעים:</b> הלוגו של WitBox, השעה והתאריך באמצע, והאלמנטים שלכם מסביב.',
+             '<b>בוחרים מה מוצג בכל מקום:</b> אלמנט של השעון או וידג\'ט מהדשבורד, או משאירים אוטומטי. בהגדרות › מכשירים › פני שעון.',
+             '<b>גם מהצ\'אט:</b> מבקשים מבוט, למשל "תחליף את פני השעון לסגנון נקי בכחול". אפשר לשמור סגנונות בשם ולחזור אליהם.',
+             '<b>ב-Wear OS 6 אפליקציית השעון מתקינה את הפנים בעצמה;</b> בוחרים אותם ברשימת פני השעון. בכל שעון אפשר לשבץ את האלמנטים של WitBox בפני שעון אחרים.',
+             'צריך לעדכן את אפליקציית השעון.'],
+         en=['<b>Four ready styles in six colours:</b> the WitBox mark, the time and the date in the middle, and your elements around them.',
+             '<b>You choose what each place shows:</b> a watch element or a dashboard widget, or leave it automatic. Under Settings → Devices → Watch face.',
+             '<b>From chat too:</b> ask a bot, for example "change my watch face to the minimal style in blue". Sets can be saved by name and brought back.',
+             '<b>On Wear OS 6 the watch app installs the face by itself;</b> pick it in the watch\'s list of faces. On any watch, the WitBox elements can be placed on other faces.',
+             'Update the watch app.']),
     dict(v='1.25.4', date='2026-12-07', wear=True, he_title='הדשבורד בשעון כרשימה נגללת', en_title='The dashboard on the watch as a list that scrolls',
          he=['<b>כרטיס הדשבורד:</b> הלוגו של WitBox, השעה והתאריך למעלה, והאלמנטים שלכם מתחתיהם, אחד מתחת לשני.',
              '<b>כל הדשבורד בשעון:</b> הקשה על הכרטיס פותחת רשימה נגללת, עם כל האלמנטים וכל הווידג\'טים של הדשבורד שמוצגים בשעון.',

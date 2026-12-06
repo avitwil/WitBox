@@ -4,7 +4,7 @@
 #   WitBox-full.apk  full edition (adds the accessibility service for device control)
 #   WitBox-wear.apk  Wear OS companion (talks to the phone app; to the server by itself only when the phone is away)
 #
-# Needs the Android SDK (platform 35, build-tools 35.0.0) in $ANDROID_HOME (default
+# Needs the Android SDK (platforms 35 and 36, build-tools 35.0.0; python3 with Pillow and Java for the watch faces) in $ANDROID_HOME (default
 # ~/Android/Sdk) and JDK 17-21; for the built-in connection's library also the Go toolchain and the NDK
 # (see net/mobile/build.sh; built once per ABI, WITBOX_NET_REBUILD=1 builds it again). Signing: keystore.properties if present, else the debug key.
 set -euo pipefail
@@ -36,6 +36,8 @@ if "$BT/aapt2" dump xmltree --file AndroidManifest.xml "$OUT/WitBox.apk" | grep 
 fi
 
 # Wear OS companion (same applicationId and signing key as the phone app: the Data Layer needs both)
+# WitBox's watch faces (one small package per style and colour, carried inside the watch app; wear/faces/build.py)
+python3 wear/faces/build.py >/dev/null
 ./gradlew --console=plain -PwitboxWearAbis="$WEAR_ABIS" :wear:assembleRelease
 install -m 644 "$(ls wear/build/outputs/apk/release/*.apk | head -n1)" "$OUT/WitBox-wear.apk"
 "$BT/apksigner" verify "$OUT/WitBox-wear.apk"

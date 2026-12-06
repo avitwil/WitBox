@@ -80,6 +80,8 @@ final class WatchData {
         String lang = view.optString("lang");
         if ("he".equals(lang) || "en".equals(lang)) c.getSharedPreferences("wear", Context.MODE_PRIVATE).edit().putString("lang", lang).apply();
         tilesFor(c, view.optJSONArray("bots").length());
+        Comp.changed(c);
+        FacePush.sync(c, view);
         Runnable l = listener;
         if (l != null) l.run();
         try {

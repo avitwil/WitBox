@@ -648,9 +648,33 @@ export function settingsPage(arg) {
         ...r.widgets.map((w) => row(h('span', { dir: 'auto' }, w.title), T('וידג׳ט בדשבורד', 'Dashboard widget'), sw(w.watch, async (on) => { await patch('/dashboard/widgets/' + w.id, { watch: on }); }, w.title))),
         ...(r.elements.length || r.widgets.length ? [] : [row(T('עדיין אין מה להציג.', 'Nothing to show yet.'))]))).catch(() => onWatch.replaceChildren(row('—')));
       drawOnWatch();
+      // WitBox's own watch face: a ready style, a colour, and what each place around the clock shows; sets can be saved by name
+      const faceBox = h('div', { class: 'sgroup' }, row('…'));
+      const drawFace = (r) => {
+        const f = r.face, setFace = async (b) => { try { await post('/watch/face', b); drawFace(await api('/watch')); } catch (e) { toast(String(e.message || e)); } };
+        const NAMES = { orbit: T('מסלול', 'Orbit'), minimal: T('נקי', 'Minimal'), corners: T('פינות', 'Corners'), bold: T('מודגש', 'Bold') };
+        const HEX = { coral: '#d97757', blue: '#4c8df6', green: '#4cc38a', purple: '#a78bfa', yellow: '#e5b454', white: '#ececec' };
+        const wf = Upd.U.watch?.face;
+        const status = !f.on ? null : !Upd.U.watch?.connected ? T('השעון יקבל את הפנים בפעם הבאה שיתחבר לטלפון.', 'The watch takes the face the next time it connects to the phone.') : !wf ? T('צריך לעדכן את אפליקציית השעון.', 'Update the watch app.') : !wf.supported ? T('השעון הזה לא מאפשר לאפליקציה להתקין פני שעון (נדרש Wear OS 6). אפשר לשבץ את האלמנטים של WitBox בכל פני שעון אחרים.', 'This watch does not let an app install watch faces (Wear OS 6 is needed). The WitBox elements can be placed on any other watch face.') : wf.error ? T('ההתקנה בשעון לא הצליחה: ', 'Installing on the watch did not work: ') + wf.error : wf.installed === f.style + '-' + f.color ? T('מותקן בשעון. בוחרים אותו ברשימת פני השעון: לחיצה ארוכה על מסך השעון.', 'Installed on the watch. Choose it in the list of watch faces: a long press on the watch screen.') : T('השעון יקבל את הפנים בתוך כמה דקות.', 'The watch takes the face within a few minutes.');
+        const places = [...r.elements.map((e) => [e.id, e.label]), ...r.widgets.filter((w) => w.watch).map((w) => [w.id, w.title])];
+        const pick = (i) => { const s = h('select', { class: 'in', style: { width: 'auto', maxWidth: '55%', flex: 'none' }, onchange: () => { const slots = [0, 1, 2, 3].map((k) => (k === i ? s.value : f.slots[k] || '')); setFace({ slots }); } }, h('option', { value: '' }, T('אוטומטי', 'Automatic')), ...places.map(([id, t]) => h('option', { value: id, selected: f.slots[i] === id }, t))); return s; };
+        const name = h('input', { class: 'in', style: { width: '150px', flex: 'none' }, placeholder: T('שם לשמירה', 'A name to save as'), maxlength: 30 });
+        faceBox.replaceChildren(
+          row(h('b', {}, T('פני שעון של WitBox', 'WitBox watch face')), T('הלוגו, השעה והתאריך באמצע, והאלמנטים שלכם מסביב', 'The logo, the time and the date in the middle, your elements around them'), sw(f.on, (on) => setFace(on ? { style: f.style } : { off: true }))),
+          ...(f.on ? [
+            h('div', { class: 'row wrap', style: { gap: '8px', padding: '10px 12px' } }, ...r.faceStyles.map((s) => h('button', { class: 'btn' + (s === f.style ? ' acc' : ''), style: { flexDirection: 'column', padding: '6px', gap: '4px', height: 'auto' }, onclick: () => setFace({ style: s }) }, h('img', { src: `/assets/faces/${s}-${f.color}.png`, width: 84, height: 84, style: { borderRadius: '50%', display: 'block' }, alt: '' }), h('span', { class: 'tiny' }, NAMES[s] || s)))),
+            row(T('צבע', 'Colour'), null, h('div', { class: 'row', style: { gap: '6px' } }, ...r.faceColors.map((c) => h('button', { title: c, 'aria-label': c, style: { width: '26px', height: '26px', borderRadius: '50%', background: HEX[c], border: c === f.color ? '2px solid var(--text)' : '2px solid transparent', cursor: 'pointer' }, onclick: () => setFace({ color: c }) })))),
+            ...[0, 1, 2, 3].map((i) => row(T('מקום ', 'Place ') + (i + 1), i === 0 ? T('מה יוצג מסביב לשעון', 'What is shown around the clock') : null, pick(i))),
+            row(T('סגנונות שמורים', 'Saved faces'), f.saved.length ? h('div', { class: 'row wrap', style: { gap: '6px' } }, ...f.saved.map((n) => h('span', { class: 'row', style: { gap: '2px' } }, h('button', { class: 'btn sm', onclick: () => setFace({ use: n }) }, n), ibtn('trash', T('מחק', 'Delete'), () => setFace({ forget: n }))))) : T('אין עדיין', 'None yet'), h('div', { class: 'row', style: { gap: '6px' } }, name, h('button', { class: 'btn sm', onclick: () => name.value.trim() && setFace({ save_as: name.value.trim() }) }, T('שמור', 'Save')))),
+            status ? h('p', { class: 'tiny', style: { padding: '0 12px 10px' } }, status) : null,
+          ] : []));
+      };
+      api('/watch').then(drawFace).catch(() => faceBox.replaceChildren(row('—')));
       content.replaceChildren(h('h2', {}, T('מכשירים', 'Devices')),
         h('p', { class: 'muted small' }, T('המכשירים שיכולים להגיע ל-WitBox. אפשר לנתק כל מכשיר חוץ מהשרת.', 'The devices that can reach WitBox. Any device except the server can be disconnected.')),
         box, note, watchBox,
+        h('h4', { class: 'sgt' }, T('פני שעון', 'Watch face')), faceBox,
+        h('p', { class: 'tiny' }, T('אפשר גם לבקש מבוט בצ׳אט, למשל: "תחליף את פני השעון לסגנון נקי בכחול".', 'You can also ask a bot in chat, for example: "change my watch face to the minimal style in blue".')),
         h('h4', { class: 'sgt' }, T('מה מוצג בשעון', 'What the watch shows')), onWatch,
         h('p', { class: 'tiny' }, T('הכרטיס ופני השעון של WitBox מציגים את האלמנטים האלה. כדי להוסיף אלמנט משלכם, בקשו מבוט בצ׳אט, למשל: "תציג לי בשעון את המשמרת הבאה שלי".', 'The WitBox tile and watch face show these elements. To add one of your own, ask a bot in chat, for example: "show my next shift on my watch".')));
     },

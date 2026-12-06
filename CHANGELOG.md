@@ -2,6 +2,16 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.26.0](https://github.com/avitwil/WitBox/releases/tag/v1.26.0) — 7 December 2026
+
+**WitBox watch faces**
+
+- **Four ready styles in six colours:** the WitBox mark, the time and the date in the middle, and your elements around them.
+- **You choose what each place shows:** a watch element or a dashboard widget, or leave it automatic. Under Settings → Devices → Watch face.
+- **From chat too:** ask a bot, for example "change my watch face to the minimal style in blue". Sets can be saved by name and brought back.
+- **On Wear OS 6 the watch app installs the face by itself;** pick it in the watch's list of faces. On any watch, the WitBox elements can be placed on other faces.
+- Update the watch app.
+
 ## [1.25.4](https://github.com/avitwil/WitBox/releases/tag/v1.25.4) — 7 December 2026
 
 **The dashboard on the watch as a list that scrolls**

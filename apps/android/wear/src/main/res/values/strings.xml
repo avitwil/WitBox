@@ -14,4 +14,8 @@
     <string name="tile_bot10">WitBox bot 10</string>
     <string name="tile_bot11">WitBox bot 11</string>
     <string name="tile_bot12">WitBox bot 12</string>
+    <string name="comp1">WitBox element 1</string>
+    <string name="comp2">WitBox element 2</string>
+    <string name="comp3">WitBox element 3</string>
+    <string name="comp4">WitBox element 4</string>
 </resources>

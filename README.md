@@ -279,6 +279,10 @@ watches get an app of their own.
 - **Your own elements on the watch** — ask a bot in chat, *"show my next shift on my watch"*, and it keeps a short
   element there (a value and a label, or progress towards a goal) and refreshes it. Every dashboard widget also has a
   short summary for the watch. **Settings → Devices → What the watch shows** is where you choose.
+- **WitBox watch faces** — four ready styles in six colours, with the WitBox mark, the time and the date in the middle
+  and your elements around them. Choose the style, the colour and what each place shows under **Settings → Devices →
+  Watch face**, or ask a bot: *"change my watch face to the minimal style in blue"*. Sets can be saved by name. On Wear
+  OS 6 the watch app installs the face by itself; on any watch the WitBox elements can be placed on other faces.
 - **The watch as assistant** — on a watch that allows it, WitBox can be chosen as the digital assistant; calling the
   assistant opens the main bot, listening.
 - The watch normally talks only to the app on the phone, which is what reaches your server. It can also reach the
@@ -293,6 +297,8 @@ long-press the home screen → Widgets → WitBox.
 ![The WitBox app for Wear OS watches](docs/screenshots/en/watch.jpg)
 
 ![WitBox tiles, volume and conversation on a watch](docs/screenshots/en/watch-tiles.jpg)
+
+![WitBox watch faces](docs/screenshots/en/watch-faces.jpg)
 
 </details>
 

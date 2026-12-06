@@ -313,7 +313,7 @@ final class Update {
         public void onMessageReceived(MessageEvent e) {
             if (!PATH_VERSION.equals(e.getPath())) return;
             try {
-                JSONObject o = new JSONObject().put("version", BuildConfig.VERSION_NAME).put("code", BuildConfig.VERSION_CODE).put("direct", DirectTransport.summary(getApplicationContext()));
+                JSONObject o = new JSONObject().put("version", BuildConfig.VERSION_NAME).put("code", BuildConfig.VERSION_CODE).put("direct", DirectTransport.summary(getApplicationContext())).put("face", FacePush.summary(getApplicationContext()));
                 Wearable.getMessageClient(getApplicationContext()).sendMessage(e.getSourceNodeId(), PATH_VERSION, o.toString().getBytes(StandardCharsets.UTF_8));
             } catch (Throwable t) {
                 Log.w(TAG, "version: " + t);

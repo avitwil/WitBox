@@ -51,7 +51,7 @@ public class MainActivity extends Activity implements Transport.Listener {
             SURFACE = 0xFF1A1A1C, SURFACE_HI = 0xFF26262A, BLUE = 0xFF4C8DF6;
     private static final int LIST = 0, TALK = 1, UPDATE = 2, DASH = 3;
     private static final int LOADING = 0, OK = 1, ERROR = 2;
-    private static final int REQ_SPEECH = 7, REQ_MIC = 8;
+    private static final int REQ_SPEECH = 7, REQ_MIC = 8, REQ_FACE = 9;
     private static final long SUMMARY_TIMEOUT_MS = 10_000;
 
     private final Handler h = new Handler(Looper.getMainLooper());
@@ -270,6 +270,12 @@ public class MainActivity extends Activity implements Transport.Listener {
         // refresh the status dots when the user comes back to the app
         if (summaryState == OK && System.currentTimeMillis() - lastSummaryAt > 15_000) transport.requestSummary();
         transport.foreground();
+        // the WitBox face the owner chose is on the watch: offer it once as the current face (the system asks the owner)
+        if (FacePush.wantsActivation(this)) {
+            FacePush.asked(this);
+            if (checkSelfPermission(FacePush.PERMISSION) == android.content.pm.PackageManager.PERMISSION_GRANTED) FacePush.activate(this);
+            else requestPermissions(new String[]{FacePush.PERMISSION}, REQ_FACE);
+        }
     }
 
     @Override
@@ -1082,6 +1088,10 @@ public class MainActivity extends Activity implements Transport.Listener {
     @Override
     public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
         super.onRequestPermissionsResult(code, perms, res);
+        if (code == REQ_FACE) {
+            if (res.length > 0 && res[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) FacePush.activate(this);
+            return;
+        }
         if (code != REQ_MIC || screen != TALK) return;
         if (res.length > 0 && res[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
             convo = true;
