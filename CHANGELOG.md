@@ -2,6 +2,13 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.22.2](https://github.com/avitwil/WitBox/releases/tag/v1.22.2) — 6 December 2026
+
+**Watch: answers are read louder**
+
+- **Louder reading on the watch:** answers are played about 30% louder on the watch, so they are heard well on its small speaker.
+- Update the watch app.
+
 ## [1.22.1](https://github.com/avitwil/WitBox/releases/tag/v1.22.1) — 6 December 2026
 
 **Bug fix: the full Android edition did not offer updates**

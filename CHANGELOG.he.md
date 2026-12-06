@@ -2,6 +2,13 @@
 
 כל הגרסאות, מהאחרונה לראשונה. את כל הגרסאות אפשר להוריד מ-[GitHub Releases](https://github.com/avitwil/WitBox/releases). [English](CHANGELOG.md)
 
+## [1.22.2](https://github.com/avitwil/WitBox/releases/tag/v1.22.2) — 6 בדצמבר 2026
+
+**שעון: ההקראה חזקה יותר**
+
+- **הקראה חזקה יותר בשעון:** התשובות מושמעות בשעון בעוצמה גבוהה בכ-30%, כדי שיישמעו היטב גם ברמקול הקטן של השעון.
+- צריך לעדכן את אפליקציית השעון.
+
 ## [1.22.1](https://github.com/avitwil/WitBox/releases/tag/v1.22.1) — 6 בדצמבר 2026
 
 **תיקון באג: המהדורה המלאה של Android לא הציעה עדכונים**

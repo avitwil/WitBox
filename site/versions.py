@@ -1,6 +1,11 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.22.2', date='2026-12-06', wear=True, he_title='שעון: ההקראה חזקה יותר', en_title='Watch: answers are read louder',
+         he=['<b>הקראה חזקה יותר בשעון:</b> התשובות מושמעות בשעון בעוצמה גבוהה בכ-30%, כדי שיישמעו היטב גם ברמקול הקטן של השעון.',
+             'צריך לעדכן את אפליקציית השעון.'],
+         en=['<b>Louder reading on the watch:</b> answers are played about 30% louder on the watch, so they are heard well on its small speaker.',
+             'Update the watch app.']),
     dict(v='1.22.1', date='2026-12-06', wear=True, he_title='תיקון באג: המהדורה המלאה של Android לא הציעה עדכונים', en_title='Bug fix: the full Android edition did not offer updates',
          he=['<b>תיקון באג:</b> באפליקציית Android במהדורה המלאה לא הופיעו כפתור העדכון של האפליקציה, עדכון השעון דרך הטלפון ושאר היכולות שמיועדות ל-Android. עכשיו הן מופיעות.',
              '<b>אותה גרסה בכל מקום:</b> אפליקציה שגרסתה ישנה מזו של השרת מתעדכנת לבד כשפותחים אותה, ואחריה השעון. אם העדכון לא הושלם, הכפתור הכחול "עדכון" נשאר.',

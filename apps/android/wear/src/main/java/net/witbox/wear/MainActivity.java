@@ -102,6 +102,8 @@ public class MainActivity extends Activity implements Transport.Listener {
     private final Runnable volHide = this::hideVolume;
     private TextToSpeech tts;
     private MediaPlayer player;
+    private android.media.audiofx.LoudnessEnhancer louder;   // a watch speaker is small: speech is played louder than recorded
+    private static final int SPEECH_GAIN_MB = 400;           // +4 dB, heard as about 30% louder
     private String voiceReq, voiceText;
 
     // talk views
@@ -1302,6 +1304,13 @@ public class MainActivity extends Activity implements Transport.Listener {
             });
             player.prepare();
             if (volFixed()) player.setVolume(ownGain(), ownGain());
+            try {
+                louder = new android.media.audiofx.LoudnessEnhancer(player.getAudioSessionId());
+                louder.setTargetGain(SPEECH_GAIN_MB);
+                louder.setEnabled(true);
+            } catch (Throwable t) {                           // not on every watch: the answer is played as it is
+                louder = null;
+            }
             player.start();
         } catch (Throwable t) {
             stopPlayer();
@@ -1336,6 +1345,11 @@ public class MainActivity extends Activity implements Transport.Listener {
     }
 
     private void stopPlayer() {
+        try {
+            if (louder != null) louder.release();
+        } catch (Throwable ignored) {
+        }
+        louder = null;
         try {
             if (player != null) player.release();
         } catch (Throwable ignored) {
