@@ -54,5 +54,7 @@ final class S {
     String speaker() { return t("Volume", "עוצמת קול"); }
     String volume() { return t("Volume", "עוצמת קול"); }
     String quieter() { return t("Quieter", "הנמכה"); }
+    String dashWaiting() { return t("The data comes from the phone. Keep it nearby.", "הנתונים מגיעים מהטלפון. ודאו שהוא קרוב."); }
+    String dashEmpty() { return t("Nothing is shown on the watch yet. Ask a bot: \"add to my watch…\"", "עדיין אין מה להציג בשעון. בקשו מבוט: \"תוסיף לשעון…\""); }
     String louder() { return t("Louder", "הגברה"); }
 }

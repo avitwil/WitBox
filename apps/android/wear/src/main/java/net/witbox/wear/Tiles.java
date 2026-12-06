@@ -144,28 +144,26 @@ final class Tiles {
         return out;
     }
 
-    /** One element beside the clock: its value over its label, on a small surface like the app's cards. */
-    private static LayoutElement chip(String[] h, float widthDp) {
+    /** One element on the tile's list: its value and what it is, on a small surface like the app's cards. */
+    private static LayoutElement line(String[] h) {
+        boolean shortValue = h[0].length() <= 8;
         Column col = new Column.Builder().setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
-                .addContent(text(h[0], h[0].length() <= 6 ? 14 : 11, TEXT, true, h[0].length() <= 6 ? 1 : 2))
+                .addContent(text(h[0], shortValue ? 14 : 11, TEXT, true, 1))
                 .addContent(text(h[1], 9, DIM, false, 1)).build();
-        return new Box.Builder().setWidth(DimensionBuilders.dp(widthDp)).setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
+        return new Box.Builder().setWidth(DimensionBuilders.dp(128)).setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
                 .setModifiers(new ModifiersBuilders.Modifiers.Builder()
                         .setBackground(new ModifiersBuilders.Background.Builder().setColor(ColorBuilders.argb(MainActivity.SURFACE))
                                 .setCorner(new ModifiersBuilders.Corner.Builder().setRadius(DimensionBuilders.dp(12)).build()).build())
-                        .setPadding(new ModifiersBuilders.Padding.Builder().setStart(DimensionBuilders.dp(4)).setEnd(DimensionBuilders.dp(4))
+                        .setPadding(new ModifiersBuilders.Padding.Builder().setStart(DimensionBuilders.dp(6)).setEnd(DimensionBuilders.dp(6))
                                 .setTop(DimensionBuilders.dp(3)).setBottom(DimensionBuilders.dp(3)).build())
                         .build())
                 .addContent(col).build();
     }
 
-    private static Spacer side(float dp) {
-        return new Spacer.Builder().setWidth(DimensionBuilders.dp(dp)).build();
-    }
-
     /**
-     * The dashboard tile: the WitBox mark, the time and the date in the middle, and up to four elements around them
-     * (above, on both sides, below). A tile is a still picture, so the clock is a timeline: one layout per minute.
+     * The dashboard tile: the top of the dashboard list. The WitBox mark, the time and the date, and under them the
+     * first elements one under the other; a tile cannot scroll, so a tap opens the whole list in the app, where it
+     * does. A tile is a still picture, so the clock is a timeline: one layout per minute.
      */
     private static LayoutElement dashLayout(Context c, JSONObject view, boolean he, long at) {
         java.util.Locale loc = he ? new java.util.Locale("he", "IL") : java.util.Locale.US;
@@ -173,25 +171,26 @@ final class Tiles {
         String time = new java.text.SimpleDateFormat(android.text.format.DateFormat.is24HourFormat(c) ? "HH:mm" : "h:mm", loc).format(d);
         String date = new java.text.SimpleDateFormat(he ? "EEE, d בMMM" : "EEE, d MMM", loc).format(d);
         List<String[]> hi = highlights(view);
-        Column.Builder clock = new Column.Builder().setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
+        Column.Builder col = new Column.Builder().setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
                 .addContent(new Image.Builder().setResourceId("logo").setWidth(DimensionBuilders.dp(30)).setHeight(DimensionBuilders.dp(30)).build())
-                .addContent(text(time, 26, TEXT, true, 1))
+                .addContent(text(time, 24, TEXT, true, 1))
                 .addContent(text(date, 10, ACCENT, false, 1));
-        LayoutElementBuilders.Row.Builder mid = new LayoutElementBuilders.Row.Builder().setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER);
-        if (hi.size() > 1) mid.addContent(chip(hi.get(1), 50)).addContent(side(3));
-        mid.addContent(clock.build());
-        if (hi.size() > 2) mid.addContent(side(3)).addContent(chip(hi.get(2), 50));
-        else if (hi.size() > 1) mid.addContent(side(53));          // keeps the clock in the middle
-        Column.Builder col = new Column.Builder().setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER);
-        if (hi.size() > 0) col.addContent(chip(hi.get(0), 92)).addContent(gap(4));
-        col.addContent(mid.build());
-        if (hi.size() > 3) col.addContent(gap(4)).addContent(chip(hi.get(3), 92));
-        ActionBuilders.AndroidActivity open = new ActionBuilders.AndroidActivity.Builder().setPackageName(c.getPackageName()).setClassName(MainActivity.class.getName()).build();
+        for (int i = 0; i < hi.size() && i < 2; i++) col.addContent(gap(4)).addContent(line(hi.get(i)));
+        if (hi.isEmpty()) col.addContent(gap(6)).addContent(text(he ? "הקישו כדי לפתוח" : "Tap to open", 11, DIM, false, 1));
+        else if (count(view) > 2) col.addContent(gap(2)).addContent(text("⌄", 12, DIM, false, 1));
+        ActionBuilders.AndroidActivity open = new ActionBuilders.AndroidActivity.Builder().setPackageName(c.getPackageName()).setClassName(MainActivity.class.getName())
+                .addKeyToExtraMapping("dash", ActionBuilders.booleanExtra(true)).build();
         return new Box.Builder().setWidth(DimensionBuilders.expand()).setHeight(DimensionBuilders.expand())
                 .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER).setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
                 .setModifiers(new ModifiersBuilders.Modifiers.Builder().setClickable(new ModifiersBuilders.Clickable.Builder().setId("open")
                         .setOnClick(new ActionBuilders.LaunchAction.Builder().setAndroidActivity(open).build()).build()).build())
                 .addContent(col.build()).build();
+    }
+
+    /** How many things the dashboard list holds (the elements and the widgets shown on the watch). */
+    private static int count(JSONObject view) {
+        JSONArray el = view.optJSONArray("elements"), ws = view.optJSONArray("widgets");
+        return (el == null ? 0 : el.length()) + (ws == null ? 0 : ws.length());
     }
 
     public static class Dash extends TileService {

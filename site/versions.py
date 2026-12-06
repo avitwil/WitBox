@@ -1,6 +1,13 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.25.4', date='2026-12-07', wear=True, he_title='הדשבורד בשעון כרשימה נגללת', en_title='The dashboard on the watch as a list that scrolls',
+         he=['<b>כרטיס הדשבורד:</b> הלוגו של WitBox, השעה והתאריך למעלה, והאלמנטים שלכם מתחתיהם, אחד מתחת לשני.',
+             '<b>כל הדשבורד בשעון:</b> הקשה על הכרטיס פותחת רשימה נגללת, עם כל האלמנטים וכל הווידג\'טים של הדשבורד שמוצגים בשעון.',
+             'צריך לעדכן את אפליקציית השעון.'],
+         en=['<b>The dashboard tile:</b> the WitBox mark, the time and the date on top, and your elements under them, one under the other.',
+             '<b>The whole dashboard on the watch:</b> a tap on the tile opens a list that scrolls, with every element and every dashboard widget shown on the watch.',
+             'Update the watch app.']),
     dict(v='1.25.3', date='2026-12-06', wear=True, he_title='כרטיס הדשבורד בשעון: לוגו, שעה ותאריך במרכז', en_title='The dashboard tile on the watch: logo, time and date in the middle',
          he=['<b>עיצוב חדש לכרטיס הדשבורד:</b> הלוגו של WitBox, השעה והתאריך במרכז, ועד ארבעה אלמנטים מסביב, בעיצוב של האפליקציה.',
              'צריך לעדכן את אפליקציית השעון.'],

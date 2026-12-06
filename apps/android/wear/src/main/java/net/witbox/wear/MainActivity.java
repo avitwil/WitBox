@@ -49,7 +49,7 @@ import java.util.UUID;
 public class MainActivity extends Activity implements Transport.Listener {
     static final int BG = 0xFF0B0B0C, ACCENT = 0xFFD97757, TEXT = 0xFFECECEC, DIM = 0xFF9A9A9F,
             SURFACE = 0xFF1A1A1C, SURFACE_HI = 0xFF26262A, BLUE = 0xFF4C8DF6;
-    private static final int LIST = 0, TALK = 1, UPDATE = 2;
+    private static final int LIST = 0, TALK = 1, UPDATE = 2, DASH = 3;
     private static final int LOADING = 0, OK = 1, ERROR = 2;
     private static final int REQ_SPEECH = 7, REQ_MIC = 8;
     private static final long SUMMARY_TIMEOUT_MS = 10_000;
@@ -242,6 +242,11 @@ public class MainActivity extends Activity implements Transport.Listener {
 
     /** A bot's tile was tapped: open the conversation with that bot. */
     private void openFromTile(Intent intent) {
+        if (intent != null && intent.getBooleanExtra("dash", false)) {     // the dashboard tile: its full list
+            intent.removeExtra("dash");
+            showDash();
+            return;
+        }
         String id = intent == null ? null : intent.getStringExtra("bot_id");
         if (id == null || id.isEmpty()) return;
         intent.removeExtra("bot_id");
@@ -277,6 +282,7 @@ public class MainActivity extends Activity implements Transport.Listener {
 
     @Override
     protected void onDestroy() {
+        WatchData.listener = null;
         if (Update.ui == this) Update.ui = null;
         h.removeCallbacksAndMessages(null);
         dropRecognizer();
@@ -348,6 +354,7 @@ public class MainActivity extends Activity implements Transport.Listener {
             else summaryMsg = err.toLowerCase(Locale.ROOT).replace('_', ' ').contains("no server") ? s.noServer() : s.serverDown();
             if (screen == LIST) showList();
             else if (screen == UPDATE) showUpdate();
+            else if (screen == DASH) showDash();
             else if (langChanged) showTalk();
             else if (!waiting && heard == null) renderTalk();
             return;
@@ -374,6 +381,7 @@ public class MainActivity extends Activity implements Transport.Listener {
         }
         if (screen == LIST) showList();
         else if (screen == UPDATE) showUpdate();
+        else if (screen == DASH) showDash();
         else if (langChanged) showTalk();
         else {
             renderHeader();
@@ -553,6 +561,133 @@ public class MainActivity extends Activity implements Transport.Listener {
         sv.addView(col, new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         root.addView(sv, matchParent());
         rotary(sv);
+    }
+
+    // ---------------------------------------------------------------- the dashboard
+
+    /**
+     * The dashboard, as a list to scroll: the WitBox mark with the time and the date on top, and under them what the
+     * owner keeps on the watch, one under the other: the elements a bot keeps for them first, then every dashboard
+     * widget shown on the watch, drawn with the same cards as an answer. Opened from the dashboard tile.
+     */
+    private void showDash() {
+        if (waiting) stopAsk(false);
+        endConvo();
+        screen = DASH;
+        stopSpeaking();
+        root.removeAllViews();
+        talkScroll = null;
+        bar = null;
+        WatchData.listener = () -> h.post(() -> {
+            if (screen == DASH) showDash();
+        });
+        if (WatchData.age(this) > 20_000) WatchData.refresh(this);
+        JSONObject view = WatchData.get(this);
+        int w = getResources().getDisplayMetrics().widthPixels, hgt = getResources().getDisplayMetrics().heightPixels;
+        ScrollView sv = new ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);
+        sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(Gravity.CENTER_HORIZONTAL);
+        int side = round ? Math.round(w * 0.1f) : dp(8);
+        col.setPadding(side, round ? dp(14) : dp(8), side, round ? Math.round(hgt * 0.3f) : dp(12));
+
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.drawable.ic_launcher_foreground);
+        col.addView(logo, new LinearLayout.LayoutParams(dp(54), dp(54)));
+        android.widget.TextClock time = new android.widget.TextClock(this);
+        time.setFormat12Hour("h:mm");
+        time.setFormat24Hour("HH:mm");
+        time.setTextSize(34);
+        time.setTextColor(TEXT);
+        time.setTypeface(Typeface.DEFAULT_BOLD);
+        time.setIncludeFontPadding(false);
+        col.addView(time, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        TextView date = text(new java.text.SimpleDateFormat(s.he ? "EEEE, d בMMM" : "EEEE, d MMM", s.he ? new Locale("he", "IL") : Locale.US).format(new java.util.Date()), 12, ACCENT);
+        date.setPadding(0, dp(2), 0, dp(8));
+        col.addView(date, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        int shown = 0;
+        JSONArray el = view == null ? null : view.optJSONArray("elements");
+        for (int i = 0; el != null && i < el.length(); i++) {
+            JSONObject e = el.optJSONObject(i);
+            if (e == null || str(e, "value").isEmpty()) continue;
+            JSONArray cards = new JSONArray();
+            try {
+                double max = e.optDouble("max", 0);
+                if (max > 0) {
+                    double v = Double.parseDouble(str(e, "value").replaceAll("[^0-9.\\-]", ""));
+                    cards.put(new JSONObject().put("t", "progress").put("label", str(e, "label")).put("value", Math.round(Math.max(0, Math.min(100, v / max * 100)))));
+                } else cards.put(new JSONObject().put("t", "stat").put("value", str(e, "value")).put("label", str(e, "label")));
+            } catch (Exception x) {
+                try {
+                    cards = new JSONArray().put(new JSONObject().put("t", "stat").put("value", str(e, "value")).put("label", str(e, "label")));
+                } catch (Exception ignored) {
+                }
+            }
+            col.addView(dashCard(null, cards), dashParams());
+            shown++;
+        }
+        JSONArray ws = view == null ? null : view.optJSONArray("widgets");
+        for (int i = 0; ws != null && i < ws.length(); i++) {
+            JSONObject wd = ws.optJSONObject(i);
+            if (wd == null) continue;
+            JSONArray cards = wd.optJSONArray("cards");
+            if (cards == null || cards.length() == 0) {          // a widget drawn as a web page: what it says at a glance
+                cards = new JSONArray();
+                JSONArray g = wd.optJSONArray("glance");
+                for (int k = 0; g != null && k < g.length(); k++) {
+                    JSONObject x = g.optJSONObject(k);
+                    try {
+                        if (x != null) cards.put(new JSONObject().put("t", "stat").put("value", str(x, "value")).put("label", str(x, "label")));
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+            if (cards.length() == 0) continue;
+            col.addView(dashCard(str(wd, "title"), cards), dashParams());
+            shown++;
+        }
+        if (shown == 0) {
+            TextView none = text(view == null ? s.dashWaiting() : s.dashEmpty(), 12, DIM);
+            none.setGravity(Gravity.CENTER);
+            col.addView(none, dashParams());
+        }
+        sv.addView(col, new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(sv, matchParent());
+        rotary(sv);
+    }
+
+    private LinearLayout.LayoutParams dashParams() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(6);
+        return lp;
+    }
+
+    /** One thing on the dashboard list: a surface like the app's cards, its title (if any) and its content. */
+    private View dashCard(String title, JSONArray cards) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(10), dp(8), dp(10), dp(10));
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(SURFACE);
+        g.setCornerRadius(dp(18));
+        box.setBackground(g);
+        if (title != null && !title.isEmpty()) {
+            TextView t = text(title, 11, DIM);
+            t.setSingleLine(true);
+            t.setEllipsize(TextUtils.TruncateAt.END);
+            t.setGravity(Gravity.CENTER);
+            t.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);
+            t.setPadding(0, 0, 0, dp(4));
+            box.addView(t, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+        LinearLayout in = new LinearLayout(this);
+        in.setOrientation(LinearLayout.VERTICAL);
+        Cards.fill(in, cards, s.he, null);
+        box.addView(in, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return box;
     }
 
     private LinearLayout.LayoutParams rowParams() {
@@ -1573,7 +1708,7 @@ public class MainActivity extends Activity implements Transport.Listener {
     @Override
     public void onBackPressed() {
         if (volBox != null && volBox.getParent() != null) hideVolume();
-        else if (screen == TALK) backToList();
+        else if (screen == TALK || screen == DASH) backToList();
         else if (screen == UPDATE) leaveUpdate();
         else super.onBackPressed();
     }

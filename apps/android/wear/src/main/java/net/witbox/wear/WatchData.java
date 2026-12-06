@@ -30,6 +30,8 @@ final class WatchData {
     static final int MAX_BOT_TILES = 12;
     private static final String TAG = "CBWatchData", PREFS = "watchview";
     private static volatile long asked;
+    /** The open app's dashboard list: told when a fresh view arrived. */
+    static volatile Runnable listener;
 
     private static SharedPreferences sp(Context c) {
         return c.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
@@ -78,6 +80,8 @@ final class WatchData {
         String lang = view.optString("lang");
         if ("he".equals(lang) || "en".equals(lang)) c.getSharedPreferences("wear", Context.MODE_PRIVATE).edit().putString("lang", lang).apply();
         tilesFor(c, view.optJSONArray("bots").length());
+        Runnable l = listener;
+        if (l != null) l.run();
         try {
             TileService.getUpdater(c).requestUpdate(Tiles.Dash.class);
             for (Class<? extends TileService> k : Tiles.BOTS) TileService.getUpdater(c).requestUpdate(k);

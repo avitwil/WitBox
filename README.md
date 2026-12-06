@@ -274,8 +274,8 @@ watches get an app of their own.
 - **Smartwatch (Wear OS)** — open WitBox on the watch, pick a bot and tap the microphone: the watch listens inside
   WitBox, sends the question, reads the answer aloud and listens again, for a hands-free conversation. The speaker
   button sets the volume (crown, bezel or on-screen buttons). A bot that has permission can act on the phone meanwhile.
-- **Watch tiles** — one tile for the dashboard (the WitBox mark, the time and the date in the middle, your elements
-  around them) and one tile per bot with its face, state and last message; a tap opens the conversation.
+- **Watch tiles** — one tile for the dashboard (the WitBox mark, the time and the date on top, your elements
+  under them; a tap opens the whole list, which scrolls) and one tile per bot with its face, state and last message; a tap opens the conversation.
 - **Your own elements on the watch** — ask a bot in chat, *"show my next shift on my watch"*, and it keeps a short
   element there (a value and a label, or progress towards a goal) and refreshes it. Every dashboard widget also has a
   short summary for the watch. **Settings → Devices → What the watch shows** is where you choose.
