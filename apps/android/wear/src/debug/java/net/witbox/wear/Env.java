@@ -50,6 +50,18 @@ final class Env {
         return i == null ? 0 : i.getIntExtra("speak_ms", 0);
     }
 
+    /** --es watch_view /path.json: what the phone would send for the tiles (an emulator has no phone). */
+    static void seedWatchView(Activity a) {
+        String f = a.getIntent() == null ? null : a.getIntent().getStringExtra("watch_view");
+        if (f == null) return;
+        try {
+            byte[] b = java.nio.file.Files.readAllBytes(new java.io.File(f).toPath());
+            WatchData.store(a, new org.json.JSONObject(new String(b, java.nio.charset.StandardCharsets.UTF_8)));
+        } catch (Throwable t) {
+            android.util.Log.w("CBWatchData", "seed: " + t);
+        }
+    }
+
     static String updateFile(Intent i) {
         return i == null ? null : i.getStringExtra("update_file");
     }

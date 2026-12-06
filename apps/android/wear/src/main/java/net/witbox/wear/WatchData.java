@@ -1,0 +1,117 @@
+package net.witbox.wear;
+
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.util.Log;
+
+import androidx.wear.tiles.TileService;
+
+import com.google.android.gms.wearable.MessageEvent;
+import com.google.android.gms.wearable.Node;
+import com.google.android.gms.wearable.Wearable;
+import com.google.android.gms.wearable.WearableListenerService;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.nio.charset.StandardCharsets;
+
+/**
+ * What the watch shows outside a conversation (its tiles): the bots and the dashboard, as the server's
+ * /api/mobile/watch gives them. The phone fetches it when the watch asks (/witbox/watchview) and the answer is kept
+ * here, so a tile is drawn at once from what was last known and refreshed behind it.
+ */
+final class WatchData {
+    private WatchData() {}
+
+    static final String PATH = "/witbox/watchview";
+    static final int MAX_BOT_TILES = 12;
+    private static final String TAG = "CBWatchData", PREFS = "watchview";
+    private static volatile long asked;
+
+    private static SharedPreferences sp(Context c) {
+        return c.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+
+    /** The last view the phone sent, or null. */
+    static JSONObject get(Context c) {
+        try {
+            String s = sp(c).getString("json", null);
+            return s == null ? null : new JSONObject(s);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    static long age(Context c) {
+        return System.currentTimeMillis() - sp(c).getLong("at", 0);
+    }
+
+    /** The n-th bot (0-based) in the server's own order, or null. */
+    static JSONObject bot(JSONObject view, int n) {
+        JSONArray a = view == null ? null : view.optJSONArray("bots");
+        return a == null ? null : a.optJSONObject(n);
+    }
+
+    /** Asks the phone for a fresh view (at most once in 20 s); the answer arrives at Link. */
+    static void refresh(Context c) {
+        long now = System.currentTimeMillis();
+        if (now - asked < 20_000) return;
+        asked = now;
+        final Context app = c.getApplicationContext();
+        try {
+            Wearable.getNodeClient(app).getConnectedNodes().addOnSuccessListener(nodes -> {
+                Node best = null;
+                for (Node n : nodes) if (best == null || (n.isNearby() && !best.isNearby())) best = n;
+                if (best != null) Wearable.getMessageClient(app).sendMessage(best.getId(), PATH, new byte[0]);
+            });
+        } catch (Throwable t) {
+            Log.w(TAG, "refresh: " + t);
+        }
+    }
+
+    static void store(Context c, JSONObject view) {
+        if (view == null || view.optJSONArray("bots") == null) return;
+        sp(c).edit().putString("json", view.toString()).putLong("at", System.currentTimeMillis()).apply();
+        String lang = view.optString("lang");
+        if ("he".equals(lang) || "en".equals(lang)) c.getSharedPreferences("wear", Context.MODE_PRIVATE).edit().putString("lang", lang).apply();
+        tilesFor(c, view.optJSONArray("bots").length());
+        try {
+            TileService.getUpdater(c).requestUpdate(Tiles.Dash.class);
+            for (Class<? extends TileService> k : Tiles.BOTS) TileService.getUpdater(c).requestUpdate(k);
+        } catch (Throwable t) {
+            Log.w(TAG, "tile update: " + t);
+        }
+    }
+
+    /** One tile per bot: the first n of the declared bot tiles are offered in the watch's tile list, the rest are not. */
+    private static void tilesFor(Context c, int n) {
+        PackageManager pm = c.getPackageManager();
+        for (int i = 0; i < Tiles.BOTS.length; i++) {
+            try {
+                ComponentName cn = new ComponentName(c, Tiles.BOTS[i]);
+                int want = i < Math.max(1, n) ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED : PackageManager.COMPONENT_ENABLED_STATE_DISABLED;
+                if (pm.getComponentEnabledSetting(cn) != want) pm.setComponentEnabledSetting(cn, want, PackageManager.DONT_KILL_APP);
+            } catch (Throwable t) {
+                Log.w(TAG, "tile " + i + ": " + t);
+            }
+        }
+    }
+
+    /** The phone's answer reaches the watch here even when the app is closed. */
+    public static class Link extends WearableListenerService {
+        @Override
+        public void onMessageReceived(MessageEvent e) {
+            if (!PATH.equals(e.getPath())) return;
+            try {
+                byte[] d = e.getData();
+                JSONObject o = new JSONObject(new String(d == null ? new byte[0] : d, StandardCharsets.UTF_8));
+                if (o.optString("error").isEmpty()) store(getApplicationContext(), o);
+            } catch (Throwable t) {
+                Log.w(TAG, "view: " + t);
+            }
+        }
+    }
+}

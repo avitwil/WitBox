@@ -1,4 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">WitBox</string>
+    <string name="tile_dash">הדשבורד של WitBox</string>
+    <string name="tile_bot1">WitBox בוט 1</string>
+    <string name="tile_bot2">WitBox בוט 2</string>
+    <string name="tile_bot3">WitBox בוט 3</string>
+    <string name="tile_bot4">WitBox בוט 4</string>
+    <string name="tile_bot5">WitBox בוט 5</string>
+    <string name="tile_bot6">WitBox בוט 6</string>
+    <string name="tile_bot7">WitBox בוט 7</string>
+    <string name="tile_bot8">WitBox בוט 8</string>
+    <string name="tile_bot9">WitBox בוט 9</string>
+    <string name="tile_bot10">WitBox בוט 10</string>
+    <string name="tile_bot11">WitBox בוט 11</string>
+    <string name="tile_bot12">WitBox בוט 12</string>
 </resources>

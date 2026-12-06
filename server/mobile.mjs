@@ -1,7 +1,7 @@
 // Small, stable views of the team for the places that are not the web app: the home-screen widgets of the Android
 // app and the watch app (which talks through the phone). They draw natively, so everything they need comes ready:
 // the face of each bot as a path, the dashboard as plain fields, and a conversation as "ask, then wait for the answer".
-import { flatten, watchCards } from './witui.mjs';
+import { flatten, watchCards, widgetCards } from './witui.mjs';
 import { state, bus, messages, getBot } from './store.mjs';
 import * as agent from './agent.mjs';
 import * as dash from './dashboard.mjs';
@@ -40,6 +40,22 @@ export function summary() {
     widgets: d.widgets.map((w) => ({ id: w.id, title: w.title, size: w.size, botId: w.botId, bot: name(w.botId), v: w.v || 0, updated: w.updatedAt })),
     unread: state.bots.reduce((n, b) => n + (b.hidden ? 0 : b.unread || 0), 0),
   };
+}
+
+// What the watch shows outside a conversation (its tiles and watch faces): the summary, and every dashboard widget as
+// the short flat list a round screen can draw (witui.mjs, widgetCards). A widget written as a web page has no such
+// list: it comes with its title only.
+export function watch() {
+  const sum = summary();
+  const widgets = sum.widgets.map((w) => {
+    let cards = [];
+    try { const src = dash.widgetSource(w.id); let data = null; try { data = JSON.parse(src.data); } catch {} cards = widgetCards(src.ui, data).filter((c) => c.t !== 'button').slice(0, 6); } catch {}
+    return { id: w.id, title: w.title, bot: w.bot, botId: w.botId, updated: w.updated, cards };
+  });
+  const order = state.bots.map((b) => b.id);
+  return { lang: sum.lang, user: sum.user, mainId: sum.mainId, unread: sum.unread, ts: Date.now(),
+    // the bots in their own fixed order (the main one first), not by last activity: each has a tile of its own on the watch
+    bots: sum.bots.map((b) => ({ ...b, last: b.last.slice(0, 160) })).sort((a, b) => (b.main - a.main) || (order.indexOf(a.id) - order.indexOf(b.id))), suggestions: sum.suggestions.slice(0, 4), widgets };
 }
 
 // ---- ask a bot and wait for the answer, for clients that cannot keep a socket open (a widget, a watch)

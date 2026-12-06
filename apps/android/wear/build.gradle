@@ -103,4 +103,8 @@ android {
 dependencies {
     implementation 'androidx.core:core:1.13.1'
     implementation 'com.google.android.gms:play-services-wearable:18.2.0'
+    // tiles (the dashboard and one per bot): the tile service API and its layout builders
+    implementation 'androidx.wear.tiles:tiles:1.4.1'
+    implementation 'androidx.wear.protolayout:protolayout:1.2.1'
+    implementation 'androidx.concurrent:concurrent-futures:1.2.0'
 }

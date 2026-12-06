@@ -1,4 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">WitBox</string>
+    <string name="tile_dash">WitBox dashboard</string>
+    <string name="tile_bot1">WitBox bot 1</string>
+    <string name="tile_bot2">WitBox bot 2</string>
+    <string name="tile_bot3">WitBox bot 3</string>
+    <string name="tile_bot4">WitBox bot 4</string>
+    <string name="tile_bot5">WitBox bot 5</string>
+    <string name="tile_bot6">WitBox bot 6</string>
+    <string name="tile_bot7">WitBox bot 7</string>
+    <string name="tile_bot8">WitBox bot 8</string>
+    <string name="tile_bot9">WitBox bot 9</string>
+    <string name="tile_bot10">WitBox bot 10</string>
+    <string name="tile_bot11">WitBox bot 11</string>
+    <string name="tile_bot12">WitBox bot 12</string>
 </resources>

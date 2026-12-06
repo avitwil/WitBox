@@ -2,6 +2,15 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.25.0](https://github.com/avitwil/WitBox/releases/tag/v1.25.0) — 6 December 2026
+
+**Tiles on the watch: the dashboard, and one per bot**
+
+- **The dashboard tile:** a tile on the watch that shows up to three things from the dashboard at a glance: numbers from the widgets, then what the bots suggest.
+- **A tile per bot:** the bot's face, its state and its last message. A tap opens the conversation with it. The watch offers as many bot tiles as there are bots (up to 12).
+- Add tiles from the watch's tile list: "WitBox dashboard" and "WitBox bot 1", "bot 2" and so on, in the order of the bots.
+- Update the server, the Android app and the watch app.
+
 ## [1.24.0](https://github.com/avitwil/WitBox/releases/tag/v1.24.0) — 6 December 2026
 
 **Installing the watch app straight from the phone**

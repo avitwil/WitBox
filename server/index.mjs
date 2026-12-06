@@ -233,6 +233,7 @@ async function api(req, res, url) {
   // ---- home-screen widgets and the watch app (server/mobile.mjs)
   if (seg[0] === 'mobile') {
     if (seg[1] === 'summary' && M === 'GET') return json(res, 200, { version: VERSION, ...mobile.summary() });
+    if (seg[1] === 'watch' && M === 'GET') return json(res, 200, { version: VERSION, ...mobile.watch() });
     if (seg[1] === 'ask' && M === 'POST') {
       const b = await readJson(req), bot = getBot(String(b.botId || '')), text = String(b.text || '').trim().slice(0, 4000);
       if (!bot) return json(res, 404, { error: 'no such bot' });

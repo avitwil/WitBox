@@ -29,7 +29,14 @@ export function check(src) {
 // What a round watch can draw: a short list of simple items taken from the first interface block of an answer.
 export function watchCards(text) {
   const src = WitUI.blocks(text)[0]; if (!src) return [];
-  const tree = WitUI.resolve(WitUI.parse(src).root, null, null), out = [];
+  return cardsOf(src, null);
+}
+// The same, for a dashboard widget: its interface source with its data.
+export function widgetCards(src, data) {
+  try { return src ? cardsOf(src, data ?? null) : []; } catch { return []; }
+}
+function cardsOf(src, data) {
+  const tree = WitUI.resolve(WitUI.parse(src).root, data, null), out = [];
   const S = (v) => (v == null || typeof v === 'object' ? '' : String(v));
   const push = (o) => { if (out.length < 14) out.push(o); };
   const walk = (n) => {

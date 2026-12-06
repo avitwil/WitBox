@@ -190,6 +190,9 @@ public class MainActivity extends Activity implements Transport.Listener {
         if (bot != null) showTalk();
         else showList();
         loadSummary();
+        Env.seedWatchView(this);                // always nothing in release builds
+        openFromTile(getIntent());
+        WatchData.refresh(this);   // the tiles: fresh whenever the app is opened
 
         Update.ui = this;
         final String file = Env.updateFile(getIntent());   // always null in release builds
@@ -210,7 +213,22 @@ public class MainActivity extends Activity implements Transport.Listener {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         String say = Env.cannedSpeech(intent);   // always null in release builds
-        if (say != null && screen == TALK && !waiting) heard(say);
+        if (say != null && screen == TALK && !waiting) heard(say);        openFromTile(intent);
+    }
+
+    /** A bot's tile was tapped: open the conversation with that bot. */
+    private void openFromTile(Intent intent) {
+        String id = intent == null ? null : intent.getStringExtra("bot_id");
+        if (id == null || id.isEmpty()) return;
+        intent.removeExtra("bot_id");
+        JSONObject found = null;
+        for (int i = 0; i < bots.length(); i++) if (id.equals(str(bots.optJSONObject(i), "id"))) found = bots.optJSONObject(i);
+        if (found == null) {
+            JSONObject view = WatchData.get(this);
+            JSONArray known = view == null ? null : view.optJSONArray("bots");
+            for (int i = 0; known != null && i < known.length(); i++) if (id.equals(str(known.optJSONObject(i), "id"))) found = known.optJSONObject(i);
+        }
+        if (found != null && (bot == null || !id.equals(str(bot, "id")) || screen != TALK)) choose(found);
     }
 
     private long lastSummaryAt;

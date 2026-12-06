@@ -68,6 +68,7 @@ public class WearBridge extends WearableListenerService {
                 else if ("/witbox/ask".equals(path)) ask(node, new JSONObject(new String(data, StandardCharsets.UTF_8)));
                 else if ("/witbox/say".equals(path)) say(node, new JSONObject(new String(data, StandardCharsets.UTF_8)));
                 else if (path != null && path.startsWith("/witbox/hear/")) hear(node, path, data);
+                else if ("/witbox/watchview".equals(path)) watchView(node);
                 else if ("/witbox/login".equals(path)) watchLink(new JSONObject(new String(data, StandardCharsets.UTF_8)));
                 else if (PATH_VERSION.equals(path)) {
                     CompletableFuture<JSONObject> w = VERSION_WAIT.remove(node);
@@ -131,6 +132,21 @@ public class WearBridge extends WearableListenerService {
      * notification. Only a link to the sign-in service is taken (Tailscale's, or the configured control
      * server's), and only while the owner has the watch's own connection switched on.
      */
+    /** The watch's tiles ask for the bots and the dashboard as a watch can draw them (the server's /api/mobile/watch). */
+    private void watchView(String node) throws Exception {
+        JSONObject o;
+        try {
+            o = Prefs.hasServer(this) ? Api.get(this, "/api/mobile/watch") : new JSONObject().put("error", "no_server");
+        } catch (Throwable t) {
+            o = new JSONObject().put("error", "unreachable");
+        }
+        byte[] b = o.toString().getBytes(StandardCharsets.UTF_8);
+        if (b.length > 90_000) {                       // a message holds about 100 KB: the widgets go first
+            o.put("widgets", new JSONArray());
+        }
+        send(node, "/witbox/watchview", o);
+    }
+
     private void watchLink(JSONObject o) throws Exception {
         String url = o.optString("url");
         if (!url.isEmpty() && !watchLogin(url)) o.remove("url");

@@ -64,6 +64,80 @@
                 <data android:host="*" android:pathPrefix="/witbox/update" android:scheme="wear" />
             </intent-filter>
         </service>
+        <!-- The tiles' data arrives from the phone here, also when the app is closed (WatchData) -->
+        <service android:name="net.witbox.wear.WatchData$Link" android:exported="true">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
+                <data android:host="*" android:path="/witbox/watchview" android:scheme="wear" />
+            </intent-filter>
+        </service>
+
+        <!-- Tiles: the dashboard, and one per bot (as many of the bot tiles as there are bots are offered; WatchData) -->
+        <service android:name="net.witbox.wear.Tiles$Dash" android:exported="true" android:label="@string/tile_dash"
+            android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+            <intent-filter><action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" /></intent-filter>
+            <meta-data android:name="androidx.wear.tiles.PREVIEW" android:resource="@mipmap/ic_launcher" />
+        </service>
+        <service android:name="net.witbox.wear.Tiles$Bot1" android:exported="true" android:label="@string/tile_bot1" android:enabled="true"
+            android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+            <intent-filter><action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" /></intent-filter>
+            <meta-data android:name="androidx.wear.tiles.PREVIEW" android:resource="@mipmap/ic_launcher" />
+        </service>
+        <service android:name="net.witbox.wear.Tiles$Bot2" android:exported="true" android:label="@string/tile_bot2" android:enabled="false"
+            android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+            <intent-filter><action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" /></intent-filter>
+            <meta-data android:name="androidx.wear.tiles.PREVIEW" android:resource="@mipmap/ic_launcher" />
+        </service>
+        <service android:name="net.witbox.wear.Tiles$Bot3" android:exported="true" android:label="@string/tile_bot3" android:enabled="false"
+            android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+            <intent-filter><action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" /></intent-filter>
+            <meta-data android:name="androidx.wear.tiles.PREVIEW" android:resource="@mipmap/ic_launcher" />
+        </service>
+        <service android:name="net.witbox.wear.Tiles$Bot4" android:exported="true" android:label="@string/tile_bot4" android:enabled="false"
+            android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+            <intent-filter><action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" /></intent-filter>
+            <meta-data android:name="androidx.wear.tiles.PREVIEW" android:resource="@mipmap/ic_launcher" />
+        </service>
+        <service android:name="net.witbox.wear.Tiles$Bot5" android:exported="true" android:label="@string/tile_bot5" android:enabled="false"
+            android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+            <intent-filter><action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" /></intent-filter>
+            <meta-data android:name="androidx.wear.tiles.PREVIEW" android:resource="@mipmap/ic_launcher" />
+        </service>
+        <service android:name="net.witbox.wear.Tiles$Bot6" android:exported="true" android:label="@string/tile_bot6" android:enabled="false"
+            android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+            <intent-filter><action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" /></intent-filter>
+            <meta-data android:name="androidx.wear.tiles.PREVIEW" android:resource="@mipmap/ic_launcher" />
+        </service>
+        <service android:name="net.witbox.wear.Tiles$Bot7" android:exported="true" android:label="@string/tile_bot7" android:enabled="false"
+            android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+            <intent-filter><action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" /></intent-filter>
+            <meta-data android:name="androidx.wear.tiles.PREVIEW" android:resource="@mipmap/ic_launcher" />
+        </service>
+        <service android:name="net.witbox.wear.Tiles$Bot8" android:exported="true" android:label="@string/tile_bot8" android:enabled="false"
+            android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+            <intent-filter><action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" /></intent-filter>
+            <meta-data android:name="androidx.wear.tiles.PREVIEW" android:resource="@mipmap/ic_launcher" />
+        </service>
+        <service android:name="net.witbox.wear.Tiles$Bot9" android:exported="true" android:label="@string/tile_bot9" android:enabled="false"
+            android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+            <intent-filter><action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" /></intent-filter>
+            <meta-data android:name="androidx.wear.tiles.PREVIEW" android:resource="@mipmap/ic_launcher" />
+        </service>
+        <service android:name="net.witbox.wear.Tiles$Bot10" android:exported="true" android:label="@string/tile_bot10" android:enabled="false"
+            android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+            <intent-filter><action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" /></intent-filter>
+            <meta-data android:name="androidx.wear.tiles.PREVIEW" android:resource="@mipmap/ic_launcher" />
+        </service>
+        <service android:name="net.witbox.wear.Tiles$Bot11" android:exported="true" android:label="@string/tile_bot11" android:enabled="false"
+            android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+            <intent-filter><action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" /></intent-filter>
+            <meta-data android:name="androidx.wear.tiles.PREVIEW" android:resource="@mipmap/ic_launcher" />
+        </service>
+        <service android:name="net.witbox.wear.Tiles$Bot12" android:exported="true" android:label="@string/tile_bot12" android:enabled="false"
+            android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+            <intent-filter><action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" /></intent-filter>
+            <meta-data android:name="androidx.wear.tiles.PREVIEW" android:resource="@mipmap/ic_launcher" />
+        </service>
         <receiver android:name="net.witbox.wear.Update$Status" android:exported="false" />
         <receiver android:name="net.witbox.wear.Update$Replaced" android:exported="true">
             <intent-filter>

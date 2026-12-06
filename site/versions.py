@@ -1,6 +1,15 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.25.0', date='2026-12-06', wear=True, he_title='כרטיסי מידע בשעון: הדשבורד, וכרטיס לכל בוט', en_title='Tiles on the watch: the dashboard, and one per bot',
+         he=['<b>כרטיס הדשבורד:</b> כרטיס מידע בשעון שמציג במבט אחד עד שלושה נתונים מהדשבורד: מספרים מהווידג\'טים, ואחריהם מה שהבוטים מציעים.',
+             '<b>כרטיס לכל בוט:</b> הפנים של הבוט, המצב שלו וההודעה האחרונה. הקשה פותחת את השיחה איתו. מספר הכרטיסים שהשעון מציע תואם את מספר הבוטים (עד 12).',
+             'מוסיפים כרטיסים ברשימת הכרטיסים של השעון: "הדשבורד של WitBox" ו-"WitBox בוט 1", "בוט 2" וכן הלאה, לפי סדר הבוטים.',
+             'צריך לעדכן את השרת, את אפליקציית Android ואת אפליקציית השעון.'],
+         en=['<b>The dashboard tile:</b> a tile on the watch that shows up to three things from the dashboard at a glance: numbers from the widgets, then what the bots suggest.',
+             '<b>A tile per bot:</b> the bot\'s face, its state and its last message. A tap opens the conversation with it. The watch offers as many bot tiles as there are bots (up to 12).',
+             'Add tiles from the watch\'s tile list: "WitBox dashboard" and "WitBox bot 1", "bot 2" and so on, in the order of the bots.',
+             'Update the server, the Android app and the watch app.']),
     dict(v='1.24.0', date='2026-12-06', wear=True, he_title='התקנת אפליקציית השעון ישירות מהטלפון', en_title='Installing the watch app straight from the phone',
          he=['<b>התקנה בשעון מהטלפון:</b> בהגדרות › מכשירים באפליקציית Android, הכפתור "התקנה בשעון" מתקין את WitBox בשעון Wear OS בלי מחשב. מפעילים בשעון ניפוי באגים אלחוטי, בוחרים "התאמת מכשיר חדש", ומקלידים בטלפון את הקוד שהשעון מציג. הטלפון מוריד את האפליקציה מהשרת שלכם, מתקין אותה בשעון ופותח אותה.',
              '<b>מוצא את השעון לבד:</b> הטלפון מאתר את השעון ברשת ה-Wi-Fi. אם הרשת לא מאפשרת זאת, מקלידים את הכתובת שהשעון מציג.',

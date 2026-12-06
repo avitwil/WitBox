@@ -1,0 +1,228 @@
+package net.witbox.wear;
+
+import android.content.Context;
+import android.graphics.Bitmap;
+
+import androidx.concurrent.futures.CallbackToFutureAdapter;
+import androidx.wear.protolayout.ActionBuilders;
+import androidx.wear.protolayout.ColorBuilders;
+import androidx.wear.protolayout.DimensionBuilders;
+import androidx.wear.protolayout.LayoutElementBuilders;
+import androidx.wear.protolayout.LayoutElementBuilders.Box;
+import androidx.wear.protolayout.LayoutElementBuilders.Column;
+import androidx.wear.protolayout.LayoutElementBuilders.FontStyle;
+import androidx.wear.protolayout.LayoutElementBuilders.Image;
+import androidx.wear.protolayout.LayoutElementBuilders.LayoutElement;
+import androidx.wear.protolayout.LayoutElementBuilders.Spacer;
+import androidx.wear.protolayout.LayoutElementBuilders.Text;
+import androidx.wear.protolayout.ModifiersBuilders;
+import androidx.wear.protolayout.ResourceBuilders;
+import androidx.wear.protolayout.TimelineBuilders;
+import androidx.wear.tiles.RequestBuilders;
+import androidx.wear.tiles.TileBuilders;
+import androidx.wear.tiles.TileService;
+
+import com.google.common.util.concurrent.ListenableFuture;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * The watch's tiles: one for the dashboard and one per bot. A tile is declared ahead of time, so there are
+ * MAX_BOT_TILES bot tiles and WatchData offers as many of them as there are bots. Each is drawn from the last view
+ * the phone sent (WatchData) and asks for a fresh one behind it; a tap opens the app (on that bot).
+ */
+final class Tiles {
+    private Tiles() {}
+
+    private static final int TEXT = MainActivity.TEXT, DIM = MainActivity.DIM, ACCENT = MainActivity.ACCENT;
+    private static final long FRESH_MS = 5 * 60_000L;
+
+    @SuppressWarnings("unchecked")
+    static final Class<? extends TileService>[] BOTS = new Class[]{Bot1.class, Bot2.class, Bot3.class, Bot4.class, Bot5.class, Bot6.class,
+            Bot7.class, Bot8.class, Bot9.class, Bot10.class, Bot11.class, Bot12.class};
+
+    private static <T> ListenableFuture<T> now(final T v) {
+        return CallbackToFutureAdapter.getFuture(done -> {
+            done.set(v);
+            return "tile";
+        });
+    }
+
+    private static boolean he(JSONObject view, Context c) {
+        String l = view == null ? c.getSharedPreferences("wear", Context.MODE_PRIVATE).getString("lang", "he") : view.optString("lang", "he");
+        return !"en".equals(l);
+    }
+
+    private static Text text(String s, float sp, int color, boolean bold, int lines) {
+        return new Text.Builder().setText(s == null ? "" : s)
+                .setFontStyle(new FontStyle.Builder().setSize(DimensionBuilders.sp(sp)).setColor(ColorBuilders.argb(color))
+                        .setWeight(bold ? LayoutElementBuilders.FONT_WEIGHT_BOLD : LayoutElementBuilders.FONT_WEIGHT_NORMAL).build())
+                .setMaxLines(lines).setOverflow(LayoutElementBuilders.TEXT_OVERFLOW_ELLIPSIZE_END)
+                .setMultilineAlignment(LayoutElementBuilders.TEXT_ALIGN_CENTER).build();
+    }
+
+    private static Spacer gap(float dp) {
+        return new Spacer.Builder().setHeight(DimensionBuilders.dp(dp)).build();
+    }
+
+    /** The whole tile: the content in the middle of the round screen, and a tap that opens the app (on botId, if any). */
+    private static LayoutElement frame(Context c, LayoutElement content, String botId) {
+        ActionBuilders.AndroidActivity.Builder a = new ActionBuilders.AndroidActivity.Builder()
+                .setPackageName(c.getPackageName()).setClassName(MainActivity.class.getName());
+        if (botId != null && !botId.isEmpty()) a.addKeyToExtraMapping("bot_id", ActionBuilders.stringExtra(botId));
+        return new Box.Builder().setWidth(DimensionBuilders.expand()).setHeight(DimensionBuilders.expand())
+                .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER).setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
+                .setModifiers(new ModifiersBuilders.Modifiers.Builder()
+                        .setPadding(new ModifiersBuilders.Padding.Builder().setStart(DimensionBuilders.dp(26)).setEnd(DimensionBuilders.dp(26))
+                                .setTop(DimensionBuilders.dp(18)).setBottom(DimensionBuilders.dp(18)).build())
+                        .setClickable(new ModifiersBuilders.Clickable.Builder().setId("open")
+                                .setOnClick(new ActionBuilders.LaunchAction.Builder().setAndroidActivity(a.build()).build()).build())
+                        .build())
+                .addContent(content).build();
+    }
+
+    private static TileBuilders.Tile tile(LayoutElement root, String resources) {
+        return new TileBuilders.Tile.Builder().setResourcesVersion(resources).setFreshnessIntervalMillis(FRESH_MS)
+                .setTileTimeline(TimelineBuilders.Timeline.fromLayoutElement(root)).build();
+    }
+
+    private static ResourceBuilders.Resources noResources(String version) {
+        return new ResourceBuilders.Resources.Builder().setVersion(version).build();
+    }
+
+    private static LayoutElement empty(Context c, boolean he) {
+        Column col = new Column.Builder().setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
+                .addContent(text("WitBox", 16, TEXT, true, 1)).addContent(gap(6))
+                .addContent(text(he ? "הקישו כדי לפתוח. הנתונים מגיעים מהטלפון." : "Tap to open. The data comes from the phone.", 12, DIM, false, 3)).build();
+        return frame(c, col, null);
+    }
+
+    // ---------------------------------------------------------------- the dashboard
+
+    /** Up to three things worth a glance: a number from each dashboard widget first, then what the bots suggest. */
+    static List<String[]> highlights(JSONObject view) {
+        List<String[]> out = new ArrayList<>();
+        JSONArray ws = view.optJSONArray("widgets");
+        for (int i = 0; ws != null && i < ws.length() && out.size() < 3; i++) {
+            JSONObject w = ws.optJSONObject(i);
+            JSONArray cards = w == null ? null : w.optJSONArray("cards");
+            for (int j = 0; cards != null && j < cards.length(); j++) {
+                JSONObject k = cards.optJSONObject(j);
+                String t = k == null ? "" : k.optString("t");
+                if ("stat".equals(t) && !k.optString("value").isEmpty()) {
+                    out.add(new String[]{k.optString("value"), k.optString("label").isEmpty() ? w.optString("title") : k.optString("label")});
+                    break;
+                }
+                if ("progress".equals(t)) {
+                    out.add(new String[]{k.optInt("value") + "%", k.optString("label").isEmpty() ? w.optString("title") : k.optString("label")});
+                    break;
+                }
+                if ("kv".equals(t) && !k.optString("v").isEmpty()) {
+                    out.add(new String[]{k.optString("v"), k.optString("k")});
+                    break;
+                }
+                if (("item".equals(t) || "note".equals(t)) && !k.optString("text").isEmpty()) {
+                    out.add(new String[]{k.optString("text"), w.optString("title")});
+                    break;
+                }
+            }
+        }
+        JSONArray sg = view.optJSONArray("suggestions");
+        for (int i = 0; sg != null && i < sg.length() && out.size() < 3; i++) {
+            JSONObject x = sg.optJSONObject(i);
+            if (x != null && !x.optString("title").isEmpty()) out.add(new String[]{x.optString("title"), x.optString("bot")});
+        }
+        return out;
+    }
+
+    public static class Dash extends TileService {
+        @Override
+        protected ListenableFuture<TileBuilders.Tile> onTileRequest(RequestBuilders.TileRequest req) {
+            JSONObject view = WatchData.get(this);
+            if (view == null || WatchData.age(this) > 60_000) WatchData.refresh(this);
+            boolean he = he(view, this);
+            if (view == null) return now(tile(empty(this, he), "0"));
+            Column.Builder col = new Column.Builder().setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER);
+            int unread = view.optInt("unread");
+            col.addContent(text("WitBox" + (unread > 0 ? "  ·  " + unread : ""), 12, ACCENT, true, 1));
+            List<String[]> hi = highlights(view);
+            if (hi.isEmpty()) {
+                col.addContent(gap(6)).addContent(text(he ? "אין עדיין מה להציג מהדשבורד." : "Nothing on the dashboard yet.", 13, DIM, false, 3));
+            }
+            for (String[] h : hi) {
+                boolean shortValue = h[0].length() <= 12;
+                col.addContent(gap(hi.size() > 2 ? 5 : 8));
+                col.addContent(text(h[0], shortValue ? (hi.size() > 2 ? 17 : 20) : 13, TEXT, shortValue, shortValue ? 1 : 2));
+                if (!h[1].isEmpty()) col.addContent(text(h[1], 11, DIM, false, 1));
+            }
+            return now(tile(frame(this, col.build(), null), "0"));
+        }
+
+        @Override
+        protected ListenableFuture<ResourceBuilders.Resources> onTileResourcesRequest(RequestBuilders.ResourcesRequest req) {
+            return now(noResources("0"));
+        }
+    }
+
+    // ---------------------------------------------------------------- one bot
+
+    abstract static class Bot extends TileService {
+        abstract int index();
+
+        private String version(JSONObject bot) {
+            return bot == null ? "0" : "f" + Integer.toHexString((bot.optString("id") + bot.optString("color") + bot.optString("path") + bot.optString("status")).hashCode());
+        }
+
+        @Override
+        protected ListenableFuture<TileBuilders.Tile> onTileRequest(RequestBuilders.TileRequest req) {
+            JSONObject view = WatchData.get(this);
+            if (view == null || WatchData.age(this) > 60_000) WatchData.refresh(this);
+            boolean he = he(view, this);
+            JSONObject bot = WatchData.bot(view, index());
+            if (bot == null) return now(tile(empty(this, he), "0"));
+            String status = bot.optString("status"), last = bot.optString("last").replace('\n', ' ').trim();
+            String line = status.isEmpty() ? last : "waiting".equals(status) ? (he ? "ממתין לאישור שלך" : "Waiting for your approval") : (he ? "בעבודה…" : "Working…");
+            int unread = bot.optInt("unread");
+            Column.Builder col = new Column.Builder().setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
+                    .addContent(new Image.Builder().setResourceId("face").setWidth(DimensionBuilders.dp(44)).setHeight(DimensionBuilders.dp(44)).build())
+                    .addContent(gap(4))
+                    .addContent(text(bot.optString("name") + (unread > 0 ? "  ·  " + unread : ""), 15, TEXT, true, 1));
+            if (!line.isEmpty()) col.addContent(gap(3)).addContent(text(line, 12, status.isEmpty() ? DIM : ACCENT, false, 3));
+            else col.addContent(gap(3)).addContent(text(he ? "הקישו כדי לדבר" : "Tap to talk", 12, DIM, false, 1));
+            return now(tile(frame(this, col.build(), bot.optString("id")), version(bot)));
+        }
+
+        @Override
+        protected ListenableFuture<ResourceBuilders.Resources> onTileResourcesRequest(RequestBuilders.ResourcesRequest req) {
+            JSONObject bot = WatchData.bot(WatchData.get(this), index());
+            if (bot == null) return now(noResources("0"));
+            int px = Math.round(44 * getResources().getDisplayMetrics().density);
+            Bitmap face = Faces.draw(bot, px, Faces.dotFor(bot.optString("status")), MainActivity.BG);
+            ByteArrayOutputStream png = new ByteArrayOutputStream();
+            face.compress(Bitmap.CompressFormat.PNG, 100, png);
+            return now(new ResourceBuilders.Resources.Builder().setVersion(version(bot))
+                    .addIdToImageMapping("face", new ResourceBuilders.ImageResource.Builder()
+                            .setInlineResource(new ResourceBuilders.InlineImageResource.Builder().setData(png.toByteArray())
+                                    .setWidthPx(px).setHeightPx(px).setFormat(ResourceBuilders.IMAGE_FORMAT_UNDEFINED).build()).build())
+                    .build());
+        }
+    }
+
+    public static class Bot1 extends Bot { int index() { return 0; } }
+    public static class Bot2 extends Bot { int index() { return 1; } }
+    public static class Bot3 extends Bot { int index() { return 2; } }
+    public static class Bot4 extends Bot { int index() { return 3; } }
+    public static class Bot5 extends Bot { int index() { return 4; } }
+    public static class Bot6 extends Bot { int index() { return 5; } }
+    public static class Bot7 extends Bot { int index() { return 6; } }
+    public static class Bot8 extends Bot { int index() { return 7; } }
+    public static class Bot9 extends Bot { int index() { return 8; } }
+    public static class Bot10 extends Bot { int index() { return 9; } }
+    public static class Bot11 extends Bot { int index() { return 10; } }
+    public static class Bot12 extends Bot { int index() { return 11; } }
+}

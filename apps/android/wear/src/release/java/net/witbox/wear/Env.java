@@ -19,6 +19,9 @@ final class Env {
         return 0;
     }
 
+    static void seedWatchView(Activity a) {
+    }
+
     static String updateFile(Intent i) {
         return null;
     }
