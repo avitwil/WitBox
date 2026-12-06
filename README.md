@@ -84,6 +84,10 @@ cannot see your files (unless you give one administrator rights on the virtual m
 with one switch. Leaving asks whether to close it now or let it sleep for a while. An optional smooth mode shares the
 server's graphics card with your desktop only and streams it as H.264 video.
 
+![My computer: the Ubuntu desktop opened inside WitBox](docs/screenshots/en/mypc.jpg)
+
+![The My computer settings screen](docs/screenshots/en/mypc-settings.jpg)
+
 ### Continuous learning — the Brain
 WitBox learns you the way Hermes Agent does: after conversations, a learning loop files what it found out —
 your preferences, people, projects, corrections — into a shared **Brain**, and turns repeated work into reusable
