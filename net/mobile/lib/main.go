@@ -77,4 +77,27 @@ func wbToken() *C.char { return out(mobile.Token()) }
 //export wbSetNetwork
 func wbSetNetwork(json *C.char) *C.char { return errText(mobile.SetNetwork(C.GoString(json))) }
 
+//export wbAdbPair
+func wbAdbPair(dir, addr, code, name *C.char) *C.char {
+	return out(mobile.AdbPair(C.GoString(dir), C.GoString(addr), C.GoString(code), C.GoString(name)))
+}
+
+//export wbAdbShell
+func wbAdbShell(dir, addr, cmd *C.char) *C.char {
+	return out(mobile.AdbShell(C.GoString(dir), C.GoString(addr), C.GoString(cmd)))
+}
+
+//export wbAdbInstall
+func wbAdbInstall(dir, addr, file *C.char) *C.char {
+	return out(mobile.AdbInstall(C.GoString(dir), C.GoString(addr), C.GoString(file)))
+}
+
+//export wbAdbProgress
+func wbAdbProgress() *C.char { return out(mobile.AdbProgress()) }
+
+//export wbAdbFindPort
+func wbAdbFindPort(dir, host *C.char) *C.char {
+	return out(mobile.AdbFindPort(C.GoString(dir), C.GoString(host)))
+}
+
 func main() {}

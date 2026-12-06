@@ -58,6 +58,11 @@ public final class NetNode {
         }
     }
 
+    /** Loads the library for a caller that is not the node (Adb). */
+    static boolean ensureLoaded() {
+        return load();
+    }
+
     private static synchronized boolean load() {
         if (loaded == null) {
             try {

@@ -52,3 +52,35 @@ JNIEXPORT jbyteArray JNICALL Java_net_witbox_net_Native_setNetwork(JNIEnv* env, 
     done(env, json, j);
     return bytes(env, err);
 }
+
+// ---- the watch installer (package adbw): JSON answers ----
+
+JNIEXPORT jbyteArray JNICALL Java_net_witbox_net_Native_adbPair(JNIEnv* env, jclass cls, jstring dir, jstring addr, jstring code, jstring name) {
+    const char *d = in(env, dir), *a = in(env, addr), *c = in(env, code), *n = in(env, name);
+    char* r = wbAdbPair(STR(d), STR(a), STR(c), STR(n));
+    done(env, dir, d); done(env, addr, a); done(env, code, c); done(env, name, n);
+    return bytes(env, r);
+}
+
+JNIEXPORT jbyteArray JNICALL Java_net_witbox_net_Native_adbShell(JNIEnv* env, jclass cls, jstring dir, jstring addr, jstring cmd) {
+    const char *d = in(env, dir), *a = in(env, addr), *c = in(env, cmd);
+    char* r = wbAdbShell(STR(d), STR(a), STR(c));
+    done(env, dir, d); done(env, addr, a); done(env, cmd, c);
+    return bytes(env, r);
+}
+
+JNIEXPORT jbyteArray JNICALL Java_net_witbox_net_Native_adbInstall(JNIEnv* env, jclass cls, jstring dir, jstring addr, jstring file) {
+    const char *d = in(env, dir), *a = in(env, addr), *f = in(env, file);
+    char* r = wbAdbInstall(STR(d), STR(a), STR(f));
+    done(env, dir, d); done(env, addr, a); done(env, file, f);
+    return bytes(env, r);
+}
+
+JNIEXPORT jbyteArray JNICALL Java_net_witbox_net_Native_adbProgress(JNIEnv* env, jclass cls) { return bytes(env, wbAdbProgress()); }
+
+JNIEXPORT jbyteArray JNICALL Java_net_witbox_net_Native_adbFindPort(JNIEnv* env, jclass cls, jstring dir, jstring host) {
+    const char *d = in(env, dir), *h = in(env, host);
+    char* r = wbAdbFindPort(STR(d), STR(h));
+    done(env, dir, d); done(env, host, h);
+    return bytes(env, r);
+}

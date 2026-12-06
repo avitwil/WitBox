@@ -471,14 +471,14 @@ watch = f"""
     {part('מה צריך', 'What you need', '<ul class="plain">' + ''.join(f'<li>{t(a, b)}</li>' for a, b in [
         ('שעון Wear OS שמצומד לטלפון Android', 'A Wear OS watch paired with an Android phone'),
         ('אפליקציית WitBox מותקנת בטלפון ומחוברת לשרת שלכם', 'The WitBox app installed on the phone and connected to your server'),
-        ('מחשב עם <code>adb</code> (כלי של Android) להתקנה חד-פעמית', 'A computer with <code>adb</code> (an Android tool) for the one-time install')]) + '</ul>')}
-    {part('התקנה', 'Install', steps(
-      ('מורידים את קובץ האפליקציה למחשב:', 'Download the app file to the computer:', f'<div class="row">{btn("WitBox-wear.apk", REL + "WitBox-wear.apk", True)}</div>'),
-      ('בשעון: הגדרות › מערכת › מידע, ומקישים שבע פעמים על "מספר Build" כדי לפתוח את אפשרויות המפתחים.', 'On the watch: Settings → System → About, and tap "Build number" seven times to unlock Developer options.', ''),
-      ('בשעון: הגדרות › אפשרויות למפתחים › ניפוי באגים אלחוטי › צימוד מכשיר חדש. השעון מציג כתובת וקוד.', 'On the watch: Settings → Developer options → Wireless debugging → Pair new device. The watch shows an address and a code.', ''),
-      ('במחשב, עם הכתובות והקוד שהשעון מציג:', 'On the computer, with the addresses and the code the watch shows:', pre('adb pair <ip>:<pairing-port>\nadb connect <ip>:<port>\nadb install -r WitBox-wear.apk')),
-      ('פותחים את WitBox בשעון. הוא מתחבר לבד לאפליקציה שבטלפון.', 'Open WitBox on the watch. It connects by itself to the app on the phone.', ''),
+        ('הטלפון והשעון על אותה רשת Wi-Fi בזמן ההתקנה', 'The phone and the watch on the same Wi-Fi network during the install')]) + '</ul>')}
+    {part('התקנה מהטלפון', 'Install from the phone', steps(
+      ('בשעון: הגדרות › מידע על השעון › מידע על התוכנה, ומקישים שבע פעמים על "גרסת התוכנה" כדי לפתוח את אפשרויות המפתחים.', 'On the watch: Settings → About watch → Software information, and tap "Software version" seven times to unlock Developer options.', ''),
+      ('בשעון: הגדרות › אפשרויות למפתחים › ניפוי באגים אלחוטי, ומפעילים אותו. בוחרים "התאמת מכשיר חדש": השעון מציג קוד בן 6 ספרות.', 'On the watch: Settings → Developer options → Wireless debugging, and switch it on. Choose "Pair new device": the watch shows a 6-digit code.', ''),
+      ('בטלפון, ב-WitBox: הגדרות › מכשירים › "התקנה בשעון". מקלידים את הקוד ולוחצים "התקן".', 'On the phone, in WitBox: Settings → Devices → "Install on the watch". Type the code and tap "Install".', ''),
+      ('הטלפון מוריד את האפליקציה מהשרת שלכם, מתקין אותה בשעון ופותח אותה. השעון מתחבר לבד לאפליקציה שבטלפון.', 'The phone downloads the app from your server, installs it on the watch and opens it. The watch connects by itself to the app on the phone.', ''),
       ('מומלץ לכבות אחר כך את ניפוי הבאגים האלחוטי בשעון.', 'Afterwards it is best to turn Wireless debugging off on the watch.', '')))}
+    {more('התקנה ממחשב', 'Install from a computer', t('אפשר להתקין גם ממחשב עם <code>adb</code>: מורידים את הקובץ, ועם הכתובות והקוד שהשעון מציג מריצים את הפקודות האלה.', 'You can also install from a computer with <code>adb</code>: download the file, and with the addresses and the code the watch shows run these commands.', 'p') + f'<div class="row">{btn("WitBox-wear.apk", REL + "WitBox-wear.apk")}</div>' + pre('adb pair <ip>:<pairing-port>\nadb connect <ip>:<port>\nadb install -r WitBox-wear.apk'))}
     {more('השעון בלי הטלפון', 'The watch without the phone', t('כברירת מחדל השעון מדבר רק עם האפליקציה שבטלפון. כדי שיגיע לשרת גם כשהטלפון רחוק, מפעילים את האפשרות במסך השרת באפליקציית הטלפון. גם אז הכול עובר רק ברשת ה-Tailscale שלכם.', 'By default the watch talks only to the app on the phone. To let it reach the server when the phone is away, switch the option on in the server screen of the phone app. Even then everything travels only over your Tailscale network.', 'p'))}
     {more('עדכונים', 'Updates', t('אחרי ההתקנה הראשונה השעון מתעדכן יחד עם שאר המערכת: הגדרות › עדכונים באפליקציית הטלפון.', 'After the first install the watch updates together with the rest of the system: Settings → Updates in the phone app.', 'p'))}
   </div>

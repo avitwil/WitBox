@@ -1605,6 +1605,12 @@ public class MainActivity extends Activity {
                     }).start();
                     break;
                 }
+                case "watchInstall": { // install the watch app over the watch's Wireless debugging (WatchInstaller)
+                    String err = WatchInstaller.handle(getApplicationContext(), args);
+                    if (err == null) replyOk(id);
+                    else replyError(id, err);
+                    break;
+                }
                 case "updateWatch": {
                     String err = WearBridge.updateWatch(getApplicationContext(), args);
                     if (err == null) replyOk(id);

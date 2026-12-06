@@ -41,3 +41,10 @@ Copyright (c) Project Nayuki, MIT License. Only byte mode and error-correction l
 Built from Tailscale's `tsnet` — https://github.com/tailscale/tailscale — Copyright (c) Tailscale Inc & AUTHORS,
 BSD 3-Clause License; with wireguard-go (MIT License, Copyright (c) WireGuard LLC) and gVisor netstack (Apache
 License 2.0, Copyright The gVisor Authors). Full licence texts: the repositories above. Not affiliated with Tailscale.
+
+## Watch installer (`net/adbw`, inside the Android app's `libwitboxnet.so`)
+The pairing exchange, its SPAKE2 and the adb key format (`pair.go`, `spake2.go`, `key.go`) are adapted from the `wadb`
+package of Pinky — https://github.com/DIYgod/pinky — Copyright its authors, Apache License 2.0. Curve arithmetic:
+`filippo.io/edwards25519`, Copyright (c) The Go Authors, BSD 3-Clause License. The adb protocol itself is described in
+the Android Open Source Project (`packages/modules/adb`).
+

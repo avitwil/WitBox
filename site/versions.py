@@ -1,6 +1,15 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.24.0', date='2026-12-06', wear=True, he_title='התקנת אפליקציית השעון ישירות מהטלפון', en_title='Installing the watch app straight from the phone',
+         he=['<b>התקנה בשעון מהטלפון:</b> בהגדרות › מכשירים באפליקציית Android, הכפתור "התקנה בשעון" מתקין את WitBox בשעון Wear OS בלי מחשב. מפעילים בשעון ניפוי באגים אלחוטי, בוחרים "התאמת מכשיר חדש", ומקלידים בטלפון את הקוד שהשעון מציג. הטלפון מוריד את האפליקציה מהשרת שלכם, מתקין אותה בשעון ופותח אותה.',
+             '<b>מוצא את השעון לבד:</b> הטלפון מאתר את השעון ברשת ה-Wi-Fi. אם הרשת לא מאפשרת זאת, מקלידים את הכתובת שהשעון מציג.',
+             'אותו כפתור משמש גם לשעון שמותקנת בו גרסה ישנה שלא יודעת להתעדכן מהטלפון.',
+             'צריך לעדכן את השרת ואת אפליקציית Android.'],
+         en=['<b>Install on the watch from the phone:</b> in Settings → Devices in the Android app, "Install on the watch" puts WitBox on a Wear OS watch without a computer. Switch Wireless debugging on in the watch, choose "Pair new device", and type on the phone the code the watch shows. The phone downloads the app from your server, installs it on the watch and opens it.',
+             '<b>Finds the watch by itself:</b> the phone locates the watch on the Wi-Fi network. If the network does not allow that, type the address the watch shows.',
+             'The same button serves a watch with an old version that cannot update from the phone.',
+             'Update the server and the Android app.']),
     dict(v='1.23.1', date='2026-12-06', wear=True, he_title='מצב השעון באפליקציית הטלפון', en_title='The watch\'s state in the phone app',
          he=['<b>השעון בהגדרות › מכשירים:</b> כשלטלפון מחובר שעון Wear OS, האפליקציה בודקת אם WitBox מותקן בו, באיזו גרסה, ואיך הוא מגיע לשרת: דרך הטלפון, וגם לבד אם הופעל לו חיבור עצמאי.',
              '<b>שינוי החיבור של השעון:</b> מאותו כרטיס מחברים את השעון לשרת, מחברים מחדש אחרי החלפת שרת, או מכבים את החיבור העצמאי.',

@@ -308,7 +308,7 @@ function watchCard(redraw) {
   const head = h('div', { class: 'row wrap' }, h('div', { class: 'grow' }, h('b', { dir: 'auto' }, name), line(T('שעון Wear OS, מחובר לטלפון הזה', 'Wear OS watch, connected to this phone'))), ibtn('refresh', T('בדוק שוב', 'Check again'), refresh));
   if (!w.hasApp || !w.version) return h('div', { class: 'card' }, head,
     line(!w.hasApp ? T('אפליקציית WitBox לא מותקנת בשעון.', 'The WitBox app is not installed on the watch.') : T('בשעון מותקנת גרסה ישנה של WitBox, שלא יודעת להתעדכן מהטלפון.', 'The watch has an old version of WitBox, which cannot update from the phone.'), 'bad'),
-    h('div', { class: 'row', style: { marginTop: '8px' } }, h('a', { class: 'btn sm acc', href: 'https://witbox.avitwil.io/watch.html', target: '_blank', rel: 'noopener' }, T('התקנה בשעון', 'Install on the watch'))));
+    h('div', { class: 'row', style: { marginTop: '8px' } }, h('button', { class: 'btn sm acc', onclick: () => installWatch(refresh) }, icon('dl'), T('התקנה בשעון', 'Install on the watch'))));
   const behind = Upd.newer(S.update?.current, w.version);
   const state = !own ? null : !own.available ? T('חיבור עצמאי: לא זמין באפליקציית השעון הזאת', 'Own connection: not available in this watch app') : !own.on ? T('חיבור עצמאי: כבוי. בלי הטלפון השעון לא מגיע לשרת.', 'Own connection: off. Without the phone the watch cannot reach the server.') : !own.signedIn ? T('חיבור עצמאי: נשארה התחברות ל-Tailscale', 'Own connection: a Tailscale sign-in is left') : T('חיבור עצמאי: מחובר ל-Tailscale, מגיע לשרת גם בלי הטלפון', 'Own connection: on Tailscale, reaches the server without the phone too');
   const off = async () => { const r = await native.call('watchConnect', { on: false }); if (r.error) toast(r.error); await sleep(1500); refresh(); };
@@ -322,6 +322,55 @@ function watchCard(redraw) {
       own?.on ? h('button', { class: 'btn sm', onclick: off }, T('כבה חיבור עצמאי', 'Switch own connection off')) : null));
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Installs the watch app from this phone, over the watch's Wireless debugging: the owner switches it on in the watch,
+// types here the code the watch shows, and the phone pairs, sends the package and installs it (WatchInstaller).
+function installWatch(done) {
+  const a = S.update?.apps?.['WitBox-wear.apk'];
+  if (!a) return toast(T('השרת לא מגיש את אפליקציית השעון.', 'This server does not serve the watch app.'));
+  const req = { url: location.origin + '/downloads/WitBox-wear.apk', sha256: a.sha256, size: a.size };
+  const line = h('div', { class: 'small', style: { margin: '10px 0 6px', minHeight: '22px' } }), bar = h('i', {}), barBox = h('div', { class: 'updbar', hidden: true }, bar);
+  const code = h('input', { class: 'in', inputmode: 'numeric', maxlength: '6', placeholder: '000000', dir: 'ltr', style: { fontSize: '22px', letterSpacing: '6px', textAlign: 'center', width: '100%' } });
+  const addr = h('input', { class: 'in', placeholder: '10.0.0.2:37123', dir: 'ltr', style: { width: '100%', marginTop: '6px' } });
+  const go = h('button', { class: 'btn primary' }, T('התקן', 'Install'));
+  let off = () => {}, paired = false, working = false;
+  const step = (n, t) => h('div', { class: 'small', style: { margin: '6px 0' } }, h('b', {}, n + '. '), t);
+  const form = h('div', {}, h('label', { class: 'f' }, T('הקוד שמופיע בשעון', 'The code the watch shows')), code,
+    h('details', { style: { marginTop: '8px' } }, h('summary', { class: 'tiny' }, T('השעון לא נמצא? הקלידו את הכתובת שמופיעה בשעון מתחת לקוד', 'Watch not found? Type the address the watch shows under the code')), addr));
+  const close = modal(h('div', { class: 'sheet updsheet', style: { width: 'min(440px,100%)' } }, h('div', { class: 'body' },
+    h('b', {}, T('התקנת WitBox בשעון', 'Installing WitBox on the watch')),
+    step(1, T('בשעון: הגדרות ← אפשרויות למפתחים ← ניפוי באגים אלחוטי, והפעילו אותו. השעון צריך להיות באותה רשת Wi-Fi של הטלפון.', 'On the watch: Settings → Developer options → Wireless debugging, and switch it on. The watch must be on the same Wi-Fi network as the phone.')),
+    h('div', { class: 'tiny', style: { marginInlineStart: '18px' } }, T('אין "אפשרויות למפתחים"? הגדרות ← מידע על השעון ← מידע על התוכנה, והקישו 7 פעמים על "גרסת התוכנה".', 'No "Developer options"? Settings → About watch → Software information, and tap "Software version" 7 times.')),
+    step(2, T('באותו מסך בחרו "התאמת מכשיר חדש". יופיע קוד בן 6 ספרות. השאירו את המסך פתוח.', 'On the same screen choose "Pair new device". A 6-digit code appears. Keep that screen open.')),
+    step(3, T('הקלידו כאן את הקוד ולחצו "התקן".', 'Type the code here and tap "Install".')),
+    line, barBox, form), h('div', { class: 'foot' }, h('button', { class: 'btn', onclick: () => close() }, T('סגור', 'Close')), go)), { onclose: () => { off(); native.call('watchInstall', { step: 'stop' }); done?.(); } });
+  const say = (t, bad) => { line.textContent = t; line.className = 'small ' + (bad ? 'bad' : ''); };
+  const prog = (pct) => { barBox.hidden = false; bar.style.width = (pct == null ? 100 : Math.max(3, pct)) + '%'; bar.classList.toggle('run', pct == null); };
+  const ERR = { 'wrong code': T('השעון לא קיבל את הקוד. בחרו שוב "התאמת מכשיר חדש" בשעון והקלידו את הקוד החדש.', 'The watch did not accept the code. Choose "Pair new device" on the watch again and type the new code.'),
+    'no watch': T('השעון לא נמצא ברשת. ודאו שהטלפון והשעון על אותה רשת Wi-Fi ושמסך הקוד פתוח, או הקלידו את הכתובת שמופיעה בשעון.', 'The watch was not found on the network. Make sure the phone and the watch are on the same Wi-Fi and the code screen is open, or type the address the watch shows.'),
+    'no port': T('ההתאמה הצליחה, אבל לא נמצא החיבור לשעון. ודאו שניפוי הבאגים האלחוטי עדיין מופעל בשעון ונסו שוב.', 'Pairing worked, but the connection to the watch was not found. Make sure Wireless debugging is still on and try again.'),
+    unauthorized: T('השעון לא מכיר את הטלפון הזה. צריך התאמה מחדש עם קוד.', 'The watch does not know this phone. Pair again with a code.'),
+    'bad code': T('הקוד הוא 6 ספרות.', 'The code is 6 digits.'), 'bad address': T('הכתובת צריכה להיראות כך: 10.0.0.2:37123', 'The address should look like 10.0.0.2:37123'), busy: T('התקנה כבר רצה.', 'An install is already running.'),
+    'checksum mismatch': T('הקובץ שירד פגום. נסו שוב.', 'The downloaded file is corrupted. Try again.'), unsupported: T('צריך לעדכן את אפליקציית הטלפון.', 'Update the phone app first.'), 'not available': T('הרכיב הדרוש לא זמין באפליקציה הזאת.', 'The needed component is not available in this app.') };
+  const fail = (m) => { working = false; barBox.hidden = true; if (m === 'wrong code' || m === 'unauthorized') paired = false; say(ERR[m] || (T('ההתקנה נכשלה: ', 'The install failed: ') + m), true); form.hidden = paired; go.hidden = false; go.textContent = paired ? T('נסה שוב', 'Try again') : T('התקן', 'Install'); };
+  off = native.on('watchInstall', (e) => {
+    if (e.error) return fail(e.error);
+    const P = { looking: T('מחפש את השעון ברשת…', 'Looking for the watch on the network…'), found: T('השעון נמצא. הקלידו את הקוד.', 'The watch was found. Type the code.'), pairing: T('מתאים עם השעון…', 'Pairing with the watch…'), paired: T('ההתאמה הצליחה.', 'Paired.'),
+      download: T('מוריד את האפליקציה מהשרת שלכם…', 'Downloading the app from your server…'), connect: T('מתחבר לשעון…', 'Connecting to the watch…'), send: T('שולח לשעון…', 'Sending to the watch…'), installing: T('מתקין בשעון… זה לוקח כדקה.', 'Installing on the watch… this takes about a minute.'),
+      done: T('WitBox הותקן בשעון ונפתח בו. אפשר לכבות את ניפוי הבאגים האלחוטי בשעון.', 'WitBox is installed on the watch and open on it. You can switch Wireless debugging off on the watch.') };
+    if ((e.phase === 'looking' || e.phase === 'found') && working) return;
+    if (e.phase === 'paired') paired = true;
+    say(P[e.phase] || e.phase);
+    if (e.phase === 'download' || e.phase === 'send') prog(e.pct); else if (e.phase === 'installing' || e.phase === 'connect' || e.phase === 'pairing') prog(null);
+    if (e.phase === 'done') { working = false; barBox.hidden = true; go.hidden = true; form.hidden = true; }
+  });
+  go.onclick = async () => {
+    if (working) return;
+    const r = await native.call('watchInstall', { step: paired ? 'install' : 'pair', code: code.value, addr: addr.value.trim(), ...req });
+    if (r.error) return fail(r.error);
+    working = true; form.hidden = true; go.hidden = true;
+  };
+  native.call('watchInstall', { step: 'start' }).then((r) => { if (r.error) fail(r.error); });
+}
 async function connectWatch(done) {
   const line = h('div', { class: 'small', style: { marginTop: '8px', minHeight: '22px' } }), act = h('div', { style: { marginTop: '10px' } }), foot = h('div', { class: 'foot' });
   let off = () => {}, timer = 0;
@@ -364,7 +413,7 @@ export function devicesPage() {
   return [pageHead(T('מכשירים', 'Devices')), h('div', { class: 'page' }, local,
     h('h3', {}, T('כל המכשירים המחוברים', 'All connected devices')), ...(S.devices.length ? S.devices.map((d) => h('div', { class: 'card' }, h('div', { class: 'row' }, h('div', { class: 'grow' }, h('b', {}, d.name), h('div', { class: 'tiny' }, d.platform + ' · ' + T('נראה לאחרונה ', 'last seen ') + fmtTime(d.lastSeen))), d.online ? h('span', { class: 'pill ok' }, T('מחובר', 'online')) : h('span', { class: 'pill' }, T('לא מחובר', 'offline')), d.notify ? h('span', { class: 'pill acc' }, '🔔') : null, ibtn('trash', T('שכח', 'Forget'), async () => { await del('/devices/' + d.id); S.devices = S.devices.filter((x) => x.id !== d.id); rerender(); })))) : [h('p', { class: 'muted small' }, T('עדיין אין מכשירים עם האפליקציה.', 'No devices with the app yet.'))]),
     h('h3', {}, T('הורדת האפליקציות (דרך Tailscale בלבד)', 'Download the apps (Tailscale only)')),
-    dl('WitBox.apk', 'Android — WitBox.apk', T('טלפון וטאבלט', 'Phone and tablet')), dl('WitBox-full.apk', 'Android — WitBox-full.apk', T('שליטת בוטים בטלפון וכלי מכשיר (SMS, שיחות, התראות); התקנה רק דרך adb', 'Device control and device tools (SMS, calls, notifications); install via adb only')), dl('WitBox-wear.apk', 'Wear OS — WitBox-wear.apk', T('שעון חכם: מדברים עם בוט מהשעון, דרך האפליקציה בטלפון; התקנה דרך adb', 'Smartwatch: talk to a bot from the watch, through the phone app; install via adb')), dl('WitBox-windows-x64.exe', 'Windows — WitBox-windows-x64.exe', T('קובץ יחיד, ללא התקנה', 'Single file, no install')), dl('witbox-linux-x86_64', 'Linux — witbox-linux-x86_64', 'x86_64'))];
+    dl('WitBox.apk', 'Android — WitBox.apk', T('טלפון וטאבלט', 'Phone and tablet')), dl('WitBox-full.apk', 'Android — WitBox-full.apk', T('שליטת בוטים בטלפון וכלי מכשיר (SMS, שיחות, התראות); התקנה רק דרך adb', 'Device control and device tools (SMS, calls, notifications); install via adb only')), dl('WitBox-wear.apk', 'Wear OS — WitBox-wear.apk', T('שעון חכם: מדברים עם בוט מהשעון, דרך האפליקציה בטלפון; התקנה מהגדרות › מכשירים בטלפון', 'Smartwatch: talk to a bot from the watch, through the phone app; install from Settings → Devices on the phone')), dl('WitBox-windows-x64.exe', 'Windows — WitBox-windows-x64.exe', T('קובץ יחיד, ללא התקנה', 'Single file, no install')), dl('witbox-linux-x86_64', 'Linux — witbox-linux-x86_64', 'x86_64'))];
 }
 
 // ---------------------------------------------------------------- settings
@@ -598,7 +647,7 @@ export function settingsPage(arg) {
     },
     updates: () => {
       const box = h('div', { class: 'sgroup' }, row('…'));
-      const names = { 'WitBox-Setup.exe': ['Windows', T('מתקין: האפליקציה, ואופציונלית השרת (WSL2)', 'Installer: the app and, optionally, the server (WSL2)')], 'WitBox.apk': ['Android', T('טלפון וטאבלט', 'Phone and tablet')], 'WitBox-full.apk': [T('Android — מלאה', 'Android — full'), T('כולל שליטת בוטים בטלפון; התקנה דרך adb', 'With device control; install via adb')], 'WitBox-wear.apk': ['Wear OS', T('אפליקציית השעון; התקנה דרך adb', 'The watch app; install via adb')], 'WitBox-windows-x64.exe': ['Windows', T('קובץ יחיד, ללא התקנה', 'Single file, no install')], 'witbox-linux-x86_64': ['Linux', 'x86_64'] };
+      const names = { 'WitBox-Setup.exe': ['Windows', T('מתקין: האפליקציה, ואופציונלית השרת (WSL2)', 'Installer: the app and, optionally, the server (WSL2)')], 'WitBox.apk': ['Android', T('טלפון וטאבלט', 'Phone and tablet')], 'WitBox-full.apk': [T('Android — מלאה', 'Android — full'), T('כולל שליטת בוטים בטלפון; התקנה דרך adb', 'With device control; install via adb')], 'WitBox-wear.apk': ['Wear OS', T('אפליקציית השעון; התקנה מהגדרות › מכשירים בטלפון', 'The watch app; install from Settings → Devices on the phone')], 'WitBox-windows-x64.exe': ['Windows', T('קובץ יחיד, ללא התקנה', 'Single file, no install')], 'witbox-linux-x86_64': ['Linux', 'x86_64'] };
       api('/downloads').then((r) => box.replaceChildren(...r.files.filter((f) => names[f.file]).map((f) => row(h('b', {}, names[f.file][0]), names[f.file][1] + ' · ' + fmtSize(f.size) + ' · ' + T('נבנה ', 'built ') + new Date(f.mtime).toLocaleDateString(S.lang === 'he' ? 'he-IL' : 'en-GB'), h('a', { class: 'btn sm', href: '/downloads/' + f.file, download: f.file }, T('הורדה', 'Download')))))).catch(() => {});
       const u = S.update || {}; const p = Upd.pending(); const when = u.checkedAt ? T('נבדק ', 'Checked ') + fmtTime(u.checkedAt) : T('עוד לא נבדק', 'Not checked yet');
       const upBtn = (label, only) => h('button', { class: 'btn sm blue', disabled: Upd.U.busy, onclick: () => Upd.updateNow({ only }) }, icon('dl'), label);
@@ -608,7 +657,7 @@ export function settingsPage(arg) {
         h('div', { class: 'row' }, h('button', { class: 'btn sm', onclick: async (e) => { e.currentTarget.disabled = true; await Upd.checkNow(); } }, icon('refresh'), T('בדוק עכשיו', 'Check now')), p.server ? upBtn(T('עדכן עכשיו', 'Update now')) : u.available ? null : okPill()));
       const f = Upd.appFile(); const av = Upd.U.app?.appVersion;
       const app = native.available && f ? row(h('b', {}, T('האפליקציה במכשיר הזה', 'The app on this device')), h('bdi', { dir: 'ltr' }, (av || '?') + (p.app ? ' → ' + u.current : '')), p.app ? upBtn(T('עדכן', 'Update'), 'app') : av && !Upd.newer(u.current, av) ? okPill() : Upd.U.app?.canSelfUpdate === false ? h('span', { class: 'tiny' }, T('אין הרשאת כתיבה לתיקיית האפליקציה', 'No write access to the app folder')) : h('a', { class: 'btn sm', href: '/downloads/' + f, download: f }, T('הורדה', 'Download'))) : null;
-      const w = Upd.U.watch; const watch = w?.connected ? row(h('b', {}, T('אפליקציית השעון', 'The watch app')), [w.name ? w.name + ' · ' : '', h('bdi', { dir: w.version ? 'ltr' : null }, (w.version || T('גרסה ישנה', 'an old version')) + (p.watch ? ' → ' + u.current : ''))], p.watch ? upBtn(T('עדכן', 'Update'), 'watch') : w.version ? okPill() : h('span', { class: 'tiny' }, T('עדכון ראשון דרך adb', 'First update through adb'))) : null;
+      const w = Upd.U.watch; const watch = w?.connected ? row(h('b', {}, T('אפליקציית השעון', 'The watch app')), [w.name ? w.name + ' · ' : '', h('bdi', { dir: w.version ? 'ltr' : null }, (w.version || T('גרסה ישנה', 'an old version')) + (p.watch ? ' → ' + u.current : ''))], p.watch ? upBtn(T('עדכן', 'Update'), 'watch') : w.version ? okPill() : h('span', { class: 'tiny' }, T('התקנה מהגדרות › מכשירים', 'Install from Settings → Devices'))) : null;
       const notes = u.available && u.notes ? [h('h4', { class: 'sgt' }, T('מה חדש בגרסה ', 'What is new in ') + u.latest), h('div', { class: 'sgroup updnotes' }, mdEl(u.notes))] : [];
       content.replaceChildren(h('h2', {}, T('עדכונים', 'Updates')),
         h('p', { class: 'muted small' }, T('WitBox בודק לבד אם יצאה גרסה חדשה ב-GitHub. כשיש, מופיע כפתור כחול "עדכון" בראש הרשימה: לחיצה אחת מעדכנת את השרת, ואחריו את האפליקציה במכשיר הזה — בלי להוריד ולהתקין מחדש.', 'WitBox checks GitHub for a new version by itself. When there is one, a blue "Update" button appears at the top of the list: one tap updates the server and then the app on this device — nothing to download or reinstall.')),

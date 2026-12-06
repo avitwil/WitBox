@@ -23,4 +23,15 @@ final class Native {
     static native byte[] token();
 
     static native byte[] setNetwork(String json);
+
+    // the watch installer (net/adbw): each answers JSON, {"ok":true,...} or {"error":"..."}
+    static native byte[] adbPair(String dir, String addr, String code, String name);
+
+    static native byte[] adbShell(String dir, String addr, String cmd);
+
+    static native byte[] adbInstall(String dir, String addr, String file);
+
+    static native byte[] adbProgress();
+
+    static native byte[] adbFindPort(String dir, String host);
 }

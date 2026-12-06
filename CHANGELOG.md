@@ -2,6 +2,15 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.24.0](https://github.com/avitwil/WitBox/releases/tag/v1.24.0) — 6 December 2026
+
+**Installing the watch app straight from the phone**
+
+- **Install on the watch from the phone:** in Settings → Devices in the Android app, "Install on the watch" puts WitBox on a Wear OS watch without a computer. Switch Wireless debugging on in the watch, choose "Pair new device", and type on the phone the code the watch shows. The phone downloads the app from your server, installs it on the watch and opens it.
+- **Finds the watch by itself:** the phone locates the watch on the Wi-Fi network. If the network does not allow that, type the address the watch shows.
+- The same button serves a watch with an old version that cannot update from the phone.
+- Update the server and the Android app.
+
 ## [1.23.1](https://github.com/avitwil/WitBox/releases/tag/v1.23.1) — 6 December 2026
 
 **The watch's state in the phone app**
