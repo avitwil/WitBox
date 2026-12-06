@@ -126,11 +126,11 @@ h2{font-size:clamp(30px,4.4vw,48px);font-weight:800}
 
 /* ---- comparison */
 .tablewrap{margin-top:44px;border:1px solid var(--line);border-radius:var(--r);overflow-x:auto;background:var(--bg2)}
-table.cmp{border-collapse:collapse;width:100%;min-width:900px;font-size:15px}
-.cmp th,.cmp td{padding:15px 16px;text-align:start;border-bottom:1px solid var(--line);vertical-align:top;line-height:1.45}
+table.cmp{border-collapse:collapse;width:100%;min-width:1080px;font-size:14.5px}
+.cmp th,.cmp td{padding:14px 13px;text-align:start;border-bottom:1px solid var(--line);vertical-align:top;line-height:1.45}
 .cmp tr:last-child td{border-bottom:0}
 .cmp thead th{font-size:15.5px;font-weight:700;color:var(--tx2);background:#0e0e10;position:sticky;top:0}
-.cmp td:first-child,.cmp th:first-child{color:var(--tx2);font-weight:600;width:19%}
+.cmp td:first-child,.cmp th:first-child{color:var(--tx2);font-weight:600;width:15%}
 .cmp .us{background:linear-gradient(180deg,#e07a5218,#e07a520d);color:var(--tx);font-weight:600;border-inline:1px solid #e07a5240}
 .cmp thead .us{color:var(--acc2);font-size:17px;font-weight:800;background:#e07a5226;border-top:1px solid #e07a5240}
 .cmp tr:last-child .us{border-bottom:1px solid #e07a5240}
@@ -196,20 +196,18 @@ footer nav{display:flex;gap:22px;flex-wrap:wrap}
 html{overflow-x:clip}
 @media (max-width:860px){.feature:nth-of-type(n){grid-template-columns:minmax(0,1fr)} .feature:nth-of-type(n) .ftext{order:0} .nav .wrap{gap:14px} .dlcard.main{grid-column:auto} .dl{grid-template-columns:minmax(0,1fr)} .cta .btn{width:100%;max-width:340px}}
 
-/* intro film on the home page */
-#splash{position:fixed;inset:0;z-index:999;background:#000;overflow:hidden;transition:opacity .6s ease,visibility .6s}
-#splash.out{opacity:0;visibility:hidden}
-#splash video{position:absolute;top:50%;left:50%;width:min(62vw,110vh);height:auto;transform:translate(-50%,-53%);
-  -webkit-mask-image:linear-gradient(to right,transparent,#000 7%,#000 93%,transparent),linear-gradient(to bottom,transparent,#000 13%,#000 93%,transparent);-webkit-mask-composite:source-in;
-  mask-image:linear-gradient(to right,transparent,#000 7%,#000 93%,transparent),linear-gradient(to bottom,transparent,#000 13%,#000 93%,transparent);mask-composite:intersect}
-@media (max-aspect-ratio:1/1){#splash video{width:112vw}}
-#splash img{display:none;position:absolute;top:50%;left:50%;width:min(330px,66vw);height:auto;margin:0;translate:-50% -50%;animation:splashUp 4.15s cubic-bezier(.16,.84,.3,1) both;
-  -webkit-mask-image:linear-gradient(to right,transparent,#000 14%,#000 86%,transparent),linear-gradient(to bottom,transparent,#000 12%,#000 90%,transparent);-webkit-mask-composite:source-in;
-  mask-image:linear-gradient(to right,transparent,#000 14%,#000 86%,transparent),linear-gradient(to bottom,transparent,#000 12%,#000 90%,transparent);mask-composite:intersect}
-#splash.still video{display:none}#splash.still img{display:block}
-@keyframes splashUp{from{opacity:0;transform:translateY(46px) scale(.9);filter:blur(6px)}to{opacity:1;transform:none;filter:none}}
-@media (prefers-reduced-motion:reduce){#splash img{animation:none}}
-html.intro,html.intro body{overflow:hidden}
+/* intro film on the home page: it plays inside the hero logo (black is blended away) and ends by fading into the logo */
+.hero{overflow-x:clip}
+.stagewrap{position:relative;width:min(380px,72vw);margin:0 auto 6px}.stagewrap .stage{width:100%;margin:0}
+#introfilm{position:absolute;width:260%;height:auto;aspect-ratio:16/9;left:-79.5%;top:-14.8%;max-width:none;pointer-events:none;mix-blend-mode:screen;opacity:0;transition:opacity 1s ease;z-index:2;
+  -webkit-mask-image:radial-gradient(ellipse 50% 50% at 50% 46%,#000 52%,transparent 98%);mask-image:radial-gradient(ellipse 50% 50% at 50% 46%,#000 52%,transparent 98%)}
+html.intro #introfilm{opacity:1}
+html.intro .logo3d,html.intro .stage .ring,html.intro .stage .halo,html.intro .stage .floor{animation:none;opacity:0}
+html.intro .wordmark,html.intro .by{opacity:0}
+.wordmark,.by{transition:opacity 1s ease}
+html.intro-done .logo3d{animation:introIn 1s ease both,sway 9s ease-in-out 1s infinite}
+html.intro-done .stage .ring,html.intro-done .stage .halo,html.intro-done .stage .floor{animation-name:introIn,var(--a,none)}
+@keyframes introIn{from{opacity:0}to{opacity:1}}
 
 .vers{display:flex;flex-direction:column;gap:18px;max-width:900px}
 .ver{border:1px solid var(--line);border-radius:var(--r);padding:26px;background:var(--bg2)}

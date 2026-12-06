@@ -26,21 +26,19 @@ IC = {
 }
 def ic(n): return f'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round">{IC[n]}</svg>'
 
-# intro film: shown once per browser session on the home page
-INTRO = '''<div id="splash"><video muted autoplay playsinline preload="auto" disablepictureinpicture disableremoteplayback><source src="img/intro.mp4" type="video/mp4"><source src="img/intro.webm" type="video/webm"></video><img src="img/logo-540.jpg" width="540" height="531" alt="WitBox — by Avi Twil"></div>
-<script>try{if(sessionStorage.witboxIntro)document.getElementById('splash').remove();else sessionStorage.witboxIntro=1}catch(e){}</script>
-<script>(function(){var s=document.getElementById('splash');if(!s)return;var v=s.querySelector('video'),done,fin;
-window.__intro=new Promise(function(r){done=r});
-function end(){if(fin)return;fin=1;done()}
-function still(){if(fin||s.classList.contains('still'))return;s.classList.add('still');try{v.pause()}catch(e){}setTimeout(end,4700)}
-if(!v||!v.canPlayType||matchMedia('(prefers-reduced-motion:reduce)').matches){still();return}
-v.addEventListener('ended',end);v.addEventListener('error',still);
-var last=v.querySelector('source:last-of-type');if(last)last.addEventListener('error',still);
-var p;try{p=v.play()}catch(e){still()}if(p&&p.catch)p.catch(still);
-setTimeout(function(){if(!(v.currentTime>0))still()},3500);
-setTimeout(end,15000);
-s.addEventListener('click',end)})()</script>
-<script>(function(){var d=document.documentElement,s=document.getElementById('splash');if(!s)return;d.classList.add('intro');window.__intro.then(function(){d.classList.remove('intro');s.classList.add('out');setTimeout(function(){s.remove()},750)})})()</script>'''
+# intro film: played once per browser session on the home page, inside the hero logo; it ends by fading into the logo
+INTRO_VIDEO = '<video id="introfilm" muted playsinline preload="auto" disablepictureinpicture disableremoteplayback><source src="img/intro.mp4" type="video/mp4"><source src="img/intro.webm" type="video/webm"></video>'
+INTRO = '''<script>(function(){var d=document.documentElement,v=document.getElementById('introfilm'),fin;if(!v)return;
+function end(){if(fin)return;fin=1;d.classList.remove('intro');d.classList.add('intro-done');setTimeout(function(){v.remove()},1300)}
+var seen;try{seen=sessionStorage.witboxIntro;sessionStorage.witboxIntro=1}catch(e){}
+if(seen||!v.canPlayType||matchMedia('(prefers-reduced-motion:reduce)').matches){v.remove();return}
+d.classList.add('intro');
+v.addEventListener('timeupdate',function(){if(v.duration&&v.currentTime>v.duration-0.9)end()});
+v.addEventListener('ended',end);v.addEventListener('error',end);
+var last=v.querySelector('source:last-of-type');if(last)last.addEventListener('error',end);
+var p;try{p=v.play()}catch(e){end()}if(p&&p.catch)p.catch(end);
+setTimeout(function(){if(!(v.currentTime>0))end()},3500);setTimeout(end,15000);
+v.parentNode.addEventListener('click',end)})()</script>'''
 
 def page(name, title_he, title_en, desc, body, active=''):
     nav = f'''<header class="nav"><div class="wrap">
@@ -72,7 +70,6 @@ def page(name, title_he, title_en, desc, body, active=''):
 <script>(function(){{var l;try{{l=localStorage.witboxLang}}catch(e){{}}var q=/[?&]lang=(he|en)/.exec(location.search);l=q?q[1]:l||(/^he|^iw/i.test(navigator.language||'')?'he':'en');var d=document.documentElement;d.dataset.lang=l;d.lang=l;d.dir=l==='he'?'rtl':'ltr'}})()</script>
 </head>
 <body>
-{INTRO if name == 'index.html' else ''}
 {nav}
 {body}
 {foot}
@@ -92,52 +89,55 @@ def card(i, he_h, en_h, he_p, en_p): return f'<div class="card reveal"><div clas
 def pre(code): return f'<pre><button class="copy" type="button">copy</button><code>{html.escape(code)}</code></pre>'
 
 # ------------------------------------------------------------------ home
+# columns: WitBox, Grok Bot, Rakazo, Hermes Agent, OpenClaw, Claude Code alone
 rows = [
- (('איפה המידע שלכם', 'Where your data lives'), ('על המחשב שלכם', 'Your own machine'), ('בענן של הספק', "The vendor's cloud"), ('על המחשב שלכם', 'Your machine'), ('על המחשב שלכם', 'Your machine'), ('על המחשב שלכם', 'Your machine')),
- (('ממשק', 'Interface'), ('אפליקציות שיחה ודשבורד: Android, Windows, Linux, דפדפן', 'Chat apps + dashboard: Android, Windows, Linux, web'), ('אפליקציות שיחה ודשבורד', 'Chat apps + dashboard'), ('טרמינל ואפליקציות מסרים', 'Terminal and messaging apps'), ('אפליקציות מסרים', 'Messaging apps'), ('טרמינל / IDE', 'Terminal / IDE')),
- (('מנוע', 'Engine'), ('לבחירתכם, לכל בוט: Claude Code (מנוי Claude), ChatGPT (מנוי, דרך Codex), Grok Build (מנוי xAI), מנויים אחרים, מפתח API או מודל מקומי', 'Your choice per bot: Claude Code (Claude subscription), ChatGPT (subscription, through Codex), Grok Build (xAI subscription), other subscriptions, an API key or a local model'), ('Grok', 'Grok'), ('מודלים רבים (מפתחות API)', 'Many models (API keys)'), ('מודלים רבים (מפתחות API)', 'Many models (API keys)'), ('Claude Code', 'Claude Code')),
- (('צוות בוטים', 'A team of bots'), ('כן, עם בוט ראשי שמחלק משימות', 'Yes, with a main bot that delegates'), ('כן', 'Yes'), ('תת-סוכנים', 'Sub-agents'), ('כמה סוכנים', 'Multiple agents'), ('תת-סוכנים', 'Sub-agents')),
- (('מחשב לבוטים', 'A computer for the bots'), ('על השרת שלכם: מכונה וירטואלית פרטית או קונטיינר לכל בוט; שולחן עבודה לכל בוט', 'On your server: a private VM or a container per bot; a desktop for each bot'), ('מחשב ענן אחד לחשבון', 'One cloud computer per account'), ('סביבות טרמינל', 'Terminal back-ends'), ('המחשב שלכם', 'Your own machine'), ('המחשב שלכם', 'Your own machine')),
- (('למידה מתמשכת', 'Continuous learning'), ('כן: מוח משותף וסקילים שנכתבים לבד', 'Yes: shared Brain + self-written skills'), None, ('כן: לולאת למידה מובנית', 'Yes: built-in learning loop'), ('זיכרון מבוסס קבצים', 'File-based memory'), ('קובצי זיכרון לפרויקט', 'Project memory files')),
- (('שגרות והמלצות יזומות', 'Proactive routines and suggestions'), ('כן', 'Yes'), ('כן', 'Yes'), ('מתזמן', 'Scheduler'), ('מתזמן', 'Scheduler'), None),
- (('דשבורד וידג׳טים שהבוטים בונים', 'Widget dashboard built by the bots'), ('כן', 'Yes'), ('כן', 'Yes'), None, None, None),
- (('מודל לכל בוט / בחירה אוטומטית', 'Model per bot / automatic routing'), ('שניהם', 'Both'), None, ('לפי הגדרה', 'Per configuration'), ('לפי הגדרה', 'Per configuration'), ('ידני', 'Manual')),
- (('חשיפה לרשת', 'Network exposure'), ('אין. רק רשת ה-Tailscale שלכם', 'None. Your tailnet only'), ('שירות ענן ציבורי', 'Public cloud service'), ('לפי בחירתכם', 'You decide'), ('לפי בחירתכם', 'You decide'), ('מקומי', 'Local')),
- (('מחיר', 'Price'), ('חינם וקוד פתוח (ומה שספק המודלים שלכם גובה)', 'Free and open source (+ what your model provider charges)'), ('מנוי', 'Subscription'), ('חינם (ועלות המודלים)', 'Free (+ model costs)'), ('חינם (ועלות המודלים)', 'Free (+ model costs)'), ('מנוי Claude', 'Claude plan')),
+ (('איפה המידע שלכם', 'Where your data lives'), ('על השרת שלכם', 'On your own server'), ('בענן של הספק', "The vendor's cloud"), ('על השרת שלכם, או בענן של הספק', "Your server, or the vendor's cloud"), ('על המחשב שלכם', 'Your machine'), ('על המחשב שלכם', 'Your machine'), ('על המחשב שלכם', 'Your machine')),
+ (('ממשק', 'Interface'), ('אפליקציות ודשבורד: Android,‏ Windows,‏ Linux, דפדפן ושעון', 'Apps and a dashboard: Android, Windows, Linux, web and watch'), ('אפליקציות שיחה ודשבורד', 'Chat apps and a dashboard'), ('אפליקציות: דפדפן, מחשב, iOS ו-Android', 'Apps: web, desktop, iOS and Android'), ('טרמינל, אפליקציית מחשב ואפליקציות מסרים', 'Terminal, a desktop app and messaging apps'), ('אפליקציות מסרים, טרמינל וממשק דפדפן', 'Messaging apps, terminal and a web UI'), ('טרמינל / IDE', 'Terminal / IDE')),
+ (('מודלים', 'Models'), ('לבחירתכם, לכל בוט: מנוי (Claude,‏ ChatGPT,‏ xAI), מפתח API או מודל מקומי', 'Your choice per bot: a subscription (Claude, ChatGPT, xAI), an API key or a local model'), ('Grok', 'Grok'), ('מנוי, מפתח API או מודל מקומי', 'A subscription, an API key or a local model'), ('ספקים רבים', 'Many providers'), ('ספקים רבים ומודלים מקומיים', 'Many providers and local models'), ('Claude', 'Claude')),
+ (('צוות בוטים', 'A team of bots'), ('כן, עם בוט ראשי שמחלק משימות', 'Yes, with a main bot that delegates'), ('כן', 'Yes'), ('כן', 'Yes'), ('תת-סוכנים', 'Sub-agents'), ('כמה סוכנים', 'Multiple agents'), ('תת-סוכנים', 'Sub-agents')),
+ (('מחשב לכל בוט', 'A computer for every bot'), ('כן, על השרת שלכם, עם שולחן עבודה לכל בוט', 'Yes, on your server, with a desktop for each bot'), ('מחשב ענן', 'A cloud computer'), ('כן, אצלכם או בענן', 'Yes, on your side or in the cloud'), ('סביבות הרצה מבודדות', 'Isolated sandboxes'), ('המחשב שלכם', 'Your own machine'), ('המחשב שלכם', 'Your own machine')),
+ (('מחשב אישי משלכם על השרת', 'A personal computer of your own on the server'), ('כן: "המחשב שלי"', 'Yes: "My computer"'), None, None, None, None, None),
+ (('למידה מתמשכת', 'Continuous learning'), ('כן: מוח משותף וסקילים', 'Yes: a shared Brain and skills'), None, ('כן: זיכרון משותף וסקילים', 'Yes: shared memory and skills'), ('כן: זיכרון וסקילים', 'Yes: memory and skills'), ('זיכרון', 'Memory'), ('קובצי זיכרון לפרויקט', 'Project memory files')),
+ (('שגרות ופעולה יזומה', 'Routines and proactive work'), ('כן', 'Yes'), ('כן', 'Yes'), ('כן', 'Yes'), ('תזמון', 'Scheduling'), ('תזמון', 'Scheduling'), None),
+ (('דשבורד וידג׳טים שהבוטים בונים', 'A widget dashboard built by the bots'), ('כן', 'Yes'), ('כן', 'Yes'), None, None, None, None),
+ (('בחירת מודל אוטומטית לכל משימה', 'Automatic model choice per task'), ('כן', 'Yes'), None, None, None, None, None),
+ (('חשיפה לרשת', 'Network exposure'), ('אין. רק רשת ה-Tailscale שלכם', 'None. Your Tailscale network only'), ('שירות ענן ציבורי', 'A public cloud service'), ('לפי בחירתכם', 'You decide'), ('לפי בחירתכם', 'You decide'), ('לפי בחירתכם', 'You decide'), ('מקומי', 'Local')),
+ (('מחיר', 'Price'), ('חינם וקוד פתוח (MIT)', 'Free and open source (MIT)'), ('מנוי', 'Subscription'), ('חינם וקוד פתוח באירוח עצמי; מנוי לגרסת הענן', 'Free and open source when self-hosted; a subscription for the cloud version'), ('חינם וקוד פתוח', 'Free and open source'), ('חינם וקוד פתוח', 'Free and open source'), ('מנוי Claude', 'A Claude plan')),
 ]
 def cell(c, us=False):
     if c is None: return '<td class="no">—</td>'
     return f'<td class="{"us yes" if us else ""}">{t(*c)}</td>'
-table = '<div class="tablewrap reveal"><table class="cmp"><thead><tr><th></th><th class="us">WitBox</th><th>Grok Bot</th><th>Hermes Agent</th><th>OpenClaw</th><th>' + t('Claude Code לבדו', 'Claude Code alone') + '</th></tr></thead><tbody>' + ''.join(
-    f'<tr><td>{t(*r[0])}</td>{cell(r[1], True)}{cell(r[2])}{cell(r[3])}{cell(r[4])}{cell(r[5])}</tr>' for r in rows) + '</tbody></table></div>'
+table = '<div class="tablewrap reveal"><table class="cmp"><thead><tr><th></th><th class="us">WitBox</th><th>Grok Bot</th><th>Rakazo</th><th>Hermes Agent</th><th>OpenClaw</th><th>' + t('Claude Code לבדו', 'Claude Code alone') + '</th></tr></thead><tbody>' + ''.join(
+    f'<tr><td>{t(*r[0])}</td>{cell(r[1], True)}' + ''.join(cell(c) for c in r[2:]) + '</tr>' for r in rows) + '</tbody></table></div>'
 
 home = f'''
 <main>
 <section class="hero"><div class="grid-bg"></div><div class="wrap">
-  <div class="stage" aria-hidden="true">
+  <div class="stagewrap"><div class="stage" aria-hidden="true">
     <div class="halo"></div><div class="ring r1"><i></i></div><div class="ring r2"><i></i></div>
     <div class="logo3d"><img class="depth d3" src="img/mark.webp" alt=""><img class="depth d2" src="img/mark.webp" alt=""><img class="depth d1" src="img/mark.webp" alt=""><img class="face" src="img/mark.webp" alt=""><div class="sheen"></div></div>
     <div class="floor"></div>
-  </div>
+  </div>{INTRO_VIDEO}</div>
+  {INTRO}
   <div class="wordmark">WitBox</div>
   <div class="by">By Avi Twil</div>
   <h1>{t('הפשטות שאתם אוהבים.<br><em>המוח שחיכיתם לו.</em>', 'Simple on the outside.<br><em>Brilliant on the inside.</em>')}</h1>
-  {t('WitBox מביא את הנוחות של Grok Bot ומלביש אותה על מנועי הסוכנים החזקים: Claude Code,‏ ChatGPT ו-Grok Build: צוות בוטים אישי עם ממשק שיחה קליל, שרץ על המחשב שלכם, לומד אתכם כל הזמן, והמידע נשאר אצלכם.',
-     'WitBox takes the effortless feel of Grok Bot and puts it on top of the most capable agent engines — Claude Code, ChatGPT and Grok Build: a personal team of bots with a light chat interface, running on your own machine, learning you as it goes — and your data stays with you.', 'p').replace('<p ', '<p class="sub" ')}
+  {t('צוות בוטים אישי שעובד בשבילכם מסביב לשעון. לכל בוט מחשב משלו, זיכרון שמשתפר עם הזמן והמודל שתבחרו. הכול רץ על השרת שלכם, והמידע נשאר אצלכם.',
+     'A personal team of AI bots that works for you around the clock. Every bot has its own computer, a memory that improves over time and the model you choose. It all runs on your own server, and your data stays with you.', 'p').replace('<p ', '<p class="sub" ')}
   <div class="cta"><a class="btn primary" href="download.html">{ic('dl')}{t('הורדה והתקנה', 'Download and install')}</a><a class="btn" href="{REPO}" rel="noopener">{ic('gh')}{t('קוד המקור ב-GitHub', 'Source on GitHub')}</a></div>
-  <div class="chips"><span class="chip"><i></i>{t('נועד להתקנה על רשת Tailscale', 'Built to run on a Tailscale network')}</span><span class="chip">{t('קוד פתוח · MIT', 'Open source · MIT')}</span><span class="chip">{t('על המנויים, מפתחות ה-API או המודלים המקומיים שלכם', 'Runs on your own subscriptions, API keys or local models')}</span></div>
+  <div class="chips"><span class="chip"><i></i>{t('פרטי: רק ברשת ה-Tailscale שלכם', 'Private: on your Tailscale network only')}</span><span class="chip">{t('קוד פתוח · MIT', 'Open source · MIT')}</span><span class="chip">{t('מנוי, מפתח API או מודל מקומי', 'A subscription, an API key or a local model')}</span></div>
   <div class="heroshot">{shot('dashboard', 'WitBox dashboard')}</div>
 </div></section>
 
 <section class="dilemma"><div class="wrap"><div class="box reveal">
-  <div><h3>{t('ממשק שכיף לעבוד איתו', 'An interface you enjoy')}</h3>{t('שיחה פשוטה, מהירה ונקייה. בוטים עם שם ופרצוף, בלי תפריטים מיותרים ובלי טרמינל.', 'A simple, fast, clean conversation. Bots with a name and a face, no needless menus and no terminal.', 'p')}</div>
+  <div><h3>{t('ממשק פשוט', 'A simple interface')}</h3>{t('שיחה מהירה ונקייה עם בוטים שיש להם שם ותפקיד. בלי טרמינל ובלי הגדרות מסובכות.', 'A fast, clean conversation with bots that have a name and a role. No terminal and no complicated setup.', 'p')}</div>
   <div class="plus">+</div>
-  <div><h3>{t('המנוע החזק ביותר', 'The strongest engine')}</h3>{t('מנוע סוכנים מאחורי כל בוט — Claude Code,‏ ChatGPT,‏ Grok Build או כל ספק מודלים שתבחרו: הבנת הקשר רחבה, כלים אמיתיים וביצוע של משימות ארוכות מקצה לקצה.', 'An agent engine behind every bot — Claude Code, ChatGPT, Grok Build or any model provider you choose: deep context, real tools and long tasks carried out end to end.', 'p')}</div>
-  <div class="eq">{t('למה לבחור, אם אפשר לשלב? <span style="color:var(--acc2)">זה WitBox.</span>', 'Why choose when you can have both? <span style="color:var(--acc2)">That is WitBox.</span>')}</div>
+  <div><h3>{t('מנוע סוכנים מלא', 'A full agent engine')}</h3>{t('מאחורי כל בוט עומד מנוע סוכנים שמבצע משימות ארוכות מקצה לקצה, עם כלים אמיתיים והבנת הקשר רחבה. Claude Code,‏ ChatGPT,‏ Grok Build או כל ספק שתבחרו.', 'Behind every bot is an agent engine that carries long tasks from start to finish, with real tools and deep context. Claude Code, ChatGPT, Grok Build or any provider you choose.', 'p')}</div>
+  <div class="eq">{t('נוחות וכוח, בלי לבחור ביניהם. <span style="color:var(--acc2)">זה WitBox.</span>', 'Ease and power, without choosing between them. <span style="color:var(--acc2)">That is WitBox.</span>')}</div>
 </div></div></section>
 
 <section id="features"><div class="wrap">
-  <div class="center reveal"><div class="kicker">{t('מה מחכה לכם בפנים', "What's inside")}</div><h2>{t('לא עוד צ׳אט בוט. צוות שלם שעובד בשבילכם.', 'Not another chatbot. A whole team working for you.')}</h2>
+  <div class="center reveal"><div class="kicker">{t('יכולות', 'Features')}</div><h2>{t('צוות שלם שעובד בשבילכם', 'A whole team working for you')}</h2>
   {t('מתחילים משימה במחשב בעבודה, עוקבים אחרי ההתקדמות מהנייד בדרך הביתה, והצוות ממשיך לעבוד בלי הפסקה.', 'Start a task at your desk, follow it from your phone on the way home, and the team keeps working.', 'p').replace('<p ', '<p class="lead" ')}</div>
   {feature('01', 'צוות בוטים פרואקטיבי', 'A proactive team of bots',
     'במקום לחכות שתשאלו, הבוטים יוזמים. בוט ראשי מחלק משימות למומחים, שגרות רצות ברקע, והתראות מגיעות לטלפון רק כשבאמת צריך.',
@@ -149,57 +149,57 @@ home = f'''
     'Every bot has its own user and desktop on a virtual Linux computer running on your server: browser, office suite, terminal, files. They all work in parallel while you watch live.',
     [('השתלטות על העכבר והמקלדת להתחברות או CAPTCHA', 'Take over mouse and keyboard for a login or a CAPTCHA'), ('"למד משימה": מדגימים פעם אחת, והבוט שומר סקיל', '"Teach a task": show it once, the bot saves a skill'), ('סיסמאות מוקלדות מהכספת; המודל לא רואה אותן', 'Passwords are typed from the vault; the model never sees them')],
     shot('computer', "A bot's own computer"))}
-  {feature(t('חדש', 'New'), 'שולחן עבודה שעובדים עליו יחד', 'A desktop you work on together',
-    'שולחן העבודה של הבוטים נראה ומתנהג כמו מחשב מודרני: סרגל משימות, תפריט התחל עם כל האפליקציות, מצב בהיר וכהה ומראה זכוכית. הוא בנוי לשניים: הבוט ואתם.',
-    'The bots\' desktop looks and behaves like a modern PC: a taskbar, a start menu with every app, light and dark modes and a glass look. It is built for two: the bot and you.',
+  {feature('03', 'עובדים יחד עם הבוט', 'Work alongside your bot',
+    'שולחן העבודה של כל בוט בנוי לשניים. אתם רואים מה הבוט עושה, מצטרפים עם העכבר והמקלדת שלכם, וממשיכים לדבר איתו תוך כדי עבודה.',
+    'Every bot\'s desktop is built for two. You see what the bot is doing, join in with your own mouse and keyboard, and keep talking to it while it works.',
     [('סרגל שיחה בתוך שולחן העבודה, נפתח ונסגר בקליק', 'A chat sidebar inside the desktop, one click to open or close'), ('שליטה משותפת: העכבר והמקלדת שלכם לצד הבוט, בזמן שהוא עובד', 'Shared control: your mouse and keyboard next to the bot while it works'), ('מדברים עם הבוט בקול תוך כדי עבודה', 'Talk to the bot by voice while you work'), ('עברית מובנית: מקלדת, מחוון שפה והקלדה מהטלפון', 'Hebrew built in: keyboard, language indicator and typing from a phone')],
     shot('desktop', "The bot's desktop in dark mode with the chat sidebar"))}
-  {feature(t('חדש', 'New'), 'המחשב שלי: שולחן עבודה משלכם', 'My computer: a desktop of your own',
-    'מחשב לינוקס אישי בשבילכם, בתוך המחשב של הבוטים, שנפתח מכל אפליקציה של WitBox: מהטלפון, מהטאבלט, מ-Windows, מלינוקס או מהדפדפן. מפעילים אותו פעם אחת מההגדרות.',
-    'A personal Linux computer for you, inside the bots\' computer, opened from every WitBox app: phone, tablet, Windows, Linux or a browser. You turn it on once in Settings.',
+  {feature(t('חדש', 'New'), 'המחשב שלי', 'My computer',
+    'מחשב לינוקס אישי משלכם, על השרת שלכם, שנפתח מכל מכשיר: טלפון, טאבלט, מחשב או דפדפן. נפרד לגמרי מהבוטים, וזמין מתי שצריך.',
+    'A personal Linux computer of your own, on your server, opened from any device: phone, tablet, computer or browser. Fully separate from the bots, and there when you need it.',
     [('שולחן העבודה המלא של Ubuntu במכונה וירטואלית, עם Chrome, קבצים וטרמינל', 'The full Ubuntu desktop on a virtual machine, with Chrome, files and a terminal'), ('שלכם בלבד: הבוטים לא רואים את הקבצים שלכם (חוץ מבוט שנתתם לו הרשאות מנהל), ואתם משתפים איתם תיקייה אחת רק אם תרצו, לפי בוט', 'Yours alone: the bots cannot see your files (except a bot you gave administrator rights), and you share one folder with them only if you want, bot by bot'), ('ביציאה בוחרים: סגירה, או שינה שנסגרת לבד אחרי חצי שעה ומתריעה לפני כן', 'On leaving you choose: close, or sleep that closes by itself after half an hour and warns you first'), ('במגע: מחוות, מקלדת וסרגל מקשים; המסך מתאים את עצמו לגודל ולסיבוב', 'On touch: gestures, a keyboard and a key bar; the screen follows its size and rotation'), ('מצב חלק אופציונלי: כרטיס המסך של השרת, רק לשולחן העבודה שלכם', 'Optional smooth mode: the server\'s graphics card, for your desktop only')],
     shot('mypc', 'My computer: the Ubuntu desktop opened inside WitBox') + pic('mypc-settings', 'The My computer settings screen', 1280, 860).replace('class="frame"', 'class="frame" style="margin-top:18px"'))}
-  {feature(t('חדש', 'New'), 'תשובות שרואים ונוגעים בהן', 'Answers you can see and tap',
+  {feature('04', 'תשובות ויזואליות', 'Visual answers',
     'בוט לא חייב לענות בפסקאות. מספרים, השוואות, תוכניות ובחירות מצוירים בתוך הצ׳אט: כרטיסים, גרפים, טבלאות, טפסים וכפתורים.',
     'A bot does not have to answer in paragraphs. Numbers, comparisons, plans and choices are drawn right in the chat: cards, charts, tables, forms and buttons.',
     [('יותר מחמישים אבני בניין, כולל כרטיסי מזג אוויר, טיסה, מוצר ואירוע', 'More than fifty building blocks, including weather, flight, product and event cards'), ('לוחצים על כפתור או ממלאים טופס, והבוט ממשיך משם', 'Tap a button or fill a form and the bot carries on from there'), ('שפה מובנית וקומפקטית במקום HTML: חלק קטן מהטוקנים, ואף קוד לא רץ', 'A compact built-in language instead of HTML: a fraction of the tokens, and no code runs'), ('אותן אבני בניין בדשבורד, במסך הבית של אנדרואיד ובשעון', 'The same blocks on the dashboard, the Android home screen and the watch')],
     pic('ui', 'Visual answers drawn by the bots', 1350, 1122))}
-  {feature(t('חדש', 'New'), 'עדכון בלחיצה אחת', 'Updates in one tap',
+  {feature('05', 'עדכון בלחיצה אחת', 'Updates in one tap',
     'כשיוצאת גרסה חדשה מופיע כפתור כחול "עדכון". לחיצה אחת מעדכנת את השרת, ואחריו את האפליקציה במכשיר שבידכם ואת השעון.',
     'When a new version is out, a blue "Update" button appears. One tap updates the server, then the app on the device you are holding and the watch.',
     [('ישר מ-GitHub, בלי להוריד ולהתקין מחדש', 'Straight from GitHub, nothing to download or reinstall'), ('אנדרואיד, Windows, לינוקס ושעון Wear OS', 'Android, Windows, Linux and the Wear OS watch'), ('כל קובץ נבדק (SHA-256 וחתימה) לפני שמשהו מוחלף', 'Every file is checked (SHA-256 and signature) before anything is replaced'), ('האפליקציות מורידות רק מהשרת שלכם, דרך Tailscale', 'The apps download only from your own server, over Tailscale')],
     pic('update', 'The Updates screen with the blue Update button', 1280, 800))}
-  {feature(t('חדש', 'New'), 'התקנה באשף גרפי', 'A graphical installer',
-    'בוחרים אפליקציה, שרת או שניהם, רואים את ההתקנה מתקדמת שלב אחרי שלב, ובסוף אשף קצר מחבר את ספקי המודלים.',
-    'Choose the app, the server or both, watch the install advance step by step, and a short wizard connects your model providers at the end.',
+  {feature('06', 'התקנה נוחה וקלה', 'Quick, easy installation',
+    'מתקין אחד ל-Windows וללינוקס. בוחרים מה להתקין, וההתקנה מלווה אתכם שלב אחרי שלב עד החיבור לספק המודלים.',
+    'One installer for Windows and Linux. Choose what to install, and it guides you step by step through to connecting your model provider.',
     [('Windows ולינוקס, וגם בשורת פקודה אחת', 'Windows and Linux, and as a one-line command too'), ('חיבור Tailscale מובנה (ניסיוני): רק מאשרים קישור אחד', 'Built-in Tailscale connection (experimental): you only approve one link'), ('מחשב לבוטים במכונה וירטואלית או בקונטיינרים (ניסיוני)', 'The bots\' computer in a virtual machine or in containers (experimental)'), ('אשף הגדרה גם בטרמינל: witbox setup', 'A setup wizard in the terminal too: witbox setup')],
     pic('installer', 'The WitBox Setup window', 980, 720))}
-  {feature(t('חדש', 'New'), 'וידג׳טים במסך הבית של הטלפון', 'Widgets on your phone\'s home screen',
+  {feature('07', 'וידג׳טים במסך הבית', 'Home-screen widgets',
     'הצוות שלכם זמין בלי לפתוח את האפליקציה: שלושה וידג׳טים לאנדרואיד שמתעדכנים לבד כשמשהו משתנה.',
     'Your team is within reach without opening the app: three Android widgets that update by themselves when something changes.',
     [('דשבורד: מי עובד, מה חדש ומה הבוטים מציעים', 'Dashboard: who is working, what is new, what the bots suggest'), ('שיחה: בוחרים בוט בסמלים למעלה, מדברים או כותבים, והתשובה מגיעה מעל מסך הבית', 'Talk: pick a bot from the chips, speak or write, and the answer arrives over the home screen'), ('וידג׳ט של בוט: כל מה שתבקשו שיוצג במסך הבית, הבוט בונה ומעדכן', 'A widget from a bot: whatever you ask to see on the home screen, the bot builds and keeps current')],
     pic('widgets', 'WitBox widgets on an Android home screen', 1350, 1400))}
-  {feature(t('חדש', 'New'), 'מדברים עם הבוט מהשעון', 'Talk to a bot from your watch',
+  {feature('08', 'גם מהשעון', 'On your watch too',
     'אפליקציה לשעוני Wear OS: בוחרים בוט, לוחצים על המיקרופון ומדברים. התשובה מוצגת על השעון ומוקראת בקול.',
     'An app for Wear OS watches: pick a bot, tap the microphone and speak. The answer is shown on the watch and read aloud.',
     [('בוט עם הרשאה מבצע פעולות בטלפון בזמן שאתם מדברים אל השעון', 'A bot with permission acts on the phone while you talk to the watch'), ('השעון מדבר רק עם האפליקציה בטלפון; שום דבר לא יוצא מרשת ה-Tailscale שלכם', 'The watch talks only to the app on the phone; nothing leaves your Tailscale network'), ('עברית ואנגלית, גלילה בכתר, ועצירה בלחיצה', 'Hebrew and English, crown scrolling, and one tap to stop')],
     pic('watch', 'The WitBox app for Wear OS watches', 1960, 560))}
-  {feature('03', 'למידה מתמשכת, כמו Hermes', 'Continuous learning, Hermes-style',
+  {feature('09', 'למידה מתמשכת', 'Continuous learning',
     'אחרי שיחות, לולאת למידה מתייקת במוח משותף את מה שהתגלה עליכם: העדפות, אנשים, פרויקטים ותיקונים. עבודה שחוזרת על עצמה הופכת לסקיל. המערכת משתפרת מאינטראקציה לאינטראקציה.',
     'After conversations, a learning loop files what it found out about you into a shared Brain: preferences, people, projects, corrections. Repeated work becomes a skill. The system improves with every interaction.',
     [('המוח הוא תיקיית Markdown רגילה, תואמת Obsidian', 'The Brain is a plain Markdown folder, Obsidian-compatible'), ('כל הבוטים חולקים את אותו ידע', 'All bots share the same knowledge'), ('אפשר לייבא זיכרון מעוזר AI אחר', 'Import your memory from another AI assistant')],
     shot('brain', 'The shared Brain'))}
-  {feature('04', 'דשבורד שהבוטים בונים עבורכם', 'A dashboard your bots build for you',
+  {feature('10', 'דשבורד שהבוטים בונים עבורכם', 'A dashboard your bots build for you',
     'מבקשים במילים: "וידג׳ט מזג אוויר", "התוצאה האחרונה של הקבוצה שלי", "המיילים החשובים מהיום". הבוט בונה את הוידג׳ט, שם אותו בדשבורד ושומר אותו מעודכן.',
     'Ask in plain words: "a weather widget", "my team\'s last result", "today\'s important mail". The bot builds the widget, puts it on the dashboard and keeps it fresh.',
     [('וידג׳טים הם אפליקציות קטנות וחיות', 'Widgets are small live apps'), ('כרטיסי המלצה: "הביטוח מסתיים בסוף החודש. להשוות בין חברות?"', 'Suggestion cards: "Your insurance ends this month. Compare insurers?"'), ('האפליקציה נפתחת ישר על הדשבורד', 'The app opens straight on the dashboard')],
     f'<div class="duo">{phone("m-dashboard", "Dashboard on a phone")}{phone("m-chat", "Chat on a phone")}</div>')}
-  {feature('05', 'המודל הנכון לכל בוט', 'The right model for every bot',
+  {feature('11', 'המודל הנכון לכל בוט', 'The right model for every bot',
     'בוחרים בעצמכם איזה מודל ועוצמת חשיבה להצמיד לכל בוט, או נותנים למערכת לבחור אוטומטית לכל משימה את המודל הזול ביותר שמספיק.',
     'Pin a model and thinking effort to each bot yourself, or let WitBox automatically pick the cheapest model that is good enough for each task.',
     [('מהיר וזול למיון מייל, החזק ביותר לקוד', 'Fast and cheap for mail triage, the strongest for code'), ('אתם קובעים אילו מודלים מותרים במצב אוטומטי', 'You decide which models auto mode may use'), ('אפשר לחבר גם מודל מקומי', 'A local model can be connected too')],
     shot('botmodel', 'Model per bot'))}
-  {feature(t('חדש', 'New'), 'לא נעולים על ספק אחד', 'Not locked to one provider',
+  {feature('12', 'חופש בחירה בספק המודלים', 'Your choice of model provider',
     'מחברים כל ספק מודלים במפתח API (בחיוב לפי שימוש אצל הספק), מודל מקומי שרץ אצלכם, או מנוי: Claude, וגם ChatGPT,‏ Grok ו-Google (ניסיוני). בוחרים ספק ומודל לכל בוט.',
     'Connect any model provider with an API key (billed per use by that provider), a local model running on your own machine, or a subscription: Claude, and also ChatGPT, Grok and Google (experimental). Choose a provider and model for each bot.',
     [('OpenAI, Anthropic, xAI, Gemini, OpenRouter, DeepSeek ועוד', 'OpenAI, Anthropic, xAI, Gemini, OpenRouter, DeepSeek and more'), ('Ollama, LM Studio וכל שרת תואם OpenAI', 'Ollama, LM Studio and any OpenAI-compatible server'), ('מודל גיבוי כשספק עמוס או שהמכסה נגמרה', 'A fallback model when a provider is overloaded or out of quota'), ('אותם אישורים, זיכרון ותשובות ויזואליות בכל ספק', 'The same approvals, memory and visual answers on every provider')],
@@ -215,7 +215,7 @@ home = f'''
     {card('phone', 'כלי הטלפון', 'Phone tools', 'באנדרואיד הבוט קורא SMS, שיחות, אנשי קשר, יומן והודעות נכנסות מכל אפליקציה כטקסט, בלי צילומי מסך. כל כלי הוא מתג במכשיר, וקודי אימות מוסתרים.', 'On Android a bot reads SMS, calls, contacts, the calendar and incoming messages of any app as text, without screenshots. Every tool is a switch on the device, and verification codes are hidden.')}
     {card('team', 'הבוט הראשי בונה את הצוות', 'The main bot builds the team', 'כותבים לבוט הראשי "צור בוט ש…" והוא יוצר אותו מיד, עם שם, תפקיד, הוראות ומשימות. הבוט החדש מקבל מחשב משלו והרשאות ברירת מחדל.', 'Tell the main bot "create a bot that…" and it creates it at once, with a name, a role, instructions and tasks. The new bot gets its own computer and the default permissions.')}
     {card('spark', 'בוטים שנעשים יעילים עם הזמן', 'Bots that get cheaper over time', 'עבודה שחוזרת על עצמה הופכת לקוד שהבוט כותב לעצמו: מודל חזק בונה ובודק תוכנית קטנה, ומהפעם הבאה היא רצה לבד ומחזירה רק את התוצאות. שגרה מעירה מודל רק כשיש משהו חדש, והזיכרון נכתב מחדש בצורה מסודרת.', 'Repeated work turns into code the bot writes for itself: a strong model builds and tests a small program, and from then on it runs alone and returns only the results. A routine wakes a model only when something is new, and memory is rewritten in order.')}
-    {card('pc', 'עובדים יחד על שולחן העבודה', 'Work together on the desktop', 'לכל בוט שולחן עבודה מודרני עם סרגל משימות ותפריט התחל. סרגל שיחה בקצה שולחן העבודה נפתח בקליק, העכבר והמקלדת שלכם פועלים לצד הבוט, ואפשר לכתוב לו ולדבר איתו בקול.', 'Every bot has a modern desktop with a taskbar and a start menu. A chat sidebar on the edge of the desktop opens with one click, your mouse and keyboard work alongside the bot, and you can write and talk to it.')}
+    {card('spark', 'עברית ואנגלית', 'Hebrew and English', 'ממשק מלא בעברית ובאנגלית, מקלדת עברית במחשבים של הבוטים, וקול עברי טבעי כאפשרות.', 'A full interface in Hebrew and English, a Hebrew keyboard on the bots\' computers, and an optional natural Hebrew voice.')}
   </div>
 </div></section>
 
@@ -232,15 +232,15 @@ home = f'''
 </div></section>
 
 <section id="compare"><div class="wrap">
-  <div class="center reveal"><div class="kicker">{t('השוואה', 'Comparison')}</div><h2>{t('איפה WitBox עומד מול כלים דומים', 'How WitBox compares')}</h2>
-  {t('הפשטות של Grok Bot, הכוח של Claude Code,‏ ChatGPT ו-Grok Build, הלמידה של Hermes — והמידע אצלכם.', 'The simplicity of Grok Bot, the power of Claude Code, ChatGPT and Grok Build, the learning of Hermes — and your data at home.', 'p').replace('<p ', '<p class="lead" ')}</div>
+  <div class="center reveal"><div class="kicker">{t('השוואה', 'Comparison')}</div><h2>{t('WitBox מול כלים דומים', 'How WitBox compares')}</h2>
+  {t('השוואה עניינית מול כלים דומים, לפי התיעוד הציבורי של כל אחד מהם.', 'A plain comparison with similar tools, based on the public documentation of each.', 'p').replace('<p ', '<p class="lead" ')}</div>
   {table}
-  {t('ההשוואה מבוססת על התיעוד הציבורי של כל מוצר בנובמבר 2026. מוצרים משתנים, ולכן כדאי לבדוק באתרים שלהם. "—" פירושו שהיכולת אינה מוצגת כיכולת מרכזית בתיעוד של המוצר. כל שמות המוצרים הם סימני מסחר של בעליהם, ו-WitBox אינו קשור לאף אחד מהם.',
-     'Based on each product\'s public documentation in November 2026. Products change, so check their sites. "—" means the feature is not presented as a headline capability in that product\'s documentation. All product names are trademarks of their owners; WitBox is not affiliated with any of them.', 'p').replace('<p ', '<p class="fine" ')}
+  {t('ההשוואה מבוססת על התיעוד הציבורי של כל מוצר בדצמבר 2026. מוצרים משתנים, ולכן כדאי לבדוק באתרים שלהם. "—" פירושו שהיכולת אינה מוצגת כיכולת מרכזית בתיעוד של המוצר. בכל המוצרים, השימוש במודלים מחויב אצל ספק המודלים. כל שמות המוצרים הם סימני מסחר של בעליהם, ו-WitBox אינו קשור לאף אחד מהם.',
+     'Based on each product\'s public documentation in December 2026. Products change, so check their sites. "—" means the feature is not presented as a headline capability in that product\'s documentation. With every product, model usage is billed by the model provider. All product names are trademarks of their owners; WitBox is not affiliated with any of them.', 'p').replace('<p ', '<p class="fine" ')}
 </div></section>
 
 <section id="install"><div class="wrap">
-  <div class="center reveal"><div class="kicker">{t('התקנה', 'Install')}</div><h2>{t('שלושה צעדים, ואתם בפנים', 'Three steps and you are in')}</h2></div>
+  <div class="center reveal"><div class="kicker">{t('התקנה', 'Install')}</div><h2>{t('מתחילים בשלושה צעדים', 'Up and running in three steps')}</h2></div>
   <div class="steps">
     <div class="step reveal"><h3>{t('מריצים את המתקין', 'Run the installer')}</h3>{t('קובץ חבילה אחד וסקריפט התקנה. הוא מתקין את כל התלויות על כל הפצת לינוקס נפוצה.', 'One package file and one install script. It installs every dependency on any common Linux distribution.', 'p')}</div>
     <div class="step reveal"><h3>{t('מתחברים', 'Sign in')}</h3>{t('לרשת ה-Tailscale שלכם ולספק המודלים שלכם (מנוי, מפתח API או מודל מקומי), באשף ההגדרה.', 'To your Tailscale network and to your model provider (a subscription, an API key or a local model), in the setup wizard.', 'p')}</div>
@@ -251,13 +251,13 @@ home = f'''
 
 <section class="final"><div class="wrap"><div class="box reveal">
   <img src="img/mark-256.png" alt="" width="92" height="92">
-  <h2>{t('ממשק נקי וזורם. כוח עיבוד ללא פשרות.', 'A clean, flowing interface. No compromise on power.')}</h2>
+  <h2>{t('צוות הבוטים שלכם, על השרת שלכם.', 'Your team of bots, on your own server.')}</h2>
   {t('חינם, קוד פתוח, ושלכם.', 'Free, open source, and yours.', 'p').replace('<p ', '<p class="lead" style="margin-inline:auto" ')}
   <div class="cta"><a class="btn primary" href="download.html">{ic('dl')}{t('להורדה', 'Download')}</a><a class="btn" href="mailto:{MAIL}">{t('יצירת קשר', 'Contact')}</a></div>
 </div></div></section>
 </main>'''
 page('index.html', 'WitBox — הפשטות שאתם אוהבים. המוח שחיכיתם לו.', 'WitBox — Simple on the outside. Brilliant on the inside.',
-     'WitBox brings the simplicity of Grok Bot to the most capable agent engines — Claude Code, ChatGPT and Grok Build: a self-hosted team of personal AI bots with continuous learning, a widget dashboard and a computer for every bot. Your data stays with you. Created by Avi Twil.', home)
+     'WitBox is a free, open-source, self-hosted team of personal AI bots: a computer for every bot, continuous learning, routines, a widget dashboard and your choice of model provider. Your data stays with you. Created by Avi Twil.', home)
 
 # ------------------------------------------------------------------ download
 # Brand marks of the platforms (Simple Icons, CC0) — only to mark which download is for which system.
