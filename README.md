@@ -405,7 +405,6 @@ Google, for example) and the bot keeps working in that account.
   documentation and has not yet been tested against a real account; it needs an OAuth client of your own from Google
   Cloud (a two-minute step in Google's "Personal mode").
 
-![Secure form](docs/screenshots/en/secure-form.jpg)
 
 </details>
 
