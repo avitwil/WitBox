@@ -1,6 +1,15 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.22.0', date='2026-12-06', wear=True, he_title='שעון: שיחה רציפה עם הבוט, בלי מסך הדיבור של המערכת', en_title='Watch: a continuous conversation with the bot, without the system speech screen',
+         he=['<b>שיחה בשעון:</b> הקשה על המיקרופון מתחילה שיחה. השעון מקשיב בתוך WitBox, שולח את השאלה, מקריא את התשובה ומקשיב שוב, בלי לגעת במסך. הקשה נוספת על הכפתור מסיימת את השיחה.',
+             '<b>בלי מסך הדיבור של המערכת:</b> ההקשבה נעשית במסך השיחה עצמו. בשעון שלא יכול לזהות דיבור בתוך האפליקציה, השאלה מוקלטת והשרת שלכם מתמלל אותה. מסך הדיבור של המערכת נפתח רק כששתי הדרכים לא זמינות.',
+             'השעון מבקש פעם אחת הרשאה למיקרופון.',
+             'צריך לעדכן את אפליקציית השעון ואת אפליקציית Android בטלפון.'],
+         en=['<b>A conversation on the watch:</b> tapping the microphone starts a conversation. The watch listens inside WitBox, sends the question, reads the answer aloud and listens again, without touching the screen. Tapping the button again ends the conversation.',
+             '<b>Without the system speech screen:</b> listening happens on the talk screen itself. On a watch that cannot recognise speech inside the app, the question is recorded and your server writes it down. The system speech screen opens only when neither way is available.',
+             'The watch asks once for permission to use the microphone.',
+             'Update the watch app and the Android app on the phone.']),
     dict(v='1.21.3', date='2026-12-06', wear=True, he_title='שעון: כפתור הרמקול קובע את עוצמת הקול', en_title='Watch: the speaker button sets the volume',
          he=['<b>עוצמת קול בשעון:</b> הקשה על כפתור הרמקול פותחת מסך עוצמת קול. מגבירים ומנמיכים בסיבוב הכתר או החוגה, או בכפתורי פלוס ומינוס שעל המסך. עוצמה 0 מכבה את ההקראה.',
              'צריך לעדכן את אפליקציית השעון בלבד.'],

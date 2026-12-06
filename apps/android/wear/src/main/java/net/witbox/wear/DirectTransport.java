@@ -188,6 +188,10 @@ final class DirectTransport {
     }
 
     private byte[] call(String method, String path, JSONObject body, int readMs) throws IOException {
+        return call(method, path, body == null ? null : body.toString().getBytes(StandardCharsets.UTF_8), "application/json; charset=utf-8", readMs);
+    }
+
+    private byte[] call(String method, String path, byte[] body, String type, int readMs) throws IOException {
         HttpURLConnection c = (HttpURLConnection) new URL(up(START_WAIT_MS) + path).openConnection();
         try {
             c.setConnectTimeout(10_000);
@@ -198,9 +202,10 @@ final class DirectTransport {
             c.setRequestProperty("User-Agent", "WitBoxWear/" + BuildConfig.VERSION_NAME + " (android)");
             if (body != null) {
                 c.setDoOutput(true);
-                c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                c.setRequestProperty("Content-Type", type);
+                c.setFixedLengthStreamingMode(body.length);
                 try (OutputStream o = c.getOutputStream()) {
-                    o.write(body.toString().getBytes(StandardCharsets.UTF_8));
+                    o.write(body);
                 }
             }
             int code = c.getResponseCode();
@@ -258,7 +263,7 @@ final class DirectTransport {
                             .put("status", b.optString("status")).put("color", b.optString("color")).put("path", b.optString("path"))
                             .put("eye", b.optString("eye")).put("gaze", b.optJSONArray("gaze")));
                 }
-                out.put("lang", s.optString("lang", "he")).put("bots", bots);
+                out.put("lang", s.optString("lang", "he")).put("bots", bots).put("hear", true);
                 Log.i(TAG, "direct: summary, " + bots.length() + " bots");
             } catch (Throwable t) {
                 Log.w(TAG, "direct summary: " + t);
@@ -322,6 +327,18 @@ final class DirectTransport {
                 call("POST", "/api/mobile/stop", new JSONObject().put("botId", botId), 20_000);
             } catch (Throwable t) {
                 Log.w(TAG, "direct stop: " + t);
+            }
+        });
+    }
+
+    void hear(final String req, final byte[] wav, final String lang) {
+        run(() -> {
+            try {
+                JSONObject r = new JSONObject(new String(call("POST", "/api/stt?lang=" + ("en".equals(lang) ? "en" : "he"), wav, "audio/wav", 120_000), StandardCharsets.UTF_8));
+                post(() -> listener.onHeard(req, r.optString("text"), r.optString("error")));
+            } catch (Throwable t) {
+                Log.w(TAG, "direct hear: " + t);
+                post(() -> listener.onHeard(req, "", "unreachable"));
             }
         });
     }

@@ -67,7 +67,7 @@ final class FakeTransport implements Transport {
                 return;
             }
             try {
-                JSONObject s = new JSONObject().put("lang", he ? "he" : "en");
+                JSONObject s = new JSONObject().put("lang", he ? "he" : "en").put("hear", true);
                 JSONArray bots = new JSONArray();
                 if ("error".equals(mode)) {
                     s.put("error", "no_server");
@@ -192,9 +192,29 @@ final class FakeTransport implements Transport {
     }
 
     @Override
-    public void say(String req, String text) {   // no phone here: the watch's own voice speaks
-        h.post(() -> {
-            if (listener != null) listener.onVoiceFailed(req);
-        });
+    public void hear(String req, byte[] wav, String lang) {   // the "server" always writes down the same words
+        h.postDelayed(() -> {
+            if (listener != null) listener.onHeard(req, he ? "מה מזג האוויר היום" : "what is the weather today", "");
+        }, 1200);
+    }
+
+    @Override
+    public void say(String req, String text) {   // the "server's voice": a second and a half of silence
+        h.postDelayed(() -> {
+            if (listener == null) return;
+            try {
+                int n = 16000 * 3;
+                java.nio.ByteBuffer b = java.nio.ByteBuffer.allocate(44 + n).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+                b.put("RIFF".getBytes()).putInt(36 + n).put("WAVEfmt ".getBytes()).putInt(16).putShort((short) 1).putShort((short) 1)
+                        .putInt(16000).putInt(32000).putShort((short) 2).putShort((short) 16).put("data".getBytes()).putInt(n);
+                java.io.File f = java.io.File.createTempFile("say", ".wav");
+                try (java.io.FileOutputStream o = new java.io.FileOutputStream(f)) {
+                    o.write(b.array());
+                }
+                listener.onVoice(req, f);
+            } catch (Exception e) {
+                listener.onVoiceFailed(req);
+            }
+        }, 300);
     }
 }

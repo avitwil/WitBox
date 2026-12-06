@@ -15,6 +15,10 @@ final class Env {
         return null;
     }
 
+    static int pretendSpeechMs(Intent i) {
+        return 0;
+    }
+
     static String updateFile(Intent i) {
         return null;
     }

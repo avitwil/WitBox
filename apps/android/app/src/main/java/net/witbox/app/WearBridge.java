@@ -67,6 +67,7 @@ public class WearBridge extends WearableListenerService {
                 if ("/witbox/summary".equals(path)) summary(node);
                 else if ("/witbox/ask".equals(path)) ask(node, new JSONObject(new String(data, StandardCharsets.UTF_8)));
                 else if ("/witbox/say".equals(path)) say(node, new JSONObject(new String(data, StandardCharsets.UTF_8)));
+                else if (path != null && path.startsWith("/witbox/hear/")) hear(node, path, data);
                 else if ("/witbox/login".equals(path)) watchLogin(new JSONObject(new String(data, StandardCharsets.UTF_8)).optString("url"));
                 else if (PATH_VERSION.equals(path)) {
                     CompletableFuture<JSONObject> w = VERSION_WAIT.remove(node);
@@ -112,6 +113,7 @@ public class WearBridge extends WearableListenerService {
                     .put("eye", b.optString("eye")).put("gaze", b.optJSONArray("gaze")));
         }
         out.put("bots", bots);
+        out.put("hear", true);   // this phone app passes recordings on to the server (see hear)
         if (err.isEmpty()) {
             String latest = watchLatest(this);
             if (!latest.isEmpty()) out.put("watchLatest", latest);
@@ -182,6 +184,50 @@ public class WearBridge extends WearableListenerService {
         }
         send(node, "/witbox/reply", out);
         Widgets.refresh(getApplicationContext());
+    }
+
+    /**
+     * A question recorded on the watch, for the server to write down. It arrives in parts
+     * (/witbox/hear/<req>/<lang>/<part>/<parts>, a message is too small for a recording) and is answered with
+     * /witbox/heard {req, text} or {req, error}.
+     */
+    private static final ConcurrentHashMap<String, byte[][]> HEAR = new ConcurrentHashMap<>();
+
+    private void hear(String node, String path, byte[] data) throws Exception {
+        String[] p = path.split("/");
+        if (p.length != 7 || data == null || data.length == 0 || data.length > 100_000) return;
+        final String req = p[3], lang = "en".equals(p[4]) ? "en" : "he";
+        if (!req.matches("[A-Za-z0-9-]{1,64}") || !p[5].matches("\\d{1,2}") || !p[6].matches("\\d{1,2}")) return;
+        final int i = Integer.parseInt(p[5]), n = Integer.parseInt(p[6]);
+        if (n < 1 || n > 40 || i >= n) return;
+        if (HEAR.size() > 3 && !HEAR.containsKey(req)) HEAR.clear();   // recordings that never arrived whole
+        byte[][] parts = HEAR.computeIfAbsent(req, k -> new byte[n][]);
+        if (parts.length != n) return;
+        byte[] all;
+        synchronized (parts) {
+            parts[i] = data;
+            int size = 0;
+            for (byte[] part : parts) {
+                if (part == null) return;
+                size += part.length;
+            }
+            if (HEAR.remove(req) == null) return;
+            all = new byte[size];
+            int at = 0;
+            for (byte[] part : parts) {
+                System.arraycopy(part, 0, all, at, part.length);
+                at += part.length;
+            }
+        }
+        JSONObject out = new JSONObject().put("req", req);
+        try {
+            JSONObject r = Api.postBytes(getApplicationContext(), "/api/stt?lang=" + lang, all, "audio/wav");
+            out.put("text", r.optString("text")).put("error", r.optString("error"));
+        } catch (Throwable t) {
+            Log.w(TAG, "hear: " + t);
+            out.put("error", "unreachable");
+        }
+        send(node, "/witbox/heard", out);
     }
 
     private void say(String node, JSONObject q) throws Exception {

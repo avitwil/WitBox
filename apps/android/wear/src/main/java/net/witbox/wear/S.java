@@ -26,6 +26,8 @@ final class S {
     String noBots() { return t("There are no bots yet.", "אין עדיין בוטים."); }
     String retry() { return t("Tap to try again", "הקישו כדי לנסות שוב"); }
     String hint() { return t("Tap the microphone and speak", "הקישו על המיקרופון ודברו"); }
+    String listening() { return t("Listening…", "מקשיב…"); }
+    String moment() { return t("One moment…", "רגע…"); }
     String thinking() { return t("Thinking", "בחשיבה"); }
     String working() { return t("Working", "בעבודה"); }
     String approval() { return t("Waiting for your approval on the phone", "ממתין לאישור שלך בטלפון"); }

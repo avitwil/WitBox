@@ -2,6 +2,15 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.22.0](https://github.com/avitwil/WitBox/releases/tag/v1.22.0) — 6 December 2026
+
+**Watch: a continuous conversation with the bot, without the system speech screen**
+
+- **A conversation on the watch:** tapping the microphone starts a conversation. The watch listens inside WitBox, sends the question, reads the answer aloud and listens again, without touching the screen. Tapping the button again ends the conversation.
+- **Without the system speech screen:** listening happens on the talk screen itself. On a watch that cannot recognise speech inside the app, the question is recorded and your server writes it down. The system speech screen opens only when neither way is available.
+- The watch asks once for permission to use the microphone.
+- Update the watch app and the Android app on the phone.
+
 ## [1.21.3](https://github.com/avitwil/WitBox/releases/tag/v1.21.3) — 6 December 2026
 
 **Watch: the speaker button sets the volume**

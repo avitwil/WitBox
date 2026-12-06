@@ -90,6 +90,16 @@ final class DataLayerTransport implements Transport, MessageClient.OnMessageRece
         }
     }
 
+    /** A recording is too big for one message: it goes in parts, /witbox/hear/<req>/<lang>/<part>/<parts>. */
+    @Override
+    public void hear(String req, byte[] wav, String lang) {
+        final int size = 80_000, n = Math.max(1, (wav.length + size - 1) / size);
+        for (int i = 0; i < n; i++) {
+            byte[] part = java.util.Arrays.copyOfRange(wav, i * size, Math.min(wav.length, (i + 1) * size));
+            send(PATH_HEAR + "/" + req + "/" + lang + "/" + i + "/" + n, part, req);
+        }
+    }
+
     @Override
     public void requestUpdate() {
         send(Update.PATH_UPDATE, new byte[0], null);
@@ -202,7 +212,8 @@ final class DataLayerTransport implements Transport, MessageClient.OnMessageRece
                 });
     }
 
-    private void failed(String path, String req) {
+    private void failed(String p, String req) {
+        final String path = p.startsWith(PATH_HEAR + "/") ? PATH_HEAR : p;
         main.post(() -> {
             if (listener != null) listener.onSendFailed(path, req);
         });
@@ -211,7 +222,7 @@ final class DataLayerTransport implements Transport, MessageClient.OnMessageRece
     @Override
     public void onMessageReceived(MessageEvent ev) {
         String path = ev.getPath();
-        if (!PATH_SUMMARY.equals(path) && !PATH_REPLY.equals(path) && !PATH_VOICE.equals(path) && !Update.PATH_UPDATE.equals(path)) return;
+        if (!PATH_SUMMARY.equals(path) && !PATH_REPLY.equals(path) && !PATH_VOICE.equals(path) && !PATH_HEARD.equals(path) && !Update.PATH_UPDATE.equals(path)) return;
         JSONObject o;
         try {
             byte[] d = ev.getData();
@@ -223,6 +234,7 @@ final class DataLayerTransport implements Transport, MessageClient.OnMessageRece
             if (listener == null) return;
             if (Update.PATH_UPDATE.equals(path)) listener.onUpdate(o);
             else if (PATH_VOICE.equals(path)) listener.onVoiceFailed(o.optString("req"));
+            else if (PATH_HEARD.equals(path)) listener.onHeard(o.optString("req"), o.optString("text"), o.optString("error"));
             else if (PATH_SUMMARY.equals(path)) listener.onSummary(o);
             else listener.onReply(o);
         });

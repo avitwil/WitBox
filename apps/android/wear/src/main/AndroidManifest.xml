@@ -7,6 +7,8 @@
          owner switches it on in the phone app -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- listening inside the app (the talk screen), instead of the system's speech screen -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- keeps the screen on while a bot is answering -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- the watch app updates itself with a package the phone app brings (see Update.java) -->
@@ -17,6 +19,9 @@
     <queries>
         <intent>
             <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+        </intent>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
         </intent>
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />

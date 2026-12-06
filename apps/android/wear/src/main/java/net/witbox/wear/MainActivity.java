@@ -10,7 +10,10 @@ import android.graphics.drawable.RippleDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
+import android.speech.tts.UtteranceProgressListener;
 import android.media.AudioAttributes;
 import android.media.AudioManager;
 import android.media.MediaPlayer;
@@ -48,7 +51,7 @@ public class MainActivity extends Activity implements Transport.Listener {
             SURFACE = 0xFF1A1A1C, SURFACE_HI = 0xFF26262A, BLUE = 0xFF4C8DF6;
     private static final int LIST = 0, TALK = 1, UPDATE = 2;
     private static final int LOADING = 0, OK = 1, ERROR = 2;
-    private static final int REQ_SPEECH = 7;
+    private static final int REQ_SPEECH = 7, REQ_MIC = 8;
     private static final long SUMMARY_TIMEOUT_MS = 10_000;
 
     private final Handler h = new Handler(Looper.getMainLooper());
@@ -79,6 +82,17 @@ public class MainActivity extends Activity implements Transport.Listener {
     private JSONArray cards, shownCards;    // what the bot showed besides its words (see Cards); gone when a new question starts
     private int dots;
     private boolean voiceOn, ttsReady;
+    // listening inside the app, and the conversation: after an answer was read aloud the watch listens again
+    private SpeechRecognizer recognizer;
+    private boolean listening, convo, autoListen, inlineBroken;
+    // a watch that cannot recognise speech inside the app records the question, and the server writes it down
+    private Recorder recorder;
+    private boolean canHear, hearing;
+    private String hearReq;
+    private final Runnable hearTimeout = () -> {
+        if (hearing) onHeard(hearReq, "", "timeout");
+    };
+    private String partial = "";
     private AudioManager audio;
     private FrameLayout volBox;
     private VolumeRing volRing;
@@ -106,6 +120,7 @@ public class MainActivity extends Activity implements Transport.Listener {
     };
     private final Runnable replyTimeout = () -> {
         if (!waiting) return;
+        endConvo();
         finishWaiting();
         note = s.timeout();
         noteIsError = true;
@@ -127,6 +142,7 @@ public class MainActivity extends Activity implements Transport.Listener {
         prefs = getSharedPreferences("wear", MODE_PRIVATE);
         round = getResources().getConfiguration().isScreenRound();
         voiceOn = prefs.getBoolean("voice", true);
+        canHear = prefs.getBoolean("hear", false);
         audio = (AudioManager) getSystemService(AUDIO_SERVICE);
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
         String lang = prefs.getString("lang", null);
@@ -143,6 +159,20 @@ public class MainActivity extends Activity implements Transport.Listener {
 
         try {
             tts = new TextToSpeech(getApplicationContext(), st -> ttsReady = st == TextToSpeech.SUCCESS);
+            tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                @Override
+                public void onStart(String id) {
+                }
+
+                @Override
+                public void onDone(String id) {
+                    h.post(MainActivity.this::spoken);
+                }
+
+                @Override
+                public void onError(String id) {
+                }
+            });
         } catch (Throwable ignored) {
         }
 
@@ -196,6 +226,7 @@ public class MainActivity extends Activity implements Transport.Listener {
     @Override
     protected void onPause() {
         resumed = false;
+        endConvo();
         transport.background();
         super.onPause();
     }
@@ -204,6 +235,7 @@ public class MainActivity extends Activity implements Transport.Listener {
     protected void onDestroy() {
         if (Update.ui == this) Update.ui = null;
         h.removeCallbacksAndMessages(null);
+        dropRecognizer();
         if (transport != null) transport.stop();
         stopPlayer();
         if (tts != null) {
@@ -252,6 +284,10 @@ public class MainActivity extends Activity implements Transport.Listener {
         if ("he".equals(lang) || "en".equals(lang)) prefs.edit().putString("lang", lang).apply();
 
         watchLatest = str(sum, "watchLatest");
+        if (str(sum, "error").isEmpty() && sum.optBoolean("hear") != canHear) {
+            canHear = sum.optBoolean("hear");
+            prefs.edit().putBoolean("hear", canHear).apply();
+        }
 
         JSONArray list = sum.optJSONArray("bots");
         String err = str(sum, "error");
@@ -316,10 +352,13 @@ public class MainActivity extends Activity implements Transport.Listener {
         if (Transport.PATH_SUMMARY.equals(path)) {
             summaryFailed(s.noPhone());
         } else if (Transport.PATH_ASK.equals(path) && waiting && r != null && r.equals(req)) {
+            endConvo();
             finishWaiting();
             note = s.sendFailed();
             noteIsError = true;
             renderTalk();
+        } else if (Transport.PATH_HEAR.equals(path)) {
+            onHeard(r, "", "unreachable");
         } else if (Transport.PATH_SAY.equals(path)) {
             onVoiceFailed(r);
         } else if (Update.PATH_UPDATE.equals(path)) {
@@ -696,7 +735,7 @@ public class MainActivity extends Activity implements Transport.Listener {
                 sp.setSpan(new android.text.style.ForegroundColorSpan(ACCENT), summaryMsg.length(), sp.length(), 0);
                 answerView.setText(sp);
             } else {
-                answerView.setText(s.hint());
+                answerView.setText(listening || hearing ? "" : s.hint());
             }
             answerView.setTextColor(DIM);
             answerView.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -721,15 +760,24 @@ public class MainActivity extends Activity implements Transport.Listener {
             cardsBox.setVisibility(cards == null ? View.GONE : View.VISIBLE);
             if (cards != null) Cards.fill(cardsBox, cards, s.he, this::heard); // a button's words are sent as if they were spoken
         }
-        micBtn.setImageDrawable(new Icon(waiting ? Icon.STOP : Icon.MIC, waiting ? ACCENT : 0xFF1A0F0A, false));
-        micBtn.setBackground(circle(waiting ? SURFACE_HI : ACCENT));
-        micBtn.setContentDescription(waiting ? s.stop() : s.mic());
+        micBtn.setImageDrawable(new Icon(waiting || hearing ? Icon.STOP : Icon.MIC, waiting || hearing ? ACCENT : 0xFF1A0F0A, false));
+        micBtn.setBackground(circle(waiting || hearing ? SURFACE_HI : listening ? TEXT : ACCENT));
+        if (!listening) {
+            micBtn.setScaleX(1f);
+            micBtn.setScaleY(1f);
+        }
+        micBtn.setContentDescription(waiting || hearing || listening ? s.stop() : s.mic());
         speakerBtn.setImageDrawable(new Icon(volLevel() > 0 ? Icon.SPEAKER : Icon.SPEAKER_OFF, volLevel() > 0 ? TEXT : DIM, s.he));
         renderStatus();
     }
 
     private void renderStatus() {
         if (screen != TALK || statusView == null) return;
+        if (listening || hearing) {
+            statusView.setVisibility(View.VISIBLE);
+            statusView.setText(listening ? s.listening() : s.moment());
+            return;
+        }
         if (!waiting) {
             statusView.setVisibility(View.GONE);
             return;
@@ -751,14 +799,45 @@ public class MainActivity extends Activity implements Transport.Listener {
     }
 
     private void backToList() {
+        endConvo();
         showList();
         if (summaryState == OK) transport.requestSummary();   // fresh status dots
         else loadSummary();
     }
 
-    /** The big button: microphone, or stop while a bot is answering. */
+    /** The big button: microphone (it starts a conversation), or stop while the watch listens or a bot is answering. */
     private void mainButton() {
+        if (hearing) {
+            endConvo();
+            renderTalk();
+            return;
+        }
+        if (listening && recorder != null) {
+            if (recorder.spoke()) {
+                recorder.stop();                          // enough was said: send it
+            } else {
+                endConvo();
+                renderTalk();
+            }
+            return;
+        }
+        if (listening) {
+            if (partial.trim().isEmpty()) {
+                endConvo();
+                renderTalk();
+            } else {
+                try {
+                    recognizer.stopListening();          // enough was said: send it
+                } catch (Throwable t) {
+                    String said = partial;
+                    endListening();
+                    heard(said);
+                }
+            }
+            return;
+        }
         if (waiting) {
+            endConvo();
             stopAsk(true);
             return;
         }
@@ -768,6 +847,293 @@ public class MainActivity extends Activity implements Transport.Listener {
             heard(canned);
             return;
         }
+        convo = true;
+        autoListen = false;
+        listen();
+    }
+
+    /** Listens inside the app, on the talk screen; the system's own speech screen only where that is not possible. */
+    private void listen() {
+        if (screen != TALK || bot == null || waiting || listening || hearing) return;
+        boolean inline = !inlineBroken;
+        try {
+            inline = inline && SpeechRecognizer.isRecognitionAvailable(this);
+        } catch (Throwable t) {
+            inline = false;
+        }
+        if (!inline && !canHear) {
+            systemListen();
+            return;
+        }
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            if (autoListen) endConvo();
+            else requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, REQ_MIC);
+            return;
+        }
+        if (!inline) {
+            record();
+            return;
+        }
+        try {
+            dropRecognizer();
+            recognizer = SpeechRecognizer.createSpeechRecognizer(this);
+            recognizer.setRecognitionListener(new Heard(recognizer));
+            Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, s.he ? "he-IL" : "en-US");
+            i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+            i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+            i.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
+            recognizer.startListening(i);
+        } catch (Throwable t) {
+            dropRecognizer();
+            inlineBroken = true;
+            if (canHear) record();
+            else if (autoListen) endConvo();
+            else systemListen();
+            return;
+        }
+        listening = true;
+        partial = "";
+        if (note != null && !noteIsError) note = null;
+        keepOn();
+        renderTalk();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
+        super.onRequestPermissionsResult(code, perms, res);
+        if (code != REQ_MIC || screen != TALK) return;
+        if (res.length > 0 && res[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            convo = true;
+            autoListen = false;
+            listen();
+        } else {
+            systemListen();                                   // the system's speech screen has its own access to the microphone
+        }
+    }
+
+    /** What the recognizer of one listen() reports; a recognizer that was dropped meanwhile is ignored. */
+    private final class Heard implements RecognitionListener {
+        private final SpeechRecognizer mine;
+
+        Heard(SpeechRecognizer r) {
+            mine = r;
+        }
+
+        private boolean stale() {
+            return mine != recognizer || !listening;
+        }
+
+        private String first(Bundle b) {
+            ArrayList<String> r = b == null ? null : b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+            return r == null || r.isEmpty() || r.get(0) == null ? "" : r.get(0).trim();
+        }
+
+        @Override
+        public void onPartialResults(Bundle b) {
+            if (stale()) return;
+            String t = first(b);
+            if (t.isEmpty() || t.equals(partial)) return;
+            if (partial.isEmpty()) {                          // the first words replace the previous answer
+                answer = "";
+                cards = null;
+                note = null;
+            }
+            partial = t;
+            heard = t;
+            renderTalk();
+        }
+
+        @Override
+        public void onResults(Bundle b) {
+            if (stale()) return;
+            String t = first(b);
+            if (t.isEmpty()) t = partial.trim();
+            endListening();
+            if (t.isEmpty()) nothingHeard();
+            else heard(t);
+        }
+
+        @Override
+        public void onError(int code) {
+            if (stale()) return;
+            String said = partial.trim();
+            boolean auto = autoListen;
+            endListening();
+            if (!said.isEmpty()) {
+                heard(said);
+            } else if (code == SpeechRecognizer.ERROR_NO_MATCH || code == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+                nothingHeard();
+            } else {                                          // listening inside the app does not work on this watch
+                inlineBroken = true;
+                if (canHear) {
+                    autoListen = auto;
+                    listen();
+                    return;
+                }
+                endConvo();
+                if (auto) renderTalk();
+                else systemListen();
+            }
+        }
+
+        @Override
+        public void onRmsChanged(float db) {
+            if (stale() || micBtn == null) return;
+            float k = 1f + Math.max(0f, Math.min(10f, db)) * 0.018f;
+            micBtn.setScaleX(k);
+            micBtn.setScaleY(k);
+        }
+
+        @Override
+        public void onReadyForSpeech(Bundle b) {
+        }
+
+        @Override
+        public void onBeginningOfSpeech() {
+        }
+
+        @Override
+        public void onBufferReceived(byte[] b) {
+        }
+
+        @Override
+        public void onEndOfSpeech() {
+        }
+
+        @Override
+        public void onEvent(int t, Bundle b) {
+        }
+    }
+
+    /** Records the question; the server writes it down (see Recorder, Transport.hear). */
+    private void record() {
+        final Recorder r = new Recorder(h, new Recorder.Listener() {
+            @Override
+            public void onLevel(float level) {
+                if (!listening || micBtn == null) return;
+                micBtn.setScaleX(1f + level * 0.18f);
+                micBtn.setScaleY(1f + level * 0.18f);
+            }
+
+            @Override
+            public void onDone(byte[] wav) {
+                if (!listening) return;
+                endListening();
+                if (wav == null) {
+                    nothingHeard();
+                    return;
+                }
+                hearing = true;
+                hearReq = UUID.randomUUID().toString();
+                keepOn();
+                h.removeCallbacks(hearTimeout);
+                h.postDelayed(hearTimeout, 90_000);
+                renderTalk();
+                transport.hear(hearReq, wav, s.he ? "he" : "en");
+            }
+        }, Env.pretendSpeechMs(getIntent()));
+        recorder = r;
+        listening = true;
+        partial = "";
+        if (note != null && !noteIsError) note = null;
+        keepOn();
+        renderTalk();
+        r.start();
+    }
+
+    @Override
+    public void onHeard(String r, String text, String error) {
+        if (!hearing || r == null || !r.equals(hearReq)) return;
+        boolean auto = autoListen;
+        hearing = false;
+        hearReq = null;
+        h.removeCallbacks(hearTimeout);
+        text = text == null ? "" : text.trim();
+        if (error != null && !error.isEmpty()) {
+            if (!"timeout".equals(error) && !"unreachable".equals(error)) {   // the server cannot write speech down
+                canHear = false;
+                prefs.edit().putBoolean("hear", false).apply();
+            }
+            endConvo();
+            note = "unreachable".equals(error) || "timeout".equals(error) ? s.sendFailed() : s.notHeard();
+            noteIsError = true;
+            renderTalk();
+        } else if (text.isEmpty()) {
+            autoListen = auto;
+            nothingHeard();
+        } else {
+            keepOn();
+            heard(text);
+        }
+    }
+
+    private void nothingHeard() {
+        boolean auto = autoListen;
+        endConvo();
+        if (!auto) {
+            note = s.notHeard();
+            noteIsError = false;
+        }
+        renderTalk();
+    }
+
+    private void dropRecognizer() {
+        SpeechRecognizer r = recognizer;
+        recognizer = null;
+        if (r == null) return;
+        try {
+            r.cancel();
+        } catch (Throwable ignored) {
+        }
+        try {
+            r.destroy();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void endListening() {
+        listening = false;
+        dropRecognizer();
+        if (recorder != null) {
+            recorder.cancel();
+            recorder = null;
+        }
+        keepOn();
+    }
+
+    /** The conversation is over: the next question starts with a tap on the microphone. */
+    private void endConvo() {
+        convo = false;
+        autoListen = false;
+        hearing = false;
+        hearReq = null;
+        h.removeCallbacks(hearTimeout);
+        if (listening) endListening();
+        else keepOn();
+    }
+
+    /** An answer was read aloud to its end: in a conversation the watch listens for the next question. */
+    private void spoken() {
+        if (!convo || screen != TALK || !resumed || waiting || listening || hearing) return;
+        if (volBox != null && volBox.getParent() != null) {
+            endConvo();
+            return;
+        }
+        autoListen = true;
+        listen();
+    }
+
+    /** The screen stays on while the watch listens, a bot answers, or a conversation goes on. */
+    private void keepOn() {
+        if (waiting || listening || hearing || convo) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
+    /** The system's speech screen, for a watch that cannot listen inside the app. */
+    private void systemListen() {
+        endConvo();
         Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, s.he ? "he-IL" : "en-US");
@@ -800,6 +1166,7 @@ public class MainActivity extends Activity implements Transport.Listener {
     private void heard(String text) {
         text = text == null ? "" : text.trim();
         if (text.isEmpty() || bot == null || waiting) return;
+        if (listening) endListening();
         stopSpeaking();
         heard = text;
         answer = "";
@@ -832,7 +1199,7 @@ public class MainActivity extends Activity implements Transport.Listener {
         req = null;
         h.removeCallbacks(replyTimeout);
         h.removeCallbacks(dotsTick);
-        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        keepOn();
     }
 
     private void stopAsk(boolean show) {
@@ -862,6 +1229,7 @@ public class MainActivity extends Activity implements Transport.Listener {
         }
         finishWaiting();
         if (!err.isEmpty()) {
+            endConvo();
             note = s.botError() + (err.length() <= 160 ? "\n" + err : "");
             noteIsError = true;
             renderTalk();
@@ -902,7 +1270,10 @@ public class MainActivity extends Activity implements Transport.Listener {
     /** Reads the answer aloud: the server's voice, brought by the phone; the watch's own voice if that fails. */
     private void speak(String text) {
         stopSpeaking();
-        if (!voiceOn || text == null || text.trim().isEmpty()) return;
+        if (!voiceOn || text == null || text.trim().isEmpty()) {
+            endConvo();     // nothing is read aloud: the next question starts with a tap
+            return;
+        }
         final String id = UUID.randomUUID().toString();
         voiceReq = id;
         voiceText = text.length() > 1100 ? text.substring(0, 1100) : text;
@@ -925,7 +1296,10 @@ public class MainActivity extends Activity implements Transport.Listener {
             player.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
             player.setDataSource(audio.getPath());
-            player.setOnCompletionListener(mp -> stopPlayer());
+            player.setOnCompletionListener(mp -> {
+                stopPlayer();
+                spoken();
+            });
             player.prepare();
             if (volFixed()) player.setVolume(ownGain(), ownGain());
             player.start();
@@ -944,7 +1318,10 @@ public class MainActivity extends Activity implements Transport.Listener {
     }
 
     private void ownVoice(String text) {
-        if (!voiceOn || text == null || !hasVoice()) return;
+        if (!voiceOn || text == null || !hasVoice()) {
+            endConvo();                                       // nothing is read aloud: the next question starts with a tap
+            return;
+        }
         try {
             tts.setLanguage(voiceLocale());
             Bundle params = null;
@@ -953,7 +1330,8 @@ public class MainActivity extends Activity implements Transport.Listener {
                 params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, ownGain());
             }
             tts.speak(text, TextToSpeech.QUEUE_FLUSH, params, "answer");
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            endConvo();
         }
     }
 

@@ -81,6 +81,11 @@ final class Api {
         return new JSONObject(new String(run(req(c, path).post(RequestBody.create(body.toString(), JSON)).build()), "UTF-8"));
     }
 
+    /** POST of a file (a recording for the server to write down). */
+    static JSONObject postBytes(Context c, String path, byte[] body, String type) throws Exception {
+        return new JSONObject(new String(run(req(c, path).post(RequestBody.create(body, MediaType.parse(type))).build()), "UTF-8"));
+    }
+
     /** POST that returns the raw body (the server's speech audio). */
     static byte[] postRaw(Context c, String path, JSONObject body) throws Exception {
         return run(req(c, path).post(RequestBody.create(body.toString(), JSON)).build());

@@ -135,7 +135,7 @@ watches get an app of their own.
 - **A widget from a bot** — any widget a bot built on the dashboard can also sit on the home screen. Ask in words —
   *"put today's tasks on my phone's home screen"* — and the bot builds it and keeps it up to date.
 - **Smartwatch (Wear OS)** — open WitBox on the watch, pick a bot, tap the microphone and speak. The answer is shown
-  on the watch and read aloud, and a bot that has permission can act on the phone meanwhile. The watch normally talks
+  on the watch and read aloud, then the watch listens again for a hands-free conversation, and a bot that has permission can act on the phone meanwhile. The watch normally talks
   only to the app on the phone, which is what reaches your server. It can also reach the server by itself when the
   phone is away (Wi-Fi or LTE): that is off by default and is switched on from the phone's server screen ("Watch:
   connect by itself when this phone is away"); the watch then signs in to your Tailscale network as a device of its own.

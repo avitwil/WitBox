@@ -45,6 +45,11 @@ final class Env {
         return i == null ? null : i.getStringExtra("say");
     }
 
+    /** --ei speak_ms 2000: the recorder takes silence as speech for this long (an emulator has nobody to speak). */
+    static int pretendSpeechMs(Intent i) {
+        return i == null ? 0 : i.getIntExtra("speak_ms", 0);
+    }
+
     static String updateFile(Intent i) {
         return i == null ? null : i.getStringExtra("update_file");
     }

@@ -17,7 +17,8 @@ final class LinkTransport implements Transport, Transport.Listener {
     private final DirectTransport direct;
     private Listener ui;
     // what was last sent, to send it again the other way
-    private String askReq, askBot, askText, sayReq, sayText, stopBot;
+    private String askReq, askBot, askText, sayReq, sayText, stopBot, hearReq, hearLang;
+    private byte[] hearWav;
     boolean signInOnStart;   // debug builds: there is no phone whose answer would start the sign-in
 
     LinkTransport(Context c) {
@@ -83,6 +84,14 @@ final class LinkTransport implements Transport, Transport.Listener {
     }
 
     @Override
+    public void hear(String req, byte[] wav, String lang) {
+        hearReq = req;
+        hearWav = wav;
+        hearLang = lang;
+        phone.hear(req, wav, lang);
+    }
+
+    @Override
     public void requestUpdate() {
         phone.requestUpdate(); // a new watch app comes from the phone only
     }
@@ -114,6 +123,13 @@ final class LinkTransport implements Transport, Transport.Listener {
                 direct.say(sayReq, sayText);
                 return;
             }
+            if (PATH_HEAR.equals(path)) {
+                if (req == null || !req.equals(hearReq) || hearWav == null) return;   // every lost part reports: once is enough
+                byte[] wav = hearWav;
+                hearWav = null;
+                direct.hear(hearReq, wav, hearLang);
+                return;
+            }
             if (PATH_STOP.equals(path) && stopBot != null) {
                 direct.stopBot(stopBot);
                 return;
@@ -140,5 +156,11 @@ final class LinkTransport implements Transport, Transport.Listener {
     @Override
     public void onVoiceFailed(String req) {
         if (ui != null) ui.onVoiceFailed(req);
+    }
+
+    @Override
+    public void onHeard(String req, String text, String error) {
+        hearWav = null;
+        if (ui != null) ui.onHeard(req, text, error);
     }
 }

@@ -10,7 +10,8 @@ import org.json.JSONObject;
  */
 interface Transport {
     String PATH_SUMMARY = "/witbox/summary", PATH_ASK = "/witbox/ask", PATH_REPLY = "/witbox/reply",
-            PATH_STOP = "/witbox/stop", PATH_SAY = "/witbox/say", PATH_VOICE = "/witbox/voice", PATH_LOGIN = "/witbox/login";
+            PATH_STOP = "/witbox/stop", PATH_SAY = "/witbox/say", PATH_VOICE = "/witbox/voice", PATH_LOGIN = "/witbox/login",
+            PATH_HEAR = "/witbox/hear", PATH_HEARD = "/witbox/heard";
 
     interface Listener {
         /** The phone's answer to requestSummary(): {lang, bots:[...], error?}. */
@@ -31,6 +32,10 @@ interface Transport {
 
         /** The phone has no spoken audio for say() (the watch may fall back to its own voice). */
         void onVoiceFailed(String req);
+
+        /** The answer to hear(): what was said in the recording, or why the server could not tell. */
+        default void onHeard(String req, String text, String error) {
+        }
 
         /** The phone is out of reach and the watch is connecting to the server by itself ("direct"): that takes longer. */
         default void onLink(String how) {
@@ -56,6 +61,10 @@ interface Transport {
 
     /** Asks the phone for the text as speech (the server's voice); answered by onVoice or onVoiceFailed. */
     void say(String req, String text);
+
+    /** Asks for a recording (a WAV file) to be written down by the server; answered by onHeard, or onSendFailed.
+     *  Only where the summary said "hear". */
+    void hear(String req, byte[] wav, String lang);
 
     /** Asks the phone to bring the newer watch app (see Update); answered by onUpdate, or onSendFailed. */
     void requestUpdate();
