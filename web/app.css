@@ -529,3 +529,4 @@ body.mypc-on{overflow:hidden}
 .mypc-tm .mpico{width:34px;height:34px;border-radius:11px;background:var(--bg3);color:var(--tx2);display:grid;place-items:center;flex:none} .mypc-tm .mpico svg{width:20px;height:20px} .mypc-tm .mpico.on{background:#d9775722;color:var(--acc)} .mypc-tm .mpico.zz{color:var(--warn)}
 .mypcrow .mpico{width:44px;height:44px;border-radius:14px;background:var(--bg3);color:var(--tx2);display:grid;place-items:center;flex:none;position:relative}
 .mypcrow .mpico svg{width:24px;height:24px} .mypcrow .mpico.on{background:#d9775722;color:var(--acc)} .mypcrow .mpico.zz{color:var(--warn)}
+.tiny.ok{color:var(--ok)} .tiny.bad{color:var(--bad)}

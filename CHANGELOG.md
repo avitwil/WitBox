@@ -2,6 +2,15 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.23.1](https://github.com/avitwil/WitBox/releases/tag/v1.23.1) — 6 December 2026
+
+**The watch's state in the phone app**
+
+- **The watch in Settings → Devices:** when a Wear OS watch is connected to the phone, the app checks whether WitBox is installed on it, which version, and how it reaches the server: through the phone, and by itself too when its own connection is on.
+- **Changing the watch's connection:** from the same card you connect the watch to the server, connect it again after changing servers, or switch its own connection off.
+- **Bug fix:** on some servers the device list showed addresses instead of names.
+- Update the server, the Android app and the watch app.
+
 ## [1.23.0](https://github.com/avitwil/WitBox/releases/tag/v1.23.0) — 6 December 2026
 
 **Settings → Devices: every device in one place, with disconnect**

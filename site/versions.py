@@ -1,6 +1,15 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.23.1', date='2026-12-06', wear=True, he_title='מצב השעון באפליקציית הטלפון', en_title='The watch\'s state in the phone app',
+         he=['<b>השעון בהגדרות › מכשירים:</b> כשלטלפון מחובר שעון Wear OS, האפליקציה בודקת אם WitBox מותקן בו, באיזו גרסה, ואיך הוא מגיע לשרת: דרך הטלפון, וגם לבד אם הופעל לו חיבור עצמאי.',
+             '<b>שינוי החיבור של השעון:</b> מאותו כרטיס מחברים את השעון לשרת, מחברים מחדש אחרי החלפת שרת, או מכבים את החיבור העצמאי.',
+             '<b>תיקון באג:</b> בחלק מהשרתים רשימת המכשירים הציגה כתובות במקום שמות.',
+             'צריך לעדכן את השרת, את אפליקציית Android ואת אפליקציית השעון.'],
+         en=['<b>The watch in Settings → Devices:</b> when a Wear OS watch is connected to the phone, the app checks whether WitBox is installed on it, which version, and how it reaches the server: through the phone, and by itself too when its own connection is on.',
+             '<b>Changing the watch\'s connection:</b> from the same card you connect the watch to the server, connect it again after changing servers, or switch its own connection off.',
+             '<b>Bug fix:</b> on some servers the device list showed addresses instead of names.',
+             'Update the server, the Android app and the watch app.']),
     dict(v='1.23.0', date='2026-12-06', wear=True, he_title='הגדרות › מכשירים: כל המכשירים במקום אחד, עם ניתוק', en_title='Settings → Devices: every device in one place, with disconnect',
          he=['<b>לשונית מכשירים בהגדרות:</b> רשימה של כל המכשירים שלכם ברשת ה-Tailscale שיכולים להגיע ל-WitBox: מחשבים, טלפונים, טאבלטים והשעון. לכל מכשיר מוצגים המערכת, גרסת האפליקציה, מתי השתמש ב-WitBox ואם הוא מחובר עכשיו.',
              '<b>ניתוק מכשיר:</b> כפתור "נתק" סוגר למכשיר את הגישה ל-WitBox מיד, כולל חיבורים פתוחים, עד שמחברים אותו מחדש מאותו מסך. את השרת עצמו אי אפשר לנתק.',

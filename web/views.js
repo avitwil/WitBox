@@ -299,17 +299,33 @@ function toolsCard(info) {
   draw();
   return box;
 }
-// The watch's own connection to the tailnet (for when the phone is away): one button starts it and shows every step.
-function watchCard() {
-  const w = Upd.U.watch || {};
-  return h('div', { class: 'card' }, h('div', { class: 'row wrap' }, h('div', { class: 'grow' }, h('b', {}, T('השעון: חיבור עצמאי', 'Watch: its own connection')),
-    h('div', { class: 'tiny' }, T('מצרף את השעון לרשת ה-Tailscale שלך, כדי שיגיע ל-WitBox גם כשהטלפון רחוק. פתחו את WitBox בשעון והשאירו אותו על המסך לפני הלחיצה.', 'Adds the watch to your Tailscale network, so it reaches WitBox when the phone is away. Open WitBox on the watch and keep it on screen before tapping.'))),
-    h('button', { class: 'btn sm acc', onclick: connectWatch }, w.direct ? T('חבר שוב', 'Connect again') : T('חבר את השעון', 'Connect the watch'))));
+// The watch paired with this phone: is the WitBox app on it, which version, and how it reaches the server. From here
+// the owner connects it to the tailnet (its own connection, for when the phone is away), changes that, or switches it off.
+function watchCard(redraw) {
+  const w = Upd.U.watch || {}, own = w.own || null, name = w.name || T('שעון', 'Watch');
+  const refresh = async () => { const r = await native.call('getWatchInfo'); if (!r.error) Upd.U.watch = r; redraw?.(); };
+  const line = (t, cls) => h('div', { class: 'tiny' + (cls ? ' ' + cls : '') }, t);
+  const head = h('div', { class: 'row wrap' }, h('div', { class: 'grow' }, h('b', { dir: 'auto' }, name), line(T('שעון Wear OS, מחובר לטלפון הזה', 'Wear OS watch, connected to this phone'))), ibtn('refresh', T('בדוק שוב', 'Check again'), refresh));
+  if (!w.hasApp || !w.version) return h('div', { class: 'card' }, head,
+    line(!w.hasApp ? T('אפליקציית WitBox לא מותקנת בשעון.', 'The WitBox app is not installed on the watch.') : T('בשעון מותקנת גרסה ישנה של WitBox, שלא יודעת להתעדכן מהטלפון.', 'The watch has an old version of WitBox, which cannot update from the phone.'), 'bad'),
+    h('div', { class: 'row', style: { marginTop: '8px' } }, h('a', { class: 'btn sm acc', href: 'https://witbox.avitwil.io/watch.html', target: '_blank', rel: 'noopener' }, T('התקנה בשעון', 'Install on the watch'))));
+  const behind = Upd.newer(S.update?.current, w.version);
+  const state = !own ? null : !own.available ? T('חיבור עצמאי: לא זמין באפליקציית השעון הזאת', 'Own connection: not available in this watch app') : !own.on ? T('חיבור עצמאי: כבוי. בלי הטלפון השעון לא מגיע לשרת.', 'Own connection: off. Without the phone the watch cannot reach the server.') : !own.signedIn ? T('חיבור עצמאי: נשארה התחברות ל-Tailscale', 'Own connection: a Tailscale sign-in is left') : T('חיבור עצמאי: מחובר ל-Tailscale, מגיע לשרת גם בלי הטלפון', 'Own connection: on Tailscale, reaches the server without the phone too');
+  const off = async () => { const r = await native.call('watchConnect', { on: false }); if (r.error) toast(r.error); await sleep(1500); refresh(); };
+  return h('div', { class: 'card' }, head,
+    line('WitBox ' + w.version + (behind ? ' · ' + T('יש גרסה חדשה: ', 'a newer version is ready: ') + S.update.current : ' · ' + T('מעודכן', 'up to date'))),
+    line(T('מחובר לשרת דרך הטלפון הזה', 'Connected to the server through this phone'), 'ok'),
+    state ? line(state, own.on && own.signedIn ? 'ok' : '') : null,
+    h('div', { class: 'row wrap', style: { marginTop: '8px', gap: '8px' } },
+      behind ? h('button', { class: 'btn sm blue', onclick: () => Upd.updateNow({ only: 'watch' }) }, icon('dl'), T('עדכן את השעון', 'Update the watch')) : null,
+      !own || own.available ? h('button', { class: 'btn sm acc', onclick: () => connectWatch(refresh) }, own?.on && own.signedIn ? T('חבר מחדש לשרת', 'Connect to the server again') : own?.on ? T('המשך התחברות', 'Finish the sign-in') : T('חבר את השעון', 'Connect the watch')) : null,
+      own?.on ? h('button', { class: 'btn sm', onclick: off }, T('כבה חיבור עצמאי', 'Switch own connection off')) : null));
 }
-async function connectWatch() {
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function connectWatch(done) {
   const line = h('div', { class: 'small', style: { marginTop: '8px', minHeight: '22px' } }), act = h('div', { style: { marginTop: '10px' } }), foot = h('div', { class: 'foot' });
   let off = () => {}, timer = 0;
-  const close = modal(h('div', { class: 'sheet', style: { width: 'min(420px,100%)' } }, h('div', { class: 'body' }, h('b', {}, T('חיבור השעון לרשת שלך', 'Connecting the watch to your network')), line, act), foot), { onclose: () => { off(); clearTimeout(timer); } });
+  const close = modal(h('div', { class: 'sheet', style: { width: 'min(420px,100%)' } }, h('div', { class: 'body' }, h('b', {}, T('חיבור השעון לרשת שלך', 'Connecting the watch to your network')), line, act), foot), { onclose: () => { off(); clearTimeout(timer); done?.(); } });
   foot.replaceChildren(h('button', { class: 'btn', onclick: close }, T('סגור', 'Close')));
   const say = (t, bad) => { line.textContent = t; line.className = 'small ' + (bad ? 'bad' : ''); };
   const quiet = (ms, t) => { clearTimeout(timer); timer = setTimeout(() => say(t, true), ms); };
@@ -339,7 +355,7 @@ export function devicesPage() {
     const lv = () => [['always', T('תמיד', 'Always')], ['ask', T('שאל אותי', 'Ask me')], ['never', T('אף פעם', 'Never')]];
     local.replaceChildren(h('div', { class: 'card' }, h('div', { class: 'row' }, h('div', { class: 'grow' }, h('b', {}, T('המכשיר הזה: ', 'This device: ') + (info.name || '')), h('div', { class: 'tiny' }, (info.platform || '') + ' · v' + (info.appVersion || '') + ' · ' + T('ההרשאות נשמרות רק על המכשיר הזה', 'permissions are stored on this device only'))), info.controlAvailable ? (info.controlEnabled ? h('span', { class: 'pill ok' }, T('שליטה זמינה', 'Control ready')) : h('button', { class: 'btn sm acc', onclick: () => native.call('openControlSetup') }, T('הפעל שירות שליטה', 'Enable control'))) : h('span', { class: 'pill' }, info.platform === 'android' ? T('שליטה: רק בגרסה המלאה', 'Control: full edition only') : T('שליטה לא נתמכת', 'No control'))),
       h('div', { class: 'row', style: { marginTop: '8px' } }, h('button', { class: 'btn sm', onclick: () => native.call('changeServer') }, T('שנה כתובת שרת', 'Change server')))),
-      ...(native.platform === 'android' && Upd.U.watch?.connected ? [watchCard()] : []),
+      ...(native.platform === 'android' && Upd.U.watch?.connected ? [watchCard(rerender)] : []),
       ...(info.tools ? [toolsCard(info)] : []),
       h('h3', {}, T('אילו בוטים רשאים להשתמש במכשיר הזה', 'Which bots may use this device')),
       ...S.bots.map((b) => h('div', { class: 'card' }, h('div', { class: 'row wrap' }, avatar(b, 'sm'), h('div', { class: 'grow' }, h('b', {}, b.name), h('div', { class: 'tiny' }, b.title || '')), (() => { const w = h('div', { class: 'seg' }); const draw = (v) => w.replaceChildren(...lv().map(([k, l]) => h('button', { class: v === k ? 'on' : '', onclick: async () => { const r = await native.call('setPermission', { botId: b.id, level: k, botName: b.name }); if (r.error) toast(r.error === 'denied' ? T('לא אושר', 'Not approved') : r.error); else draw(k); } }, l))); draw(perms[b.id] || 'never'); return w; })()))));
@@ -572,11 +588,13 @@ export function settingsPage(arg) {
       };
       const note = h('p', { class: 'tiny' });
       api('/access').then(draw).catch((e) => box.replaceChildren(row(String(e.message || e))));
-      const w = Upd.U.watch;
-      const watch = native.platform === 'android' && w?.connected ? [h('h4', { class: 'sgt' }, T('השעון של הטלפון הזה', 'This phone\'s watch')), h('div', { class: 'sgroup' }, row(h('b', {}, w.name || T('שעון', 'Watch')), [T('מחובר דרך הטלפון הזה', 'Connected through this phone'), w.version ? ' · WitBox ' + w.version : ''])), watchCard()] : [];
+      const watchBox = h('div');
+      const drawWatch = () => watchBox.replaceChildren(...(native.platform === 'android' && Upd.U.watch?.connected ? [h('h4', { class: 'sgt' }, T('השעון של הטלפון הזה', 'This phone\'s watch')), watchCard(drawWatch)] : []));
+      drawWatch();
+      if (native.platform === 'android') native.call('getWatchInfo').then((r) => { if (!r.error) { Upd.U.watch = r; drawWatch(); } });
       content.replaceChildren(h('h2', {}, T('מכשירים', 'Devices')),
         h('p', { class: 'muted small' }, T('המכשירים שיכולים להגיע ל-WitBox. אפשר לנתק כל מכשיר חוץ מהשרת.', 'The devices that can reach WitBox. Any device except the server can be disconnected.')),
-        box, note, ...watch);
+        box, note, watchBox);
     },
     updates: () => {
       const box = h('div', { class: 'sgroup' }, row('…'));

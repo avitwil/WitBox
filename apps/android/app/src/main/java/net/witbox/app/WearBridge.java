@@ -341,8 +341,10 @@ public class WearBridge extends WearableListenerService {
                     VERSION_WAIT.put(n.getId(), f);
                     try {
                         Tasks.await(Wearable.getMessageClient(c).sendMessage(n.getId(), PATH_VERSION, new byte[0]), 5, TimeUnit.SECONDS);
-                        String v = f.get(4, TimeUnit.SECONDS).optString("version");
+                        JSONObject a = f.get(4, TimeUnit.SECONDS);
+                        String v = a.optString("version");
                         if (!v.isEmpty()) o.put("version", v).put("hasApp", true);
+                        if (a.optJSONObject("direct") != null) o.put("own", a.optJSONObject("direct")); // the watch's own connection: {on, signedIn, server, available}
                     } catch (Throwable t) { // an old watch app, or none at all: no answer
                         VERSION_WAIT.remove(n.getId(), f);
                     }

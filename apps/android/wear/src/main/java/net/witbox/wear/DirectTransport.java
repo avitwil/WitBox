@@ -79,6 +79,18 @@ final class DirectTransport {
         if (!sameNet) wipe(new File(c.getNoBackupFilesDir(), "net"));
     }
 
+    /** For the phone's screen: whether this watch has its own connection set up, and to which server. */
+    static JSONObject summary(Context c) {
+        JSONObject o = new JSONObject();
+        try {
+            SharedPreferences p = c.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+            String server = p.getString(K_SERVER, "");
+            o.put("on", !server.isEmpty()).put("signedIn", !server.isEmpty() && p.getBoolean(K_SIGNED, false)).put("server", server).put("available", NetNode.available(c));
+        } catch (Exception ignored) {
+        }
+        return o;
+    }
+
     private static void wipe(File f) {
         File[] in = f.listFiles();
         if (in != null) for (File x : in) wipe(x);
