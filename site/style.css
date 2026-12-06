@@ -218,6 +218,10 @@ html.intro,html.intro body{overflow:hidden}
 .ver h3{font-size:19px;margin:14px 0 8px;color:var(--acc2)}
 .ver ul{margin:0;padding-inline-start:20px;color:var(--tx2);font-size:15.5px;line-height:1.6}.ver li{margin:5px 0}.ver li b{color:var(--tx)}
 .ver .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
+.ver .about{color:var(--tx);font-size:16.5px;line-height:1.7;margin:6px 0 4px}
+.vshot{margin:20px 0 18px}.vshot .frame{border-radius:14px;box-shadow:0 24px 60px -30px #000}.vshot img{display:block;width:100%;height:auto}
+.vshot figcaption{color:var(--tx2);font-size:14px;line-height:1.5;margin-top:9px;text-align:center}
+.ver .tag.new{background:#d9775722;color:var(--acc2)}
 .ver .old{margin-top:14px;font-size:14px;color:var(--tx2)}.ver .old a{color:var(--acc2)}
 /* ---- download page: one panel per system, picked from the visitor's device */
 .oschoose{color:var(--tx3);font-size:14px;font-weight:600;margin-bottom:10px}

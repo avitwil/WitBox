@@ -404,27 +404,22 @@ def _date(d, he):
     y, m, day = (int(x) for x in d.split('-'))
     return f'{day} ב{MONTHS_HE[m - 1]} {y}' if he else f'{day} {MONTHS_EN[m - 1]} {y}'
 def _ver(i, x):
-    rel = f'{REPO}/releases/download/v{x["v"]}/'
     lis = lambda items: '<ul>' + ''.join(f'<li>{b}</li>' for b in items) + '</ul>'
-    if i < SITE_DOWNLOADS:
-        btns = [(t('שרת לינוקס', 'Linux server'), rel + 'witbox-linux-x86_64.tar.gz', True), ('install.sh', rel + 'install.sh', False), ('Windows', rel + 'WitBox-Setup.exe', False),
-                ('Android', rel + 'WitBox.apk', False), (t('Android מלאה', 'Android full'), rel + 'WitBox-full.apk', False), *([('Wear OS', rel + 'WitBox-wear.apk', False)] if x.get('wear') else []), ('SHA256SUMS', rel + 'SHA256SUMS', False)]
-        down = '<div class="row">' + ''.join(f'<a class="btn sm{" primary" if p else ""}" href="{u}">{ic("dl")}{lab}</a>' for lab, u, p in btns) + '</div>'
-    else:
-        down = f'<p class="old">{t("הגרסה הזו כבר לא מוצעת להורדה באתר.", "This version is no longer offered for download here.")} <a href="{REPO}/releases/tag/v{x["v"]}" rel="noopener">{t("לעמוד הגרסה ב-GitHub", "Its page on GitHub")}</a></p>'
-    tag = f' <span class="tag">{t("הגרסה הנוכחית", "Current version")}</span>' if i == 0 else ''
-    return f'<article class="ver reveal" id="v{x["v"]}"><h2>{x["v"]}{tag}</h2><div class="when">{t(_date(x["date"], True), _date(x["date"], False))}</div><h3>{t(x["he_title"], x["en_title"])}</h3>{t(lis(x["he"]), lis(x["en"]), "div")}{down}</article>'
+    about = t(x['about'][0], x['about'][1], 'p').replace('<p ', '<p class="about" ') if x.get('about') else ''
+    figs = ''.join(f'<figure class="vshot"><div class="frame"><img data-shot="{n}" src="img/en/{n}.webp" alt="{html.escape(en)}" loading="lazy" width="{w}" height="{h}"></div><figcaption>{t(he, en)}</figcaption></figure>' for n, w, h, he, en in x.get('show', []))
+    tag = (f' <span class="tag">{t("הגרסה הנוכחית", "Current version")}</span>' if i == 0 else '') + (f' <span class="tag new">{t("פיצ׳ר חדש", "New feature")}</span>' if x.get('show') else '')
+    body = t(lis(x["he"]), lis(x["en"]), "div")
+    return f'<article class="ver reveal" id="v{x["v"]}"><h2>{x["v"]}{tag}</h2><div class="when">{t(_date(x["date"], True), _date(x["date"], False))}</div><h3>{t(x["he_title"], x["en_title"])}</h3>{about}{figs + body if about else body + figs}</article>'
 whatsnew = f"""
 <main><section class="page-head"><div class="wrap">
   <div class="kicker">{t('מה חדש', "What's new")}</div><h1 style="font-size:clamp(34px,5.4vw,58px);font-weight:900">{t('כל הגרסאות של WitBox', 'Every version of WitBox')}</h1>
-  {t(f'מה נוסף ומה השתנה בכל גרסה, מהראשונה ועד האחרונה. מכאן אפשר להוריד את {SITE_DOWNLOADS} הגרסאות האחרונות; כל הגרסאות נשארות זמינות ב-<a href="{REPO}/releases" rel="noopener" style="color:var(--acc2)">GitHub Releases</a>.',
-     f'What was added and what changed in every version, from the first to the latest. The {SITE_DOWNLOADS} newest versions can be downloaded here; every version stays available on <a href="{REPO}/releases" rel="noopener" style="color:var(--acc2)">GitHub Releases</a>.', 'p')}
+  {t('מה נוסף ומה עודכן בכל גרסה, מהאחרונה ועד הראשונה. פיצ׳רים חדשים מוצגים עם צילומי מסך והסבר.', 'What was added and what was updated in every version, from the latest to the first. New features are shown with screenshots and an explanation.', 'p')}
 </div></section>
 <section style="padding-top:26px"><div class="wrap vers">
 {''.join(_ver(i, x) for i, x in enumerate(VERSIONS))}
 </div></section>
 </main>"""
-page('whatsnew.html', 'מה חדש — WitBox', "What's new — WitBox", 'What is new in every version of WitBox, from the first release to the latest, with downloads of recent versions.', whatsnew)
+page('whatsnew.html', 'מה חדש — WitBox', "What's new — WitBox", 'What was added and updated in every version of WitBox, with screenshots of the new features.', whatsnew)
 
 # CHANGELOG.md / CHANGELOG.he.md in the repository, from the same list
 _md = lambda h: re.sub(r'</?b>', '**', h)
