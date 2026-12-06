@@ -2,6 +2,13 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.21.2](https://github.com/avitwil/WitBox/releases/tag/v1.21.2) — 6 December 2026
+
+**My computer: the WitBox logo as the default wallpaper**
+
+- **Default wallpaper:** the desktop of "My computer" opens with the WitBox logo as its wallpaper, on the Ubuntu desktop and with containers. It is set once; a wallpaper you choose later stays.
+- Updating the server is enough. With containers the wallpaper arrives after the computer image is built again.
+
 ## [1.21.1](https://github.com/avitwil/WitBox/releases/tag/v1.21.1) — 6 December 2026
 
 **My computer: full screen without controls**

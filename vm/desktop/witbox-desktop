@@ -9,6 +9,8 @@
 cd "$HOME" || exit 1   # programs started from the taskbar inherit this folder
 command -v xfconf-query >/dev/null || { echo "no xfconf-query"; exit 1; }
 S=/usr/share/witbox/desktop; P="$HOME/.config/xfce4/panel"; MODEF="$HOME/.config/witbox-desktop.theme"
+# "My computer" (the owner's own desktop) starts in dark mode, where the WitBox logo is the wallpaper; the owner's later choice stays
+{ [ -n "$WITBOX_OWNER" ] || [ "$(id -un)" = owner ]; } && [ ! -e "$MODEF" ] && { mkdir -p "$HOME/.config"; echo dark > "$MODEF"; }
 q() { xfconf-query "$@" >/dev/null 2>&1; }
 FONT="Inter"; fc-list : family | grep -qi '^Inter' || FONT="Noto Sans"
 ICONS=Fluent; [ -d /usr/share/icons/Fluent ] || { ICONS=Papirus; [ -d /usr/share/icons/Papirus ] || ICONS=elementary-xfce; }

@@ -464,6 +464,13 @@ if [ ! -e "$HOME/.config/witbox-owner.first" ]; then
   g org.gnome.shell favorite-apps "['google-chrome.desktop', 'org.gnome.Nautilus.desktop', 'org.gnome.Terminal.desktop', 'org.gnome.TextEditor.desktop']"
   g org.gnome.desktop.interface color-scheme prefer-dark; mkdir -p "$HOME/.config" && : > "$HOME/.config/witbox-owner.first"
 fi
+# the default wallpaper is the WitBox logo; set once, so a wallpaper the owner chooses later stays
+W=/usr/share/witbox/desktop/wallpaper-dark.jpg
+if [ ! -e "$HOME/.config/witbox-owner.wall" ] && [ -f "$W" ]; then
+  g org.gnome.desktop.background picture-uri "file://$W"; g org.gnome.desktop.background picture-uri-dark "file://$W"
+  g org.gnome.desktop.background picture-options zoom; g org.gnome.desktop.background primary-color '#0f0f10'
+  mkdir -p "$HOME/.config" && : > "$HOME/.config/witbox-owner.wall"
+fi
 OS
 chmod 755 /usr/local/bin/witbox-owner-session
 printf '[Desktop Entry]\\nType=Application\\nName=WitBox owner session\\nExec=/usr/local/bin/witbox-owner-session\\nOnlyShowIn=GNOME;\\nNoDisplay=true\\nX-GNOME-Autostart-Phase=Initialization\\n' > /etc/xdg/autostart/witbox-owner-session.desktop

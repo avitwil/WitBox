@@ -1,6 +1,11 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.21.2', date='2026-12-06', wear=True, he_title='המחשב שלי: הלוגו של WitBox כרקע ברירת המחדל', en_title='My computer: the WitBox logo as the default wallpaper',
+         he=['<b>רקע ברירת מחדל:</b> שולחן העבודה של "המחשב שלי" נפתח עם הלוגו של WitBox כרקע, גם בשולחן Ubuntu וגם בקונטיינרים. הרקע נקבע פעם אחת; רקע שתבחרו אחר כך נשאר.',
+             'מספיק לעדכן את השרת. בקונטיינרים הרקע מגיע אחרי בנייה מחדש של תמונת המחשב.'],
+         en=['<b>Default wallpaper:</b> the desktop of "My computer" opens with the WitBox logo as its wallpaper, on the Ubuntu desktop and with containers. It is set once; a wallpaper you choose later stays.',
+             'Updating the server is enough. With containers the wallpaper arrives after the computer image is built again.']),
     dict(v='1.21.1', date='2026-12-06', wear=True, he_title='המחשב שלי: מסך מלא בלי פקדים', en_title='My computer: full screen without controls',
          he=['<b>מסך מלא בלי פקדים:</b> כפתור חדש בכלים של "המחשב שלי" פותח את שולחן העבודה על כל המסך, בלי סרגל המקשים ובלי כפתור הכלים. מתאים לטאבלט עם מקלדת ועכבר. יוצאים עם כפתור החזרה, או עם Esc במחשב.',
              'מספיק לעדכן את השרת.'],
