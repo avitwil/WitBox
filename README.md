@@ -5,8 +5,8 @@
 <h1 align="center">WitBox</h1>
 <p align="center"><b>Simple on the outside. Brilliant on the inside.</b></p>
 <p align="center">
-  The easy, friendly bot-team experience of Grok Bot — running on the power of Claude Code, ChatGPT and Grok Build,<br>
-  on your own machine, with your data staying with you.
+  A personal team of AI bots that works for you around the clock,<br>
+  on your own server, with your data staying with you.
 </p>
 <p align="center">
   <a href="https://witbox.avitwil.io">Website</a> ·
@@ -21,17 +21,16 @@
 
 ## What is WitBox?
 
-There are AI tools with a chat interface so simple and pleasant that you just want to keep using them. And there are
-Claude Code, ChatGPT and Grok Build — some of the most capable agent engines available — which live in a terminal.
+WitBox is a personal team of AI bots that runs on your own server. Every bot has a role, a computer of its own and a
+memory that improves over time, and it keeps working while you are away.
 
-**WitBox puts the first on top of the second.** It is a self-hosted home for a *team* of personal AI bots: you talk to
-them like in a messaging app, they work on real computers, run on schedules, learn how you like things done, and show
+You talk to them like in a messaging app, they work on real computers, run on schedules, learn how you like things done, and show
 you what matters on a dashboard. Under the hood every bot is an agent running on **a model provider you connect
 yourself**: a subscription you already have (Claude through the official Claude Agent SDK; ChatGPT, Grok or Google
 through each vendor's own command-line app), an API key of any provider (billed per use by that provider), or a
 local model on your own machine. Claude is one option, not a requirement. WitBox itself is free and bills nothing.
 
-- **Not another chatbot — a team.** A main bot that delegates, and specialists for mail, research, code, money… as many as you want.
+- **A team, not a single bot.** A main bot that delegates, and specialists for mail, research, code, money… as many as you want.
 - **Your server, your data.** Chats, files, memory and passwords stay on your machine. There is no WitBox cloud.
 - **Private by design.** The server opens no port to your local network or to the internet. It is reachable **only over your own [Tailscale](https://tailscale.com) network**.
 
@@ -60,7 +59,7 @@ CAPTCHA, or **teach a task** by demonstrating it once.
 
 ![A bot's own computer, live](docs/screenshots/en/computer.jpg)
 
-### A desktop you work on together
+### Work alongside your bot
 The bots' desktop looks and behaves like a modern PC, and it is built for two — the bot and you.
 
 - **Taskbar and start menu** — pinned apps and open windows at the bottom, a start button with every installed app and
@@ -76,7 +75,7 @@ The bots' desktop looks and behaves like a modern PC, and it is built for two �
 
 ![The bot's desktop in dark mode, with the chat sidebar](docs/screenshots/en/desktop.jpg)
 
-### Your own computer, next to the bots'
+### My computer
 "My computer" is a desktop for you, inside the bots' computer, opened from every WitBox app: the standard Ubuntu
 (GNOME) desktop on the virtual machine, or the same desktop as the bots' with containers. It fills the screen and
 follows its size and rotation; on a phone or tablet it has touch gestures and a key bar. It is yours alone — the bots
@@ -89,7 +88,7 @@ server's graphics card with your desktop only and streams it as H.264 video.
 ![The My computer settings screen](docs/screenshots/en/mypc-settings.jpg)
 
 ### Continuous learning — the Brain
-WitBox learns you the way Hermes Agent does: after conversations, a learning loop files what it found out —
+WitBox learns you over time: after conversations, a learning loop files what it found out —
 your preferences, people, projects, corrections — into a shared **Brain**, and turns repeated work into reusable
 **skills**. The Brain is a plain [Obsidian](https://obsidian.md)-compatible folder of Markdown notes on your disk: read
 it, edit it, sync it. Every bot gets better the more you use the team.
@@ -108,7 +107,7 @@ The app opens on a full-screen dashboard. Ask in plain words — *"add a weather
 result"*, *"summarise today's important mail"* — and a bot builds the widget and keeps it up to date. Widgets are
 small live apps; suggestion cards turn what the bots noticed into one-tap actions.
 
-### Answers you can see and tap
+### Visual answers
 A bot does not have to answer in paragraphs. When the answer is numbers, a comparison, a plan, a schedule or a choice,
 it draws it: cards, key figures with trends, charts, tables, timelines, checklists, forms and buttons — right inside
 the chat, while it is still writing.
@@ -249,24 +248,26 @@ Google, for example) and the bot keeps working in that account.
 
 ## How WitBox compares
 
-| | **WitBox** | Grok Bot | Hermes Agent | OpenClaw | Claude Code alone |
-|---|---|---|---|---|---|
-| Where your data lives | **Your own machine** | The vendor's cloud | Your machine | Your machine | Your machine |
-| Interface | **Chat apps (Android / Windows / Linux / web) + dashboard** | Chat apps + dashboard | Terminal and messaging apps | Messaging apps | Terminal / IDE |
-| Engine | **Your choice per bot: Claude Code (Claude subscription), ChatGPT (subscription, through Codex), Grok Build (xAI subscription), other vendors' subscriptions (experimental), any provider's API key, or a local model** | Grok | Many models (API keys) | Many models (API keys) | Claude Code |
-| A team of named bots | **Yes, with a main bot that delegates** | Yes | Sub-agents | Multiple agents | Sub-agents |
-| A computer for the bots | **On your server: a private VM with a desktop and user per bot, or a container per bot (experimental)** | One cloud computer per account | Terminal back-ends | Your own machine | Your own machine |
-| Continuous learning | **Yes — shared Brain + self-written skills** | — | Yes — built-in learning loop | File-based memory | Project memory files |
-| Proactive routines and suggestions | **Yes** | Yes | Scheduler | Scheduler | — |
-| Widget dashboard built by the bots | **Yes** | Yes | — | — | — |
-| Model per bot / automatic routing | **Both** | — | Per configuration | Per configuration | Manual |
-| Network exposure | **None — your tailnet only** | Public cloud service | You decide | You decide | Local |
-| Price | **Free and open source** (+ what your model provider charges: a subscription you already have, API use, or nothing for a local model) | Subscription | Free (+ model costs) | Free (+ model costs) | Claude plan |
+| | **WitBox** | Grok Bot | Rakazo | Hermes Agent | OpenClaw | Claude Code alone |
+|---|---|---|---|---|---|---|
+| Where your data lives | **On your own server** | The vendor's cloud | Your server, or the vendor's cloud | Your machine | Your machine | Your machine |
+| Interface | **Apps and a dashboard: Android, Windows, Linux, web and watch** | Chat apps and a dashboard | Apps: web, desktop, iOS and Android | Terminal, a desktop app and messaging apps | Messaging apps, terminal and a web UI | Terminal / IDE |
+| Models | **Your choice per bot: a subscription (Claude, ChatGPT, xAI), an API key or a local model** | Grok | A subscription, an API key or a local model | Many providers | Many providers and local models | Claude |
+| A team of bots | **Yes, with a main bot that delegates** | Yes | Yes | Sub-agents | Multiple agents | Sub-agents |
+| A computer for every bot | **Yes, on your server, with a desktop for each bot** | A cloud computer | Yes, on your side or in the cloud | Isolated sandboxes | Your own machine | Your own machine |
+| A personal computer of your own on the server | **Yes: "My computer"** | — | — | — | — | — |
+| Continuous learning | **Yes: a shared Brain and skills** | — | Yes: shared memory and skills | Yes: memory and skills | Memory | Project memory files |
+| Routines and proactive work | **Yes** | Yes | Yes | Scheduling | Scheduling | — |
+| A widget dashboard built by the bots | **Yes** | Yes | — | — | — | — |
+| Automatic model choice per task | **Yes** | — | — | — | — | — |
+| Network exposure | **None. Your Tailscale network only** | A public cloud service | You decide | You decide | You decide | Local |
+| Price | **Free and open source (MIT)** | Subscription | Free and open source when self-hosted; a subscription for the cloud version | Free and open source | Free and open source | A Claude plan |
 
-<sub>Based on each product's public documentation in November 2026; products change, so check their sites. "—" means the
-feature is not a headline capability of that product as far as its documentation shows. All product names are trademarks
+<sub>Based on each product's public documentation in December 2026; products change, so check their sites. "—" means the
+feature is not a headline capability of that product as far as its documentation shows. With every product, model
+usage is billed by the model provider. All product names are trademarks
 of their owners. WitBox is an independent project and is not affiliated with, endorsed by or sponsored by Anthropic, xAI,
-Nous Research, OpenClaw or Tailscale.</sub>
+Nous Research, OpenClaw, Rakazo or Tailscale.</sub>
 
 ## How it works
 
