@@ -1,6 +1,11 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.22.3', date='2026-12-06', wear=True, he_title='כפתור "חבר את השעון" באפליקציית הטלפון', en_title='A "Connect the watch" button in the phone app',
+         he=['<b>חבר את השעון:</b> בהגדרות › מכשירים באפליקציית Android יש כפתור שמצרף את השעון לרשת ה-Tailscale שלכם, כדי שיגיע ל-WitBox גם כשהטלפון רחוק. המסך מציג כל שלב: השעון מפעיל את החיבור, קישור ההתחברות, והאישור שהשעון מחובר. אם השעון לא מצליח, מוצגת הסיבה.',
+             'צריך לעדכן את אפליקציית Android ואת אפליקציית השעון.'],
+         en=['<b>Connect the watch:</b> Settings → Devices in the Android app has a button that adds the watch to your Tailscale network, so it reaches WitBox when the phone is away. The screen shows every step: the watch starting its connection, the sign-in link, and the confirmation that the watch is connected. If the watch cannot do it, the reason is shown.',
+             'Update the Android app and the watch app.']),
     dict(v='1.22.2', date='2026-12-06', wear=True, he_title='שעון: ההקראה חזקה יותר', en_title='Watch: answers are read louder',
          he=['<b>הקראה חזקה יותר בשעון:</b> התשובות מושמעות בשעון בעוצמה גבוהה בכ-30%, כדי שיישמעו היטב גם ברמקול הקטן של השעון.',
              'צריך לעדכן את אפליקציית השעון.'],

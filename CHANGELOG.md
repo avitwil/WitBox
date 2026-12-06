@@ -2,6 +2,13 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.22.3](https://github.com/avitwil/WitBox/releases/tag/v1.22.3) — 6 December 2026
+
+**A "Connect the watch" button in the phone app**
+
+- **Connect the watch:** Settings → Devices in the Android app has a button that adds the watch to your Tailscale network, so it reaches WitBox when the phone is away. The screen shows every step: the watch starting its connection, the sign-in link, and the confirmation that the watch is connected. If the watch cannot do it, the reason is shown.
+- Update the Android app and the watch app.
+
 ## [1.22.2](https://github.com/avitwil/WitBox/releases/tag/v1.22.2) — 6 December 2026
 
 **Watch: answers are read louder**

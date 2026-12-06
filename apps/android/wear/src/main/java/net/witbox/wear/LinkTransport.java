@@ -31,11 +31,8 @@ final class LinkTransport implements Transport, Transport.Listener {
     public void start(Listener l) {
         ui = l;
         phone.start(this);
-        direct.start(l, url -> { // the watch's sign-in link: the phone shows it (a notification that opens the browser)
-            try {
-                phone.send(PATH_LOGIN, new JSONObject().put("url", url).toString().getBytes(StandardCharsets.UTF_8));
-            } catch (Exception ignored) {
-            }
+        direct.start(l, st -> { // the watch's sign-in link and the steps of connecting: the phone shows them
+            phone.send(PATH_LOGIN, st.toString().getBytes(StandardCharsets.UTF_8));
         });
         if (signInOnStart) direct.signInIfNeeded();
     }
@@ -156,6 +153,14 @@ final class LinkTransport implements Transport, Transport.Listener {
     @Override
     public void onVoiceFailed(String req) {
         if (ui != null) ui.onVoiceFailed(req);
+    }
+
+    /** "Connect the watch" on the phone: take the address it sent and bring the watch's own connection up now. */
+    @Override
+    public void onDirect(JSONObject cfg) {
+        JSONObject d = cfg == null ? null : cfg.optJSONObject("direct");
+        DirectTransport.configure(ctx, d);
+        direct.connectNow(d != null);
     }
 
     @Override

@@ -68,7 +68,7 @@ public class WearBridge extends WearableListenerService {
                 else if ("/witbox/ask".equals(path)) ask(node, new JSONObject(new String(data, StandardCharsets.UTF_8)));
                 else if ("/witbox/say".equals(path)) say(node, new JSONObject(new String(data, StandardCharsets.UTF_8)));
                 else if (path != null && path.startsWith("/witbox/hear/")) hear(node, path, data);
-                else if ("/witbox/login".equals(path)) watchLogin(new JSONObject(new String(data, StandardCharsets.UTF_8)).optString("url"));
+                else if ("/witbox/login".equals(path)) watchLink(new JSONObject(new String(data, StandardCharsets.UTF_8)));
                 else if (PATH_VERSION.equals(path)) {
                     CompletableFuture<JSONObject> w = VERSION_WAIT.remove(node);
                     if (w != null) w.complete(new JSONObject(new String(data, StandardCharsets.UTF_8)));
@@ -131,13 +131,37 @@ public class WearBridge extends WearableListenerService {
      * notification. Only a link to the sign-in service is taken (Tailscale's, or the configured control
      * server's), and only while the owner has the watch's own connection switched on.
      */
-    private void watchLogin(String url) {
-        if (!Net.watchDirect(this) || url == null) return;
+    private void watchLink(JSONObject o) throws Exception {
+        String url = o.optString("url");
+        if (!url.isEmpty() && !watchLogin(url)) o.remove("url");
+        emit("watchLink", o);   // the page shows the steps of "Connect the watch"
+    }
+
+    /** "Connect the watch" (or switching it off): the watch gets the server's address now, and answers with /witbox/login. Worker thread. */
+    static String connectWatch(Context c, boolean on) {
+        try {
+            Net.setWatchDirect(c, on);
+            Object[] w = watch(c);
+            if (w == null) return "no watch";
+            JSONObject o = new JSONObject();
+            String target = on && Prefs.hasServer(c) ? Net.target(Prefs.serverUrl(c)) : null;
+            if (on && target == null) return "no server";
+            if (target != null) o.put("direct", new JSONObject().put("server", target).put("control", Net.controlUrl(c)));
+            Tasks.await(Wearable.getMessageClient(c).sendMessage(((Node) w[0]).getId(), "/witbox/direct", o.toString().getBytes(StandardCharsets.UTF_8)), 8, TimeUnit.SECONDS);
+            return null;
+        } catch (Throwable t) {
+            Log.w(TAG, "connect watch: " + t);
+            return "unreachable";
+        }
+    }
+
+    private boolean watchLogin(String url) {
+        if (!Net.watchDirect(this) || url == null) return false;
         String control = Net.controlUrl(this);
         boolean ok = control.isEmpty() ? url.startsWith("https://login.tailscale.com/") : Prefs.sameOrigin(url, control);
         if (!ok) {
             Log.w(TAG, "watch sign-in link refused");
-            return;
+            return false;
         }
         boolean he = Widgets.he(Widgets.cached(this));
         PendingIntent pi = PendingIntent.getActivity(this, 5, new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
@@ -152,6 +176,7 @@ public class WearBridge extends WearableListenerService {
                 .setAutoCancel(true)
                 .setContentIntent(pi)
                 .build());
+        return true;
     }
 
     private static final int NOTIF_WATCH_LOGIN = 1003;
@@ -308,7 +333,7 @@ public class WearBridge extends WearableListenerService {
             JSONObject o = new JSONObject();
             try {
                 Object[] w = watch(c);
-                o.put("connected", w != null).put("name", JSONObject.NULL).put("version", JSONObject.NULL).put("hasApp", w != null && (Boolean) w[1]);
+                o.put("direct", Net.watchDirect(c)).put("connected", w != null).put("name", JSONObject.NULL).put("version", JSONObject.NULL).put("hasApp", w != null && (Boolean) w[1]);
                 if (w != null) {
                     Node n = (Node) w[0];
                     o.put("name", n.getDisplayName());

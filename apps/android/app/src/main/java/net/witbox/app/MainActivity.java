@@ -1593,6 +1593,18 @@ public class MainActivity extends Activity {
                 case "getWatchInfo":
                     WearBridge.watchInfo(getApplicationContext(), o -> main.post(() -> reply(id, o)));
                     break;
+                case "watchConnect": { // the watch's own connection to the tailnet: switch it on (or off) and start the sign-in
+                    final boolean on = args.optBoolean("on", true);
+                    final android.content.Context app = getApplicationContext();
+                    new Thread(() -> {
+                        final String err = WearBridge.connectWatch(app, on);
+                        main.post(() -> {
+                            if (err == null) replyOk(id);
+                            else replyError(id, err);
+                        });
+                    }).start();
+                    break;
+                }
                 case "updateWatch": {
                     String err = WearBridge.updateWatch(getApplicationContext(), args);
                     if (err == null) replyOk(id);

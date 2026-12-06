@@ -41,8 +41,9 @@ final class DirectTransport {
     private static final long START_WAIT_MS = 45_000, LINGER_MS = 30_000;
 
     interface LoginSink {
-        /** The sign-in link of this watch's node, for the phone to show (may be called more than once). */
-        void onLoginUrl(String url);
+        /** A step of connecting, for the phone to show: {state, url?, error?, name?}. With "url": the sign-in link
+         *  of this watch's node (may come more than once). */
+        void onState(JSONObject st);
     }
 
     private final Context ctx;
@@ -55,6 +56,8 @@ final class DirectTransport {
     private volatile boolean front = true;
     private volatile int busy;          // requests in flight: the node stays up for them even off screen
     private volatile String sentLogin = "";
+    private volatile long reportUntil;  // the owner is connecting the watch from the phone: every step is reported
+    private volatile String reported = "";
     static boolean logLoginUrl;         // debug builds only (Env): an emulator has no phone to hand the link to
 
     DirectTransport(Context c) {
@@ -118,7 +121,7 @@ final class DirectTransport {
         @Override
         public void run() {
             if (front || !NetNode.started()) return;
-            if (busy > 0) main.postDelayed(this, LINGER_MS); // an answer is still on its way
+            if (busy > 0 || System.currentTimeMillis() < reportUntil) main.postDelayed(this, LINGER_MS); // an answer is still on its way, or the owner is signing in
             else new Thread(NetNode::stop).start();
         }
     };
@@ -148,10 +151,64 @@ final class DirectTransport {
             if (!url.isEmpty() && !url.equals(sentLogin)) {
                 sentLogin = url;
                 if (logLoginUrl) Log.i(TAG, "direct: sign-in link " + url);
-                final LoginSink s = loginSink;
-                if (s != null) main.post(() -> s.onLoginUrl(url));
+                report("needs-login", url, null);
             }
+        } else if (System.currentTimeMillis() < reportUntil && !state.isEmpty() && !state.equals(reported)) {
+            report(state, null, st.optString("error"));
         }
+    }
+
+    private void report(String state, String url, String error) {
+        reported = state;
+        final LoginSink s = loginSink;
+        if (s == null) return;
+        try {
+            final JSONObject o = new JSONObject().put("state", state);
+            if (url != null && !url.isEmpty()) o.put("url", url);
+            if (error != null && !error.isEmpty()) o.put("error", error);
+            o.put("version", BuildConfig.VERSION_NAME);
+            main.post(() -> s.onState(o));
+        } catch (Exception ignored) {
+        }
+    }
+
+    /**
+     * The owner pressed "Connect the watch" on the phone (or switched it off there): bring the node up now and tell
+     * the phone every step, so a watch that cannot do it says why instead of staying silent.
+     */
+    void connectNow(boolean on) {
+        if (!on) {
+            reportUntil = 0;
+            report("off", null, null);
+            return;
+        }
+        reportUntil = System.currentTimeMillis() + 10 * 60_000L;
+        sentLogin = "";
+        reported = "";
+        io.execute(() -> {
+            if (!NetNode.available(ctx)) {
+                report("error", null, "unavailable");
+                return;
+            }
+            report("starting", null, null);
+            try {
+                up(90_000);
+                if (!prefs.getBoolean(K_SIGNED, false)) prefs.edit().putBoolean(K_SIGNED, true).apply();
+                report("running", null, null);
+            } catch (IOException e) {
+                String why = String.valueOf(e.getMessage());
+                if ("needs-login".equals(why)) {          // the link usually came through the listener already
+                    String url = status.optString("authUrl");
+                    if (!url.isEmpty() && !url.equals(sentLogin)) {
+                        sentLogin = url;
+                        report("needs-login", url, null);
+                    } else if (url.isEmpty()) report("needs-login", null, null);
+                } else {
+                    String detail = status.optString("error");
+                    report("error", null, detail.isEmpty() ? why : why + ": " + detail);
+                }
+            }
+        });
     }
 
     private boolean ready() {

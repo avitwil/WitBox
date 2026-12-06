@@ -11,7 +11,7 @@ import org.json.JSONObject;
 interface Transport {
     String PATH_SUMMARY = "/witbox/summary", PATH_ASK = "/witbox/ask", PATH_REPLY = "/witbox/reply",
             PATH_STOP = "/witbox/stop", PATH_SAY = "/witbox/say", PATH_VOICE = "/witbox/voice", PATH_LOGIN = "/witbox/login",
-            PATH_HEAR = "/witbox/hear", PATH_HEARD = "/witbox/heard";
+            PATH_HEAR = "/witbox/hear", PATH_HEARD = "/witbox/heard", PATH_DIRECT = "/witbox/direct";
 
     interface Listener {
         /** The phone's answer to requestSummary(): {lang, bots:[...], error?}. */
@@ -32,6 +32,10 @@ interface Transport {
 
         /** The phone has no spoken audio for say() (the watch may fall back to its own voice). */
         void onVoiceFailed(String req);
+
+        /** The owner pressed "Connect the watch" on the phone: {direct: {server, control}}, or {} to switch it off. */
+        default void onDirect(JSONObject cfg) {
+        }
 
         /** The answer to hear(): what was said in the recording, or why the server could not tell. */
         default void onHeard(String req, String text, String error) {

@@ -299,6 +299,38 @@ function toolsCard(info) {
   draw();
   return box;
 }
+// The watch's own connection to the tailnet (for when the phone is away): one button starts it and shows every step.
+function watchCard() {
+  const w = Upd.U.watch || {};
+  return h('div', { class: 'card' }, h('div', { class: 'row wrap' }, h('div', { class: 'grow' }, h('b', {}, T('השעון: חיבור עצמאי', 'Watch: its own connection')),
+    h('div', { class: 'tiny' }, T('מצרף את השעון לרשת ה-Tailscale שלך, כדי שיגיע ל-WitBox גם כשהטלפון רחוק. פתחו את WitBox בשעון והשאירו אותו על המסך לפני הלחיצה.', 'Adds the watch to your Tailscale network, so it reaches WitBox when the phone is away. Open WitBox on the watch and keep it on screen before tapping.'))),
+    h('button', { class: 'btn sm acc', onclick: connectWatch }, w.direct ? T('חבר שוב', 'Connect again') : T('חבר את השעון', 'Connect the watch'))));
+}
+async function connectWatch() {
+  const line = h('div', { class: 'small', style: { marginTop: '8px', minHeight: '22px' } }), act = h('div', { style: { marginTop: '10px' } }), foot = h('div', { class: 'foot' });
+  let off = () => {}, timer = 0;
+  const close = modal(h('div', { class: 'sheet', style: { width: 'min(420px,100%)' } }, h('div', { class: 'body' }, h('b', {}, T('חיבור השעון לרשת שלך', 'Connecting the watch to your network')), line, act), foot), { onclose: () => { off(); clearTimeout(timer); } });
+  foot.replaceChildren(h('button', { class: 'btn', onclick: close }, T('סגור', 'Close')));
+  const say = (t, bad) => { line.textContent = t; line.className = 'small ' + (bad ? 'bad' : ''); };
+  const quiet = (ms, t) => { clearTimeout(timer); timer = setTimeout(() => say(t, true), ms); };
+  const ERR = { unavailable: T('החיבור המובנה לא זמין באפליקציית השעון הזאת.', 'The built-in connection is not available in this watch app.'), 'not configured': T('השעון לא קיבל את כתובת השרת. נסו שוב.', 'The watch did not get the server address. Try again.') };
+  off = native.on('watchLink', (e) => {
+    clearTimeout(timer); act.replaceChildren();
+    if (e.url) {
+      say(T('השעון מוכן. נשארה התחברות אחת ל-Tailscale, בחשבון שלכם:', 'The watch is ready. One sign-in to Tailscale is left, with your account:'));
+      act.replaceChildren(h('a', { class: 'btn acc', href: e.url, target: '_blank', rel: 'noopener' }, T('התחברות ל-Tailscale', 'Sign in to Tailscale')), h('div', { class: 'tiny', style: { marginTop: '8px' } }, T('אחרי ההתחברות חזרו לכאן. השאירו את WitBox פתוח בשעון.', 'Come back here after signing in. Keep WitBox open on the watch.')));
+    } else if (e.state === 'running') say(T('השעון מחובר לרשת ה-Tailscale שלכם. מעכשיו הוא מגיע ל-WitBox גם בלי הטלפון.', 'The watch is on your Tailscale network. From now on it reaches WitBox without the phone too.'));
+    else if (e.state === 'error') say(ERR[e.error] || (T('השעון לא הצליח להתחבר: ', 'The watch could not connect: ') + (e.error || '')), true);
+    else if (e.state === 'needs-login') { say(T('השעון מבקש התחברות. מחכה לקישור…', 'The watch asks for a sign-in. Waiting for the link…')); quiet(60000, T('הקישור לא הגיע מהשעון.', 'The link did not arrive from the watch.')); }
+    else if (e.state === 'off') say(T('החיבור העצמאי של השעון כבוי.', 'The watch\'s own connection is off.'));
+    else { say(T('השעון מפעיל את החיבור…', 'The watch is starting its connection…')); quiet(120000, T('השעון לא סיים להתחבר. ודאו ש-WitBox פתוח בו ונסו שוב.', 'The watch did not finish connecting. Make sure WitBox is open on it and try again.')); }
+  });
+  say(T('שולח לשעון…', 'Sending to the watch…'));
+  const r = await native.call('watchConnect', { on: true });
+  if (r.error) return say({ 'no watch': T('השעון לא מחובר לטלפון.', 'The watch is not connected to the phone.'), unreachable: T('השעון לא בהישג יד.', 'The watch is out of reach.'), 'no server': T('אין כתובת שרת באפליקציה.', 'The app has no server address.'), unsupported: T('צריך לעדכן את אפליקציית הטלפון.', 'Update the phone app first.') }[r.error] || r.error, true);
+  if (Upd.U.watch) Upd.U.watch.direct = true;
+  quiet(20000, T('השעון לא ענה. פתחו את WitBox בשעון (גרסה 1.22.3 ומעלה) ונסו שוב.', 'The watch did not answer. Open WitBox on the watch (version 1.22.3 or later) and try again.'));
+}
 export function devicesPage() {
   const local = h('div');
   (async () => {
@@ -307,6 +339,7 @@ export function devicesPage() {
     const lv = () => [['always', T('תמיד', 'Always')], ['ask', T('שאל אותי', 'Ask me')], ['never', T('אף פעם', 'Never')]];
     local.replaceChildren(h('div', { class: 'card' }, h('div', { class: 'row' }, h('div', { class: 'grow' }, h('b', {}, T('המכשיר הזה: ', 'This device: ') + (info.name || '')), h('div', { class: 'tiny' }, (info.platform || '') + ' · v' + (info.appVersion || '') + ' · ' + T('ההרשאות נשמרות רק על המכשיר הזה', 'permissions are stored on this device only'))), info.controlAvailable ? (info.controlEnabled ? h('span', { class: 'pill ok' }, T('שליטה זמינה', 'Control ready')) : h('button', { class: 'btn sm acc', onclick: () => native.call('openControlSetup') }, T('הפעל שירות שליטה', 'Enable control'))) : h('span', { class: 'pill' }, info.platform === 'android' ? T('שליטה: רק בגרסה המלאה', 'Control: full edition only') : T('שליטה לא נתמכת', 'No control'))),
       h('div', { class: 'row', style: { marginTop: '8px' } }, h('button', { class: 'btn sm', onclick: () => native.call('changeServer') }, T('שנה כתובת שרת', 'Change server')))),
+      ...(native.platform === 'android' && Upd.U.watch?.connected ? [watchCard()] : []),
       ...(info.tools ? [toolsCard(info)] : []),
       h('h3', {}, T('אילו בוטים רשאים להשתמש במכשיר הזה', 'Which bots may use this device')),
       ...S.bots.map((b) => h('div', { class: 'card' }, h('div', { class: 'row wrap' }, avatar(b, 'sm'), h('div', { class: 'grow' }, h('b', {}, b.name), h('div', { class: 'tiny' }, b.title || '')), (() => { const w = h('div', { class: 'seg' }); const draw = (v) => w.replaceChildren(...lv().map(([k, l]) => h('button', { class: v === k ? 'on' : '', onclick: async () => { const r = await native.call('setPermission', { botId: b.id, level: k, botName: b.name }); if (r.error) toast(r.error === 'denied' ? T('לא אושר', 'Not approved') : r.error); else draw(k); } }, l))); draw(perms[b.id] || 'never'); return w; })()))));
