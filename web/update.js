@@ -22,11 +22,16 @@ export function pending() {
 export async function init() {
   if (native.available) {
     const i = await native.call('getDeviceInfo'); if (!i.error) U.app = i;
-    if (native.platform === 'android') native.call('getWatchInfo').then((w) => { if (!w.error) { U.watch = w; changed(); } });
+    changed();
+    if (native.platform === 'android') { const w = await native.call('getWatchInfo'); if (!w.error) U.watch = w; }
   }
   changed();
   const after = localStorage.cbUpdated; // set just before the page reloaded onto the new server
-  if (after) { delete localStorage.cbUpdated; toast(T('WitBox עודכן לגרסה ', 'WitBox was updated to ') + (S.server?.version || ''), 4000); if (pending().app) updateNow({ only: 'app' }); }
+  if (after) { delete localStorage.cbUpdated; toast(T('WitBox עודכן לגרסה ', 'WitBox was updated to ') + (S.server?.version || ''), 4000); }
+  // Every part runs the server's version: an app (and a watch) that is behind is brought up by itself, once per version;
+  // after that the blue button stays for a later try.
+  const p = pending(), v = S.update?.current;
+  if (!p.server && (p.app || p.watch) && v && (after || localStorage.cbAutoUpdate !== v)) { localStorage.cbAutoUpdate = v; updateNow(); }
 }
 
 // The blue button for the top of the sidebar; null when everything is current.

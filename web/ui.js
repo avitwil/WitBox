@@ -340,7 +340,7 @@ window.cbNative = {
 };
 export const native = {
   available: !!channel,
-  platform: /WitBoxApp\/[\d.]+ \((\w+)\)/.exec(navigator.userAgent)?.[1] || null,
+  platform: /WitBoxApp\/[\w.+-]+ \((\w+)\)/.exec(navigator.userAgent)?.[1] || null, // the version may carry an edition (1.22.0-full)
   call(cmd, args = {}) {
     if (!channel) return Promise.resolve({ error: 'unsupported' });
     return new Promise((res) => { const id = nid++; waits.set(id, res); setTimeout(() => { if (waits.delete(id)) res({ error: 'timeout' }); }, ['setPermission', 'setTool', 'setHideCodes'].includes(cmd) ? 180000 : 15000); channel(JSON.stringify({ id, cmd, args })); });

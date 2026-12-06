@@ -2,6 +2,14 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.22.1](https://github.com/avitwil/WitBox/releases/tag/v1.22.1) — 6 December 2026
+
+**Bug fix: the full Android edition did not offer updates**
+
+- **Bug fix:** the full edition of the Android app did not show the app's update button, the watch update through the phone, or the other Android features. They appear now.
+- **The same version everywhere:** an app that is behind the server updates by itself when it is opened, and the watch after it. If the update did not finish, the blue "Update" button stays.
+- Update the server. The apps update from it.
+
 ## [1.22.0](https://github.com/avitwil/WitBox/releases/tag/v1.22.0) — 6 December 2026
 
 **Watch: a continuous conversation with the bot, without the system speech screen**

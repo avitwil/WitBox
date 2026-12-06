@@ -1,6 +1,13 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.22.1', date='2026-12-06', wear=True, he_title='תיקון באג: המהדורה המלאה של Android לא הציעה עדכונים', en_title='Bug fix: the full Android edition did not offer updates',
+         he=['<b>תיקון באג:</b> באפליקציית Android במהדורה המלאה לא הופיעו כפתור העדכון של האפליקציה, עדכון השעון דרך הטלפון ושאר היכולות שמיועדות ל-Android. עכשיו הן מופיעות.',
+             '<b>אותה גרסה בכל מקום:</b> אפליקציה שגרסתה ישנה מזו של השרת מתעדכנת לבד כשפותחים אותה, ואחריה השעון. אם העדכון לא הושלם, הכפתור הכחול "עדכון" נשאר.',
+             'צריך לעדכן את השרת. האפליקציות מתעדכנות ממנו.'],
+         en=['<b>Bug fix:</b> the full edition of the Android app did not show the app\'s update button, the watch update through the phone, or the other Android features. They appear now.',
+             '<b>The same version everywhere:</b> an app that is behind the server updates by itself when it is opened, and the watch after it. If the update did not finish, the blue "Update" button stays.',
+             'Update the server. The apps update from it.']),
     dict(v='1.22.0', date='2026-12-06', wear=True, he_title='שעון: שיחה רציפה עם הבוט, בלי מסך הדיבור של המערכת', en_title='Watch: a continuous conversation with the bot, without the system speech screen',
          he=['<b>שיחה בשעון:</b> הקשה על המיקרופון מתחילה שיחה. השעון מקשיב בתוך WitBox, שולח את השאלה, מקריא את התשובה ומקשיב שוב, בלי לגעת במסך. הקשה נוספת על הכפתור מסיימת את השיחה.',
              '<b>בלי מסך הדיבור של המערכת:</b> ההקשבה נעשית במסך השיחה עצמו. בשעון שלא יכול לזהות דיבור בתוך האפליקציה, השאלה מוקלטת והשרת שלכם מתמלל אותה. מסך הדיבור של המערכת נפתח רק כששתי הדרכים לא זמינות.',
