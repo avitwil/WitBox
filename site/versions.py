@@ -1,6 +1,11 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.26.6', date='2026-12-07', wear=True, he_title='תיקוני אבטחה', en_title='Security fixes',
+         he=['תיקוני אבטחה בשרת, בממשק ובאפליקציות.',
+             'צריך לעדכן את האפליקציות ואת אפליקציית השעון.'],
+         en=['Security fixes in the server, the interface and the apps.',
+             'Update the apps and the watch app.']),
     dict(v='1.26.5', date='2026-12-07', wear=True, he_title='עדכון השעון: מהשעון עצמו, ומכל ממשק', en_title='Updating the watch: from the watch itself, and from any interface',
          he=['<b>בדיקת עדכון בשעון:</b> בהגדרות של השעון, "בדיקת עדכון" משווה את הגרסה המותקנת לגרסה שבשרת שלכם. כשבשרת יש גרסה חדשה מופיע כפתור "עדכון לגרסה", והשעון מוריד ומתקין אותה בעצמו.',
              '<b>בלי הטלפון:</b> שעון עם חיבור Tailscale משלו בודק ומעדכן ישירות מול השרת.',

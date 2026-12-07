@@ -363,7 +363,7 @@ const toolLabel = (b) => {
 // A button, choice or form inside an answer: what it "says" is sent to the bot as the user's next message.
 function uiAction(a) {
   if (a.type !== 'say' || !a.value || route.name !== 'bot') return;
-  post(`/bots/${route.id}/messages`, { text: String(a.value).slice(0, 4000) }).catch((e) => toast(e.message));
+  post(`/bots/${route.id}/messages`, { text: String(a.value).slice(0, 4000), via: 'button' }).catch((e) => toast(e.message));
 }
 
 // What a turn used: tokens when the server recorded them (old messages have none), and money only when the model that

@@ -44,6 +44,22 @@ export function forbiddenIp(ip) {
 }
 
 const NOT_PUBLIC = 'that address is not on the public internet';
+/** A link-local address (169.254.0.0/16, fe80::/10): where a host's or a cloud's own management service answers. */
+export function linkLocalIp(ip) {
+  const v = net.isIP(String(ip)); if (!v) return false;
+  if (v === 4) return /^169\.254\./.test(ip);
+  const g = groups6(ip); if (!g) return false;
+  if (g.slice(0, 5).every((x) => x === 0) && g[5] === 0xffff) return (g[6] >> 8) === 169 && (g[6] & 255) === 254;
+  return (g[0] & 0xffc0) === 0xfe80;
+}
+/** For an address the owner typed for a model provider: a private or local one is fine (a model on this machine or on
+ *  the home network), a link-local one never is. Throws with a plain message. */
+export async function assertNotLinkLocal(u, { lookup = dns.lookup } = {}) {
+  let url; try { url = new URL(String(u)); } catch { return; }
+  const host = url.hostname.replace(/^\[|\]$/g, '');
+  let ips = []; try { ips = net.isIP(host) ? [{ address: host }] : await lookup(host, { all: true }); } catch { return; } // a name that does not resolve fails by itself later
+  if (ips.some((a) => linkLocalIp(a.address))) throw new Error('that address is not one a model provider can have');
+}
 /** Parse and check an address → { url, address, family }: the one IP the request will be made to. Throws otherwise. */
 export async function resolvePublic(u, { httpsOnly = false, lookup = dns.lookup, allow = null } = {}) {
   const url = u instanceof URL ? u : new URL(String(u));

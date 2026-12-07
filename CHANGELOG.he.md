@@ -2,6 +2,13 @@
 
 כל הגרסאות, מהאחרונה לראשונה. את כל הגרסאות אפשר להוריד מ-[GitHub Releases](https://github.com/avitwil/WitBox/releases). [English](CHANGELOG.md)
 
+## [1.26.6](https://github.com/avitwil/WitBox/releases/tag/v1.26.6) — 7 בדצמבר 2026
+
+**תיקוני אבטחה**
+
+- תיקוני אבטחה בשרת, בממשק ובאפליקציות.
+- צריך לעדכן את האפליקציות ואת אפליקציית השעון.
+
 ## [1.26.5](https://github.com/avitwil/WitBox/releases/tag/v1.26.5) — 7 בדצמבר 2026
 
 **עדכון השעון: מהשעון עצמו, ומכל ממשק**

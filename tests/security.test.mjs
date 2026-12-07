@@ -32,7 +32,9 @@ const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf
 const mock = await startMock();
 let pass = 0, fail = 0, skipped = 0; const failed = [];
 const ok = (v, what) => { if (!v) throw new Error(what); };
-const eq = (a, b, what) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: expected ${JSON.stringify(b)}, got ${JSON.stringify(a)}`.slice(0, 700)); };
+// what a tool read from outside comes inside an envelope (engine/untrusted.mjs): the comparisons are on what is in it
+const bare = (s) => (typeof s === 'string' ? s.replace(/<<<OUTSIDE CONTENT [0-9a-f]+ \|[^\n]*>>>\n([\s\S]*?)\n<<<END OUTSIDE CONTENT [0-9a-f]+>>>/g, '$1') : s);
+const eq = (a, b, what) => { a = bare(a); if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: expected ${JSON.stringify(b)}, got ${JSON.stringify(a)}`.slice(0, 700)); };
 async function test(name, fn) {
   if (only && !name.includes(only)) return;
   mock.requests.length = 0; mock.n = 0; mock.script = () => ({ text: 'ok' });

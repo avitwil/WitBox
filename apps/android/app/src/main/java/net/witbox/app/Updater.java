@@ -158,6 +158,14 @@ public final class Updater {
                 });
                 progress("verify", -1);
                 String why = sha.equalsIgnoreCase(sha256(apk)) ? checkApk(c, apk) : "checksum mismatch";
+                // An update replaces this app with a newer build of the SAME edition. The other edition is the same
+                // package under the same key, so it would install just as quietly; it is refused here, and changing
+                // edition stays what it is today: installing that file by hand.
+                if (why == null) {
+                    PackageInfo theirs = c.getPackageManager().getPackageArchiveInfo(apk.getPath(), 0);
+                    String vn = theirs == null || theirs.versionName == null ? "" : theirs.versionName;
+                    if (vn.endsWith("-full") != BuildConfig.CONTROL) why = "wrong edition";
+                }
                 if (why != null) {
                     apk.delete();
                     throw new IOException(why);

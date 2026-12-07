@@ -5,6 +5,7 @@
 // arrives without that — a run with no gate — may touch the working directory only. See engine/filegate.mjs.
 // Every result is bounded (F6): one call can never hand the model more than about 50 KB of text.
 import fs from 'node:fs';
+import { untrusted } from './untrusted.mjs';
 import path from 'node:path';
 import { toolPaths, realOf, under, readChecked, writeChecked, statChecked, walk } from './filegate.mjs';
 import { safeFetch } from '../safefetch.mjs';
@@ -98,7 +99,7 @@ export function builtins(cwd, state = { todos: [] }) {
         catch (e) { return err(/not on the public internet/.test(e.message) ? e.message + '; use mcp__bot__pc_shell on your own computer for it' : e.message); }
         const ct = String(r.headers['content-type'] || ''); if (!/text|json|xml|javascript|html/.test(ct) && ct) return err(`the address returned ${ct}, not text (HTTP ${r.status}); download it on your computer instead`);
         const raw = r.body.toString('utf8'), body = /html/.test(ct) || /^\s*<(!doctype|html)/i.test(raw) ? htmlText(raw) : raw;
-        return { content: [{ type: 'text', text: `HTTP ${r.status} ${r.url}\n\n${body.slice(0, 24000)}${body.length > 24000 ? `\n… [cut: ${body.length} characters in all]` : ''}` }], isError: r.status >= 400 };
+        return { content: [{ type: 'text', text: `HTTP ${r.status} ${r.url}\n\n${untrusted('web page ' + r.url, body.slice(0, 24000))}${body.length > 24000 ? `\n… [cut: ${body.length} characters in all]` : ''}` }], isError: r.status >= 400 };
       } },
     TodoWrite: { description: 'Keep your task list for a long job: pass the whole list each time. status: pending | in_progress | completed.', schema: obj({ todos: { type: 'array', items: obj({ content: str, status: { type: 'string', enum: ['pending', 'in_progress', 'completed'] }, activeForm: str }, ['content', 'status']) } }, ['todos']),
       run: async ({ todos }) => { state.todos = Array.isArray(todos) ? todos : []; return txt('Task list saved. Continue with the task that is in progress.'); } },

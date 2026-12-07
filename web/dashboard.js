@@ -148,5 +148,8 @@ window.addEventListener('message', (e) => {
   const hit = [...cards.entries()].find(([, c]) => c.frame.contentWindow === e.source);
   if (!hit || !root.isConnected || document.activeElement !== hit[1].frame) return;
   const w = S.dashboard.widgets.find((x) => x.id === hit[0]);
-  sendTo(bot(w?.botId) || mainBot(), d.prompt.trim().slice(0, 4000));
+  if (Date.now() - lastAsk < 1500) return;      // one request per tap, not a stream of them
+  lastAsk = Date.now();
+  sendTo(bot(w?.botId) || mainBot(), d.prompt.trim().slice(0, 4000), { via: 'widget' });
 });
+let lastAsk = 0;

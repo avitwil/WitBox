@@ -145,6 +145,7 @@ final class Update {
             PackageInfo theirs = pm.getPackageArchiveInfo(apk.getPath(), flag);
             if (theirs == null) return "not a package";
             if (!c.getPackageName().equals(theirs.packageName)) return "wrong package";
+            if (theirs.getLongVersionCode() < BuildConfig.VERSION_CODE) return "older version";   // an update never goes back
             Set<String> a = signers(theirs);
             if (a.isEmpty()) {
                 PackageInfo t2 = pm.getPackageArchiveInfo(apk.getPath(), flag = PackageManager.GET_SIGNATURES);

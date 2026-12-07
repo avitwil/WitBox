@@ -15,7 +15,7 @@ builtin_net() { [ "$(cfg NET_MODE)" = builtin ]; }
 unit() { [ -f /etc/systemd/system/witbox.service ] && [ -d /run/systemd/system ]; }
 pid() { local p; p="$(cat "$DATA/server.pid" 2>/dev/null)"; [ -n "$p" ] && kill -0 "$p" 2>/dev/null && grep -qa index.mjs "/proc/$p/cmdline" 2>/dev/null && echo "$p"; }
 proc_stop() { local p; p="$(pid)" || return 0; kill "$p"; for _ in $(seq 1 50); do kill -0 "$p" 2>/dev/null || break; sleep 0.2; done; rm -f "$DATA/server.pid"; }
-proc_start() { pid >/dev/null && { echo "already running (pid $(pid))"; return 0; }; ( cd "$DIR/server" || exit 1; PATH="$DIR/runtime/node/bin:$HOME/.local/bin:$PATH" setsid nohup "$NODE" index.mjs >> "$DATA/server.log" 2>&1 < /dev/null & echo $! > "$DATA/server.pid" ); echo "started (pid $(cat "$DATA/server.pid")); log: $DATA/server.log"; }
+proc_start() { pid >/dev/null && { echo "already running (pid $(pid))"; return 0; }; ( cd "$DIR/server" || exit 1; : >> "$DATA/server.log"; chmod 600 "$DATA/server.log" 2>/dev/null; PATH="$DIR/runtime/node/bin:$HOME/.local/bin:$PATH" setsid nohup "$NODE" index.mjs >> "$DATA/server.log" 2>&1 < /dev/null & echo $! > "$DATA/server.pid" ); echo "started (pid $(cat "$DATA/server.pid")); log: $DATA/server.log"; }
 url() {
   if builtin_net; then local u; u="$(call /api/net | jget url)"; [ -n "$u" ] && echo "$u" || echo "(not connected yet — run: witbox net)"
   else tailscale status --json 2>/dev/null | "$NODE" -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log("https://"+JSON.parse(s).Self.DNSName.replace(/\.$/,""))}catch{console.log("(Tailscale is not connected)")}})'; fi

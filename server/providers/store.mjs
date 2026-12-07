@@ -2,6 +2,7 @@
 // models. Kept in data/providers.json (written atomically under a lock file); API keys are sealed with the vault key
 // and never leave this module except inside the request to the provider itself.
 import fs from 'node:fs';
+import { assertNotLinkLocal } from '../safefetch.mjs';
 import path from 'node:path';
 import { DATA, state, save, emit, uid } from '../store.mjs';
 import { seal, open } from '../vault.mjs';
@@ -199,6 +200,7 @@ export async function create(b = {}) {
   const kind = p.kinds.includes(b.kind) ? b.kind : p.kinds[0], baseUrl = trimUrl(b.baseUrl || p.baseUrl), key = String(b.apiKey || '').trim();
   if (!baseUrl) throw fail(en() ? 'An address (base URL) is required.' : 'חסרה כתובת (base URL).');
   try { if (!/^https?:$/.test(new URL(baseUrl).protocol)) throw 0; } catch { throw fail(en() ? 'The address is not a valid http(s) URL.' : 'הכתובת אינה כתובת http(s) תקינה.'); }
+  try { await assertNotLinkLocal(baseUrl); } catch { throw fail(en() ? 'The address is not one a model provider can have.' : 'הכתובת אינה כתובת של ספק מודלים.'); }
   if (kind === 'apikey' && !key) throw fail(en() ? 'An API key is required.' : 'חסר מפתח API.');
   const apiMode = ['chat', 'responses', 'anthropic'].includes(b.apiMode) ? b.apiMode : p.apiMode;
   const c = { id: uid(6).replace(/[^a-zA-Z0-9]/g, 'x'), provider: p.id, label: String(b.label || '').trim().slice(0, 60) || (p.id === 'custom' ? new URL(baseUrl).host : p.name), kind, baseUrl, apiMode, key: key ? seal(key) : null, status: 'unchecked', error: null, addedAt: Date.now(), checkedAt: 0, models: [], auxModel: '' };
@@ -214,6 +216,7 @@ export async function patch(id, b = {}) {
   if (!sub && typeof b.apiKey === 'string' && b.apiKey.trim()) { c.key = seal(b.apiKey.trim()); recheck = true; }
   if (!sub && typeof b.baseUrl === 'string' && trimUrl(b.baseUrl) && trimUrl(b.baseUrl) !== c.baseUrl) {
     try { if (!/^https?:$/.test(new URL(trimUrl(b.baseUrl)).protocol)) throw 0; } catch { throw fail(en() ? 'The address is not a valid http(s) URL.' : 'הכתובת אינה כתובת http(s) תקינה.'); }
+    try { await assertNotLinkLocal(trimUrl(b.baseUrl)); } catch { throw fail(en() ? 'The address is not one a model provider can have.' : 'הכתובת אינה כתובת של ספק מודלים.'); }
     // a changed address is checked like a new connection, on a copy: when the server there does not answer as a model
     // provider the change is refused and the connection keeps working as it was (F17)
     const trial = { ...c, baseUrl: trimUrl(b.baseUrl), models: c.models.map((m) => ({ ...m })) };

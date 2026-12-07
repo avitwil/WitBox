@@ -80,6 +80,7 @@ final class WatchInstaller {
         final String code = a.optString("code").replaceAll("\\D", ""), addr = a.optString("addr").trim();
         if ("pair".equals(step) && code.length() != 6) return "bad code";
         if (!addr.isEmpty() && !addr.matches("[0-9a-fA-F.:\\[\\]]{3,64}:\\d{2,5}")) return "bad address";
+        if (!addr.isEmpty() && !localAddress(addr)) return "bad address";   // a watch is on this network, never out on the internet
         final String url = a.optString("url"), sha = a.optString("sha256");
         final long size = a.optLong("size", -1);
         if (url.isEmpty() || !sha.matches("[0-9a-fA-F]{64}")) return "bad request";
@@ -95,6 +96,20 @@ final class WatchInstaller {
             }
         });
         return null;
+    }
+
+    /** host:port whose host is an address of a local network (private, link-local, the tailnet's range) — where a watch can be. */
+    static boolean localAddress(String addr) {
+        try {
+            String host = addr.substring(0, addr.lastIndexOf(':')).replaceAll("^\\[|\\]$", "");
+            java.net.InetAddress a = java.net.InetAddress.getByName(host);   // a literal address: no lookup happens
+            if (a.isSiteLocalAddress() || a.isLinkLocalAddress() || a.isLoopbackAddress()) return true;
+            byte[] b = a.getAddress();
+            if (b.length == 4) return (b[0] & 255) == 100 && (b[1] & 0xC0) == 64;   // 100.64.0.0/10
+            return (b[0] & 0xFE) == 0xFC;                                            // fc00::/7
+        } catch (Throwable t) {
+            return false;
+        }
     }
 
     private static void run(Context c, String code, String addr, String url, String sha, long size) throws Exception {

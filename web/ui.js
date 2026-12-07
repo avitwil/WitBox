@@ -334,7 +334,13 @@ export function mdEl(text, opts = {}) {
 // ---- native bridge (Android app / desktop app). See docs/CLIENT_CONTRACT.md
 let nid = 1; const waits = new Map(); const listeners = new Map();
 const channel = window.WitBoxNative ? (s) => window.WitBoxNative.postMessage(s) : window.ipc ? (s) => window.ipc.postMessage(s) : null;
+// The app hands this page a key, into the page itself (cbNative.key, which only the app can call here): a frame inside
+// the page (a widget, an artifact) never sees it, and the app takes commands only with it. An app from before this
+// answers "_hello" with an error or not at all, and is then talked to as before.
+let bridgeKey = null, greeted = null;
+const hello = () => greeted ||= new Promise((res) => { const id = nid++; waits.set(id, () => res()); setTimeout(() => { if (waits.delete(id)) res(); }, 3000); channel(JSON.stringify({ id, cmd: '_hello', args: {} })); });
 window.cbNative = {
+  key(k) { bridgeKey = String(k); },
   resolve(id, obj) { const w = waits.get(id); if (w) { waits.delete(id); w(obj || {}); } },
   emit(ev, data) { for (const f of listeners.get(ev) || []) try { f(data || {}); } catch (e) { console.error(e); } },
 };
@@ -343,7 +349,7 @@ export const native = {
   platform: /WitBoxApp\/[\w.+-]+ \((\w+)\)/.exec(navigator.userAgent)?.[1] || null, // the version may carry an edition (1.22.0-full)
   call(cmd, args = {}) {
     if (!channel) return Promise.resolve({ error: 'unsupported' });
-    return new Promise((res) => { const id = nid++; waits.set(id, res); setTimeout(() => { if (waits.delete(id)) res({ error: 'timeout' }); }, ['setPermission', 'setTool', 'setHideCodes'].includes(cmd) ? 180000 : 15000); channel(JSON.stringify({ id, cmd, args })); });
+    return hello().then(() => new Promise((res) => { const id = nid++; waits.set(id, res); setTimeout(() => { if (waits.delete(id)) res({ error: 'timeout' }); }, ['setPermission', 'setTool', 'setHideCodes'].includes(cmd) ? 180000 : 15000); channel(JSON.stringify({ id, cmd, args, ...(bridgeKey ? { key: bridgeKey } : {}) })); }));
   },
   on(ev, f) { (listeners.get(ev) || listeners.set(ev, new Set()).get(ev)).add(f); return () => listeners.get(ev).delete(f); },
 };

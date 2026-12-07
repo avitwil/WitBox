@@ -3,6 +3,7 @@ import { state, save, emit, uid, getBot, tz, STATE_PATH } from './store.mjs';
 import * as persist from './persist.mjs';
 import { sendMessage, isRunning } from './agent.mjs';
 import { auxModel } from './engine/aux.mjs';
+import { untrusted } from './engine/untrusted.mjs';
 import { guard, report } from './safe.mjs';
 
 const EMAIL_PROMPT = `New-mail hook. Check the user's Gmail inbox with the Gmail connector for unread messages that arrived since your last check.
@@ -157,7 +158,7 @@ export async function runRoutine(r, extra = '') {
         }
       } catch (e) { pre = `\n\n(The coded pre-check could not run: ${String(e.message || e).slice(0, 300)}. Do the check by hand this time.)`; }
     }
-    const prompt = (r.trigger.type === 'email' ? EMAIL_PROMPT + (r.prompt ? '\n\nExtra instructions from the user:\n' + r.prompt : '') : r.prompt) + pre + (extra ? '\n\nTrigger payload:\n' + extra : '');
+    const prompt = (r.trigger.type === 'email' ? EMAIL_PROMPT + (r.prompt ? '\n\nExtra instructions from the user:\n' + r.prompt : '') : r.prompt) + pre + (extra ? '\n\nTrigger payload:\n' + untrusted('payload sent to this routine\'s webhook', extra) : '');
     const model = auxModel('routine', { routine: r });
     const res = await sendMessage(bot, prompt, { source: 'routine', routineName: r.name, journalText: r.trigger.type === 'email' ? 'New-mail check' : r.prompt, ...(r.trigger.type === 'email' ? { needsConnector: 'Gmail' } : {}), ...(model ? { model, effort: 'low' } : {}) });
     const m = res.message || {};

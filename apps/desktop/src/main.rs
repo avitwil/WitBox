@@ -168,6 +168,9 @@ struct State {
     net_wait: Option<u64>,
     setup: SetupArgs,
     setup_exit_armed: bool,
+    /// The key the server page was handed for the bridge (see `handle_ipc`); `None` until it asks.
+    bridge_key: Option<String>,
+    bridge_key_in_use: bool,
 }
 
 fn decode_icon() -> (Vec<u8>, u32, u32) {
@@ -822,6 +825,33 @@ impl State {
             .unwrap_or(false);
         let in_setup = local && self.ui.as_ref().is_some_and(|ui| ui.local_kind == "setup");
 
+        // The bridge can be reached from every frame of the page, and `page_url` is the top page's address. So the
+        // server page itself gets a key: it is handed over by running script in the top page (which a frame inside
+        // it — a widget, an artifact — cannot read), and once handed over, a command from the server page without
+        // it is ignored. The built-in pages have no frames; a page of an older server never asks and is served as before.
+        if cmd == "_hello" && from_server && !local {
+            let key = self
+                .bridge_key
+                .get_or_insert_with(|| uuid::Uuid::new_v4().simple().to_string())
+                .clone();
+            self.eval(&format!(
+                "window.cbNative && window.cbNative.key && window.cbNative.key({})",
+                json!(key)
+            ));
+            self.resolve(&id, &json!({"ok": true}));
+            return;
+        }
+        // (enforced from the first command that carries the key: that is the proof the page received it)
+        if from_server && !local {
+            let has_key = self.bridge_key.as_deref().is_some_and(|k| msg["key"].as_str() == Some(k));
+            if has_key {
+                self.bridge_key_in_use = true;
+            } else if self.bridge_key_in_use {
+                log!("bridge: ignoring {cmd:?} without the page's key");
+                return;
+            }
+        }
+
         let result: Option<Value> = if !(local || from_server) {
             log!("bridge: rejected {cmd:?} from untrusted page {page_url:?}");
             Some(json!({"error": "forbidden"}))
@@ -1316,6 +1346,8 @@ fn main() {
         net_wait: None,
         setup: setup_args,
         setup_exit_armed: false,
+        bridge_key: None,
+        bridge_key_in_use: false,
     };
     #[cfg(windows)]
     if let Some(distro) = lock(&state.shared.cfg).server_distro.clone() {

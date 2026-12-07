@@ -17,7 +17,9 @@ let lastSave = 0;
 
 /** The caller's tailnet address, or '' for a request made on the server machine itself. */
 export function clientIp(req) {
-  const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  // the front proxy (tailscale serve, or the built-in node) writes the peer it saw as the LAST address; anything
+  // before it came with the request and proves nothing
+  const ip = String(req.headers['x-forwarded-for'] || '').split(',').pop().trim();
   return net.isIP(ip) ? ip : '';
 }
 const blockedList = () => Array.isArray(state.settings.blockedDevices) ? state.settings.blockedDevices : [];

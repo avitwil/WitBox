@@ -7,10 +7,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { WebSocketServer } from 'ws';
-import { ROOT, DATA, SHARED_DIR, BRAIN, SKILLS_DIR, memFile, state, save, saveNow, bus, emit, uid, botDir, getBot, createBot, publicBot, messages, clearMessages, MODELS, EFFORTS, inside, shareDir, botFile, botSlug, hooks as storeHooks, tz } from './store.mjs';
+import { ROOT, DATA, SHARED_DIR, BRAIN, SKILLS_DIR, memFile, state, save, saveNow, bus, emit, uid, botDir, getBot, createBot, publicBot, messages, clearMessages, MODELS, EFFORTS, inside, realOf, shareDir, botFile, botSlug, hooks as storeHooks, tz } from './store.mjs';
 import * as safe from './safe.mjs';
 import { V, pick, bad } from './validate.mjs';
-import { safeFetch } from './safefetch.mjs';
+import { safeFetch, assertNotLinkLocal } from './safefetch.mjs';
 safe.install(); // from here on a stray exception is logged and counted, not fatal (after start-up)
 import * as vm from './pc.mjs';
 import * as agent from './agent.mjs';
@@ -188,7 +188,7 @@ const SETTINGS_SPEC = {
   devView: V.bool(), updateCheck: V.bool(), legacyTranslate: V.bool(),
 };
 const BOT_SPEC = {
-  name: V.str(60, { min: 1, line: true }), title: V.str(120, { line: true }), description: V.str(2000), instructions: V.str(30000), interests: V.list(V.str(80), 30), tasks: V.str(12000), emoji: V.str(16), shape: V.nullable(V.str(30)), color: V.str(40),
+  name: V.str(60, { min: 1, line: true }), title: V.str(120, { line: true }), description: V.str(2000), instructions: V.str(30000), interests: V.list(V.str(80), 30), tasks: V.str(12000), emoji: V.str(16), shape: V.nullable(V.str(30)), color: V.all(V.str(40), (v, k) => { if (v && !/^[#a-zA-Z0-9(),.%\s-]{1,40}$/.test(v)) throw bad(`${k} must be a colour`); return v; }),
   modelMode: V.oneOf(['auto', 'manual']), model: V.str(200), effortMode: V.oneOf(['auto', 'manual']), effort: V.oneOf(EFFORTS), proactive: V.bool(), connectors: V.nullable(V.list(V.str(120), 200)), rules: V.str(12000),
   hidden: V.bool(), allowTools: V.list(V.str(300), 400), learning: V.bool(), pcSudo: V.bool(), pinned: V.bool(), group: V.nullable(V.str(60, { line: true })), perms: V.obj({ devices: V.oneOf(['always', 'ask', 'never']), vault: V.oneOf(['always', 'ask', 'never']) }),
 };
@@ -215,6 +215,8 @@ async function api(req, res, url) {
   const seg = p.split('/').filter(Boolean);
   const M = req.method;
   if (M !== 'GET' && M !== 'HEAD' && req.headers['x-cb'] !== '1' && seg[0] !== 'hooks') return json(res, 403, { error: 'missing X-CB header' });
+  // a webhook is called by a service, not by a page: a browser that says the call comes from another site is refused
+  if (seg[0] === 'hooks' && (req.headers['sec-fetch-site'] === 'cross-site' || (req.headers.origin && !sameOrigin(req)))) return json(res, 403, { error: 'webhooks are not called from a web page' });
   // ---- damaged data files (persist.mjs): what happened, and the owner's choice
   if (p === '/recovery' && M === 'GET') return json(res, 200, { issues: persist.listIssues() });
   if (p === '/recovery' && M === 'POST') return json(res, 200, await recoveryAction(await readJson(req)));
@@ -349,11 +351,15 @@ async function api(req, res, url) {
   if (p === '/local/test' && M === 'POST') {
     const b = await readJson(req); const base = String(b.baseUrl || '').replace(/\/+$/, '');
     const out = { models: [] };
+    try { await assertNotLinkLocal(base); } catch (e) { return json(res, 400, { error: String(e.message) }); }
     try { const r = await fetch(base + '/v1/models', { headers: { authorization: 'Bearer ' + (b.apiKey || 'local'), 'x-api-key': b.apiKey || 'local' }, signal: AbortSignal.timeout(6000) }); const j = await r.json(); out.models = (j.data || j.models || []).map((m) => m.id || m.name).filter(Boolean); } catch (e) { out.modelsError = String(e.message); }
     if (b.model) {
       try {
         const r = await fetch(base + '/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json', 'anthropic-version': '2023-06-01', authorization: 'Bearer ' + (b.apiKey || 'local'), 'x-api-key': b.apiKey || 'local' }, body: JSON.stringify({ model: b.model, max_tokens: 30, messages: [{ role: 'user', content: 'Say OK' }] }), signal: AbortSignal.timeout(60000) });
-        const j = await r.json(); out.ok = r.ok; out.reply = j.content?.[0]?.text || JSON.stringify(j).slice(0, 300);
+        const j = await r.json(); out.ok = r.ok;
+        // what a model provider says, never the raw body of whatever answered at that address
+        const said = j.content?.[0]?.text ?? j.error?.message ?? j.message ?? (typeof j.error === 'string' ? j.error : null);
+        out.reply = typeof said === 'string' ? said.slice(0, 300) : `HTTP ${r.status}: not a model provider's answer`;
       } catch (e) { out.ok = false; out.reply = String(e.message); }
     }
     return json(res, 200, out);
@@ -438,7 +444,7 @@ async function api(req, res, url) {
       const att = b.attachments == null ? [] : V.list(V.obj({ name: V.str(300), path: V.str(600), size: V.num(0, 1e12) }), 40)(b.attachments, 'attachments').filter((a) => a.path);
       for (const a of att) botFile(bot.id, a.path);
       if (!String(b.text || '').trim() && !att.length) return json(res, 400, { error: 'empty' });
-      agent.sendMessage(bot, String(b.text || ''), { source: 'chat', attachments: att, voice: !!b.voice, dashboard: !!b.dashboard }).catch((e) => console.error(e));
+      agent.sendMessage(bot, String(b.text || ''), { source: 'chat', attachments: att, voice: !!b.voice, dashboard: !!b.dashboard, ...(['button', 'widget'].includes(b.via) ? { via: b.via } : {}) }).catch((e) => console.error(e));
       return json(res, 200, { ok: true });
     }
     if (sub === 'messages' && M === 'DELETE') { agent.stopBot(bot.id); clearMessages(bot.id); bot.sessionId = null; save(); return json(res, 200, { ok: true }); }
@@ -549,6 +555,7 @@ async function api(req, res, url) {
     const rel = decodeURIComponent(p.slice('/brain/note/'.length));
     if (p.startsWith('/brain/note/') && rel.endsWith('.md')) {
       const f = inside(BRAIN, rel);
+      { const real = realOf(f), base = realOf(BRAIN); if (real !== base && !real.startsWith(base + path.sep)) return json(res, 403, { error: 'path outside the vault' }); } // a link inside the vault must not lead out of it
       if (M === 'GET') return fs.existsSync(f) ? json(res, 200, { path: rel, text: fs.readFileSync(f, 'utf8') }) : json(res, 404, { error: 'not found' });
       if (M === 'PUT') { fs.mkdirSync(path.dirname(f), { recursive: true }); persist.writeAtomic(f, V.str(2000000)((await readJson(req)).text ?? '', 'text'), { mode: 0o666 }); emit('brain', {}); return json(res, 200, { ok: true }); }
       if (M === 'DELETE') { fs.rmSync(f, { force: true }); if (/^Skills\/[^/]+\.md$/.test(rel)) (await import('./skills.mjs')).forgetSkill(path.basename(rel, '.md')); emit('brain', {}); return json(res, 200, { ok: true }); }
@@ -618,7 +625,7 @@ async function api(req, res, url) {
       if (seg[3] === 'act' && M === 'POST') { // run one of the proposed actions: it becomes a chat message to the bot that suggested it
         const b = await readJson(req); const a = sg.actions[Number(b.index) || 0]; const bot = getBot(sg.botId);
         if (!a || !bot) return json(res, 400, { error: 'no such action' });
-        agent.sendMessage(bot, `${a.prompt}\n\n↳ ${sg.title}${sg.text ? ' — ' + sg.text : ''}`, { source: 'chat' }).catch((e) => console.error(e));
+        agent.sendMessage(bot, `${a.prompt}\n\n↳ ${sg.title}${sg.text ? ' — ' + sg.text : ''}`, { source: 'chat', via: 'suggestion' }).catch((e) => console.error(e));
         dash.removeSuggestion(sg.id);
         return json(res, 200, { ok: true, botId: bot.id });
       }

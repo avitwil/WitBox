@@ -216,6 +216,13 @@ final class Fetch {
         ConnectivityManager cm = c.getSystemService(ConnectivityManager.class);
         if (cm == null) return false;
         if (release.isEmpty() && !DirectTransport.ready(c)) return false;   // nowhere to fetch from
+        try {   // the package is kept once while it is checked and once more by the installer: without room for both, not started
+            if (c.getCacheDir().getUsableSpace() < size * 2 + 16L * 1024 * 1024) {
+                Log.w(TAG, "fetch: not enough free space for " + size + " bytes");
+                return false;
+            }
+        } catch (Throwable ignored) {
+        }
         Log.i(TAG, "fetch: looking for a network (mobile data: " + cell + ")");
         Update.state(c, step("net", -1, null, null));
         String via = "wifi";

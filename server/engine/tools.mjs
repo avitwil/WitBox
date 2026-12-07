@@ -4,6 +4,8 @@
 // in its own way; the Claude engine serves it as an in-process MCP server, so the model sees mcp__<server>__<name>.
 import { z } from 'zod';
 import { builtins as makeBuiltins, checkArgs } from './builtins.mjs';
+import { untrusted } from './untrusted.mjs';
+export { untrusted };
 
 // `opts.safe` marks a tool that only reads: an engine may run several such calls of one step at the same time.
 export const def = (name, description, shape, handler, opts) => ({ name, description, shape, handler, ...opts });

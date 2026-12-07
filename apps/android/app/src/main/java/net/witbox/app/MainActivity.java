@@ -1424,6 +1424,9 @@ public class MainActivity extends Activity {
         return false;
     }
 
+    private String bridgeKey;   // see handleMessage
+    private boolean bridgeKeyInUse;
+
     private void handleMessage(String json) {
         if (destroyed || webView == null) return;
         // Only the configured server's pages may talk to the native side. This runs on the UI thread and
@@ -1436,14 +1439,36 @@ public class MainActivity extends Activity {
         final Object id;
         final String cmd;
         final JSONObject args;
+        final String key;
         try {
             JSONObject msg = new JSONObject(json);
             id = msg.opt("id");
             cmd = msg.optString("cmd", "");
+            key = msg.optString("key", "");
             JSONObject a = msg.optJSONObject("args");
             args = a == null ? new JSONObject() : a;
         } catch (Throwable t) {
             Log.w(TAG, "bad bridge message");
+            return;
+        }
+        // The bridge object exists in every frame of the page, and the check above sees only the top page's address.
+        // So the page itself gets a key: it is handed over by running script in the top page (which a frame inside it
+        // — a widget, an artifact — cannot read), and once it was handed over a command without it is ignored. A page
+        // of an older server never asks for the key and is served as before.
+        if ("_hello".equals(cmd)) {
+            if (bridgeKey == null) {
+                byte[] b = new byte[18];
+                new java.security.SecureRandom().nextBytes(b);
+                bridgeKey = android.util.Base64.encodeToString(b, android.util.Base64.URL_SAFE | android.util.Base64.NO_WRAP | android.util.Base64.NO_PADDING);
+            }
+            eval("window.cbNative&&window.cbNative.key&&window.cbNative.key(" + JSONObject.quote(bridgeKey) + ");");
+            replyOk(id);
+            return;
+        }
+        // (enforced from the first command that carries the key: that is the proof the page received it)
+        if (bridgeKey != null && bridgeKey.equals(key)) bridgeKeyInUse = true;
+        else if (bridgeKeyInUse) {
+            Log.w(TAG, "bridge call without the page's key ignored");
             return;
         }
 

@@ -258,7 +258,7 @@ body{padding:4px 14px 14px;color:var(--tx);font:14px/1.45 system-ui,-apple-syste
 a{color:var(--acc)}button{font:inherit;color:inherit;cursor:pointer;background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:6px 12px}
 button:hover{border-color:var(--acc)}h1,h2,h3{margin:0 0 6px}table{border-collapse:collapse;width:100%}td,th{padding:4px 6px;text-align:start}</style>
 <script>window.DATA=${safeJson(data || 'null')};window.WIDGET=${safeJson(JSON.stringify({ id: w.id, title: w.title, size: w.size, lang: l, theme: t.scheme, updated: w.updatedAt }))};
-window.cb={ask:function(p){parent.postMessage({cb:'ask',id:WIDGET.id,prompt:String(p)},'*')}};</script>`;
+window.cb={ask:function(p){var o='*';try{o=new URL(location.href).origin}catch(e){}parent.postMessage({cb:'ask',id:WIDGET.id,prompt:String(p)},o)}};</script>`;
   if (ui) { // a widget written in the interface language carries the runtime inside the page (the sandbox cannot load it from the app)
     const rt = witui.runtime();
     return `<!doctype html><html lang="${l}" dir="${l === 'he' ? 'rtl' : 'ltr'}" data-theme="${t.scheme}"><head>${head}<style>${rt.css}\nbody{padding:2px 12px 12px;scrollbar-width:none}body::-webkit-scrollbar{display:none}</style></head><body>

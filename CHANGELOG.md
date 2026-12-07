@@ -2,6 +2,13 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.26.6](https://github.com/avitwil/WitBox/releases/tag/v1.26.6) — 7 December 2026
+
+**Security fixes**
+
+- Security fixes in the server, the interface and the apps.
+- Update the apps and the watch app.
+
 ## [1.26.5](https://github.com/avitwil/WitBox/releases/tag/v1.26.5) — 7 December 2026
 
 **Updating the watch: from the watch itself, and from any interface**

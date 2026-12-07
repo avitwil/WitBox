@@ -178,7 +178,7 @@ export function successorCommand() {
 }
 export function restart() {
   if (!process.env.INVOCATION_ID) {
-    const log = logFile(); let fd = 'ignore'; try { fd = fs.openSync(log, 'a'); } catch (e) { console.error('the log file could not be opened for the restarted server:', e.message); }
+    const log = logFile(); let fd = 'ignore'; try { fd = fs.openSync(log, 'a', 0o600); } catch (e) { console.error('the log file could not be opened for the restarted server:', e.message); }
     const s = successorCommand(); spawn(s.cmd, s.args, { ...s.opts, stdio: ['ignore', fd, fd] }).unref();
     if (typeof fd === 'number') try { fs.closeSync(fd); } catch {}
     console.log(`restarting: the new server writes to ${typeof fd === 'number' ? log : '(nowhere)'} and starts when this one has stopped`);
