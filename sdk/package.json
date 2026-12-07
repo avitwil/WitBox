@@ -1,0 +1,9 @@
+{
+  "name": "witbox-sdk",
+  "version": "1.0.0",
+  "description": "What a WitBox add-on is made with: the connector builder, its helpers, a checker and a starter.",
+  "type": "module",
+  "exports": { ".": "./index.mjs", "./check": "./check.mjs" },
+  "bin": { "witbox-addon": "./cli.mjs" },
+  "license": "SEE LICENSE IN ../LICENSE"
+}

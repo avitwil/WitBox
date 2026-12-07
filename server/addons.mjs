@@ -9,6 +9,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { ROOT, DATA, state, save, emit } from './store.mjs';
 import { seal, open } from './vault.mjs';
+import { check as checkAddon } from '../sdk/check.mjs';
 
 const loaded = new Map(); // id -> { def, dir, ctx }
 const rec = (id) => ((state.addons ||= {})[id] ||= { enabled: false, settings: {}, secrets: {} });
@@ -32,12 +33,19 @@ function makeCtx(def) {
 export async function loadAddons() {
   for (const base of [path.join(ROOT, 'addons'), path.join(DATA, 'addons')]) {
     let names = []; try { names = fs.readdirSync(base); } catch {}
+    // an add-on imports 'witbox-sdk' (sdk/): made reachable from this folder, wherever the folder is
+    if (names.length) try { const nm = path.join(base, 'node_modules'), link = path.join(nm, 'witbox-sdk'), want = path.join(ROOT, 'sdk'); fs.mkdirSync(nm, { recursive: true }); let cur = ''; try { cur = fs.readlinkSync(link); } catch {} if (cur !== want) { fs.rmSync(link, { recursive: true, force: true }); fs.symlinkSync(want, link, 'dir'); } } catch (e) { if (base.startsWith(DATA)) console.error('add-ons: witbox-sdk could not be linked into', base, e.message); }
     for (const n of names) {
+      if (n === 'node_modules') continue;
       const file = path.join(base, n, 'addon.mjs');
       if (!fs.existsSync(file)) continue;
       try {
         const def = (await import(pathToFileURL(file).href)).default;
         if (!def?.id || !/^[a-z0-9-]{2,32}$/.test(def.id) || loaded.has(def.id)) { console.error('add-on skipped (bad or duplicate id):', file); continue; }
+        // a malformed add-on is not loaded, and says why (sdk/check.mjs; the same check as `node sdk/cli.mjs check`)
+        const problems = checkAddon(def), errors = problems.filter((p) => p.level === 'error');
+        if (errors.length) { console.error(`add-on skipped (${file}): ` + errors.map((p) => p.text).join('; ')); continue; }
+        if (base.startsWith(DATA)) for (const p of problems) console.log(`[addon ${def.id}] ${p.text}`);
         const a = { def, dir: path.dirname(file), ctx: makeCtx(def) };
         loaded.set(def.id, a);
         await def.init?.(a.ctx);
