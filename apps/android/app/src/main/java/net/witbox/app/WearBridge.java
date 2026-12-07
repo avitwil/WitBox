@@ -57,6 +57,7 @@ import java.util.concurrent.TimeUnit;
  *   on {phase:"bluetooth"}, and for an older watch app, the package goes over Bluetooth:
  *   phone: /witbox/update {phase:"download", pct} | {error}   then the package on the channel /witbox/update/<version>/<sha256>/<size>
  *   watch: /witbox/update/state {phase:"send", pct} | {phase:"install"} | {phase:"confirm"} | {phase:"done", version} | {error}
+ * Only a watch the owner knows is answered: the watch that was here first, and any later one the owner allowed on this phone (Watches).
  * Every step also goes to the app's page as the event watchUpdateProgress {phase, pct?, version?} or watchUpdateError {message}.
  */
 public class WearBridge extends WearableListenerService {
@@ -69,7 +70,13 @@ public class WearBridge extends WearableListenerService {
         final byte[] data = e.getData();
         POOL.execute(() -> {
             try {
-                if ("/witbox/summary".equals(path)) summary(node);
+                // Only a watch the owner knows is answered (Watches). An answer to what this phone itself started is always taken.
+                boolean answer = PATH_VERSION.equals(path) || (PATH_UPDATE_STATE.equals(path) && updating.get());
+                if (!answer && !Watches.allowed(getApplicationContext(), node)) {
+                    refuse(node, path, data);
+                    return;
+                }
+                if ("/witbox/summary".equals(path)) summary(getApplicationContext(), node);
                 else if ("/witbox/ask".equals(path)) ask(node, new JSONObject(new String(data, StandardCharsets.UTF_8)));
                 else if ("/witbox/say".equals(path)) say(node, new JSONObject(new String(data, StandardCharsets.UTF_8)));
                 else if (path != null && path.startsWith("/witbox/hear/")) hear(node, path, data);
@@ -90,25 +97,55 @@ public class WearBridge extends WearableListenerService {
     }
 
     private void send(String node, String path, JSONObject o) {
+        sendTo(getApplicationContext(), node, path, o);
+    }
+
+    private static void sendTo(Context c, String node, String path, JSONObject o) {
         try {
-            Wearable.getMessageClient(getApplicationContext()).sendMessage(node, path, o.toString().getBytes(StandardCharsets.UTF_8));
+            Wearable.getMessageClient(c).sendMessage(node, path, o.toString().getBytes(StandardCharsets.UTF_8));
         } catch (Throwable t) {
             Log.w(TAG, "send " + path + ": " + t);
         }
     }
 
-    private void summary(String node) throws Exception {
+    /** A watch the owner has not allowed yet: it is told so (its screen says "approve this watch on the phone") and gets nothing else. */
+    private void refuse(String node, String path, byte[] data) throws Exception {
+        boolean he = Widgets.he(Widgets.cached(this));
+        if ("/witbox/summary".equals(path)) {
+            send(node, "/witbox/summary", new JSONObject().put("lang", he ? "he" : "en").put("bots", new JSONArray()).put("error", "new_watch"));
+        } else if ("/witbox/watchview".equals(path)) {
+            send(node, "/witbox/watchview", new JSONObject().put("error", "new_watch"));
+        } else if ("/witbox/ask".equals(path)) {
+            send(node, "/witbox/reply", new JSONObject().put("req", new JSONObject(new String(data, StandardCharsets.UTF_8)).optString("req")).put("done", true)
+                    .put("text", "").put("status", "").put("error", Widgets.L(he, "אשרו את השעון הזה ב-WitBox בטלפון.", "Approve this watch in WitBox on your phone.")));
+        }
+    }
+
+    /** The owner allowed a new watch (or not), in the app: an allowed watch gets its bots now. */
+    static void watchAnswer(Context c, String node, boolean allow) {
+        final Context app = c.getApplicationContext();
+        Watches.answer(app, node, allow);
+        if (allow) POOL.execute(() -> {
+            try {
+                summary(app, node);
+            } catch (Throwable t) {
+                Log.w(TAG, "welcome: " + t);
+            }
+        });
+    }
+
+    private static void summary(Context c, String node) throws Exception {
         JSONObject out = new JSONObject();
         JSONObject s = null;
         String err = "";
-        if (!Prefs.hasServer(this)) err = "no_server";
+        if (!Prefs.hasServer(c)) err = "no_server";
         else {
             try {
-                s = Api.get(this, "/api/mobile/summary");
-                Widgets.sp(this).edit().putString("summary", s.toString()).apply();
+                s = Api.get(c, "/api/mobile/summary");
+                Widgets.sp(c).edit().putString("summary", s.toString()).apply();
             } catch (Throwable t) {
                 err = "unreachable";
-                s = Widgets.cached(this); // the list of bots rarely changes: show the last known one
+                s = Widgets.cached(c); // the list of bots rarely changes: show the last known one
             }
         }
         out.put("lang", s == null ? (Widgets.he(null) ? "he" : "en") : s.optString("lang", "he"));
@@ -121,17 +158,17 @@ public class WearBridge extends WearableListenerService {
                     .put("eye", b.optString("eye")).put("gaze", b.optJSONArray("gaze")));
         }
         out.put("bots", bots);
-        out.put("hear", true);   // this phone app passes recordings on to the server (see hear)
+        out.put("hear", true);   // c phone app passes recordings on to the server (see hear)
         if (err.isEmpty()) {
-            String latest = watchLatest(this);
+            String latest = watchLatest(c);
             if (!latest.isEmpty()) out.put("watchLatest", latest);
         }
         if (!err.isEmpty() && bots.length() == 0) out.put("error", err);
-        // The watch has no settings of its own: whether it may reach the server by itself when this phone is away,
+        // The watch has no settings of its own: whether it may reach the server by itself when c phone is away,
         // and where the server is, it learns here (absent = switched off; the watch then forgets it).
-        String target = Net.watchDirect(this) && Prefs.hasServer(this) ? Net.target(Prefs.serverUrl(this)) : null;
-        if (target != null) out.put("direct", new JSONObject().put("server", target).put("control", Net.controlUrl(this)));
-        send(node, "/witbox/summary", out);
+        String target = Net.watchDirect(c) && Prefs.hasServer(c) ? Net.target(Prefs.serverUrl(c)) : null;
+        if (target != null) out.put("direct", new JSONObject().put("server", target).put("control", Net.controlUrl(c)));
+        sendTo(c, node, "/witbox/summary", out);
     }
 
     /**
@@ -359,7 +396,8 @@ public class WearBridge extends WearableListenerService {
         try {
             Node best = null;
             for (Node n : Tasks.await(Wearable.getCapabilityClient(c).getCapability(WEAR_CAPABILITY, CapabilityClient.FILTER_REACHABLE), 5, TimeUnit.SECONDS).getNodes()) {
-                if (best == null || (n.isNearby() && !best.isNearby())) best = n;
+                if (best == null || (Watches.known(c, n.getId()) && !Watches.known(c, best.getId()))     // a watch the owner knows, before a new one
+                        || (Watches.known(c, n.getId()) == Watches.known(c, best.getId()) && n.isNearby() && !best.isNearby())) best = n;
             }
             if (best != null) return new Object[]{best, true};
             List<Node> all = Tasks.await(Wearable.getNodeClient(c).getConnectedNodes(), 5, TimeUnit.SECONDS);

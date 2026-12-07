@@ -118,4 +118,10 @@
     <string name="http_warn_title">This address is not encrypted</string>
     <string name="http_warn_body">This is a plain http address outside your Tailscale network. Anyone on the same network can see what passes and change it. Use it only on a network you trust, such as your home network.</string>
     <string name="http_warn_go">Use it anyway</string>
+    <string name="not_now">Not now</string>
+    <string name="watch_new_title">A new watch asks to use WitBox</string>
+    <string name="watch_new_msg">A watch this phone has not seen before asks to talk to your bots and see what they show, through this phone. Allow it only if it is your watch.</string>
+    <string name="watch_new_msg_named">The watch \"%1$s\" asks to talk to your bots and see what they show, through this phone. Allow it only if it is your watch.</string>
+    <string name="watch_new_note">Tap to allow it, if it is your watch.</string>
+    <string name="watch_new_note_named">%1$s: tap to allow it, if it is your watch.</string>
 </resources>

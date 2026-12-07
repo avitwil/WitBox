@@ -114,4 +114,10 @@
     <string name="http_warn_title">הכתובת הזאת לא מוצפנת</string>
     <string name="http_warn_body">זו כתובת http רגילה, מחוץ לרשת ה-Tailscale שלך. מי שנמצא באותה רשת יכול לראות את מה שעובר ולשנות אותו. כדאי להשתמש בה רק ברשת שסומכים עליה, למשל הרשת הביתית.</string>
     <string name="http_warn_go">להשתמש בכל זאת</string>
+    <string name="not_now">לא עכשיו</string>
+    <string name="watch_new_title">שעון חדש מבקש להשתמש ב-WitBox</string>
+    <string name="watch_new_msg">שעון שהטלפון הזה עוד לא מכיר מבקש לדבר עם הבוטים שלכם ולראות את המידע שלהם דרך הטלפון. אשרו רק אם זה השעון שלכם.</string>
+    <string name="watch_new_msg_named">השעון \"%1$s\" מבקש לדבר עם הבוטים שלכם ולראות את המידע שלהם דרך הטלפון הזה. אשרו רק אם זה השעון שלכם.</string>
+    <string name="watch_new_note">הקישו כדי לאשר אותו, אם זה השעון שלכם.</string>
+    <string name="watch_new_note_named">%1$s: הקישו כדי לאשר אותו, אם זה השעון שלכם.</string>
 </resources>

@@ -367,6 +367,7 @@ public class MainActivity extends Activity implements Transport.Listener {
             }
             if (err.isEmpty()) summaryMsg = s.noBots();
             else if ("direct".equals(err)) summaryMsg = s.directDown();
+            else if ("new_watch".equals(err)) summaryMsg = s.newWatch();   // the phone asks its owner about this watch
             else summaryMsg = err.toLowerCase(Locale.ROOT).replace('_', ' ').contains("no server") ? s.noServer() : s.serverDown();
             if (screen == LIST) showList();
             else if (screen == UPDATE) showUpdate();

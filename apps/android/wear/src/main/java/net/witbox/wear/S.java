@@ -22,6 +22,7 @@ final class S {
     String noPhone() { return t("Can't reach the phone. Keep it nearby, with WitBox installed on it.", "אין חיבור לטלפון. ודאו שהוא קרוב ושמותקן בו WitBox."); }
     String noAnswer() { return t("WitBox on the phone isn't answering. Open it once on the phone.", "WitBox בטלפון לא עונה. פתחו אותו פעם אחת בטלפון."); }
     String noServer() { return t("WitBox on the phone isn't connected to your server.", "WitBox בטלפון לא מחובר לשרת שלכם."); }
+    String newWatch() { return t("Approve this watch in WitBox on your phone.", "אשרו את השעון הזה ב-WitBox בטלפון."); }
     String serverDown() { return t("The phone can't reach your WitBox server right now.", "הטלפון לא מצליח להגיע כרגע לשרת ה-WitBox."); }
     String noBots() { return t("There are no bots yet.", "אין עדיין בוטים."); }
     String retry() { return t("Tap to try again", "הקישו כדי לנסות שוב"); }

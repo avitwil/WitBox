@@ -16,6 +16,8 @@ public class App extends Application {
     public void onCreate() {
         super.onCreate();
         createChannels(this);
+        // the watch that is already here is the owner's (Watches); looked up off the main thread
+        new Thread(() -> Watches.seed(this), "watches").start();
     }
 
     static void createChannels(Context c) {

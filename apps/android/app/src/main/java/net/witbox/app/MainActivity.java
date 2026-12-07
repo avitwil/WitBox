@@ -183,6 +183,50 @@ public class MainActivity extends Activity {
         NotifyService.start(this);
         // Permissions may have been changed in the system settings while we were away.
         if (BuildConfig.CONTROL) emit("toolsChanged", toolsReply());
+        watchAsk();
+    }
+
+    private AlertDialog watchDialog;
+
+    /** A new watch waits for the owner's answer (Watches): any thread. → true when the app is in front and asks now. */
+    static boolean askWatch() {
+        MainActivity a = current.get();
+        if (a == null || !a.resumed || a.destroyed) return false;
+        a.main.post(a::watchAsk);
+        return true;
+    }
+
+    /** "A new watch asks to use WitBox": asked here, on the phone, once for a watch. */
+    private void watchAsk() {
+        if (!resumed || destroyed || watchDialog != null) return;
+        final JSONObject p = Watches.pending(this);
+        if (p == null) return;
+        final String node = p.optString("id"), name = displayText(p.optString("name"), 40);
+        final boolean[] answered = {false};
+        try {
+            AlertDialog d = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                    .setIcon(R.mipmap.ic_launcher)
+                    .setTitle(R.string.watch_new_title)
+                    .setMessage(name.isEmpty() ? getString(R.string.watch_new_msg) : getString(R.string.watch_new_msg_named, name))
+                    .setPositiveButton(R.string.allow, (dlg, w) -> {
+                        answered[0] = true;
+                        WearBridge.watchAnswer(this, node, true);
+                    })
+                    .setNegativeButton(R.string.not_now, (dlg, w) -> {
+                        answered[0] = true;
+                        WearBridge.watchAnswer(this, node, false);
+                    })
+                    .create();
+            d.setCanceledOnTouchOutside(false);
+            d.setOnDismissListener(dlg -> {       // Back, without an answer: asked again the next time the app is opened
+                if (watchDialog == dlg) watchDialog = null;
+            });
+            watchDialog = d;
+            d.show();
+        } catch (Throwable t) {
+            Log.w(TAG, "new watch dialog failed: " + t);
+            watchDialog = null;
+        }
     }
 
     @Override
