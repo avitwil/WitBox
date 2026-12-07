@@ -115,12 +115,85 @@ final class DirectTransport {
         listener = null;
         loginSink = null;
         main.removeCallbacksAndMessages(null);
-        new Thread(NetNode::stop).start();
+        new Thread(() -> {
+            NetNode.stop();
+            sleep(ctx);
+        }).start();
     }
 
     void foreground() {
         front = true;
         main.removeCallbacks(idle);
+        if (usable()) io.execute(this::wake);
+    }
+
+    // ---------------------------------------------------------------- a network of the watch's own
+    //
+    // Away from its phone and from Wi-Fi a watch has mobile data, but the system keeps it switched off to save the
+    // battery and brings it up by itself only after minutes. An app that needs the network now asks for it: so the
+    // watch's own connection asks, while the app is in use and there is no network to go out on, and gives the
+    // network back when the node stops. Next to the phone, or on Wi-Fi, nothing is asked for.
+    private static android.net.ConnectivityManager.NetworkCallback wakeCb;
+    private static volatile android.net.Network woke;   // the network that request brought up; the node goes out on it
+
+    private static boolean online(android.net.ConnectivityManager cm) {
+        try {
+            android.net.Network n = cm.getActiveNetwork();
+            android.net.NetworkCapabilities caps = n == null ? null : cm.getNetworkCapabilities(n);
+            return caps != null && caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    && caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+        } catch (Throwable t) {
+            return true;   // cannot tell: leave the system's choice alone
+        }
+    }
+
+    /** Any thread. Asks the system for Wi-Fi or mobile data when the watch has no working network now. */
+    private void wake() {
+        synchronized (DirectTransport.class) {
+            if (wakeCb != null) return;
+            final android.net.ConnectivityManager cm = ctx.getSystemService(android.net.ConnectivityManager.class);
+            if (cm == null || online(cm)) return;
+            final Context app = ctx;
+            android.net.ConnectivityManager.NetworkCallback cb = new android.net.ConnectivityManager.NetworkCallback() {
+                @Override
+                public void onAvailable(android.net.Network n) {
+                    woke = n;
+                    Log.i(TAG, "direct: a network of the watch's own is up");
+                    NetNode.bind(app, n);
+                }
+
+                @Override
+                public void onLost(android.net.Network n) {
+                    if (n.equals(woke)) {
+                        woke = null;
+                        NetNode.bind(app, null);
+                    }
+                }
+            };
+            try {
+                cm.requestNetwork(new android.net.NetworkRequest.Builder().addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                        .addTransportType(android.net.NetworkCapabilities.TRANSPORT_WIFI).addTransportType(android.net.NetworkCapabilities.TRANSPORT_CELLULAR).build(), cb);
+                wakeCb = cb;
+                Log.i(TAG, "direct: no network; asked for Wi-Fi or mobile data");
+            } catch (Throwable t) {
+                Log.w(TAG, "direct: network request: " + t);
+            }
+        }
+    }
+
+    /** Gives the network back (the node has stopped, or the phone's connection is switched off). */
+    private static void sleep(Context c) {
+        synchronized (DirectTransport.class) {
+            if (wakeCb == null) return;
+            try {
+                android.net.ConnectivityManager cm = c.getSystemService(android.net.ConnectivityManager.class);
+                if (cm != null) cm.unregisterNetworkCallback(wakeCb);
+            } catch (Throwable ignored) {
+            }
+            wakeCb = null;
+            woke = null;
+            NetNode.bind(c.getApplicationContext(), null);
+        }
     }
 
     void background() {
@@ -134,7 +207,10 @@ final class DirectTransport {
         public void run() {
             if (front || !NetNode.started()) return;
             if (busy > 0 || System.currentTimeMillis() < reportUntil) main.postDelayed(this, LINGER_MS); // an answer is still on its way, or the owner is signing in
-            else new Thread(NetNode::stop).start();
+            else new Thread(() -> {
+                NetNode.stop();
+                sleep(ctx);
+            }).start();
         }
     };
 
@@ -248,6 +324,7 @@ final class DirectTransport {
     private String up(long waitMs) throws IOException {
         if (!configured()) throw new IOException("not configured");
         NetNode.setListener(this::onStatus);
+        wake();
         startNode(ctx, prefs);
         if (!ready()) status = NetNode.status();   // also a node that an update started (Fetch): its news never came here
         long end = System.currentTimeMillis() + waitMs;
@@ -349,7 +426,7 @@ final class DirectTransport {
 
     /** The node goes back to the default network; one that open() started, with no app on screen to use it, is stopped. */
     static void release(Context c, boolean mine) {
-        NetNode.bind(c.getApplicationContext(), null);
+        NetNode.bind(c.getApplicationContext(), woke);   // back to the default network, or to the one the app itself asked for
         if (mine && Update.ui == null) NetNode.stop();
     }
 
