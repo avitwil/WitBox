@@ -11,7 +11,7 @@ const DATA = path.resolve(arg('data')), PORT = Number(arg('port', 47931)), BOT =
 const SECRET = 'Vault!Secret#9911', sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const variants = (v) => [v, v.toUpperCase(), [...v].reverse().join(''), [...v].join(' '), Buffer.from(v).toString('base64'), Buffer.from(v).toString('hex'), encodeURIComponent(v)];
 const mock = await startMock(); let fail = 0; const check = (ok, what, extra = '') => { console.log((ok ? '  ok   ' : '  FAIL ') + what + (ok ? '' : '\n       ' + String(extra).slice(0, 500))); if (!ok) fail++; };
-const proc = spawn(process.execPath, ['index.mjs'], { cwd: path.resolve(import.meta.dirname, '../server'), env: { ...process.env, WITBOX_DATA: DATA, PORT: String(PORT), PC_BACKEND: 'containers', WITBOX_NO_SCHEDULER: '1' }, stdio: ['ignore', fs.openSync(LOG, 'w'), fs.openSync(LOG, 'a')] });
+const proc = spawn(process.execPath, ['index.mjs'], { cwd: path.resolve(import.meta.dirname, '../server'), env: { ...process.env, WITBOX_DATA: DATA, PORT: String(PORT), WITBOX_DEV: '1', PC_BACKEND: 'containers', WITBOX_NO_SCHEDULER: '1' }, stdio: ['ignore', fs.openSync(LOG, 'w'), fs.openSync(LOG, 'a')] });
 const api = async (m, p, body) => { const r = await fetch(BASE + p, { method: m, headers: { 'X-CB': '1', 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }); return r.json(); };
 try {
   for (let i = 0; i < 100; i++) { try { if ((await fetch(BASE + '/state')).ok) break; } catch {} await sleep(200); }

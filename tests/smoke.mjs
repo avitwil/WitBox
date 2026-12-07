@@ -92,7 +92,7 @@ let child = null, mock = null, conn = null, dataDir = null;
 async function up() { for (let i = 0; i < 80; i++) { try { await api('GET', '/state'); return true; } catch { await sleep(250); } } return false; }
 if (arg('spawn')) {
   const here = path.dirname(fileURLToPath(import.meta.url)), data = path.resolve(String(arg('data', path.join(process.env.HOME, '.cache/wbu/data'))));
-  const env = { ...process.env, WITBOX_DATA: data, WITBOX_NO_SCHEDULER: '1', PORT: String(PORT) }; dataDir = data;
+  const env = { ...process.env, WITBOX_DATA: data, WITBOX_NO_SCHEDULER: '1', PORT: String(PORT), WITBOX_DEV: '1' }; dataDir = data;
   if (MODEL === 'mock-cli') env.WITBOX_MOCK_ACP = path.join(here, 'mock-acp-agent.mjs'); // the stand-in for a vendor's command-line agent
   if (arg('dump')) env.WITBOX_DUMP_SDK = path.resolve(String(arg('dump')));
   const log = fs.openSync(String(arg('log', path.join(here, 'server.log'))), 'w');

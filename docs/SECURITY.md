@@ -34,7 +34,7 @@ act in your accounts; no setting makes that risk-free. This page is meant to hel
     own desktop; `data/run`), the machine's console (`data/run/vm-console.sock`) and its monitor (next to the disk),
     the bots' private channels to the engines and the voice helper (`data`). The virtual displays the desktops are drawn
     on (Xvfb) have no TCP port either;
-  - a development server started with `PORT=` also answers on 127.0.0.1 at that port, as the owner. Never set it on a
+  - a development server started with `PORT=` and `WITBOX_DEV=1` (both are needed) also answers on 127.0.0.1 at that port, as the owner. Never set it on a
     machine the bots use.
 
   The bots' virtual machine reaches the server's whole loopback (QEMU's NAT presents it as 10.0.2.2 and fec0::2;

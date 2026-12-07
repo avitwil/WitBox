@@ -26,7 +26,7 @@ async function test(name, fn) {
 fs.mkdirSync(DATA, { recursive: true }); fs.writeFileSync(path.join(DATA, 'config.env'), 'PC_BACKEND=containers\nWITBOX_LANG=en\n');
 let proc = null;
 async function start(env = {}) {
-  proc = spawn(process.execPath, ['--import', path.join(ROOT, 'tests/helpers/fake-pc-register.mjs'), 'index.mjs'], { cwd: path.join(ROOT, 'server'), env: { ...process.env, WITBOX_DATA: DATA, PORT: String(PORT), PC_BACKEND: 'containers', WITBOX_DESK_PORT: String(PORT + 2), ...env }, stdio: ['ignore', fs.openSync(LOG, 'a'), fs.openSync(LOG, 'a')] });
+  proc = spawn(process.execPath, ['--import', path.join(ROOT, 'tests/helpers/fake-pc-register.mjs'), 'index.mjs'], { cwd: path.join(ROOT, 'server'), env: { ...process.env, WITBOX_DATA: DATA, PORT: String(PORT), WITBOX_DEV: '1', PC_BACKEND: 'containers', WITBOX_DESK_PORT: String(PORT + 2), ...env }, stdio: ['ignore', fs.openSync(LOG, 'a'), fs.openSync(LOG, 'a')] });
   proc.exited = new Promise((r) => proc.once('exit', (code, sig) => { proc.done = { code, sig }; r(); }));
   for (let i = 0; i < 100; i++) { if (proc.done) throw new Error('the server exited at start: ' + fs.readFileSync(LOG, 'utf8').slice(-1500)); try { if ((await fetch(BASE + '/api/state')).ok) return; } catch {} await sleep(150); }
   throw new Error('the server did not start');
@@ -612,6 +612,38 @@ await test('N5: a damaged engine session starts a fresh one (with a recap), and 
   ok(/saved record of this conversation was damaged/.test(seen) && /hello/.test(seen), 'the model is told, with the latest messages: ' + seen.slice(0, 300));
   ok((await msgs(b.id)).some((x) => x.role === 'notice' && x.meta?.sessionDamaged), 'the chat shows a notice');
 });
+await test("a device's sockets answer only to that device's own key, once it has shown one; an app from before keys connects as before", async () => {
+  const { default: WS } = await import('../server/node_modules/ws/index.js');
+  // → 'open' when the socket stays open, 'closed' when the server closes it at once
+  const sock = (channel, id, key) => new Promise((res) => {
+    const w = new WS(`ws://127.0.0.1:${PORT}/ws/${channel}?deviceId=${id}&name=Phone&platform=android`, { headers: key ? { 'X-WitBox-Device-Key': key } : {} });
+    let done = false; const end = (v) => { if (!done) { done = true; res({ v, w }); } };
+    w.on('open', () => setTimeout(() => end('open'), 400)); w.on('close', () => end('closed')); w.on('error', () => end('closed'));
+  });
+  const K1 = 'k'.repeat(43), K2 = 'x'.repeat(43);
+  // an older app: no key, and it works; another keyless socket for the same id works too (as it always did)
+  let a = await sock('notify', 'dev-old'); eq(a.v, 'open', 'a keyless app connects'); a.w.close();
+  // a new app shows its key on its first socket: from then on the id needs it
+  a = await sock('device', 'dev-new', K1); eq(a.v, 'open', 'the first key is taken');
+  let b = await sock('device', 'dev-new'); eq(b.v, 'closed', 'the same id without the key');
+  b = await sock('device', 'dev-new', K2); eq(b.v, 'closed', 'the same id with another key');
+  b = await sock('notify', 'dev-new', K2); eq(b.v, 'closed', 'the notify socket, with another key');
+  ok(a.w.readyState === 1, 'the real device was not pushed off by the refused sockets');
+  ok((await state()).devices.find((d) => d.id === 'dev-new').online, 'the real device is still the one online');
+  b = await sock('notify', 'dev-new', K1); eq(b.v, 'open', 'the device itself, on its other socket'); b.w.close(); a.w.close();
+  // an older app that is updated shows a key for the first time: it is taken, and binds the id
+  a = await sock('notify', 'dev-old', K2); eq(a.v, 'open', 'the updated app'); a.w.close();
+  a = await sock('notify', 'dev-old'); eq(a.v, 'closed', 'and from then on its id needs the key');
+  // a key that is not one (too short, odd characters) counts as none
+  a = await sock('notify', 'dev-odd', 'short'); eq(a.v, 'open', 'no usable key: as an app without one'); a.w.close();
+  a = await sock('notify', 'dev-odd'); eq(a.v, 'open', 'which bound nothing'); a.w.close();
+  // the key never leaves the server, and "forget" forgets it with the device
+  const st = await state(); ok(!JSON.stringify(st.devices).includes('"key"'), 'the device list carries no key');
+  const r = await api('DELETE', '/devices/dev-new'); ok(r.status === 200, 'forget → ' + r.status);
+  a = await sock('notify', 'dev-new', K2); eq(a.v, 'open', 'a forgotten device starts again'); a.w.close();
+  for (const id of ['dev-old', 'dev-new', 'dev-odd']) await api('DELETE', '/devices/' + id);
+});
+
 await test('N14: a bot name with control characters is a 400 (create and rename)', async () => {
   for (const name of ['a\u0000b', 'two\nlines', 'tab\there', 'esc\u001b[31m']) {
     let r = await api('POST', '/bots', { name }); ok(r.status === 400 && /control characters/.test(r.j.error), 'create ' + JSON.stringify(name) + ' → ' + r.status);

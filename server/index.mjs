@@ -784,8 +784,8 @@ server.on('upgrade', (req, socket, head) => {
       ws.on('close', (code) => console.log(`[ui-ws] closed code=${code} after ${Math.round((Date.now() - t0) / 1000)}s (${ua})`));
       const t = setInterval(() => { try { ws.ping(); } catch {} }, 25000);
       ws.on('close', () => { uiClients.delete(ws); clearInterval(t); }); ws.on('error', () => {});
-    } else if (p === '/ws/notify') devices.attachNotify(ws, url.searchParams);
-    else if (p === '/ws/device') devices.attachDevice(ws, url.searchParams);
+    } else if (p === '/ws/notify') devices.attachNotify(ws, url.searchParams, req.headers);
+    else if (p === '/ws/device') devices.attachDevice(ws, url.searchParams, req.headers);
     else if (p === '/ws/vnc/mypc') { // the owner's own desktop: no take-over or shared control, only presence (leaving without a choice = sleep)
       const target = mypc.vncTarget(); if (!target) return ws.close();
       const release = mypc.viewerJoin();
@@ -864,7 +864,7 @@ try { agent.closeInterrupted(); } catch (e) { console.error('interrupted turns c
 if (!setup.pending() && !inRecovery()) setup.seedMainBot(); // (before the socket's restrictive umask below, which would make the new bot's folders unusable)
 // Listen on a private unix socket only (mode 600): nothing on the network — not even other local users or the
 // shared-computer VM (whose NAT can reach the host's loopback TCP ports) — can connect. `tailscale serve` proxies the
-// tailnet HTTPS endpoint to this socket. Set PORT to additionally open a loopback TCP port for development.
+// tailnet HTTPS endpoint to this socket. Set PORT together with WITBOX_DEV=1 to additionally open a loopback TCP port for development.
 const SOCK = path.join(DATA, 'server.sock');
 try { fs.unlinkSync(SOCK); } catch {}
 const prevMask = process.umask(0o177);
@@ -879,7 +879,9 @@ server.listen(SOCK, () => {
   // run the identity let in is the user the node was signed in as — and nobody else.
   netw.start({ ownerSeen: (login) => { if (!state.settings.allowedLogins?.length) { state.settings.allowedLogins = [login]; save(); console.log('access granted to the tailnet owner: ' + login); } } });
 });
-const devServer = !process.env.PORT ? null : http.createServer((q, s) => server.emit('request', q, s)).on('upgrade', (q, s, h) => server.emit('upgrade', q, s, h)).listen(Number(process.env.PORT), '127.0.0.1', () => console.log('dev TCP port ' + process.env.PORT));
+// The port answers as the owner to anything on this machine's loopback, so it opens only when asked for twice: PORT and WITBOX_DEV=1.
+if (process.env.PORT && process.env.WITBOX_DEV !== '1') console.error('PORT is set, but the development port is opened only together with WITBOX_DEV=1 (it answers as the owner to every local program). Not opened.');
+const devServer = !process.env.PORT || process.env.WITBOX_DEV !== '1' ? null : http.createServer((q, s) => server.emit('request', q, s)).on('upgrade', (q, s, h) => server.emit('upgrade', q, s, h)).listen(Number(process.env.PORT), '127.0.0.1', () => console.log('dev TCP port ' + process.env.PORT));
 setup.start({ api, allModels }); // a fresh install: the wizard's own loopback address (nothing opens on an existing install)
 mobile.start(); desk.start(); update.start(); claudeauth.start(); mypc.start(); // the chat sidebar inside the bots' desktops talks to this (loopback only, per-bot token)
 if (!process.env.WITBOX_NO_SCHEDULER) { routines.startScheduler(); learn.startDaily(); connectors.startDaily(); } // WITBOX_NO_SCHEDULER=1: demo / development instance, never runs routines on its own

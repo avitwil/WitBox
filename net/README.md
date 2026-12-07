@@ -90,7 +90,7 @@ Unknown future fields must be ignored. The file is only meaningful while process
    safe: state is written by tsnet as it changes).
 5. Restarts never need a new login: the node key lives in `--dir`. Only an expired key or a node deleted in the
    admin console brings back `needs-login` with a fresh `authUrl`.
-6. The dev TCP port (`PORT=`) and direct local socket access keep working as today: without `X-Forwarded-For`
+6. The dev TCP port (`PORT=` with `WITBOX_DEV=1`) and direct local socket access keep working as today: without `X-Forwarded-For`
    a request is local. Keep `settings.allowedLogins` as the single source of authorisation.
 
 **Implemented in `server/net.mjs`** (1.20), switched on with `NET_MODE=builtin` in `data/config.env` (default
