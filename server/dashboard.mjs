@@ -95,10 +95,12 @@ export async function removeWatchElement(id) {
 // can change them and the watch gets them with its view — through the phone, or by itself over its own connection.
 // cell: may the watch download an update over its own mobile data when it has no Wi-Fi (ask | always | never).
 // hidden: the bots the owner chose not to see on the watch (its list and its tiles).
-export const watchSettings = () => ({ cell: ['always', 'never'].includes(state.settings.watchCell) ? state.settings.watchCell : 'ask', hidden: (Array.isArray(state.settings.watchHidden) ? state.settings.watchHidden : []).filter((id) => getBot(id)) });
+export const watchSettings = () => ({ cell: ['always', 'never'].includes(state.settings.watchCell) ? state.settings.watchCell : 'ask', hidden: (Array.isArray(state.settings.watchHidden) ? state.settings.watchHidden : []).filter((id) => getBot(id)),
+  lock: state.settings.watchLock !== false }); // lock: are the elements' values shown on the face while the watch is locked (the owner's choice; shown unless switched off)
 export function setWatchSettings(a = {}) {
   if (a.cell !== undefined) { if (!['ask', 'always', 'never'].includes(a.cell)) throw new Error('cell: ask, always or never'); state.settings.watchCell = a.cell; }
   if (a.hidden !== undefined) { if (!Array.isArray(a.hidden)) throw new Error('hidden: a list of bot ids'); state.settings.watchHidden = [...new Set(a.hidden.map(String))].filter((id) => getBot(id)).slice(0, 200); }
+  if (a.lock !== undefined) { if (typeof a.lock !== 'boolean') throw new Error('lock: true or false'); state.settings.watchLock = a.lock; }
   changed(); return watchSettings();
 }
 // "Update the watch", from any interface: the phone that has the watch is told now (it tells the watch to fetch the

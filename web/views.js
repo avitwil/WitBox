@@ -705,14 +705,18 @@ export function settingsPage(arg) {
         const b = h('button', { class: 'btn sm' + (behind ? ' blue' : ''), onclick: async () => { b.disabled = true; try { await post('/watch/update', {}); toast(T('הבקשה נשלחה. השעון מתחיל לעדכן כשהוא מחובר, בדרך כלל בתוך כמה דקות.', 'Sent. The watch starts updating when it is connected, usually within a few minutes.'), 6000); } catch (e) { toast(String(e.message || e)); } b.disabled = false; } }, icon('dl'), T('עדכן את השעון', 'Update the watch'));
         sendBox.replaceChildren(row(T('שליחת עדכון לשעון', 'Send the update to the watch'), !st?.version ? T('השעון יתעדכן לגרסה של השרת: ', 'The watch updates to the server\'s version: ') + (S.update?.current || '') : behind ? T(`בשעון ${st.version}, בשרת ${S.update.current}`, `The watch has ${st.version}, the server ${S.update.current}`) : T('השעון מעודכן לגרסה של השרת', 'The watch is on the server\'s version'), b));
       };
-      api('/watch').then((r) => { drawSeen(r.status); drawSend(r.status); drawCell(r.settings?.cell || 'ask'); }).catch(() => { cellBox.replaceChildren(row('—')); });
+      // are the elements' values shown on the watch face while the watch is locked: the owner's choice, shown unless switched off
+      const lockBox = h('div', { class: 'sgroup' }, row('…'));
+      const drawLock = (on) => lockBox.replaceChildren(row(T('להציג ערכים כשהשעון נעול', 'Show values while the watch is locked'), T('האלמנטים על פני השעון. כשכבוי, הערכים מוסתרים עד שפותחים את נעילת השעון.', 'The elements on the watch face. When off, the values are hidden until the watch is unlocked.'),
+        sw(on, async (v) => { try { await post('/watch/settings', { lock: v }); } catch (x) { toast(String(x.message || x)); drawLock(!v); } }, T('להציג ערכים כשהשעון נעול', 'Show values while the watch is locked'))));
+      api('/watch').then((r) => { drawSeen(r.status); drawSend(r.status); drawCell(r.settings?.cell || 'ask'); drawLock(r.settings?.lock !== false); }).catch(() => { cellBox.replaceChildren(row('—')); lockBox.replaceChildren(row('—')); });
       content.replaceChildren(h('h2', {}, T('שעון', 'Watch')),
         h('p', { class: 'muted small' }, T('אפליקציית השעון, פני השעון, הכרטיסים והעדכון. ההגדרות נשמרות בשרת: השעון מקבל אותן דרך הטלפון, או בעצמו כשיש לו חיבור משלו.', 'The watch app, the watch face, the tiles and its update. The settings are kept on the server: the watch gets them through the phone, or by itself when it has its own connection.')),
         watchBox, seen,
         h('h4', { class: 'sgt' }, T('עדכון אפליקציית השעון', 'Updating the watch app')), sendBox, cellBox,
         h('h4', { class: 'sgt' }, T('פני שעון', 'Watch face')), faceBox,
         h('p', { class: 'tiny' }, T('אפשר גם לבקש מבוט בצ׳אט, למשל: "תחליף את פני השעון לסגנון נקי בכחול". בשעון עצמו אפשר לשבץ בכל פני שעון את "WitBox: בחירת אלמנט" ולבחור אלמנט לפי שם.', 'You can also ask a bot in chat, for example: "change my watch face to the minimal style in blue". On the watch itself, any face can take "WitBox: choose an element", and you pick an element by name.')),
-        h('h4', { class: 'sgt' }, T('כרטיסים ואלמנטים: מה מוצג בשעון', 'Tiles and elements: what the watch shows')), onWatch,
+        h('h4', { class: 'sgt' }, T('כרטיסים ואלמנטים: מה מוצג בשעון', 'Tiles and elements: what the watch shows')), onWatch, lockBox,
         h('p', { class: 'tiny' }, T('כרטיס הדשבורד ופני השעון של WitBox מציגים את האלמנטים האלה; לכל בוט יש גם כרטיס משלו. את הכרטיסים מוסיפים ברשימת הכרטיסים של השעון. כדי להוסיף אלמנט משלכם, בקשו מבוט בצ׳אט, למשל: "תציג לי בשעון את המשמרת הבאה שלי".', 'The dashboard tile and the WitBox watch face show these elements; every bot also has a tile of its own. Tiles are added in the watch\'s list of tiles. To add an element of your own, ask a bot in chat, for example: "show my next shift on my watch".')));
     },
     updates: () => {

@@ -876,6 +876,8 @@ public class MainActivity extends Activity implements Transport.Listener {
         JSONObject st = view.optJSONObject("settings");
         final String cell = st == null ? "ask" : st.optString("cell", "ask");
         col.addView(setRow(s.setCell(), s.cellName(cell), true, () -> setSetting("cell", next(CELL, cell))));
+        final boolean lock = st == null || st.optBoolean("lock", true);   // the elements' values on the face of a locked watch
+        col.addView(setRow(s.setLock(), s.lockName(lock), true, () -> setSetting("lock", !lock)));
 
         // the watch's own connection to the server (Tailscale), for when the phone is away
         col.addView(setHead(s.setNet()));

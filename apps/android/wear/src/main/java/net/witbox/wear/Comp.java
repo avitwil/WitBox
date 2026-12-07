@@ -141,15 +141,20 @@ public abstract class Comp extends ComplicationDataSourceService {
 
     private ComplicationData data(ComplicationType type, String[] it, boolean tap) {
         if (it == null) return new NoDataComplicationData();
+        // The owner may keep the values off a locked watch (Settings → Watch, or the watch's own settings): the system then
+        // shows nothing in this slot until the watch is unlocked.
+        JSONObject st = WatchData.get(this) == null ? null : WatchData.get(this).optJSONObject("settings");
+        int policy = st != null && !st.optBoolean("lock", true) ? androidx.wear.watchface.complications.data.ComplicationDisplayPolicies.DO_NOT_SHOW_WHEN_DEVICE_LOCKED
+                : androidx.wear.watchface.complications.data.ComplicationDisplayPolicies.ALWAYS_DISPLAY;
         PlainComplicationText value = new PlainComplicationText.Builder(it[0]).build(), label = new PlainComplicationText.Builder(it[1]).build();
         PlainComplicationText say = new PlainComplicationText.Builder(it[1] + ": " + it[0]).build();
         PendingIntent open = !tap ? null : PendingIntent.getActivity(this, 40, new Intent(this, MainActivity.class).putExtra("dash", true)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         MonochromaticImage image = new MonochromaticImage.Builder(android.graphics.drawable.Icon.createWithResource(this, icon(it.length > 2 ? it[2] : ""))).build();
-        if (type == ComplicationType.LONG_TEXT) return new LongTextComplicationData.Builder(value, say).setTitle(label).setMonochromaticImage(image).setTapAction(open).build();
+        if (type == ComplicationType.LONG_TEXT) return new LongTextComplicationData.Builder(value, say).setTitle(label).setMonochromaticImage(image).setTapAction(open).setDisplayPolicy(policy).build();
         if (type == ComplicationType.SHORT_TEXT) {
             String v = it[0].length() <= 7 ? it[0] : it[0].substring(0, 6) + "…";
-            return new ShortTextComplicationData.Builder(new PlainComplicationText.Builder(v).build(), say).setTitle(label).setMonochromaticImage(image).setTapAction(open).build();
+            return new ShortTextComplicationData.Builder(new PlainComplicationText.Builder(v).build(), say).setTitle(label).setMonochromaticImage(image).setTapAction(open).setDisplayPolicy(policy).build();
         }
         return new NoDataComplicationData();
     }

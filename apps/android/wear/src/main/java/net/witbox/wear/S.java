@@ -89,6 +89,8 @@ final class S {
     String setUpdateHow() { return t("Your server has a newer version", "בשרת שלכם יש גרסה חדשה"); }
     String setUpToDate() { return t("up to date", "מעודכן"); }
     String setNewer(String v) { return t("Version " + v + " is ready. Tap to update", "גרסה " + v + " מוכנה. הקישו לעדכון"); }
+    String setLock() { return t("Values on a locked watch", "ערכים כשהשעון נעול"); }
+    String lockName(boolean show) { return show ? t("Shown", "מוצגים") : t("Hidden", "מוסתרים"); }
     String setCell() { return t("Update over mobile data", "עדכון בסלולרי"); }
     String cellName(String k) { return "always".equals(k) ? t("Always", "תמיד") : "never".equals(k) ? t("Never", "אף פעם") : t("Ask every time", "לשאול כל פעם"); }
     String setNet() { return t("Tailscale connection", "חיבור ל-Tailscale"); }
