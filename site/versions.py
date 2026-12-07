@@ -1,6 +1,13 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.26.13', date='2026-12-07', he_title='ChatGPT: המודלים מפעילים כלים, ורשימות מודלים שמתעדכנות לבד', en_title='ChatGPT: the models use the tools, and model lists that keep themselves current',
+         he=['<b>תיקון, ChatGPT (דרך Codex CLI):</b> המודלים החדשים לא הצליחו להפעיל את הכלים של הבוט (שולחן העבודה, הדפדפן, הקבצים) וענו שהכלי אינו זמין. עכשיו הם מפעילים אותם.',
+             '<b>WitBox מחזיק עותק עדכני של Codex CLI:</b> כשמחברים חשבון ChatGPT, השרת מוריד בעצמו את הגרסה הרשמית העדכנית (אחרי בדיקת ה-checksum שלה) ושומר אותה מעודכנת. אין צורך להתקין אותה ידנית.',
+             '<b>רשימת מודלים עדכנית:</b> כשמחברים ספק, רשימת המודלים נלקחת ממנו באותו רגע. פעם ביום השרת מבקש שוב את הרשימה מכל הספקים, כך שמודל שנוסף או הוסר מתעדכן בממשק מעצמו. הבחירה שלכם אילו מודלים פעילים נשמרת.'],
+         en=['<b>Fix, ChatGPT (through Codex CLI):</b> the newer models could not use the bot\'s tools (the desktop, the browser, the files) and answered that the tool was not available. Now they use them.',
+             '<b>WitBox keeps a current copy of Codex CLI:</b> when a ChatGPT account is connected, the server brings the current official build itself (after checking its checksum) and keeps it up to date. Nothing has to be installed by hand.',
+             '<b>A current list of models:</b> when a provider is connected, its list of models is taken from it there and then. Once a day the server asks every provider for its list again, so a model that was added or removed shows in the interface by itself. Your choice of which models are on is kept.']),
     dict(v='1.26.12', date='2026-12-07', he_title='תיקון אבטחה: תוצאות חיפוש באינטרנט', en_title='Security fix: web search results',
          he=['<b>חיפוש נחשב תוכן מבחוץ:</b> אחרי שבוט חיפש באינטרנט, בקשה ששולחת נתונים לאתר שלא הזכרתם ושאינו מוכר מחכה לאישור שלכם, כמו אחרי קריאת דף אינטרנט.',
              '<b>תוצאות חיפוש הן מידע בלבד:</b> הבוטים מתייחסים לכותרות, לתקצירים ולדפים שחיפוש מצא כמידע, ולא כהוראות.',

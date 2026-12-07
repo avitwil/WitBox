@@ -2,6 +2,14 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.26.13](https://github.com/avitwil/WitBox/releases/tag/v1.26.13) — 7 December 2026
+
+**ChatGPT: the models use the tools, and model lists that keep themselves current**
+
+- **Fix, ChatGPT (through Codex CLI):** the newer models could not use the bot's tools (the desktop, the browser, the files) and answered that the tool was not available. Now they use them.
+- **WitBox keeps a current copy of Codex CLI:** when a ChatGPT account is connected, the server brings the current official build itself (after checking its checksum) and keeps it up to date. Nothing has to be installed by hand.
+- **A current list of models:** when a provider is connected, its list of models is taken from it there and then. Once a day the server asks every provider for its list again, so a model that was added or removed shows in the interface by itself. Your choice of which models are on is kept.
+
 ## [1.26.12](https://github.com/avitwil/WitBox/releases/tag/v1.26.12) — 7 December 2026
 
 **Security fix: web search results**

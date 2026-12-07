@@ -5,13 +5,20 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { start as startRpc, RpcError } from './rpc.mjs';
-import { installed, homeOf, launch } from './common.mjs';
+import os from 'node:os';
+import crypto from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { Readable } from 'node:stream';
+import { installed, homeOf, launch, CACHE } from './common.mjs';
 import { cliError } from '../acp.mjs';
 import { VERSION } from '../../store.mjs';
 
 // Every tool of Codex itself is switched off: shell, patching, images, sub-agents, web search, apps, plugins, skills…
 // What is left to the model is our MCP server (and Codex's three inert MCP-resource helpers).
-const OFF = ['shell_tool', 'unified_exec', 'view_image', 'multi_agent', 'multi_agent_v2', 'goals', 'apps', 'plugins', 'remote_plugin', 'tool_suggest', 'sleep_tool', 'memories', 'image_generation', 'browser_use', 'browser_use_external', 'computer_use', 'in_app_browser', 'skill_search', 'hooks', 'workspace_dependencies', 'realtime_conversation', 'code_mode_host'];
+// One thing of Codex stays on: its tool host (code_mode_host, the program codex-code-mode-host next to codex). The
+// newer models call every tool through it, ours included: without it they answer "the tool host is disabled" and a
+// bot can do nothing. It runs inside the same box as Codex itself (sandbox.mjs) and reaches our tools only.
+const OFF = ['shell_tool', 'unified_exec', 'view_image', 'multi_agent', 'multi_agent_v2', 'goals', 'apps', 'plugins', 'remote_plugin', 'tool_suggest', 'sleep_tool', 'memories', 'image_generation', 'browser_use', 'browser_use_external', 'computer_use', 'in_app_browser', 'skill_search', 'hooks', 'workspace_dependencies', 'realtime_conversation'];
 const ARGS = ['app-server', ...OFF.flatMap((f) => ['--disable', f]), '-c', 'web_search="disabled"', '-c', 'skills.bundled.enabled=false', '-c', 'analytics.enabled=false', '-c', 'check_for_update_on_startup=false'];
 const INFO = { clientInfo: { name: 'witbox', title: 'WitBox', version: VERSION }, capabilities: { experimentalApi: true } };
 const usageOf = (u) => (u ? { in: Math.max(0, (u.inputTokens || 0) - (u.cachedInputTokens || 0)), out: u.outputTokens || 0, cacheRead: u.cachedInputTokens || 0, cacheWrite: u.cacheWriteInputTokens || 0 } : null);
@@ -86,13 +93,55 @@ async function ask(ad, fn, { keep = false } = {}) {
   finally { if (!keep) rpc.kill(); }
 }
 
+// WitBox keeps its own copy of the official Codex build (the platform package of @openai/codex in the npm registry),
+// in its own folder: the copy carries the tool host next to the program, and is what the model list comes from, so a
+// copy that is kept current knows the current models. The package is taken only when its SHA-512 is the one the
+// registry lists for it. → { version, updated } or null when there is nothing to do here (another system, no network).
+const REGISTRY = 'https://registry.npmjs.org/@openai/codex/';
+let updating = null;
+async function selfUpdate() {
+  if (process.env.WITBOX_CLI_CODEX || process.env.WITBOX_CLI_NO_UPDATE) return null;   // the owner named a program of their own, or switched this off
+  const plat = process.platform === 'linux' ? (process.arch === 'x64' ? 'linux-x64' : process.arch === 'arm64' ? 'linux-arm64' : null) : null; if (!plat) return null;
+  if (updating) return updating;
+  return (updating = (async () => {
+    const dir = path.join(CACHE, 'codex'), ua = { 'user-agent': 'WitBox/' + VERSION };
+    const have = (() => { try { return fs.existsSync(path.join(dir, 'bin', 'codex')) && fs.existsSync(path.join(dir, 'bin', 'codex-code-mode-host')) ? String(JSON.parse(fs.readFileSync(path.join(dir, 'codex-package.json'), 'utf8')).version || '') : ''; } catch { return ''; } })();
+    const latest = String((await (await fetch(REGISTRY + 'latest', { headers: ua, signal: AbortSignal.timeout(20000) })).json()).version || '');
+    if (!/^\d+\.\d+\.\d+$/.test(latest)) throw new Error('the registry named no version');
+    if (have === latest) return { version: have, updated: false };
+    const meta = await (await fetch(REGISTRY + latest + '-' + plat, { headers: ua, signal: AbortSignal.timeout(20000) })).json();
+    const url = String(meta.dist?.tarball || ''), want = /^sha512-([A-Za-z0-9+/=]+)$/.exec(String(meta.dist?.integrity || ''))?.[1];
+    if (!url.startsWith('https://registry.npmjs.org/@openai/codex/-/') || !want) throw new Error('the registry entry is not as expected');
+    fs.mkdirSync(CACHE, { recursive: true, mode: 0o700 });
+    const tmp = fs.mkdtempSync(path.join(CACHE, 'codex-new-')), file = path.join(tmp, 'pkg.tgz');
+    try {
+      const r = await fetch(url, { headers: ua, signal: AbortSignal.timeout(15 * 60000) }); if (!r.ok || !r.body) throw new Error('download failed (' + r.status + ')');
+      const hash = crypto.createHash('sha512');
+      await new Promise((res, rej) => { const out = fs.createWriteStream(file, { mode: 0o600 }); out.on('error', rej).on('finish', res); Readable.fromWeb(r.body).on('data', (d) => hash.update(d)).on('error', rej).pipe(out); });
+      if (hash.digest('base64') !== want) throw new Error('the package does not match the checksum the registry lists');
+      await new Promise((res, rej) => execFile('tar', ['-xzf', file, '-C', tmp, '--no-same-owner'], { timeout: 5 * 60000 }, (e) => (e ? rej(e) : res())));
+      const vend = path.join(tmp, 'package', 'vendor'), triple = fs.readdirSync(vend).find((d) => fs.existsSync(path.join(vend, d, 'bin', 'codex')));
+      if (!triple || !fs.existsSync(path.join(vend, triple, 'bin', 'codex-code-mode-host'))) throw new Error('the package holds no codex with its tool host');
+      const fresh = path.join(tmp, 'fresh'); fs.mkdirSync(path.join(fresh, 'bin'), { recursive: true });
+      for (const f of ['codex', 'codex-code-mode-host']) { fs.renameSync(path.join(vend, triple, 'bin', f), path.join(fresh, 'bin', f)); fs.chmodSync(path.join(fresh, 'bin', f), 0o755); }
+      fs.writeFileSync(path.join(fresh, 'codex-package.json'), JSON.stringify({ version: latest, from: url }));
+      const old = dir + '.old-' + process.pid; fs.rmSync(old, { recursive: true, force: true });
+      if (fs.existsSync(dir)) fs.renameSync(dir, old);
+      fs.renameSync(fresh, dir); fs.rmSync(old, { recursive: true, force: true });
+      console.log(`Codex CLI ${latest} is in ${dir}` + (have ? ` (was ${have})` : ''));
+      return { version: latest, updated: true };
+    } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  })().finally(() => { updating = null; }));
+}
+
 export default {
-  id: 'codex', name: 'Codex CLI', vendor: 'ChatGPT', bin: 'codex', minVersion: '0.163.0', driver,
+  id: 'codex',
+  selfUpdate, name: 'Codex CLI', vendor: 'ChatGPT', bin: 'codex', minVersion: '0.163.0', driver,
   install: { command: 'npm install -g @openai/codex', url: 'https://developers.openai.com/codex/cli' },
   env: (home) => { const d = path.join(home, '.codex'); fs.mkdirSync(d, { recursive: true, mode: 0o700 }); return { CODEX_HOME: d }; }, // Codex refuses a home that does not exist
   caps: { usage: true, thinking: true, images: true, warm: true },
   // the model sees the tools as the group mcp__bot with the tool's name — what the prompt already calls them: no note needed
-  curated: [{ id: 'gpt-6.1-sol', name: 'GPT-6.1-Sol', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] }, { id: 'gpt-6-astra', name: 'GPT-6-Astra', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] }],
+  curated: [{ id: 'gpt-6.2-sol', name: 'GPT-6.2-Sol', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] }, { id: 'gpt-6.1-sol', name: 'GPT-6.1-Sol', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] }, { id: 'gpt-6-astra', name: 'GPT-6-Astra', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] }],
   async status() { const a = await ask(this, (rpc) => rpc.request('account/read', { refreshToken: false }, 30000)); return { signedIn: !!a.account, email: a.account?.email || '', plan: a.account?.planType || (a.account?.type === 'apiKey' ? 'API key' : '') }; },
   async listModels() {
     const r = await ask(this, (rpc) => rpc.request('model/list', {}, 30000));

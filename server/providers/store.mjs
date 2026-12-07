@@ -264,6 +264,24 @@ export function remove(id) {
 }
 export async function refresh(id) { const c = connection(id); if (!c) throw fail('no such connection', 404); if (c.kind === 'subscription') { await syncSub(c); changed(); return pubConn(c); } await check(c, keyOf(c), { strict: false }); changed(); return pubConn(c); }
 
+// Once a day every connection's model list is asked for again, so a model the provider added or took away shows in
+// the interface by itself (the owner's choices of which models are on stay). Not on a demo instance.
+let daily = null;
+export async function refreshAll() {
+  for (const c of [...db.connections]) {
+    if (c.status === 'needs-login') continue;
+    const before = c.models.map((m) => m.id).join(' ');
+    try { await refresh(c.id); } catch (e) { console.error(`models of ${c.label}: ${e.message}`); continue; }
+    const now = (connection(c.id)?.models || []).map((m) => m.id).join(' ');
+    if (now !== before) console.log(`models of ${c.label}: the list changed`);
+  }
+}
+export function startDaily() {
+  if (daily) return;
+  setTimeout(() => refreshAll().catch(() => {}), 10 * 60000).unref?.();
+  daily = setInterval(() => refreshAll().catch(() => {}), 24 * 3600e3); daily.unref?.();
+}
+
 /** Local model servers that answer on this machine right now (nothing is saved). */
 export async function detectLocal() {
   const cands = [['ollama', 'http://127.0.0.1:11434'], ['lmstudio', 'http://127.0.0.1:1234']];
@@ -312,7 +330,11 @@ const subWords = (ad, k) => ({
 async function syncSub(c) {
   // the owner asked that no agent run outside the box, and this server has no box: said as it is, not as "not installed"
   const box = cliSandbox(); if (box.mode === 'require' && !box.sandboxed) { c.checkedAt = Date.now(); c.status = 'error'; c.error = (en() ? 'CLI_SANDBOX=require is set, and the sandbox is not available on this server: ' : 'הוגדר CLI_SANDBOX=require, וארגז החול לא זמין בשרת הזה: ') + box.reason; return; }
-  const ad = adapter(c.cli), w = ad && await cliInstalled(ad).catch(() => null);
+  const ad = adapter(c.cli);
+  // the program WitBox keeps itself (Codex) is brought up to date first: its model list is only as new as the program
+  let renewed = false;
+  if (ad?.selfUpdate) try { renewed = !!(await ad.selfUpdate())?.updated; } catch (e) { console.error(`${ad.name}: could not be updated: ${e.message}`); }
+  const w = ad && await cliInstalled(ad).catch(() => null);
   c.checkedAt = Date.now();
   if (!w) { c.status = 'error'; c.error = subWords(ad || { name: c.cli }, 'missing'); return; }
   if (w.version && older(w.version, ad.minVersion)) { c.status = 'error'; c.error = subWords(ad, 'old'); return; }
@@ -324,12 +346,15 @@ async function syncSub(c) {
   const old = new Map(c.models.map((m) => [m.id, m])), first = !c.models.length, anyDefault = rows.some((m) => m.isDefault);
   c.models = rows.slice(0, 40).map((m, i) => { const o = old.get(m.id); return { id: m.id, name: o?.name || m.name || prettyName(m.id), ctx: o?.ctxSet ? o.ctx : knownCtx(m.id) || 200000, ...(o?.ctxSet ? { ctxSet: true } : {}), enabled: o ? !!o.enabled : first ? (anyDefault ? !!m.isDefault : i < 2) : false, tier: o?.tier || 'unknown', probedAt: o?.probedAt || 0, price: null, ...(m.efforts?.length ? { efforts: m.efforts } : {}), ...(m.images != null ? { images: m.images } : {}) }; });
   if (!c.models.some((m) => m.enabled) && c.models[0]) c.models[0].enabled = true;
+  // a new build of the program: a model that could not use the tools with the old one is looked at afresh
+  if (renewed) for (const m of c.models) if (m.tier === 'chat' && !(m.ctx && m.ctx < MIN_CTX)) { m.tier = 'unknown'; m.probedAt = 0; }
   c.status = 'ok'; c.error = null;
 }
 async function createSub(p, b) {
   const ad = adapter(p.subscription.cli); if (!ad) throw fail('unknown agent');
   if (p.subscription.experimental && b.acceptRisk !== true) throw fail(en() ? `${p.name} is experimental: Google has suspended accounts over third-party use of the Antigravity sign-in. To connect it anyway, confirm that you accept this risk (acceptRisk). The safe route is a Google Gemini API key.` : `${p.name} הוא ניסיוני: Google השעתה חשבונות בגלל שימוש של תוכנות אחרות בהתחברות של Antigravity. כדי לחבר בכל זאת צריך לאשר שמקבלים את הסיכון (acceptRisk). הדרך הבטוחה היא מפתח API של Google Gemini.`);
   if (db.connections.some((c) => c.kind === 'subscription' && c.cli === ad.id)) throw fail(en() ? `${p.name} is already connected. One account per server.` : `${p.name} כבר מחובר. חשבון אחד לשרת.`);
+  if (ad.selfUpdate) try { await ad.selfUpdate(); } catch (e) { console.error(`${ad.name}: could not be installed: ${e.message}`); }   // WitBox brings the program itself where it can
   const w = await cliInstalled(ad).catch(() => null);
   if (!w) throw fail(subWords(ad, 'missing')); if (w.version && older(w.version, ad.minVersion)) throw fail(subWords(ad, 'old'));
   const c = { id: uid(6).replace(/[^a-zA-Z0-9]/g, 'x'), provider: p.id, label: String(b.label || '').trim().slice(0, 60) || p.name.replace(/\s*\(.*\)$/, ''), kind: 'subscription', cli: ad.id, baseUrl: '', apiMode: 'cli', key: null, status: 'needs-login', error: null, addedAt: Date.now(), checkedAt: 0, models: [], auxModel: '', account: null, ...(p.subscription.experimental ? { riskAcceptedAt: Date.now() } : {}) };
