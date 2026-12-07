@@ -19,11 +19,16 @@ export function pending() {
   const watch = !!(native.platform === 'android' && U.watch?.connected && U.watch.version && u.apps?.['WitBox-wear.apk'] && newer(u.current, U.watch.version));
   return { server, app, watch, any: server || app || watch, version: server ? u.latest : u.current };
 }
+// The phone tells the server what it sees of its watch, so the interfaces without a watch can show it (Settings → Watch).
+export function reportWatch() {
+  const w = U.watch; if (!w || native.platform !== 'android') return;
+  post('/watch/status', { connected: !!w.connected, hasApp: !!w.hasApp, name: w.name || '', version: w.version || '', fetch: !!w.fetch, face: w.face || null, own: w.own || null }).catch(() => {});
+}
 export async function init() {
   if (native.available) {
     const i = await native.call('getDeviceInfo'); if (!i.error) U.app = i;
     changed();
-    if (native.platform === 'android') { const w = await native.call('getWatchInfo'); if (!w.error) U.watch = w; }
+    if (native.platform === 'android') { const w = await native.call('getWatchInfo'); if (!w.error) { U.watch = w; if (w.connected) reportWatch(); } }
   }
   changed();
   const after = localStorage.cbUpdated; // set just before the page reloaded onto the new server
@@ -96,7 +101,7 @@ function nativeUpdate(cmd, file, evProgress, evError, title, phases) {
     let timer = setTimeout(() => done(rej, new Error(T('אין תגובה מהאפליקציה', 'The app did not answer'))), 10 * 60000);
     const say = (e) => { const t = phases[e.phase]; return typeof t === 'function' ? t(e) : t || e.phase; };
     // the watch has no Wi-Fi and asks before it uses its own mobile data; no answer in forty seconds and it takes Bluetooth
-    const answer = (use, always) => { native.call('watchUpdateAnswer', { use, always: !!always }); if (always && U.watch) U.watch.cell = 'always'; d.set(say({ phase: use === 'cell' ? 'net' : 'bluetooth' }), null); };
+    const answer = (use, always) => { native.call('watchUpdateAnswer', { use, always: !!always }); if (always) post('/watch/settings', { cell: 'always' }).catch(() => {}); d.set(say({ phase: use === 'cell' ? 'net' : 'bluetooth' }), null); };
     offs.push(native.on(evProgress, (e) => {
       if (e.phase === 'ask') return d.ask(say(e), [[T('בלוטות׳ (איטי)', 'Bluetooth (slow)'), '', () => answer('bt')], [T('תמיד סלולרי', 'Always mobile data'), '', () => answer('cell', true)], [T('סלולרי', 'Mobile data'), 'primary', () => answer('cell')]]);
       d.set(say(e), ['download', 'send', 'fetch'].includes(e.phase) ? e.pct : null); if (e.phase === 'done') { d.end(phases.done); done(res); }
@@ -123,6 +128,6 @@ const updateWatch = () => nativeUpdate('updateWatch', 'WitBox-wear.apk', 'watchU
     ask: (e) => { const mb = Math.max(1, Math.round((e.size || 0) / 1048576)); return T(`לשעון אין Wi-Fi. להוריד ${mb}MB ברשת הסלולרית של השעון?`, `The watch has no Wi-Fi. Download ${mb} MB over the watch's mobile data?`); },
     bluetooth: T('אין לשעון רשת מהירה. מעביר בבלוטות׳…', 'The watch has no fast network. Sending over Bluetooth…'),
     download: T('מוריד מהשרת שלך…', 'Downloading from your server…'), send: T('שולח לשעון בבלוטות׳…', 'Sending to the watch over Bluetooth…'), install: T('מתקין בשעון… אם השעון שואל, אשר בו.', 'Installing on the watch… confirm on the watch if it asks.'), confirm: T('פתח את WitBox בשעון ואשר את העדכון.', 'Open WitBox on the watch and approve the update.'), done: T('השעון עודכן', 'The watch was updated'), 'no watch': T('השעון לא מחובר לטלפון.', 'The watch is not connected to the phone.'), timeout: T('השעון לא ענה.', 'The watch did not answer.'), unsupported: T('השעון הזה לא מאפשר התקנה מתוך האפליקציה; את אפליקציית השעון עדכן דרך adb.', 'This watch does not allow installing from inside the app; update the watch app through adb.') })
-  .then(() => native.call('getWatchInfo').then((w) => { if (!w.error) U.watch = w; }));
+  .then(() => native.call('getWatchInfo').then((w) => { if (!w.error) { U.watch = w; reportWatch(); } }));
 
 export async function checkNow() { try { S.update = await post('/update', { action: 'check' }); } catch (e) { toast(String(e.message || e)); } changed(); return S.update; }

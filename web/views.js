@@ -316,10 +316,6 @@ function watchCard(redraw) {
     line('WitBox ' + w.version + (behind ? ' · ' + T('יש גרסה חדשה: ', 'a newer version is ready: ') + S.update.current : ' · ' + T('מעודכן', 'up to date'))),
     line(T('מחובר לשרת דרך הטלפון הזה', 'Connected to the server through this phone'), 'ok'),
     state ? line(state, own.on && own.signedIn ? 'ok' : '') : null,
-    // An update's package comes to the watch over Wi-Fi; without Wi-Fi, over the watch's own mobile data when the owner allows it; over Bluetooth last.
-    w.fetch ? h('div', { class: 'trow', style: { marginTop: '8px' } }, h('div', { class: 'grow' }, h('b', {}, T('עדכון ברשת הסלולרית של השעון', 'Updates over the watch\'s mobile data')), h('div', { class: 'tiny' }, T('כשאין לשעון Wi-Fi. בלוטות׳ משמש רק כשאין רשת אחרת.', 'When the watch has no Wi-Fi. Bluetooth is used only when there is no other network.'))),
-      h('select', { class: 'in', style: { width: 'auto', maxWidth: '45%', flex: 'none' }, onchange: async (e) => { const mode = e.target.value; const r = await native.call('setWatchCell', { mode }); if (r.error) toast(r.error); else w.cell = mode; } },
-        ...[['ask', T('לשאול כל פעם', 'Ask every time')], ['always', T('תמיד', 'Always')], ['never', T('אף פעם', 'Never')]].map(([v, t]) => h('option', { value: v, selected: (w.cell || 'ask') === v }, t)))) : null,
     h('div', { class: 'row wrap', style: { marginTop: '8px', gap: '8px' } },
       behind ? h('button', { class: 'btn sm blue', onclick: () => Upd.updateNow({ only: 'watch' }) }, icon('dl'), T('עדכן את השעון', 'Update the watch')) : null,
       !own || own.available ? h('button', { class: 'btn sm acc', onclick: () => connectWatch(refresh) }, own?.on && own.signedIn ? T('חבר מחדש לשרת', 'Connect to the server again') : own?.on ? T('המשך התחברות', 'Finish the sign-in') : T('חבר את השעון', 'Connect the watch')) : null,
@@ -460,7 +456,7 @@ export function settingsPage(arg) {
   loadConn();
   const vm = S.vm || {};
   const cat = arg || (matchMedia('(min-width: 821px)').matches ? 'general' : '');
-  const CATS = [['general', 'gear', T('כללי', 'General')], ['computer', 'monitor', T('מחשב', 'Computer')], ['mypc', 'mypc', T('המחשב שלי', 'My computer')], ['devices', 'devices', T('מכשירים', 'Devices')], ['permissions', 'shield', T('הרשאות', 'Permissions')], ['vault', 'vault', T('כספת', 'Vault')], ['providers', 'plug', T('ספקים', 'Providers')], ['models', 'spark', T('מודלים', 'Models')], ['connectors', 'cloud', T('קונקטורים', 'Connectors')], ['addons', 'grid', T('תוספות', 'Add-ons')], ['usage', 'usage', T('שימוש', 'Usage')], ['updates', 'dl', T('עדכונים', 'Updates')]].filter(Boolean);
+  const CATS = [['general', 'gear', T('כללי', 'General')], ['computer', 'monitor', T('מחשב', 'Computer')], ['mypc', 'mypc', T('המחשב שלי', 'My computer')], ['devices', 'devices', T('מכשירים', 'Devices')], ['watch', 'watch', T('שעון', 'Watch')], ['permissions', 'shield', T('הרשאות', 'Permissions')], ['vault', 'vault', T('כספת', 'Vault')], ['providers', 'plug', T('ספקים', 'Providers')], ['models', 'spark', T('מודלים', 'Models')], ['connectors', 'cloud', T('קונקטורים', 'Connectors')], ['addons', 'grid', T('תוספות', 'Add-ons')], ['usage', 'usage', T('שימוש', 'Usage')], ['updates', 'dl', T('עדכונים', 'Updates')]].filter(Boolean);
   const row = (title, sub, ctl) => h('div', { class: 'srow' }, h('div', { class: 'grow' }, h('div', {}, title), sub ? h('div', { class: 'tiny' }, sub) : null), ctl);
   const group = (title, ...rows) => [h('h4', { class: 'sgt' }, title), h('div', { class: 'sgroup' }, rows)];
   const pref = (k, d) => localStorage[k] ?? d;
@@ -641,10 +637,19 @@ export function settingsPage(arg) {
       };
       const note = h('p', { class: 'tiny' });
       api('/access').then(draw).catch((e) => box.replaceChildren(row(String(e.message || e))));
+      content.replaceChildren(h('h2', {}, T('מכשירים', 'Devices')),
+        h('p', { class: 'muted small' }, T('המכשירים שיכולים להגיע ל-WitBox. אפשר לנתק כל מכשיר חוץ מהשרת.', 'The devices that can reach WitBox. Any device except the server can be disconnected.')),
+        box, note,
+        h('div', { class: 'sgroup', style: { marginTop: '14px' } }, row(T('שעון', 'Watch'), T('כל מה שקשור לשעון, כולל פני השעון, הכרטיסים והעדכון, נמצא במסך "שעון".', 'Everything about the watch, including the watch face, the tiles and its update, is on the "Watch" screen.'), h('button', { class: 'btn sm', onclick: () => go('#/settings/watch') }, T('פתח', 'Open')))));
+    },
+    // Everything about the watch, on every interface. The settings live on the server (the watch gets them with its view,
+    // through the phone or over its own connection); what needs the watch next to it (install, update now, connect) is
+    // offered in the phone app, and elsewhere the page shows what the phone last saw of the watch.
+    watch: () => {
       const watchBox = h('div');
       const drawWatch = () => watchBox.replaceChildren(...(native.platform === 'android' && Upd.U.watch?.connected ? [h('h4', { class: 'sgt' }, T('השעון של הטלפון הזה', 'This phone\'s watch')), watchCard(drawWatch)] : []));
       drawWatch();
-      if (native.platform === 'android') native.call('getWatchInfo').then((r) => { if (!r.error) { Upd.U.watch = r; drawWatch(); } });
+      if (native.platform === 'android') native.call('getWatchInfo').then((r) => { if (!r.error) { Upd.U.watch = r; drawWatch(); drawSeen(null); Upd.reportWatch(); } });
       // what the watch shows: the elements a bot keeps there for the owner, and which dashboard widgets appear
       const onWatch = h('div', { class: 'sgroup' }, row('…'));
       const drawOnWatch = () => api('/watch').then((r) => onWatch.replaceChildren(
@@ -658,8 +663,8 @@ export function settingsPage(arg) {
         const f = r.face, setFace = async (b) => { try { await post('/watch/face', b); drawFace(await api('/watch')); } catch (e) { toast(String(e.message || e)); } };
         const NAMES = { orbit: T('מסלול', 'Orbit'), minimal: T('נקי', 'Minimal'), corners: T('פינות', 'Corners'), bold: T('מודגש', 'Bold') };
         const HEX = { coral: '#d97757', blue: '#4c8df6', green: '#4cc38a', purple: '#a78bfa', yellow: '#e5b454', white: '#ececec' };
-        const wf = Upd.U.watch?.face;
-        const status = !f.on ? null : !Upd.U.watch?.connected ? T('השעון יקבל את הפנים בפעם הבאה שיתחבר לטלפון.', 'The watch takes the face the next time it connects to the phone.') : !wf ? T('צריך לעדכן את אפליקציית השעון.', 'Update the watch app.') : !wf.supported ? T('השעון הזה לא מאפשר לאפליקציה להתקין פני שעון (נדרש Wear OS 6). אפשר לשבץ את האלמנטים של WitBox בכל פני שעון אחרים.', 'This watch does not let an app install watch faces (Wear OS 6 is needed). The WitBox elements can be placed on any other watch face.') : wf.error ? T('ההתקנה בשעון לא הצליחה: ', 'Installing on the watch did not work: ') + wf.error : wf.installed === f.style + '-' + f.color ? T('מותקן בשעון. בוחרים אותו ברשימת פני השעון: לחיצה ארוכה על מסך השעון.', 'Installed on the watch. Choose it in the list of watch faces: a long press on the watch screen.') : T('השעון יקבל את הפנים בתוך כמה דקות.', 'The watch takes the face within a few minutes.');
+        const wf = Upd.U.watch?.face || r.status?.face, known = Upd.U.watch?.connected || !!r.status?.hasApp;   // this phone's watch, or what a phone last told the server
+        const status = !f.on ? null : !known ? T('השעון יקבל את הפנים בפעם הבאה שיתחבר לטלפון.', 'The watch takes the face the next time it connects to the phone.') : !wf ? T('צריך לעדכן את אפליקציית השעון.', 'Update the watch app.') : !wf.supported ? T('השעון הזה לא מאפשר לאפליקציה להתקין פני שעון (נדרש Wear OS 6). אפשר לשבץ את האלמנטים של WitBox בכל פני שעון אחרים.', 'This watch does not let an app install watch faces (Wear OS 6 is needed). The WitBox elements can be placed on any other watch face.') : wf.error ? T('ההתקנה בשעון לא הצליחה: ', 'Installing on the watch did not work: ') + wf.error : wf.installed === f.style + '-' + f.color ? T('מותקן בשעון. בוחרים אותו ברשימת פני השעון: לחיצה ארוכה על מסך השעון.', 'Installed on the watch. Choose it in the list of watch faces: a long press on the watch screen.') : T('השעון יקבל את הפנים בתוך כמה דקות.', 'The watch takes the face within a few minutes.');
         const places = [...r.elements.map((e) => [e.id, e.label]), ...r.widgets.filter((w) => w.watch).map((w) => [w.id, w.title])];
         const pick = (i) => { const s = h('select', { class: 'in', style: { width: 'auto', maxWidth: '55%', flex: 'none' }, onchange: () => { const slots = [0, 1, 2, 3].map((k) => (k === i ? s.value : f.slots[k] || '')); setFace({ slots }); } }, h('option', { value: '' }, T('אוטומטי', 'Automatic')), ...places.map(([id, t]) => h('option', { value: id, selected: f.slots[i] === id }, t))); return s; };
         const name = h('input', { class: 'in', style: { width: '150px', flex: 'none' }, placeholder: T('שם לשמירה', 'A name to save as'), maxlength: 30 });
@@ -674,13 +679,32 @@ export function settingsPage(arg) {
           ] : []));
       };
       api('/watch').then(drawFace).catch(() => faceBox.replaceChildren(row('—')));
-      content.replaceChildren(h('h2', {}, T('מכשירים', 'Devices')),
-        h('p', { class: 'muted small' }, T('המכשירים שיכולים להגיע ל-WitBox. אפשר לנתק כל מכשיר חוץ מהשרת.', 'The devices that can reach WitBox. Any device except the server can be disconnected.')),
-        box, note, watchBox,
+      // the watch as the phone last saw it: on this phone it is asked now and passed on to the server; elsewhere it is read from there
+      const seen = h('div');
+      const drawSeen = (st) => {
+        if (native.platform === 'android' && Upd.U.watch?.connected) return seen.replaceChildren();
+        if (!st) return seen.replaceChildren(h('div', { class: 'card' }, h('div', { class: 'tiny' }, T('עוד לא ידוע על שעון. פתחו את WitBox בטלפון שהשעון מצומד אליו.', 'No watch is known yet. Open WitBox on the phone the watch is paired with.'))));
+        const f = st.face, o = st.own, line = (t, cls) => h('div', { class: 'tiny' + (cls ? ' ' + cls : '') }, t);
+        seen.replaceChildren(h('div', { class: 'card' }, h('b', { dir: 'auto' }, st.name || T('שעון', 'Watch')),
+          line(!st.hasApp ? T('אפליקציית WitBox לא מותקנת בשעון.', 'The WitBox app is not installed on the watch.') : 'WitBox ' + (st.version || '?') + (st.version && Upd.newer(S.update?.current, st.version) ? ' · ' + T('יש גרסה חדשה: ', 'a newer version is ready: ') + S.update.current : st.version ? ' · ' + T('מעודכן', 'up to date') : '')),
+          o ? line(!o.available ? T('חיבור עצמאי: לא זמין', 'Own connection: not available') : !o.on ? T('חיבור עצמאי: כבוי', 'Own connection: off') : !o.signedIn ? T('חיבור עצמאי: נשארה התחברות ל-Tailscale', 'Own connection: a Tailscale sign-in is left') : T('חיבור עצמאי: מחובר ל-Tailscale', 'Own connection: on Tailscale'), o.on && o.signedIn ? 'ok' : '') : null,
+          f && f.error ? line(T('פני השעון: ', 'Watch face: ') + f.error, 'bad') : null,
+          line(T('כפי שהטלפון ראה ', 'As the phone saw it ') + fmtTime(st.at) + T('. התקנה, עדכון וחיבור השעון נעשים מאפליקציית הטלפון.', '. Installing, updating and connecting the watch are done from the phone app.'))));
+      };
+      // may the watch use its own mobile data for an update: kept on the server, so it can be set from any interface
+      const cellBox = h('div', { class: 'sgroup' }, row('…'));
+      const drawCell = (cur) => cellBox.replaceChildren(row(T('עדכון ברשת הסלולרית של השעון', 'Updates over the watch\'s mobile data'), T('כשאין לשעון Wi-Fi. בלוטות׳ משמש רק כשאין רשת אחרת.', 'When the watch has no Wi-Fi. Bluetooth is used only when there is no other network.'),
+        h('select', { class: 'in', style: { width: 'auto', maxWidth: '45%', flex: 'none' }, onchange: async (e) => { try { await post('/watch/settings', { cell: e.target.value }); if (native.platform === 'android') native.call('setWatchCell', { mode: e.target.value }); } catch (x) { toast(String(x.message || x)); } } },
+          ...[['ask', T('לשאול כל פעם', 'Ask every time')], ['always', T('תמיד', 'Always')], ['never', T('אף פעם', 'Never')]].map(([v, t]) => h('option', { value: v, selected: cur === v }, t)))));
+      api('/watch').then((r) => { drawSeen(r.status); drawCell(r.settings?.cell || 'ask'); }).catch(() => { cellBox.replaceChildren(row('—')); });
+      content.replaceChildren(h('h2', {}, T('שעון', 'Watch')),
+        h('p', { class: 'muted small' }, T('אפליקציית השעון, פני השעון, הכרטיסים והעדכון. ההגדרות נשמרות בשרת: השעון מקבל אותן דרך הטלפון, או בעצמו כשיש לו חיבור משלו.', 'The watch app, the watch face, the tiles and its update. The settings are kept on the server: the watch gets them through the phone, or by itself when it has its own connection.')),
+        watchBox, seen,
+        h('h4', { class: 'sgt' }, T('עדכון אפליקציית השעון', 'Updating the watch app')), cellBox,
         h('h4', { class: 'sgt' }, T('פני שעון', 'Watch face')), faceBox,
-        h('p', { class: 'tiny' }, T('אפשר גם לבקש מבוט בצ׳אט, למשל: "תחליף את פני השעון לסגנון נקי בכחול".', 'You can also ask a bot in chat, for example: "change my watch face to the minimal style in blue".')),
-        h('h4', { class: 'sgt' }, T('מה מוצג בשעון', 'What the watch shows')), onWatch,
-        h('p', { class: 'tiny' }, T('הכרטיס ופני השעון של WitBox מציגים את האלמנטים האלה. כדי להוסיף אלמנט משלכם, בקשו מבוט בצ׳אט, למשל: "תציג לי בשעון את המשמרת הבאה שלי".', 'The WitBox tile and watch face show these elements. To add one of your own, ask a bot in chat, for example: "show my next shift on my watch".')));
+        h('p', { class: 'tiny' }, T('אפשר גם לבקש מבוט בצ׳אט, למשל: "תחליף את פני השעון לסגנון נקי בכחול". בשעון עצמו אפשר לשבץ בכל פני שעון את "WitBox: בחירת אלמנט" ולבחור אלמנט לפי שם.', 'You can also ask a bot in chat, for example: "change my watch face to the minimal style in blue". On the watch itself, any face can take "WitBox: choose an element", and you pick an element by name.')),
+        h('h4', { class: 'sgt' }, T('כרטיסים ואלמנטים: מה מוצג בשעון', 'Tiles and elements: what the watch shows')), onWatch,
+        h('p', { class: 'tiny' }, T('כרטיס הדשבורד ופני השעון של WitBox מציגים את האלמנטים האלה; לכל בוט יש גם כרטיס משלו. את הכרטיסים מוסיפים ברשימת הכרטיסים של השעון. כדי להוסיף אלמנט משלכם, בקשו מבוט בצ׳אט, למשל: "תציג לי בשעון את המשמרת הבאה שלי".', 'The dashboard tile and the WitBox watch face show these elements; every bot also has a tile of its own. Tiles are added in the watch\'s list of tiles. To add an element of your own, ask a bot in chat, for example: "show my next shift on my watch".')));
     },
     updates: () => {
       const box = h('div', { class: 'sgroup' }, row('…'));

@@ -1,6 +1,15 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.26.3', date='2026-12-07', wear=True, he_title='מסך "שעון" בהגדרות, בכל ממשק', en_title='A "Watch" screen in Settings, on every interface',
+         he=['<b>הגדרות › שעון:</b> כל מה שקשור לשעון במקום אחד: מצב השעון והעדכון שלו, פני השעון, הכרטיסים והאלמנטים. עד עכשיו זה היה בתוך "מכשירים".',
+             '<b>גם מהמחשב ומהדפדפן:</b> ההגדרות של השעון נשמרות בשרת, ואפשר לשנות אותן מכל ממשק. במחשב מוצג מצב השעון כפי שהטלפון ראה אותו לאחרונה.',
+             '<b>השעון פחות תלוי בטלפון:</b> שעון עם חיבור Tailscale משלו מקבל את ההגדרות ואת הנתונים לכרטיסים ישירות מהשרת כשהטלפון רחוק, ויכול גם להוריד עדכון בעצמו.',
+             'צריך לעדכן את אפליקציית השעון.'],
+         en=['<b>Settings → Watch:</b> everything about the watch in one place: its state and its update, the watch face, the tiles and the elements. Until now it was inside "Devices".',
+             '<b>From the computer and the browser too:</b> the watch\'s settings are kept on the server and can be changed from any interface. A computer shows the watch as the phone last saw it.',
+             '<b>The watch depends less on the phone:</b> a watch with its own Tailscale connection gets its settings and the tiles\' data straight from the server when the phone is away, and can fetch an update by itself.',
+             'Update the watch app.']),
     dict(v='1.26.2', date='2026-12-07', wear=True, he_title='בוחרים אלמנט לפני השעון לפי שם ואייקון', en_title='Choosing an element for a watch face by name and icon',
          he=['<b>"WitBox: בחירת אלמנט":</b> מקור חדש ברשימת האלמנטים של השעון, לכל פני שעון. כשמשבצים אותו, השעון פותח רשימה של האלמנטים שהבוטים בנו, כל אחד עם האייקון, השם והערך שלו.',
              '<b>אייקון לכל אלמנט:</b> בוט יכול לתת לאלמנט בשעון אייקון (למשל שעון, מייל, גרף), והוא מוצג ברשימה ובפני שעון שמציגים אייקונים.',

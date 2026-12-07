@@ -90,7 +90,7 @@ final class LinkTransport implements Transport, Transport.Listener {
 
     @Override
     public void requestUpdate() {
-        phone.requestUpdate(); // a new watch app comes from the phone only
+        phone.requestUpdate(); // through the phone; when it is out of reach, the watch asks the server itself (onSendFailed)
     }
 
     // ---- from the phone ----
@@ -125,6 +125,10 @@ final class LinkTransport implements Transport, Transport.Listener {
                 byte[] wav = hearWav;
                 hearWav = null;
                 direct.hear(hearReq, wav, hearLang);
+                return;
+            }
+            if (Update.PATH_UPDATE.equals(path)) {
+                direct.requestUpdate();
                 return;
             }
             if (PATH_STOP.equals(path) && stopBot != null) {

@@ -67,11 +67,31 @@ final class WatchData {
             Wearable.getNodeClient(app).getConnectedNodes().addOnSuccessListener(nodes -> {
                 Node best = null;
                 for (Node n : nodes) if (best == null || (n.isNearby() && !best.isNearby())) best = n;
-                if (best != null) Wearable.getMessageClient(app).sendMessage(best.getId(), PATH, new byte[0]);
-            });
+                if (best != null) Wearable.getMessageClient(app).sendMessage(best.getId(), PATH, new byte[0]).addOnFailureListener(e -> alone(app));
+                else alone(app);
+            }).addOnFailureListener(e -> alone(app));
         } catch (Throwable t) {
             Log.w(TAG, "refresh: " + t);
         }
+    }
+
+    private static volatile long askedAlone;
+
+    /**
+     * No phone in reach: a watch with its own connection asks the server itself (the same view, with the settings
+     * made on any interface). Every ten minutes at most: the connection costs battery.
+     */
+    private static void alone(final Context app) {
+        long now = System.currentTimeMillis();
+        if (now - askedAlone < 10 * 60_000L || !DirectTransport.ready(app)) return;
+        askedAlone = now;
+        new Thread(() -> {
+            try {
+                store(app, DirectTransport.fetchJson(app, "/api/mobile/watch"));
+            } catch (Throwable t) {
+                Log.w(TAG, "direct view: " + t);
+            }
+        }, "watch-view").start();
     }
 
     static void store(Context c, JSONObject view) {

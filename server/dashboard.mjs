@@ -91,6 +91,25 @@ export async function removeWatchElement(id) {
   changed();
   return true;
 }
+// ---- the watch's settings and its last known state. The settings live here, not in the phone app, so any interface
+// can change them and the watch gets them with its view — through the phone, or by itself over its own connection.
+// cell: may the watch download an update over its own mobile data when it has no Wi-Fi (ask | always | never).
+export const watchSettings = () => ({ cell: ['always', 'never'].includes(state.settings.watchCell) ? state.settings.watchCell : 'ask' });
+export function setWatchSettings(a = {}) {
+  if (a.cell !== undefined) { if (!['ask', 'always', 'never'].includes(a.cell)) throw new Error('cell: ask, always or never'); state.settings.watchCell = a.cell; }
+  changed(); return watchSettings();
+}
+// What the phone app last saw of the paired watch (its name, the watch app's version, the face, its own connection):
+// shown on the interfaces that have no watch of their own to ask.
+const str = (v, n) => String(v ?? '').slice(0, n);
+export const watchStatus = () => D().watchStatus || null;
+export function setWatchStatus(a = {}) {
+  const f = a.face && typeof a.face === 'object' ? a.face : null, o = a.own && typeof a.own === 'object' ? a.own : null;
+  D().watchStatus = { at: Date.now(), connected: !!a.connected, hasApp: !!a.hasApp, name: str(a.name, 60), version: str(a.version, 20), fetch: !!a.fetch,
+    face: f ? { supported: !!f.supported, installed: str(f.installed, 40), error: str(f.error, 200), active: !!f.active } : null,
+    own: o ? { on: !!o.on, signedIn: !!o.signedIn, available: !!o.available } : null };
+  save(); return watchStatus();
+}
 // ---- the watch face: WitBox's own faces for the watch (apps/android/wear/faces): a ready style, a colour, and what
 // each place around the clock shows (a watch element or a dashboard widget; nothing chosen = the first ones by
 // themselves). The owner sets it in Settings or asks a bot; a set may be saved under a name and brought back.

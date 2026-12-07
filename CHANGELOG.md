@@ -2,6 +2,15 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.26.3](https://github.com/avitwil/WitBox/releases/tag/v1.26.3) — 7 December 2026
+
+**A "Watch" screen in Settings, on every interface**
+
+- **Settings → Watch:** everything about the watch in one place: its state and its update, the watch face, the tiles and the elements. Until now it was inside "Devices".
+- **From the computer and the browser too:** the watch's settings are kept on the server and can be changed from any interface. A computer shows the watch as the phone last saw it.
+- **The watch depends less on the phone:** a watch with its own Tailscale connection gets its settings and the tiles' data straight from the server when the phone is away, and can fetch an update by itself.
+- Update the watch app.
+
 ## [1.26.2](https://github.com/avitwil/WitBox/releases/tag/v1.26.2) — 7 December 2026
 
 **Choosing an element for a watch face by name and icon**

@@ -57,6 +57,7 @@ export function status() {
     current: VERSION, latest: memo.latest || null, available, notes: available ? memo.notes?.[state.settings.language === 'en' ? 'en' : 'he'] || memo.notes?.en || '' : '', url: memo.url || '', checkedAt: memo.checkedAt || 0,
     auto: state.settings.updateCheck !== false, canInstall: available && !why && !!memo.assets?.[PKG], why: available ? why : null,
     phase: job.phase, pct: job.pct, error: job.error, last: memo.last || null, apps: apps(),
+    watchCell: ['always', 'never'].includes(state.settings.watchCell) ? state.settings.watchCell : 'ask', // may the watch use its own mobile data for an update (Settings → Watch)
     release: /^\d+\.\d+\.\d+$/.test(VERSION) ? `https://github.com/${REPO}/releases/download/v${VERSION}/` : '', // the same files, public: a watch on Wi-Fi or mobile data fetches its update there when it has no connection of its own to this server
   };
 }

@@ -428,7 +428,8 @@ public class WearBridge extends WearableListenerService {
             JSONObject u = Api.get(c, "/api/update"), f = u.getJSONObject("apps").getJSONObject(WEAR_APK);
             String release = u.optString("release");
             JSONObject o = new JSONObject().put("version", u.optString("current")).put("sha256", f.getString("sha256")).put("size", f.optLong("size", 0))
-                    .put("release", release.startsWith("https://github.com/") ? release + WEAR_APK : "").put("cell", cellMode(c));
+                    .put("release", release.startsWith("https://github.com/") ? release + WEAR_APK : "")
+                    .put("cell", u.optString("watchCell").matches("ask|always|never") ? u.optString("watchCell") : cellMode(c));   // the setting lives on the server (Settings → Watch); an older server: this phone's copy
             Tasks.await(Wearable.getMessageClient(c).sendMessage(node, PATH_FETCH, o.toString().getBytes(StandardCharsets.UTF_8)), 8, TimeUnit.SECONDS);
             arm(2 * 60_000L);
             watchProgress(c, null, "net", -1);

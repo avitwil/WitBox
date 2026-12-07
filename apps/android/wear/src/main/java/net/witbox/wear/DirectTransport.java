@@ -264,7 +264,39 @@ final class DirectTransport {
         return "http://" + status.optString("addr");
     }
 
-    // ---- for the app's own update (Fetch), which may run while the app is closed: no instance, no listener ----
+    // ---- without an instance or a listener: for the app's own update (Fetch) and for the tiles' data (WatchData),
+    //      which also run while the app is closed ----
+
+    /** Worker thread. One GET from the server over the watch's own connection (the default network), as JSON. */
+    static JSONObject fetchJson(Context c, String path) throws Exception {
+        String[] node = open(c, null, 40_000);
+        try {
+            HttpURLConnection h = (HttpURLConnection) new URL(node[0] + path).openConnection();
+            try {
+                h.setConnectTimeout(10_000);
+                h.setReadTimeout(20_000);
+                h.setRequestProperty(NetNode.TOKEN_HEADER, NetNode.token());
+                h.setRequestProperty("X-CB", "1");
+                h.setRequestProperty("User-Agent", "WitBoxWear/" + BuildConfig.VERSION_NAME + " (android)");
+                int code = h.getResponseCode();
+                if (code < 200 || code >= 300) throw new IOException("HTTP " + code);
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                try (InputStream in = h.getInputStream()) {
+                    byte[] buf = new byte[16384];
+                    for (int n; (n = in.read(buf)) > 0; ) {
+                        out.write(buf, 0, n);
+                        if (out.size() > 2 * 1024 * 1024) throw new IOException("too large");
+                    }
+                }
+                return new JSONObject(new String(out.toByteArray(), StandardCharsets.UTF_8));
+            } finally {
+                h.disconnect();
+            }
+        } finally {
+            release(c, "1".equals(node[1]));
+        }
+    }
+
 
     /** The watch has its own connection to the server, signed in. */
     static boolean ready(Context c) {
@@ -383,6 +415,11 @@ final class DirectTransport {
                             .put("eye", b.optString("eye")).put("gaze", b.optJSONArray("gaze")));
                 }
                 out.put("lang", s.optString("lang", "he")).put("bots", bots).put("hear", true);
+                try {   // the newest watch app the server has: without the phone the watch can still bring it itself
+                    JSONObject u = json("GET", "/api/update", null, 15_000), apps = u.optJSONObject("apps");
+                    if (apps != null && apps.has("WitBox-wear.apk")) out.put("watchLatest", u.optString("current"));
+                } catch (Throwable ignored) {
+                }
                 Log.i(TAG, "direct: summary, " + bots.length() + " bots");
             } catch (Throwable t) {
                 Log.w(TAG, "direct summary: " + t);
@@ -436,6 +473,22 @@ final class DirectTransport {
                 if (cards != null && cards.length() > 0) out.put("cards", cards);
                 post(() -> listener.onReply(out));
             } catch (Exception ignored) {
+            }
+        });
+    }
+
+    /** The Update chip with no phone in reach: the watch asks the server what there is and fetches it itself (Fetch). */
+    void requestUpdate() {
+        run(() -> {
+            try {
+                JSONObject u = json("GET", "/api/update", null, 20_000), f = u.getJSONObject("apps").getJSONObject("WitBox-wear.apk");
+                String release = u.optString("release");
+                JSONObject o = new JSONObject().put("version", u.optString("current")).put("sha256", f.getString("sha256")).put("size", f.optLong("size", 0))
+                        .put("release", release.startsWith("https://github.com/") ? release + "WitBox-wear.apk" : "").put("cell", u.optString("watchCell", "ask")).put("alone", true);
+                Fetch.start(ctx, "", o);
+            } catch (Throwable t) {
+                Log.w(TAG, "direct update: " + t);
+                post(() -> listener.onUpdate(Update.obj("error", "unreachable")));
             }
         });
     }

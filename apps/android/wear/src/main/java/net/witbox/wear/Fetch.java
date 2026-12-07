@@ -79,6 +79,7 @@ final class Fetch {
         final long size = o.optLong("size", 0);
         if (!sha.matches("[0-9a-f]{64}") || size <= 0 || size > MAX_SIZE || !version.matches("[0-9A-Za-z.-]{1,32}")) return;
         if (!running.compareAndSet(false, true)) return;
+        alone = o.optBoolean("alone");
         c.getSharedPreferences("update", Context.MODE_PRIVATE).edit().putString("node", node).remove("pending").remove("sha").apply();
         new Thread(() -> {
             PowerManager.WakeLock wl = null;
@@ -106,8 +107,10 @@ final class Fetch {
         }, "update-fetch").start();
     }
 
+    private static volatile boolean alone;   // the phone is out of reach (the watch asked the server itself): there is no Bluetooth to fall back on
+
     private static void bluetooth(Context c) {
-        Update.state(c, Update.obj("phase", "bluetooth"));
+        Update.state(c, alone ? Update.obj("error", "no network") : Update.obj("phase", "bluetooth"));
     }
 
     private static JSONObject step(String phase, int pct, String via, String from) {
