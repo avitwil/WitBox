@@ -410,7 +410,8 @@ function canUseToolFor(turn) {
       outside(turn, '');     // what it brings back is outside content
       return allow;
     }
-    if (['WebSearch', 'TodoWrite', 'ToolSearch', 'Skill'].includes(toolName)) return allow;
+    if (toolName === 'WebSearch') { outside(turn, ''); return allow; }   // search results are outside content too: from here on the bot's destinations are looked at (egress.mjs)
+    if (['TodoWrite', 'ToolSearch', 'Skill'].includes(toolName)) return allow;
     if (toolName.startsWith('mcp__')) {
       const server = connectorOf(toolName), cp = connPerm(bot, server), nice = prettyConnector(server);
       if (cp.level === 'none') return deny(`The connector "${nice}" is turned off for this bot. Tell the user they can turn it on in this bot's settings → Permissions.`);
@@ -1485,7 +1486,7 @@ async function runTurn(bot, text, ctx) {
       const baseOpts = warmS ? null : buildOpts(bot, turn, ctx, prov, choice.effort, abort, isolated);
       if (baseOpts) {
         baseOpts.hasFallback = () => n < chain.length - 1; // a silent provider is not asked twice when another model is waiting (also after a tool ran: the fallback continues the turn)
-        baseOpts.notify = (e) => { const who = e.type === 'waiting' ? String(e.provider || prov.engineName || '') || '…' : null, r = running.get(bot.id); if (!r || (r.waitingFor || null) === who) return; r.waitingFor = who; emit('status', { botId: bot.id, status: turn.status, waitingFor: who || '' }); };
+        baseOpts.notify = (e) => { if (e.type === 'outside') { outside(turn, ''); return; } const who = e.type === 'waiting' ? String(e.provider || prov.engineName || '') || '…' : null, r = running.get(bot.id); if (!r || (r.waitingFor || null) === who) return; r.waitingFor = who; emit('status', { botId: bot.id, status: turn.status, waitingFor: who || '' }); };
       }
       const onEvent = (e) => {
         if (e.type === 'init') { if (!isolated) { bot.sessionId = e.sessionId; bot.sessionProvider = prov.provider; if (engineFor(prov).id === 'claude' && e.sessionId) msg.meta.sdkSession = e.sessionId; save(); if (prov.provider === 'claude') setTimeout(() => linkSession(bot), 4000); } }

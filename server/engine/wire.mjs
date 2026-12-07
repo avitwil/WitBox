@@ -198,7 +198,7 @@ const respUsage = (u) => { if (!u) return null; const cached = u.input_tokens_de
 
 async function* responses(q) {
   const t = q.target, res = await post(t, '/responses', responsesBody(q), t.apiKey ? { authorization: 'Bearer ' + t.apiKey } : {}, q.signal);
-  const parts = []; let usage = null, stop = 'end', open = false, thinking = false;
+  const parts = []; let usage = null, stop = 'end', open = false, thinking = false, searched = false;
   for await (const { data: e } of sse(res, t)) {
     const ty = e.type || '';
     if (ty === 'response.output_text.delta') { if (!open) { open = true; yield { type: 'text_start' }; } yield { type: 'text_delta', text: e.delta || '' }; }
@@ -207,6 +207,7 @@ async function* responses(q) {
       const it = e.item || {};
       if (it.type === 'message') { const text = (it.content || []).filter((c) => c.type === 'output_text').map((c) => c.text).join(''); if (text) parts.push({ type: 'text', text }); open = false; }
       else if (it.type === 'function_call') { const input = parseArgs(it.arguments); parts.push({ type: 'tool_use', id: it.call_id || it.id, name: it.name, input: input || {}, ...(input ? {} : { bad: String(it.arguments) }) }); thinking = false; }
+      else if (/web_search/.test(it.type || '')) searched = true;   // the provider's own web search ran: what it found is outside content (generic.mjs tells the server)
       else if (it.type === 'reasoning') parts.push({ type: 'thinking', text: (it.summary || []).map((s) => s.text).join('\n'), wire: 'responses', raw: { type: 'reasoning', id: it.id, summary: it.summary || [], ...(it.encrypted_content ? { encrypted_content: it.encrypted_content } : {}) } });
     } else if (ty === 'response.completed' || ty === 'response.incomplete') { usage = respUsage(e.response?.usage); if (ty === 'response.incomplete') stop = 'max_tokens'; }
     else if (ty === 'response.failed') throw streamErr(e.response?.error || { message: 'the response failed' }, t);
@@ -214,7 +215,7 @@ async function* responses(q) {
   }
   // a reasoning item is only valid in front of the item it led to: without its encrypted body it cannot be replayed
   for (const p of parts) if (p.type === 'thinking' && !p.raw.encrypted_content) delete p.raw;
-  yield { type: 'done', content: parts, usage: usage || noUsage(), measured: !!usage, stop: parts.some((p) => p.type === 'tool_use') ? 'tool_use' : stop };
+  yield { type: 'done', content: parts, usage: usage || noUsage(), measured: !!usage, searched, stop: parts.some((p) => p.type === 'tool_use') ? 'tool_use' : stop };
 }
 
 // ---------------------------------------------------------------- Anthropic Messages

@@ -165,7 +165,7 @@ export function run(spec) {
       try {
         for await (const e of stream({ target: t, caps, system: spec.system, tools: toolDefs, messages: bounded(extra ? [...messages, extra] : messages), effortFields, search, sessionId, signal: live() })) {
           if (!shown) heard();
-          if (e.type === 'done') return e;
+          if (e.type === 'done') { if (e.searched || (e.content || []).some((p) => p.type === 'raw')) spec.notify?.({ type: 'outside' }); return e; }   // the provider searched the web: its results are outside content
           shown = true; if (spec.partial || e.type === 'thinking') yield e;
         }
         throw new ProviderError('the model ended its answer without finishing it', { kind: 'server_error', provider: t.label });
