@@ -72,6 +72,22 @@ final class Prefs {
         return out;
     }
 
+    /**
+     * This device's own key: a secret made here once and shown to the server with the device's sockets (the header
+     * X-WitBox-Device-Key), so that no other device can connect under this device's id. It lives and dies with the id.
+     */
+    static synchronized String deviceKey(Context c) {
+        SharedPreferences p = sp(c);
+        String k = p.getString("device_key", null);
+        if (TextUtils.isEmpty(k)) {
+            byte[] b = new byte[32];
+            new java.security.SecureRandom().nextBytes(b);
+            k = android.util.Base64.encodeToString(b, android.util.Base64.URL_SAFE | android.util.Base64.NO_PADDING | android.util.Base64.NO_WRAP);
+            p.edit().putString("device_key", k).commit();
+        }
+        return k;
+    }
+
     static synchronized String deviceId(Context c) {
         SharedPreferences p = sp(c);
         String id = p.getString(KEY_DEVICE_ID, null);

@@ -156,7 +156,7 @@ fn run(shared: Arc<Shared>, channel: &'static str, mut handler: Handler) {
             continue;
         }
         let url = shared.ws_url(channel);
-        match connect(&url, &shared.net_headers()) {
+        match connect(&url, &shared.socket_headers()) {
             Ok(mut ws) => {
                 crate::log!("ws/{channel}: connected");
                 backoff = Duration::from_secs(2);

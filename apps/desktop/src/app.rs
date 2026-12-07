@@ -125,6 +125,9 @@ pub struct ControlStatus {
 pub struct Config {
     pub server_url: String,
     pub device_id: String,
+    /// This device's own key: made here once, shown to the server with the device's sockets
+    /// (`X-WitBox-Device-Key`), so that no other device can connect under this device's id.
+    pub device_key: String,
     /// botId -> "always" | "ask" | "never"
     pub permissions: BTreeMap<String, String>,
     /// Windows only: "auto" (toast, tray balloon if toasts fail / are disabled),
@@ -158,6 +161,7 @@ impl Default for Config {
             // empty = not configured yet; the app opens the "server address" screen
             server_url: String::new(),
             device_id: String::new(),
+            device_key: String::new(),
             permissions: BTreeMap::new(),
             notify_mode: None,
             net_mode: "auto".to_string(),
@@ -227,6 +231,11 @@ impl Config {
         let mut dirty = !path.exists();
         if uuid::Uuid::parse_str(&cfg.device_id).is_err() {
             cfg.device_id = uuid::Uuid::new_v4().to_string();
+            cfg.device_key = String::new(); // a new id is a new device
+            dirty = true;
+        }
+        if cfg.device_key.len() < 32 || !cfg.device_key.bytes().all(|b| b.is_ascii_alphanumeric()) {
+            cfg.device_key = format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple());
             dirty = true;
         }
         match normalize_server_url(&cfg.server_url) {
@@ -376,6 +385,11 @@ impl Shared {
             Link::Builtin { token, .. } => format!("{}: {token}\r\n", crate::sidecar::TOKEN_HEADER),
             _ => String::new(),
         }
+    }
+
+    /// The headers of this device's own sockets: the connection's, and the device's key.
+    pub fn socket_headers(&self) -> String {
+        format!("{}X-WitBox-Device-Key: {}\r\n", self.net_headers(), lock(&self.cfg).device_key)
     }
 
     /// `getDeviceInfo.netMode`.

@@ -1,13 +1,27 @@
 // Native clients: notification sockets + device-control sockets (see docs/CLIENT_CONTRACT.md)
+import crypto from 'node:crypto';
 import { state, save, emit, uid } from './store.mjs';
 
 const notifySockets = new Map(); // deviceId -> Set<ws>
 const deviceSockets = new Map(); // deviceId -> ws
 const pending = new Map();       // rid -> {resolve, reject, timer}
 
-function touchDevice(q) {
+// A device says who it is with its id, and proves it with its own key: a secret the app makes for itself and sends in
+// the X-WitBox-Device-Key header of its sockets. The first key a device shows is remembered (as a hash), and from then
+// on its id is answered only with that key, so one of the owner's devices cannot stand in for another. An app from
+// before this sends no key: it connects as before until it is updated and shows one. "Forget" in the settings forgets
+// the key with the device.
+const keyHash = (k) => crypto.createHash('sha256').update(k).digest('hex');
+const keyOf = (headers) => { const k = headers?.['x-witbox-device-key']; return typeof k === 'string' && /^[A-Za-z0-9_-]{32,128}$/.test(k) ? k : ''; };
+function touchDevice(q, headers) {
   const id = q.get('deviceId'); if (!id) return null;
+  const key = keyOf(headers), known = Object.hasOwn(state.devices, id) ? state.devices[id] : null;
+  if (known?.key && (!key || !crypto.timingSafeEqual(Buffer.from(keyHash(key)), Buffer.from(String(known.key).padEnd(64).slice(0, 64))))) {
+    console.error(`[devices] a socket for "${known.name || id}" without that device's key was refused`);
+    return null;
+  }
   const d = (state.devices[id] ||= { id, firstSeen: Date.now() });
+  if (!d.key && key) d.key = keyHash(key);
   d.name = q.get('name') || d.name || id; d.platform = q.get('platform') || d.platform || 'unknown'; d.lastSeen = Date.now();
   save();
   return d;
@@ -17,8 +31,8 @@ const keepAlive = (ws) => {
   ws.on('close', () => clearInterval(t));
 };
 
-export function attachNotify(ws, q) {
-  const d = touchDevice(q); if (!d) return ws.close();
+export function attachNotify(ws, q, headers) {
+  const d = touchDevice(q, headers); if (!d) return ws.close();
   (notifySockets.get(d.id) || notifySockets.set(d.id, new Set()).get(d.id)).add(ws);
   keepAlive(ws);
   ws.on('message', () => {});
@@ -26,8 +40,8 @@ export function attachNotify(ws, q) {
   ws.on('error', () => {});
 }
 
-export function attachDevice(ws, q) {
-  const d = touchDevice(q); if (!d) return ws.close();
+export function attachDevice(ws, q, headers) {
+  const d = touchDevice(q, headers); if (!d) return ws.close();
   const old = deviceSockets.get(d.id); if (old && old !== ws) try { old.close(); } catch {}
   deviceSockets.set(d.id, ws);
   keepAlive(ws);
@@ -44,7 +58,7 @@ export function attachDevice(ws, q) {
 }
 
 export function listDevices() {
-  return Object.values(state.devices).map((d) => ({ ...d, online: deviceSockets.has(d.id), notify: (notifySockets.get(d.id)?.size || 0) > 0 }));
+  return Object.values(state.devices).map(({ key, ...d }) => ({ ...d, online: deviceSockets.has(d.id), notify: (notifySockets.get(d.id)?.size || 0) > 0 }));
 }
 export function forgetDevice(id) { delete state.devices[id]; save(); emit('devices'); }
 

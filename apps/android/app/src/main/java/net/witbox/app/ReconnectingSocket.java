@@ -199,6 +199,7 @@ final class ReconnectingSocket {
                     .build();
             request = Api.auth(new Request.Builder().url(url), route)
                     .header("User-Agent", "WitBoxApp/" + BuildConfig.VERSION_NAME + " (android)")
+                    .header("X-WitBox-Device-Key", Prefs.deviceKey(ctx))   // proves the deviceId above is this device's
                     .build();
         } catch (Throwable t) {
             Log.w(tag, "cannot build url: " + t);

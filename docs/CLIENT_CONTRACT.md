@@ -93,6 +93,12 @@ The page learns what to install from `GET /api/update` → `{current, latest, av
 
 ## 3. Notifications channel (native, must work with the UI closed / in background)
 WebSocket: `wss://<host>/ws/notify?deviceId=<id>&name=<name>&platform=<platform>`
+
+Both sockets of a device (`/ws/notify` and `/ws/device`) also carry the header `X-WitBox-Device-Key: <key>`: a secret
+of 32–128 characters (`A–Z a–z 0–9 _ -`) that the app makes for itself once and keeps with its `deviceId`. The server
+remembers the first key a device shows (as a hash) and from then on answers that `deviceId` only with it, so one device
+cannot connect as another. A socket without the header works only for a device that has never shown a key (an app from
+before 1.26.9). "Forget" in the settings forgets the key with the device.
 Server → client JSON text frames:
 `{"type":"notification","id":"...","botId":"...","botName":"...","title":"...","body":"...","url":"/#/bot/<botId>","priority":"high"|"normal"}`
 and `{"type":"ping"}` every 25 s (reply `{"type":"pong"}`).
