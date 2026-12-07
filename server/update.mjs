@@ -50,6 +50,20 @@ function apps() {
   return out;
 }
 
+// Where the watch may fetch its package in the public release, or '' when it must not: only when the release of this
+// very version is out AND its checksum list names the same watch package this server serves. A server whose files are
+// ahead of (or different from) the public release — a build that is not published yet, a development copy — would
+// send the watch to download a file that fails the checksum, and then the package would travel a second time over
+// Bluetooth. The release's checksums are in the memo of the last update check; when this version is newer than
+// the last one seen there, the check is run again (at most every five minutes) so a fresh release is noticed.
+let recheckAt = 0;
+function releaseBase() {
+  if (!/^\d+\.\d+\.\d+$/.test(VERSION)) return '';
+  const local = apps()['WitBox-wear.apk']?.sha256;
+  if (local && memo.latest === VERSION && memo.assets?.['WitBox-wear.apk']?.sha256 === local) return `https://github.com/${REPO}/releases/download/v${VERSION}/`;
+  if (memo.latest !== VERSION && Date.now() - recheckAt > 5 * 60000 && ['idle', 'failed'].includes(job.phase)) { recheckAt = Date.now(); setTimeout(() => check({ quiet: true }).catch(() => {}), 50); }
+  return '';
+}
 export function status() {
   const why = blocked();
   const available = !!memo.latest && newer(memo.latest, VERSION);
@@ -58,7 +72,7 @@ export function status() {
     auto: state.settings.updateCheck !== false, canInstall: available && !why && !!memo.assets?.[PKG], why: available ? why : null,
     phase: job.phase, pct: job.pct, error: job.error, last: memo.last || null, apps: apps(),
     watchCell: ['always', 'never'].includes(state.settings.watchCell) ? state.settings.watchCell : 'ask', // may the watch use its own mobile data for an update (Settings → Watch)
-    release: /^\d+\.\d+\.\d+$/.test(VERSION) ? `https://github.com/${REPO}/releases/download/v${VERSION}/` : '', // the same files, public: a watch on Wi-Fi or mobile data fetches its update there when it has no connection of its own to this server
+    release: releaseBase(), // the same files, public: a watch on Wi-Fi or mobile data fetches its update there when it has no connection of its own to this server
   };
 }
 const tell = () => emit('update', { update: status() });

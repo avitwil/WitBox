@@ -689,18 +689,27 @@ export function settingsPage(arg) {
           line(!st.hasApp ? T('אפליקציית WitBox לא מותקנת בשעון.', 'The WitBox app is not installed on the watch.') : 'WitBox ' + (st.version || '?') + (st.version && Upd.newer(S.update?.current, st.version) ? ' · ' + T('יש גרסה חדשה: ', 'a newer version is ready: ') + S.update.current : st.version ? ' · ' + T('מעודכן', 'up to date') : '')),
           o ? line(!o.available ? T('חיבור עצמאי: לא זמין', 'Own connection: not available') : !o.on ? T('חיבור עצמאי: כבוי', 'Own connection: off') : !o.signedIn ? T('חיבור עצמאי: נשארה התחברות ל-Tailscale', 'Own connection: a Tailscale sign-in is left') : T('חיבור עצמאי: מחובר ל-Tailscale', 'Own connection: on Tailscale'), o.on && o.signedIn ? 'ok' : '') : null,
           f && f.error ? line(T('פני השעון: ', 'Watch face: ') + f.error, 'bad') : null,
-          line(T('כפי שהטלפון ראה ', 'As the phone saw it ') + fmtTime(st.at) + T('. התקנה, עדכון וחיבור השעון נעשים מאפליקציית הטלפון.', '. Installing, updating and connecting the watch are done from the phone app.'))));
+          line(T('כפי שהטלפון ראה ', 'As the phone saw it ') + fmtTime(st.at) + T('. התקנה וחיבור של השעון נעשים מאפליקציית הטלפון.', '. Installing and connecting the watch are done from the phone app.'))));
       };
       // may the watch use its own mobile data for an update: kept on the server, so it can be set from any interface
       const cellBox = h('div', { class: 'sgroup' }, row('…'));
       const drawCell = (cur) => cellBox.replaceChildren(row(T('עדכון ברשת הסלולרית של השעון', 'Updates over the watch\'s mobile data'), T('כשאין לשעון Wi-Fi. בלוטות׳ משמש רק כשאין רשת אחרת.', 'When the watch has no Wi-Fi. Bluetooth is used only when there is no other network.'),
         h('select', { class: 'in', style: { width: 'auto', maxWidth: '60%', flex: 'none' }, onchange: async (e) => { try { await post('/watch/settings', { cell: e.target.value }); if (native.platform === 'android') native.call('setWatchCell', { mode: e.target.value }); } catch (x) { toast(String(x.message || x)); } } },
           ...[['ask', T('לשאול כל פעם', 'Ask every time')], ['always', T('תמיד', 'Always')], ['never', T('אף פעם', 'Never')]].map(([v, t]) => h('option', { value: v, selected: cur === v }, t)))));
-      api('/watch').then((r) => { drawSeen(r.status); drawCell(r.settings?.cell || 'ask'); }).catch(() => { cellBox.replaceChildren(row('—')); });
+      // "Update the watch" from an interface that has no watch beside it: the server passes it to the phone app, which
+      // tells the watch; a watch away from its phone sees the request in its next view and fetches the update itself
+      const sendBox = h('div', { class: 'sgroup' });
+      const drawSend = (st) => {
+        if (native.platform === 'android' && Upd.U.watch?.connected) return sendBox.replaceChildren();   // this phone has the watch: its card updates it now
+        const behind = st?.version && Upd.newer(S.update?.current, st.version);
+        const b = h('button', { class: 'btn sm' + (behind ? ' blue' : ''), onclick: async () => { b.disabled = true; try { await post('/watch/update', {}); toast(T('הבקשה נשלחה. השעון מתחיל לעדכן כשהוא מחובר, בדרך כלל בתוך כמה דקות.', 'Sent. The watch starts updating when it is connected, usually within a few minutes.'), 6000); } catch (e) { toast(String(e.message || e)); } b.disabled = false; } }, icon('dl'), T('עדכן את השעון', 'Update the watch'));
+        sendBox.replaceChildren(row(T('שליחת עדכון לשעון', 'Send the update to the watch'), !st?.version ? T('השעון יתעדכן לגרסה של השרת: ', 'The watch updates to the server\'s version: ') + (S.update?.current || '') : behind ? T(`בשעון ${st.version}, בשרת ${S.update.current}`, `The watch has ${st.version}, the server ${S.update.current}`) : T('השעון מעודכן לגרסה של השרת', 'The watch is on the server\'s version'), b));
+      };
+      api('/watch').then((r) => { drawSeen(r.status); drawSend(r.status); drawCell(r.settings?.cell || 'ask'); }).catch(() => { cellBox.replaceChildren(row('—')); });
       content.replaceChildren(h('h2', {}, T('שעון', 'Watch')),
         h('p', { class: 'muted small' }, T('אפליקציית השעון, פני השעון, הכרטיסים והעדכון. ההגדרות נשמרות בשרת: השעון מקבל אותן דרך הטלפון, או בעצמו כשיש לו חיבור משלו.', 'The watch app, the watch face, the tiles and its update. The settings are kept on the server: the watch gets them through the phone, or by itself when it has its own connection.')),
         watchBox, seen,
-        h('h4', { class: 'sgt' }, T('עדכון אפליקציית השעון', 'Updating the watch app')), cellBox,
+        h('h4', { class: 'sgt' }, T('עדכון אפליקציית השעון', 'Updating the watch app')), sendBox, cellBox,
         h('h4', { class: 'sgt' }, T('פני שעון', 'Watch face')), faceBox,
         h('p', { class: 'tiny' }, T('אפשר גם לבקש מבוט בצ׳אט, למשל: "תחליף את פני השעון לסגנון נקי בכחול". בשעון עצמו אפשר לשבץ בכל פני שעון את "WitBox: בחירת אלמנט" ולבחור אלמנט לפי שם.', 'You can also ask a bot in chat, for example: "change my watch face to the minimal style in blue". On the watch itself, any face can take "WitBox: choose an element", and you pick an element by name.')),
         h('h4', { class: 'sgt' }, T('כרטיסים ואלמנטים: מה מוצג בשעון', 'Tiles and elements: what the watch shows')), onWatch,

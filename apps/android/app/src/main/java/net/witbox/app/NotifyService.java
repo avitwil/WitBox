@@ -171,6 +171,10 @@ public class NotifyService extends Service implements ReconnectingSocket.Listene
             Widgets.refresh(this);
             return;
         }
+        if ("watchUpdate".equals(msg.optString("type"))) { // "Update the watch", pressed on any interface: this phone tells its watch
+            WearBridge.pushUpdate(getApplicationContext());
+            return;
+        }
         if (!"notification".equals(msg.optString("type"))) return;
         String id = msg.optString("id", "");
         if (id.isEmpty()) id = String.valueOf(System.currentTimeMillis());

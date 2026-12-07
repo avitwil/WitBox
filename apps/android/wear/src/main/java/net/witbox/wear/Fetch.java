@@ -80,7 +80,9 @@ final class Fetch {
         if (!sha.matches("[0-9a-f]{64}") || size <= 0 || size > MAX_SIZE || !version.matches("[0-9A-Za-z.-]{1,32}")) return;
         if (!running.compareAndSet(false, true)) return;
         alone = o.optBoolean("alone");
-        c.getSharedPreferences("update", Context.MODE_PRIVATE).edit().putString("node", node).remove("pending").remove("sha").apply();
+        android.content.SharedPreferences.Editor ed = c.getSharedPreferences("update", Context.MODE_PRIVATE).edit().remove("pending").remove("sha");
+        if (node != null && !node.isEmpty()) ed.putString("node", node);      // who to report to; an order the watch took by itself keeps the phone it knows
+        ed.apply();
         new Thread(() -> {
             PowerManager.WakeLock wl = null;
             try {
@@ -107,6 +109,8 @@ final class Fetch {
         }, "update-fetch").start();
     }
 
+    /** The watch is downloading the package itself right now: a copy that starts to arrive over Bluetooth meanwhile is not taken (Update.Link). */
+    static volatile boolean downloading;
     private static volatile boolean alone;   // the phone is out of reach (the watch asked the server itself): there is no Bluetooth to fall back on
 
     private static void bluetooth(Context c) {
@@ -238,9 +242,11 @@ final class Fetch {
         }
         Log.i(TAG, "fetch: " + (held == null ? "no fast network, Bluetooth" : "over " + via));
         if (held == null) return false;
+        downloading = true;
         try {
             return download(c, held, via, sha, size, release);
         } finally {
+            downloading = false;
             held.close();
         }
     }

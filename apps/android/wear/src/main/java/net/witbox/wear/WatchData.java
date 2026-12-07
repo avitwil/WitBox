@@ -112,6 +112,13 @@ final class WatchData {
     }
 
     /** Asks the phone for a fresh view (at most once in 20 s); the answer arrives at Link. */
+    /** A fresh view now, whatever was asked a moment ago: the owner pressed "check" (the settings). */
+    static void refreshNow(Context c) {
+        asked = 0;
+        askedAlone = 0;
+        refresh(c);
+    }
+
     static void refresh(Context c) {
         long now = System.currentTimeMillis();
         if (now - asked < 20_000) return;
@@ -154,9 +161,49 @@ final class WatchData {
         String lang = view.optString("lang");
         if ("he".equals(lang) || "en".equals(lang)) c.getSharedPreferences("wear", Context.MODE_PRIVATE).edit().putString("lang", lang).apply();
         applied(c, view);
+        maybeUpdate(c, view);
     }
 
     /** A view took effect (a fresh one, or one a setting changed here): the tiles, the faces' places and the face follow. */
+    /** The version of the watch app the server serves, as the last view said ("" = an older server, or no view yet). */
+    static String serverVersion(JSONObject view) {
+        JSONObject a = view == null ? null : view.optJSONObject("app");
+        return a == null ? "" : a.optString("version");
+    }
+
+    /** What Fetch needs to bring the server's watch app: from the view, with the owner's setting for mobile data. Null when the view has none. */
+    static JSONObject updateOrder(Context c, JSONObject view) {
+        JSONObject a = view == null ? null : view.optJSONObject("app"), st = view == null ? null : view.optJSONObject("settings");
+        if (a == null || a.optString("sha256").isEmpty()) return null;
+        try {
+            return new JSONObject().put("version", a.optString("version")).put("sha256", a.optString("sha256")).put("size", a.optLong("size"))
+                    .put("release", a.optString("release")).put("cell", st == null ? "ask" : st.optString("cell", "ask"));
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /**
+     * "Update the watch" was pressed on some interface (the view's app.updateAt moved on) and the server's watch app
+     * is newer than this one: the watch fetches it, once per request. Usually the phone has told it already
+     * (Fetch runs once at a time); this is for a watch away from its phone, on its own connection.
+     */
+    private static void maybeUpdate(Context c, JSONObject view) {
+        JSONObject a = view.optJSONObject("app");
+        long at = a == null ? 0 : a.optLong("updateAt");
+        android.content.SharedPreferences p = c.getSharedPreferences("update", Context.MODE_PRIVATE);
+        if (at <= p.getLong("orderAt", 0)) return;
+        p.edit().putLong("orderAt", at).apply();
+        if (System.currentTimeMillis() - at > 24 * 3600_000L || !Update.newer(a.optString("version"), BuildConfig.VERSION_NAME)) return;
+        JSONObject o = updateOrder(c, view);
+        if (o == null) return;
+        try {
+            String node = p.getString("node", "");
+            Fetch.start(c, node, o.put("alone", node.isEmpty()));
+        } catch (Exception ignored) {
+        }
+    }
+
     private static void applied(Context c, JSONObject view) {
         tilesFor(c, visible(view, view.optJSONArray("bots")).length());
         Comp.changed(c);

@@ -344,6 +344,13 @@ final class Update {
             final String[] a = parts(ch);
             if (a == null) return;
             final Context c = getApplicationContext();
+            if (Fetch.downloading) {     // the watch is fetching the same package itself: one download, the fast one
+                try {
+                    Wearable.getChannelClient(c).close(ch);
+                } catch (Throwable ignored) {
+                }
+                return;
+            }
             final File f = file(c);
             f.delete();
             prefs(c).edit().putString("node", ch.getNodeId()).remove("pending").remove("sha").apply();
@@ -386,7 +393,7 @@ final class Update {
         @Override
         public void onInputClosed(ChannelClient.Channel ch, int closeReason, int appError) {
             final String[] a = parts(ch);
-            if (a == null) return;
+            if (a == null || !receiving) return;      // (a channel this watch turned down is no news)
             receiving = false;
             final Context c = getApplicationContext();
             try {

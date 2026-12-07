@@ -101,6 +101,12 @@ export function setWatchSettings(a = {}) {
   if (a.hidden !== undefined) { if (!Array.isArray(a.hidden)) throw new Error('hidden: a list of bot ids'); state.settings.watchHidden = [...new Set(a.hidden.map(String))].filter((id) => getBot(id)).slice(0, 200); }
   changed(); return watchSettings();
 }
+// "Update the watch", from any interface: the phone that has the watch is told now (it tells the watch to fetch the
+// update), and a watch away from its phone sees the request in its next view and fetches it by itself.
+export function requestWatchUpdate() {
+  state.settings.watchUpdateAt = Date.now(); save();
+  return { ok: true, at: state.settings.watchUpdateAt };
+}
 // What the phone app last saw of the paired watch (its name, the watch app's version, the face, its own connection):
 // shown on the interfaces that have no watch of their own to ask.
 const str = (v, n) => String(v ?? '').slice(0, n);

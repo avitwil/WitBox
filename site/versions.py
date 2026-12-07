@@ -1,6 +1,17 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.26.5', date='2026-12-07', wear=True, he_title='עדכון השעון: מהשעון עצמו, ומכל ממשק', en_title='Updating the watch: from the watch itself, and from any interface',
+         he=['<b>בדיקת עדכון בשעון:</b> בהגדרות של השעון, "בדיקת עדכון" משווה את הגרסה המותקנת לגרסה שבשרת שלכם. כשבשרת יש גרסה חדשה מופיע כפתור "עדכון לגרסה", והשעון מוריד ומתקין אותה בעצמו.',
+             '<b>בלי הטלפון:</b> שעון עם חיבור Tailscale משלו בודק ומעדכן ישירות מול השרת.',
+             '<b>שליחת עדכון לשעון מכל ממשק:</b> בהגדרות › שעון, גם במחשב ובדפדפן, "עדכן את השעון" שולח לשעון בקשה להתעדכן לגרסה של השרת.',
+             'תיקון באג: עדכון השעון ירד לפעמים פעמיים, פעם ב-Wi-Fi ופעם נוספת ב-Bluetooth. עכשיו הוא יורד פעם אחת.',
+             'צריך לעדכן את אפליקציית השעון.'],
+         en=['<b>Checking for an update on the watch:</b> in the watch\'s settings, "Check for an update" compares the installed version with the one on your server. When the server has a newer one an "Update to" button appears, and the watch downloads and installs it by itself.',
+             '<b>Without the phone:</b> a watch with its own Tailscale connection checks and updates straight against the server.',
+             '<b>Sending the update to the watch from any interface:</b> under Settings → Watch, on a computer and in the browser too, "Update the watch" asks the watch to update to the server\'s version.',
+             'Bug fix: the watch\'s update was sometimes downloaded twice, once over Wi-Fi and again over Bluetooth. Now it is downloaded once.',
+             'Update the watch app.']),
     dict(v='1.26.4', date='2026-12-07', wear=True, he_title='"חזור" בשעון חוזר מסך אחד אחורה', en_title='"Back" on the watch goes one screen back',
          he=['תיקון באג: כפתור החזור וההחלקה ימינה בשעון סגרו את האפליקציה מכל מסך. עכשיו הם חוזרים מסך אחד אחורה (מההגדרות, משיחה, מהדשבורד), ורק מרשימת הבוטים יוצאים מהאפליקציה.',
              'צריך לעדכן את אפליקציית השעון.'],

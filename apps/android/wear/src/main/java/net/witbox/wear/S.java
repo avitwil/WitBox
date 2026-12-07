@@ -75,6 +75,13 @@ final class S {
     String setTilesHow() { return t("Swipe from the watch face to the last tile and tap +", "החליקו מפני השעון עד הכרטיס האחרון והקישו +"); }
     String setBots() { return t("Bots shown", "בוטים מוצגים"); }
     String setUpdate() { return t("Update", "עדכון"); }
+    String setCheck() { return t("Check for an update", "בדיקת עדכון"); }
+    String setCheckHow() { return t("Compares with the version on your server", "משווה לגרסה שבשרת שלכם"); }
+    String setChecking() { return t("Asking your server…", "שואל את השרת…"); }
+    String setCheckFail() { return t("No answer from the server", "אין תשובה מהשרת"); }
+    String setSame(String v) { return t("Your server has " + v + ": up to date", "בשרת שלכם " + v + ": מעודכן"); }
+    String setUpdateTo(String v) { return t("Update to " + v, "עדכון לגרסה " + v); }
+    String setUpdateHow() { return t("Your server has a newer version", "בשרת שלכם יש גרסה חדשה"); }
     String setUpToDate() { return t("up to date", "מעודכן"); }
     String setNewer(String v) { return t("Version " + v + " is ready. Tap to update", "גרסה " + v + " מוכנה. הקישו לעדכון"); }
     String setCell() { return t("Update over mobile data", "עדכון בסלולרי"); }

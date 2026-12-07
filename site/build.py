@@ -595,6 +595,7 @@ w_features = ''.join([
     'אפליקציית השעון מתעדכנת יחד עם שאר המערכת, ומורידה את העדכון בעצמה.', 'The watch app updates together with the rest of the system, and downloads the update itself.',
     [('<b>Wi-Fi קודם:</b> מהטלפון מגיעה רק ההוראה, והשעון מוריד את הקובץ ב-Wi-Fi', '<b>Wi-Fi first:</b> only the instruction comes from the phone, and the watch downloads the file over Wi-Fi'),
      ('<b>בלי Wi-Fi:</b> השעון שואל אם להשתמש ברשת הסלולרית שלו. אפשר לקבוע: לשאול כל פעם, תמיד או אף פעם.', '<b>Without Wi-Fi:</b> the watch asks whether to use its own mobile data. You can set: ask every time, always or never.'),
+     ('<b>מאיפה מעדכנים:</b> מהכפתור הכחול בטלפון, מ"בדיקת עדכון" בהגדרות של השעון (מול הגרסה שבשרת שלכם), או מ"עדכן את השעון" בהגדרות › שעון בכל ממשק', '<b>Where to update from:</b> the blue button on the phone, "Check for an update" in the watch\'s settings (against the version on your server), or "Update the watch" under Settings → Watch on any interface'),
      ('<b>Bluetooth אחרון:</b> רק כשאין רשת אחרת', '<b>Bluetooth last:</b> only when there is no other network'),
      ('הקובץ מגיע מהשרת שלכם כשלשעון יש חיבור Tailscale משלו, ואחרת מדף הגרסה ב-GitHub. הוא מותקן רק אם טביעת האצבע שלו זהה למה שהשרת שלכם הודיע.', 'The file comes from your server when the watch has its own Tailscale connection, and otherwise from the release page on GitHub. It is installed only when its checksum is the one your server announced.')],
     pic('watch-update', 'Updating the watch app: over Wi-Fi, the mobile data question, Bluetooth', 1960, 560)),

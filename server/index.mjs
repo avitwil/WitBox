@@ -591,6 +591,7 @@ async function api(req, res, url) {
   if (p === '/access' && M === 'POST') { const b = await readJson(req); try { await access.setBlocked(String(b.ip || ''), !!b.blocked); } catch (e) { throw bad(e.message); } return json(res, 200, await access.list(req)); }
   if (p === '/watch/face' && M === 'POST') { const b = await readJson(req); try { return json(res, 200, dash.setWatchFace(b)); } catch (e) { throw bad(e.message); } }
   if (p === '/watch/settings' && M === 'POST') { const b = await readJson(req); try { return json(res, 200, dash.setWatchSettings(b)); } catch (e) { throw bad(e.message); } }
+  if (p === '/watch/update' && M === 'POST') { const r = dash.requestWatchUpdate(); devices.pushAll({ type: 'watchUpdate', ts: r.at }); return json(res, 200, { ...r, version: update.VERSION }); }
   if (p === '/watch/status' && M === 'POST') return json(res, 200, dash.setWatchStatus(await readJson(req, 20000)));
   if (p === '/watch' && M === 'GET') return json(res, 200, { settings: dash.watchSettings(), status: dash.watchStatus(), face: dash.watchFace(), faceStyles: dash.FACE_STYLES, faceColors: dash.FACE_COLORS, elements: dash.watchElements().map((e) => ({ ...e, bot: getBot(e.botId)?.name || '' })), widgets: dash.publicState().widgets.map((w) => ({ id: w.id, title: w.title, watch: w.watch !== false })) });
   if (seg[0] === 'watch' && seg[1] === 'elements' && seg[2] && M === 'DELETE') return json(res, (await dash.removeWatchElement(seg[2])) ? 200 : 404, { ok: true });

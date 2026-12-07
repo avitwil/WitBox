@@ -342,7 +342,7 @@ public class WearBridge extends WearableListenerService {
 
     /** The version of the watch app that the server has now ("" when unknown); asked at most every ten minutes. */
     private static String watchLatest(Context c) {
-        if (System.currentTimeMillis() - latestAt > 10 * 60_000L) {
+        if (System.currentTimeMillis() - latestAt > 60_000L) {
             latestAt = System.currentTimeMillis();
             try {
                 JSONObject u = Api.get(c, "/api/update"), apps = u.optJSONObject("apps");
@@ -452,7 +452,14 @@ public class WearBridge extends WearableListenerService {
             JSONObject o = new JSONObject().put("version", u.optString("current")).put("sha256", f.getString("sha256")).put("size", f.optLong("size", 0))
                     .put("release", release.startsWith("https://github.com/") ? release + WEAR_APK : "")
                     .put("cell", u.optString("watchCell").matches("ask|always|never") ? u.optString("watchCell") : cellMode(c));   // the setting lives on the server (Settings → Watch); an older server: this phone's copy
-            Tasks.await(Wearable.getMessageClient(c).sendMessage(node, PATH_FETCH, o.toString().getBytes(StandardCharsets.UTF_8)), 8, TimeUnit.SECONDS);
+            try {
+                Tasks.await(Wearable.getMessageClient(c).sendMessage(node, PATH_FETCH, o.toString().getBytes(StandardCharsets.UTF_8)), 8, TimeUnit.SECONDS);
+            } catch (java.util.concurrent.TimeoutException slow) {
+                // Not confirmed in time, but it may still arrive: the instruction counts as sent. Falling back to
+                // Bluetooth here would send the package a second time while the watch fetches it. A watch that
+                // never got it stays silent, and the watchdog below says so.
+                Log.w(TAG, "fetch instruction: not confirmed yet");
+            }
             arm(2 * 60_000L);
             watchProgress(c, null, "net", -1);
             return true;
@@ -480,6 +487,50 @@ public class WearBridge extends WearableListenerService {
             transfer(c, node, url, sha, version, size);
         });
         return null;
+    }
+
+    /** a is a newer version than b ("1.26.5" against "1.26.4"); false when either is not a version. */
+    private static boolean newer(String a, String b) {
+        try {
+            String[] x = a.trim().split("[.\\-+]"), y = b.trim().split("[.\\-+]");
+            for (int i = 0; i < 3; i++) {
+                int p = Integer.parseInt(x[i]), q = Integer.parseInt(y[i]);
+                if (p != q) return p > q;
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    /**
+     * "Update the watch" pressed on another interface (the server passes it on to every phone app): this phone, if a
+     * watch with WitBox is connected to it and behind the server, tells it to fetch the update; nothing otherwise.
+     */
+    static void pushUpdate(final Context c) {
+        POOL.execute(() -> {
+            try {
+                Object[] w = watch(c);
+                if (w == null || !(Boolean) w[1] || !Prefs.hasServer(c)) return;
+                String node = ((Node) w[0]).getId();
+                CompletableFuture<JSONObject> f = new CompletableFuture<>();
+                VERSION_WAIT.put(node, f);
+                JSONObject v;
+                try {
+                    Tasks.await(Wearable.getMessageClient(c).sendMessage(node, PATH_VERSION, new byte[0]), 5, TimeUnit.SECONDS);
+                    v = f.get(4, TimeUnit.SECONDS);
+                } catch (Throwable t) {
+                    VERSION_WAIT.remove(node, f);
+                    return;
+                }
+                String server = Api.get(c, "/api/update").optString("current");
+                if (!newer(server, v.optString("version"))) return;
+                if (!updating.compareAndSet(false, true)) return;
+                if (v.optBoolean("fetch") && tellFetch(c, node)) return;
+                bluetooth(c, node);
+            } catch (Throwable t) {
+                Log.w(TAG, "pushed update: " + t);
+            }
+        });
     }
 
     /** The watch's Update chip: the same, with what the server says it has. */

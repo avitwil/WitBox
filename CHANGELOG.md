@@ -2,6 +2,16 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.26.5](https://github.com/avitwil/WitBox/releases/tag/v1.26.5) — 7 December 2026
+
+**Updating the watch: from the watch itself, and from any interface**
+
+- **Checking for an update on the watch:** in the watch's settings, "Check for an update" compares the installed version with the one on your server. When the server has a newer one an "Update to" button appears, and the watch downloads and installs it by itself.
+- **Without the phone:** a watch with its own Tailscale connection checks and updates straight against the server.
+- **Sending the update to the watch from any interface:** under Settings → Watch, on a computer and in the browser too, "Update the watch" asks the watch to update to the server's version.
+- Bug fix: the watch's update was sometimes downloaded twice, once over Wi-Fi and again over Bluetooth. Now it is downloaded once.
+- Update the watch app.
+
 ## [1.26.4](https://github.com/avitwil/WitBox/releases/tag/v1.26.4) — 7 December 2026
 
 **"Back" on the watch goes one screen back**

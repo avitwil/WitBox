@@ -6,6 +6,7 @@ import { state, bus, messages, getBot } from './store.mjs';
 import * as agent from './agent.mjs';
 import * as dash from './dashboard.mjs';
 import * as devices from './devices.mjs';
+import * as update from './update.mjs';
 
 // ---- bot faces (the same shapes the web app draws; see web/ui.js)
 const wavy = (n, amp, r = 41, rot = 0) => { let d = ''; for (let i = 0; i < 72; i++) { const t = (i / 72) * Math.PI * 2; const rr = r + amp * Math.cos(n * t + rot); d += (i ? 'L' : 'M') + (50 + rr * Math.sin(t)).toFixed(1) + ' ' + (50 - rr * Math.cos(t)).toFixed(1); } return d + 'z'; };
@@ -45,6 +46,12 @@ export function summary() {
 // What the watch shows outside a conversation (its tiles and watch faces): the summary, and every dashboard widget as
 // the short flat list a round screen can draw (witui.mjs, widgetCards). A widget written as a web page has no such
 // list: it comes with its title only.
+// The watch app this server serves, for a watch to compare itself with: its version, where the package is and its
+// checksum; updateAt is when the owner last asked, from any interface, to bring the watch up to date (0 = never).
+function watchApp() {
+  const u = update.status(), f = u.apps?.['WitBox-wear.apk'];
+  return f ? { version: u.current, sha256: f.sha256, size: f.size, release: u.release ? u.release + 'WitBox-wear.apk' : '', updateAt: Number(state.settings.watchUpdateAt) || 0 } : null;
+}
 export function watch() {
   const sum = summary();
   // the widgets the owner keeps on the watch (all, until one is switched off), each at a glance (dashboard.mjs, glanceOf)
@@ -64,7 +71,7 @@ export function watch() {
     const of = (id) => { const e = elements.find((x) => x.id === id); if (e) return { value: pct(e), label: e.label, icon: e.icon }; const w = widgets.find((x) => x.id === id); const g = w?.glance?.[0]; return g ? { value: g.value, label: g.label || w.title } : null; };
     face = { style: wf.style, color: wf.color, items: wf.slots.some(Boolean) ? [0, 1, 2, 3].map((i) => (wf.slots[i] ? of(wf.slots[i]) : null)) : null };
   }
-  return { lang: sum.lang, user: sum.user, mainId: sum.mainId, unread: sum.unread, ts: Date.now(), elements, face, settings: dash.watchSettings(),
+  return { lang: sum.lang, user: sum.user, mainId: sum.mainId, unread: sum.unread, ts: Date.now(), elements, face, settings: dash.watchSettings(), app: watchApp(),
     // the bots in their own fixed order (the main one first), not by last activity: each has a tile of its own on the watch
     bots: sum.bots.map((b) => ({ ...b, last: b.last.slice(0, 160) })).sort((a, b) => (b.main - a.main) || (order.indexOf(a.id) - order.indexOf(b.id))), suggestions: sum.suggestions.slice(0, 4), widgets };
 }

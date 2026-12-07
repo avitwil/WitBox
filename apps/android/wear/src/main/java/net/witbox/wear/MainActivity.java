@@ -67,6 +67,8 @@ public class MainActivity extends Activity implements Transport.Listener {
     private boolean direct;   // this summary is being fetched by the watch itself (no phone in reach)
     private JSONArray bots = new JSONArray(), allBots = new JSONArray();   // the bots shown on the watch, and all of them (for its settings)
     private boolean netAsked;
+    private int checkState;      // the settings' "check for an update": 0 not asked, 1 asking the server, 2 answered, 3 no answer
+    private long checkAt;
     private int setY;      // how far the settings are scrolled: a change redraws them in place
     private JSONObject bot;                 // the chosen bot (talk screen)
 
@@ -446,6 +448,17 @@ public class MainActivity extends Activity implements Transport.Listener {
         showUpdate();
         h.removeCallbacks(updateTimeout);
         h.postDelayed(updateTimeout, 30_000);
+        // The watch knows what the server serves (its view): it fetches the update itself, with no phone in between.
+        // The phone is asked only by a watch that has no such view (an older server).
+        JSONObject order = WatchData.updateOrder(this, WatchData.get(this));
+        if (order != null && Update.newer(str(order, "version"), BuildConfig.VERSION_NAME)) {
+            try {
+                String node = getSharedPreferences("update", MODE_PRIVATE).getString("node", "");
+                Fetch.start(this, node, order.put("alone", node.isEmpty()));
+                return;
+            } catch (Exception ignored) {
+            }
+        }
         transport.requestUpdate();
     }
 
@@ -762,8 +775,35 @@ public class MainActivity extends Activity implements Transport.Listener {
 
         // the app's own update
         col.addView(setHead(s.setUpdate()));
-        boolean newer = updateAvailable();
-        col.addView(setRow("WitBox " + BuildConfig.VERSION_NAME, newer ? s.setNewer(watchLatest) : s.setUpToDate(), newer, newer ? this::startUpdate : () -> transport.requestSummary()));
+        // The version to compare with is the server's own (the view's app.version, fresh from the server through the
+        // phone or over the watch's own connection); from an older server, what the phone said in the summary.
+        String fromServer = WatchData.serverVersion(view);
+        final String latest = !fromServer.isEmpty() ? fromServer : watchLatest;
+        if (checkState == 1 && WatchData.age(this) < System.currentTimeMillis() - checkAt + 500) checkState = fromServer.isEmpty() ? 3 : 2;   // a view newer than the question
+        boolean newer = Update.newer(latest, BuildConfig.VERSION_NAME);
+        col.addView(setRow("WitBox " + BuildConfig.VERSION_NAME, checkState == 1 ? s.setChecking() : checkState == 3 ? s.setCheckFail() : newer ? s.setUpdateHow() : checkState == 2 ? s.setSame(latest) : null, newer || checkState == 3, null));
+        if (newer) {
+            LinearLayout up = (LinearLayout) setRow(s.setUpdateTo(latest), null, false, () -> {
+                watchLatest = latest;
+                startUpdate();
+            });
+            up.setBackground(pill(BLUE, dp(20)));
+            ((TextView) up.getChildAt(0)).setTextColor(0xFF0B1220);
+            ((TextView) up.getChildAt(0)).setTypeface(Typeface.DEFAULT_BOLD);
+            col.addView(up);
+        }
+        col.addView(setRow(s.setCheck(), s.setCheckHow(), false, () -> {
+            checkState = 1;
+            checkAt = System.currentTimeMillis();
+            WatchData.refreshNow(this);
+            h.postDelayed(() -> {
+                if (checkState == 1) {
+                    checkState = 3;
+                    if (screen == SETTINGS) showSettings();
+                }
+            }, 45_000);
+            showSettings();
+        }));
         JSONObject st = view.optJSONObject("settings");
         final String cell = st == null ? "ask" : st.optString("cell", "ask");
         col.addView(setRow(s.setCell(), s.cellName(cell), true, () -> setSetting("cell", next(CELL, cell))));
