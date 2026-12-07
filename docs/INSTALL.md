@@ -68,6 +68,7 @@ server install fetches:
 | The Tailscale installer | tailscale.com | only with `--net system`, when Tailscale is not installed |
 | `uv` and the Hebrew voice models | astral.sh, huggingface.co | only with the local voice (`--voice`; the default when the language is Hebrew) |
 | whisper.cpp (source) and its speech model | github.com, huggingface.co | only with `--stt` |
+| Codex CLI (for a ChatGPT subscription) | registry.npmjs.org (checked against the SHA-512 the registry lists) | by the server, not the installer, when a ChatGPT subscription is connected |
 | The bots' computer: an Ubuntu image and the programs in it | cloud-images.ubuntu.com (virtual machine) or docker.io (containers), then Ubuntu's package repositories and the programs' own sites (Chrome from Google, the icon theme from GitHub) | when the computer is built (section 4) |
 
 What is checked: WitBox's own release files (against the release's `SHA256SUMS`, as above), Node.js (against
@@ -78,9 +79,10 @@ voice (fixed versions, from PyPI), the voice and speech models from huggingface.
 Files you put next to `install.sh` yourself are used as they are — there is nothing to compare them with; the
 installer says so. Check them first: `sha256sum -c --ignore-missing SHA256SUMS` in that folder.
 
-So an install on a machine without internet access does not work. The command-line apps of other vendors (Codex CLI,
-Grok Build, Antigravity) are **not** installed by WitBox: when you connect such a subscription, the Providers screen
-shows the vendor's own install command and you run it yourself.
+So an install on a machine without internet access does not work. Codex CLI (for a ChatGPT subscription) is
+downloaded and kept current by the server itself, from the npm registry, after checking its checksum. Grok Build and
+Antigravity are **not** installed by WitBox: when you connect such a subscription, the Providers screen shows the
+vendor's own install command and you run it yourself.
 
 ## 2. The Linux installer
 

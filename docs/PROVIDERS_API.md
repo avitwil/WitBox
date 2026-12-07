@@ -109,7 +109,11 @@ Catalogue entries of kind `subscription` carry what is known about the program r
   "Check again" is simply a refetch. `login`: `device` (a link and a code to type there) | `link` (a link only) |
   `paste` (a link; the page then shows a code that is pasted back with `login/code`).
 - An entry with `"subscription": {"soon": true}` (a server before 1.16) cannot be connected.
-- The programs are not installed by WitBox: `installHint` is what the owner runs on the server.
+- Codex CLI is fetched and kept current by the server itself (`server/engine/cli/codex.mjs`: the platform package of
+  `@openai/codex` from registry.npmjs.org, taken only when its SHA-512 matches the registry's; `WITBOX_CLI_CODEX` or
+  `WITBOX_CLI_NO_UPDATE` switches this off). For the other programs `installHint` is what the owner runs on the server.
+- Every connection's list of models is taken from the provider when it is connected and asked for again once a day
+  (`server/providers/store.mjs`); the owner's choice of which models are on is kept.
 
 A subscription connection: `{id, provider, label, kind: "subscription", cli, baseUrl: "", apiMode: "cli", hasKey: false,
 status: "needs-login"|"ok"|"error", error, account: {email, plan}|null, sandboxed, models: […], …}`. Its models have `price: null`.

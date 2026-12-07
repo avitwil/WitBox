@@ -46,6 +46,13 @@ act in your accounts; no setting makes that risk-free. This page is meant to hel
 
 **Disconnecting one device.** Settings → Devices lists your devices on the tailnet and lets you disconnect any of them except the server. The server recognises a device by its tailnet address, which the tailnet proxy sets and a client cannot choose; a disconnected device is refused and its open connections are closed, until you connect it again from that screen. The device stays on your Tailscale network itself: to remove it from there, use the Tailscale admin console. Requests made on the server machine are never refused this way, so a mistake can always be undone from the server.
 
+**A key for every device.** Each app (phone and desktop) makes a key of its own once and shows it on both of its
+sockets (`/ws/notify` and `/ws/device`). The server remembers the first key a device shows (as a hash) and from then on
+answers that device's id only with that key, so one device cannot connect as another. An app from before 1.26.9 keeps
+working without a key until it shows one. "Forget" in the settings forgets the key too. A watch is answered by the
+phone only when the phone knows it: the watch that is already paired keeps working, and another watch is allowed once,
+on the phone.
+
 ## 2. What a bot can and cannot do
 
 - **No commands on the server.** A bot's shell, browser and programs run on the bot's own computer, as an
@@ -67,6 +74,26 @@ act in your accounts; no setting makes that risk-free. This page is meant to hel
 - **Bots read untrusted content.** Web pages, e-mails and documents can contain instructions aimed at the bot
   (prompt injection). The protections on this page limit what such instructions can reach; they do not stop a bot
   from being misled.
+- **Outside content is marked as data.** Web pages, mail, messages, web search results (titles, snippets and the pages
+  found) and what connectors return reach a bot marked as information only; only your own messages count as
+  instructions. A message from another bot is treated as a colleague's message, not as yours; a request sent by
+  tapping a button a bot drew is told apart from a message you typed; the shared memory serves as background only and
+  cannot approve an action or widen a permission; the learning system learns only from what you wrote or did.
+- **Sending data out after reading outside content.** After a bot has read outside content (a page, a mail, a
+  message, a search), a request that sends data to a site that was not in your request, in the bot's instructions or
+  in its routines, and is not a well-known site, waits for your approval on a card. Browsing, searching, calling an
+  API, installing packages, the sites you named and well-known sites go on without questions. A site you chose to
+  always allow is not asked about again; it can be removed under the bot's settings → Permissions.
+- **"Always allow" for a connector** stays in force for your own requests. A write that another bot started after
+  outside content was read waits for your approval. Whether an action only reads is decided by what the connector
+  itself reports.
+- **Contacts in the vault.** When you ask, the bot gets the details. In a run you did not type, in which outside
+  content was read, it gets names only.
+- **WitBox connectors** (Settings → Add-ons) hold the service's access token on the server, encrypted with the vault
+  key. A bot and a model never get it: the server makes the calls itself, to the connector's own address only, and the
+  answers reach the bot marked as outside content.
+- **Add-ons run inside the server**, with the server's rights; they are not sandboxed. Every add-on is off until you
+  switch it on. Install only packages you trust ([SDK](SDK.md)).
 
 ## 3. Secrets you type for a bot
 
@@ -80,8 +107,8 @@ Two ways to sign a bot in, from the more to the less protective:
 For the secure form and the vault, WitBox guarantees this much:
 
 - The value is never sent to the model by WitBox and is never stored in the chat history.
-- Vault passwords and provider API keys are encrypted at rest (AES-256-GCM) with a key that stays on the server
-  (`data/vault.key`); an API key saved by a version before 1.15 is moved out of `state.json` into an encrypted
+- Vault passwords, provider API keys and the access tokens of WitBox connectors are encrypted at rest (AES-256-GCM)
+  with a key that stays on the server (`data/vault.key`); an API key saved by a version before 1.15 is moved out of `state.json` into an encrypted
   connection at the first start. Provider API keys are never sent back to a client app: it only learns whether a key
   is set. A vault password is shown only to the signed-in owner's own interface (Settings → Vault, the eye button),
   on request and after a confirmation; the answer is not cached, and the field is emptied again when it is hidden or
@@ -143,6 +170,10 @@ second factor that the bot does not hold.
 - **Files are not active content.** In the current version a file a bot wrote is never rendered as part of the app:
   it is downloaded, or shown in an isolated viewer that has no access to the app or its API. Artifacts and HTML
   widgets run in a sandboxed frame.
+- **Artifacts** load only the libraries they are built from and send no network requests of their own.
+- **Dashboard widgets** reach only their own sites. A site that was not in your request and is not a well-known one
+  is approved once, when the widget is made. A widget sends requests only to the app that shows it, at a limited rate.
+  On the phone's home screen a widget's link opens only when it leads to one of the widget's own sites.
 - **External images** in a chat are not loaded when the message is drawn. They load after you click (per site; you can allow a site for good, in that browser), and are then
   fetched through your server (`/api/img`), so the remote site sees neither your device nor a request you did not make.
 - **External links** open in a new tab, without a referrer.
@@ -152,6 +183,11 @@ second factor that the bot does not hold.
 
 A bot on a ChatGPT, Grok or Google subscription is run by that vendor's own program on the server (experimental).
 Its built-in tools are switched off and it gets WitBox's tools instead.
+
+- **Codex CLI is fetched by the server.** When a ChatGPT subscription is connected, the server downloads the official
+  Codex build (the platform package of `@openai/codex`) from registry.npmjs.org into its own folder, takes it only when
+  its SHA-512 is the one the registry lists, and keeps it current. `WITBOX_CLI_CODEX` (a program of your own) or
+  `WITBOX_CLI_NO_UPDATE` switches this off. Grok Build and Antigravity are installed by you.
 
 - Where bubblewrap works, the program runs in a sandbox: a file system of its own with its own home and program,
   no access to your home folder, to WitBox's data, the vault or the keys; the network stays open, since it must
@@ -220,8 +256,14 @@ Off until you switch it on in Settings → My computer. Then:
 
 - A bot's conversation, with whatever it read while working, goes to the provider of the model that bot runs on, and
   to the services the bot uses. A local model keeps it on your machine.
-- The server checks GitHub for new releases. Its network connection (the system Tailscale or `witbox-net`) talks to
-  Tailscale's coordination and relay servers, as every Tailscale device does.
+- The server checks GitHub for new releases, and takes a release only when its `SHA256SUMS.sig` (ECDSA P-256, the
+  WitBox release key) is right. Its network connection (the system Tailscale or `witbox-net`) talks to Tailscale's
+  coordination and relay servers, as every Tailscale device does.
+- The server also makes these requests of its own, none of which carries chats, files or memory: Codex CLI from
+  registry.npmjs.org (only with a ChatGPT subscription); the public model leaderboards of lmarena.ai, once a week,
+  through Hugging Face's dataset server (datasets-server.huggingface.co; a plain read of a public dataset, nothing
+  about the server or its owner is sent); each connected model provider's list of models, once a day; and the services
+  of the WitBox connectors you switched on, when a bot uses them.
 - The apps talk to your server. Besides that, the built-in connection of the Android and desktop apps (Tailscale
   inside the app) talks to Tailscale's coordination and relay servers too. Dictation in
   the Android app uses Android's speech recognition, and in a browser that has a speech API the browser's own (in

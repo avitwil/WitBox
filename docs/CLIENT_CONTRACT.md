@@ -174,11 +174,11 @@ Server (`server/mobile.mjs`):
 Bridge: `pinWidget {kind:"dash"|"talk"|"board", botId?, widgetId?}` asks the launcher to place a widget;
 `getDeviceInfo` adds `widgets: true`.
 Watch (`apps/android/wear`, same applicationId and signing key as the phone app) talks to the phone app over the
-Wearable Data Layer (and to the server directly only in the opt-in case described below); the phone advertises capability `witbox_phone` and answers in `WearBridge`:
+Wearable Data Layer when the direct connection described below cannot reach the server; the phone advertises capability `witbox_phone` and answers in `WearBridge`:
 `/witbox/summary` → `/witbox/summary {lang,bots:[…]}` or `{error:"no_server"|"unreachable"}`;
 `/witbox/ask {req,botId,text}` → `/witbox/reply {req,done,text,error?,approval?,status}` (progress frames, then
 `done:true`); the final `/witbox/reply` frame may carry `cards` (a short list of native items taken from the answer's interface block: title, stat, kv, progress, item, note, bars, button with `say`; see `server/witui.mjs`); `/witbox/stop {botId}`; `/witbox/say {req, text}` → the text spoken by the server's voice (`POST /api/tts {text, compact:true}`, which returns Ogg/Opus instead of WAV), sent as a file on the channel `/witbox/voice/<req>`, or the message `/witbox/voice {req, error}` when there is none (the watch then uses its own voice).
-Watch without the phone (new, after 1.18; off by default; `apps/android/wear/BUILTIN_NET.md`): when the owner switches it on in the phone app, the phone's `/witbox/summary` answer also carries `direct: {server, control}` (the server's `scheme://host[:port]` and the control server, `""` = Tailscale; absent = off). The watch then joins the tailnet as its own node (sign-in link sent to the phone as `/witbox/login {url}`, shown there as a notification) and, only when a message cannot be handed to the phone at all, calls `/api/mobile/summary`, `/api/mobile/ask` + `reply`, `/api/mobile/stop` and `/api/tts` itself through its node — as its own tailnet device, so its login must be in `settings.allowedLogins`.
+The watch's direct connection (since 1.18, the normal path since 1.26.11; needs one Tailscale sign-in; `apps/android/wear/BUILTIN_NET.md`): when the owner switches it on in the phone app, the phone's `/witbox/summary` answer also carries `direct: {server, control}` (the server's `scheme://host[:port]` and the control server, `""` = Tailscale; absent = off). The watch then joins the tailnet as its own node (sign-in link sent to the phone as `/witbox/login {url}`, shown there as a notification) and, while the watch app is open, calls `/api/mobile/summary`, `/api/mobile/ask` + `reply`, `/api/mobile/stop` and `/api/tts` itself through its node (Wi-Fi first, then mobile data) — as its own tailnet device, so its login must be in `settings.allowedLogins`. The phone bridge above is used only when that direct connection cannot reach the server. The watch also loads the conversation with a bot from the server (nothing of it is kept on the watch) and, away from the phone, looks for new notifications every 15 minutes, closing the connection afterwards; next to the phone, the phone passes notifications on. A watch the phone does not know is answered only after the owner allows it once on the phone.
 
 ## 5. Deliverables (put final binaries in `downloads/`)
 - Android: `WitBox.apk` — debug-signed or self-signed release, minSdk 26, targetSdk 34, installable on
@@ -190,7 +190,7 @@ Watch without the phone (new, after 1.18; off by default; `apps/android/wear/BUI
 - Android built-in connection (new, after 1.18): `net/mobile/build.sh` builds `libwitboxnet.so` per ABI (Go + NDK, pinned)
   into `apps/android/netlib/jniLibs/`; `apps/android/build.sh` packages arm64-v8a + armeabi-v7a into the three
   APKs (`WITBOX_ABIS` / `WITBOX_WEAR_ABIS` choose others, e.g. `x86_64` for an emulator). This is why `WitBox.apk` is about
-  16 MB and `WitBox-wear.apk` about 19 MB (the watch alone was 5.8 MB).
+  16 MB and `WitBox-wear.apk` about 27 MB (the watch alone was 5.8 MB).
 - Windows: `WitBox-windows-x64.exe` — single portable exe, no installer, no runtime deps beyond the
   WebView2 runtime that ships with Windows 10/11; and `WitBox-Setup.exe`, the per-user installer of the same app
   (with its built-in connection). The installer is served from `downloads/` but is not part of `apps` of `/api/update`.

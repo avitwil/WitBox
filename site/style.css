@@ -178,6 +178,13 @@ footer nav{display:flex;gap:22px;flex-wrap:wrap}
 .legal p,.legal li{color:var(--tx2);margin-top:10px}
 .legal ul{padding-inline-start:22px;margin:6px 0}
 .legal .upd{color:var(--tx3);font-size:14.5px}
+.legal ol{padding-inline-start:22px;margin:6px 0}
+.legal h2[id]{scroll-margin-top:90px}
+.legal pre{margin-top:16px}
+.legal .tablewrap{margin-top:18px}
+table.cmp.parts{min-width:620px}
+.cmp.parts td:first-child,.cmp.parts th:first-child{width:28%;color:var(--tx)}
+.cmp.parts td{color:var(--tx2)}
 .page-head{padding:64px 0 10px}
 
 @media (max-width:860px){

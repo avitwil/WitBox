@@ -2,6 +2,9 @@
 
 An add-on is a folder with one file, `addon.mjs`, that plugs a capability into the server without changing its core.
 
+To write one, start with the SDK: [docs/SDK.md](SDK.md) ([עברית](SDK.he.md); on the website:
+[witbox.avitwil.io/sdk.html](https://witbox.avitwil.io/sdk.html)). This page is the reference for the package format.
+
 | Where | For |
 |---|---|
 | `<install>/addons/<id>/addon.mjs` | packages that ship with WitBox |

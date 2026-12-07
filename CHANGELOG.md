@@ -2,6 +2,17 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.26.16](https://github.com/avitwil/WitBox/releases/tag/v1.26.16) — 8 December 2026
+
+**Model ratings from public leaderboards, and an SDK for add-ons**
+
+- **Model ratings from the web:** once a week the server reads the public leaderboards of lmarena.ai, and each model's rating for code, writing, reasoning, design, pictures, research and computer use comes from there. A model that is not there yet gets an estimate.
+- **A measurement for a new model:** when a new model appears switched on in one of the accounts, its speed is measured once on your server. A model its provider removed is dropped from the ratings.
+- **Where each number comes from:** Settings → Models shows for every number whether it is from the web, measured on the server, estimated, or set by you. Your own numbers always win.
+- **Automatic choice:** a model stronger than a request needs is chosen only when it is clearly better at that kind of work.
+- **An SDK for add-ons:** <code>witbox-sdk</code> for writing connectors and add-ons, a command line to start, check and try one, and a guide. The server checks every add-on when it loads it, and a malformed one is not loaded.
+- **Fix, ChatGPT:** the models save files with the bot's tools instead of answering that the workspace is read-only.
+
 ## [1.26.15](https://github.com/avitwil/WitBox/releases/tag/v1.26.15) — 7 December 2026
 
 **Auto mode that picks the model that suits the task, from every account**

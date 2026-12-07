@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="he" dir="rtl" data-lang="he">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ערכת הפיתוח לתוספות — WitBox</title>
+<link rel="canonical" href="https://witbox.avitwil.io/he/sdk.html">
+<link rel="alternate" hreflang="en" href="https://witbox.avitwil.io/sdk.html"><link rel="alternate" hreflang="he" href="https://witbox.avitwil.io/he/sdk.html"><link rel="alternate" hreflang="x-default" href="https://witbox.avitwil.io/sdk.html">
+<meta name="description" content="ערכת הפיתוח של WitBox: איך כותבים, בודקים, מנסים ומתקינים תוספת או קונקטור לשרת WitBox.">
+<meta name="author" content="Avi Twil">
+<meta name="theme-color" content="#0b0b0c">
+<meta property="og:title" content="ערכת הפיתוח לתוספות — WitBox"><meta property="og:description" content="ערכת הפיתוח של WitBox: איך כותבים, בודקים, מנסים ומתקינים תוספת או קונקטור לשרת WitBox.">
+<meta property="og:image" content="https://witbox.avitwil.io/img/og.jpg"><meta property="og:type" content="website"><meta property="og:url" content="https://witbox.avitwil.io/he/sdk.html"><meta property="og:locale" content="he_IL">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/png" href="../img/icon-192.png"><link rel="apple-touch-icon" href="../img/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css?v=57c38ae762">
+</head>
+<body>
+<header class="nav"><div class="wrap">
+<a class="brand" href="index.html" aria-label="WitBox"><img src="../img/icon-192.png" alt="" width="34" height="34"><span class="bn">WitBox</span></a>
+<nav><a href="index.html#features"><span data-l="he">יכולות</span></a><a href="index.html#private"><span data-l="he">פרטיות</span></a><a href="index.html#compare"><span data-l="he">השוואה</span></a><a href="whatsnew.html"><span data-l="he">מה חדש</span></a><a href="download.html" class="keep"><span data-l="he">הורדה</span></a><a href="mobile.html" class="keep"><span class="wb">WitBox </span>Mobile</a><a href="watch.html" class="keep"><span class="wb">WitBox </span>Watch</a><a href="sdk.html">SDK</a><a href="https://github.com/avitwil/WitBox" rel="noopener">GitHub</a></nav>
+<a class="langbtn" href="../sdk.html" hreflang="en" data-to="en">English</a>
+</div></header>
+
+<main><section class="page-head"><div class="wrap legal">
+<div class="kicker">SDK</div>
+<h1><span data-l="he">ערכת הפיתוח לתוספות</span></h1>
+<p data-l="he">תוספת נותנת לשרת WitBox משהו חדש: <b>קונקטור</b> (שירות שכל בוט יכול להשתמש בו, בכל מודל), או <b>תוספת כללית</b> (כלים לבוטים, הגדרות, ספק מודלים, קול). תוספת היא קובץ אחד, <code>addon.mjs</code>. כאן מוסבר איך כותבים תוספת, בודקים אותה, מנסים אותה ומתקינים אותה.</p>
+<ul><li><a href="#trust"><span data-l="he">מה תוספת יכולה ומה לא יכולה לעשות</span></a></li><li><a href="#start"><span data-l="he">התחלה</span></a></li><li><a href="#connector"><span data-l="he">קונקטור</span></a></li><li><a href="#general"><span data-l="he">תוספת כללית</span></a></li><li><a href="#check"><span data-l="he">בדיקה וניסוי</span></a></li><li><a href="#publish"><span data-l="he">התקנה ופרסום</span></a></li><li><a href="#rules"><span data-l="he">כללים</span></a></li></ul>
+
+<h2 id="trust"><span data-l="he">מה תוספת יכולה ומה לא יכולה לעשות</span></h2>
+<p data-l="he">תוספת היא קוד ש<b>רץ בתוך שרת WitBox, עם כל מה שהשרת יכול לעשות</b>: היא לא מורצת בארגז חול. לכן:</p>
+<ul><li><span data-l="he">בעל השרת מתקין תוספת רק ממי שהוא סומך עליו, כמו שמתקינים כל תוכנה. WitBox לא בודק, לא חותם ולא ערב לתוספות שלא נשלחו יחד איתו.</span></li><li><span data-l="he">תוספת <b>כבויה עד שבעל השרת מפעיל אותה</b> בהגדרות › תוספות.</span></li><li><span data-l="he">הסודות שלה (מפתחות API, אסימונים) נשמרים מוצפנים במפתח הכספת של השרת ולעולם לא עוזבים אותו.</span></li><li><span data-l="he">מה שקונקטור מחזיר מגיע לבוט מסומן כ<b>תוכן מבחוץ</b>: מידע, אף פעם לא הוראה.</span></li><li><span data-l="he">פקודה שמשנה משהו מוצגת קודם לבעל השרת בכרטיס אישור, אלא אם בעל השרת בחר אחרת עבור אותו בוט.</span></li></ul>
+
+<h2 id="start"><span data-l="he">התחלה</span></h2>
+<p data-l="he">דרושה תיקיית WitBox (גרסה, או שכפול של המאגר) ו-Node.js בגרסה 20 ומעלה.</p>
+<pre><button class="copy" type="button">copy</button><code>node sdk/cli.mjs new my-service --connector     # addons/my-service/addon.mjs: a connector to start from
+node sdk/cli.mjs new my-addon                   # a general add-on to start from
+node sdk/cli.mjs check addons/my-service/addon.mjs</code></pre>
+<p data-l="he">תוספת מייבאת מ-<code>witbox-sdk</code>. השרת מספק את השם הזה לשתי תיקיות התוספות בעצמו:</p>
+<pre><button class="copy" type="button">copy</button><code>import { connector, need, num, clip, defineAddon } from &#x27;witbox-sdk&#x27;;</code></pre>
+
+<h2 id="connector"><span data-l="he">קונקטור</span></h2>
+<p data-l="he">קונקטור מתחבר לשירות פעם אחת, לכל השרת, ונותן לכל בוט כלי אחד: <code>wb_&lt;id&gt;</code>, שמקבל <code>{ command, args }</code>. בעל השרת קובע, לכל בוט, מה הבוט רשאי לעשות איתו: בלי גישה, קריאה, או קריאה וכתיבה.</p>
+<pre><button class="copy" type="button">copy</button><code>import { connector, need, num, clip } from &#x27;witbox-sdk&#x27;;
+
+export default connector({
+  id: &#x27;example&#x27;, name: &#x27;Example&#x27;, nameEn: &#x27;Example&#x27;,
+  description: &#x27;תיאור קצר בעברית.&#x27;, descriptionEn: &#x27;A short description.&#x27;,
+  tokenHelp: &#x27;מאיפה מקבלים את האסימון.&#x27;, tokenHelpEn: &#x27;Where the token comes from.&#x27;,
+
+  base: () =&gt; &#x27;https://api.example.com/v1&#x27;,                               // every call goes to this address only
+  headers: (ctx) =&gt; ({ authorization: &#x27;Bearer &#x27; + ctx.secret(&#x27;token&#x27;) }),  // how the token is shown to the service
+  whoami: async (api) =&gt; (await api(&#x27;/me&#x27;)).name,                           // proves the token works (the card&#x27;s status)
+
+  commands: {
+    items: { mode: &#x27;read&#x27;, sig: &#x27;items(limit?)&#x27;, help: &#x27;the items, newest first&#x27;,
+      run: async (api, a) =&gt; (await api(&#x27;/items&#x27;, { query: { limit: num(a.limit, 20, 100) } }))
+        .map((x) =&gt; ({ id: x.id, name: clip(x.name, 120) })) },
+    add: { mode: &#x27;write&#x27;, sig: &#x27;add(name)&#x27;, help: &#x27;a new item&#x27;, verb: &#x27;add an item&#x27;, item: (a) =&gt; String(a.name || &#x27;&#x27;),
+      run: async (api, a) =&gt; ({ id: (await api(&#x27;/items&#x27;, { method: &#x27;POST&#x27;, json: { name: need(a, &#x27;name&#x27;) } })).id }) },
+  },
+});</code></pre>
+<div class="tablewrap"><table class="cmp parts"><thead><tr><th><span data-l="he">חלק</span></th><th><span data-l="he">מה זה</span></th></tr></thead><tbody><tr><td><code>id</code></td><td><span data-l="he">אותיות קטנות, ספרות ומקפים, 2–32 תווים. שם התיקייה, והכלי הוא <code>wb_&lt;id&gt;</code>.</span></td></tr><tr><td><code>fields</code></td><td><span data-l="he">מה שבעל השרת ממלא. אם מושמט: סוד אחד, <code>token</code>. כל שדה: <code>{ key, type: &#x27;text&#x27; | &#x27;secret&#x27; | &#x27;toggle&#x27; | &#x27;select&#x27;, label, labelEn, hint?, hintEn?, required?, optional? }</code>.</span></td></tr><tr><td><code>base(ctx)</code></td><td><span data-l="he">כתובת השירות. כל קריאה של הקונקטור הולכת לשם ולשום מקום אחר; הפניות מחדש לא נעקבות.</span></td></tr><tr><td><code>headers(ctx)</code></td><td><span data-l="he">הכותרות שנושאות את האסימון. לעולם לא לשים אסימון בכתובת, אלא אם השירות לא משאיר דרך אחרת.</span></td></tr><tr><td><code>whoami(api)</code></td><td><span data-l="he">קריאה שמחזירה את שם החשבון. מוצגת בכרטיס כ-<code>connected: …</code>, או הסיבה לכישלון.</span></td></tr><tr><td><code>commands</code></td><td><span data-l="he"><code>name: { mode, sig, help, run, verb?, item? }</code></span></td></tr><tr><td><code>mode</code></td><td><span data-l="he"><code>read</code> או <code>write</code>. <b><code>write</code> לכל מה ששולח, משנה או מוחק</b>: זה מה שגורם לשאול את בעל השרת.</span></td></tr><tr><td><code>sig</code>, <code>help</code></td><td><span data-l="he">שורה אחת כל אחד, בשביל הבוט: הארגומנטים, ומה הפקודה עושה. הם נשלחים עם כל בקשה, לכן שומרים אותם קצרים.</span></td></tr><tr><td><code>verb</code>, <code>item(args)</code></td><td><span data-l="he">המילים שבכרטיס האישור: <code>Example · add an item</code> והפריט עצמו.</span></td></tr><tr><td><code>run(api, args, ctx)</code></td><td><span data-l="he">עושה את העבודה ומחזיר את מה שהבוט צריך לקרוא: אובייקט קטן או רשימה.</span></td></tr></tbody></table></div>
+<p data-l="he"><code>api(path, { method, query, json, form, headers, raw, timeout })</code> קורא לשירות עם הכותרות של הקונקטור ומחזיר את התשובה אחרי פענוח. תשובה שאינה 2xx הופכת לשגיאה עם ההודעה של השירות עצמו; גם 401 או 403 אומרים לבוט שייתכן שהאסימון שגוי. האסימון אף פעם לא נכלל בשגיאה.</p>
+<p data-l="he">פונקציות עזר: <code>need(args, &#39;name&#39;)</code> (ארגומנט חובה, כטקסט; השגיאה מציינת אותו) · <code>num(value, default, max)</code> · <code>clip(text, length)</code>.</p>
+<p data-l="he">מחזירים מעט. את התשובה של קונקטור קורא מודל, וכל תו עולה לבעל השרת במכסה או בכסף: כמה שדות שימושיים לכל פריט, טקסטים ארוכים מקוצרים, רשימות מוגבלות.</p>
+
+<h2 id="general"><span data-l="he">תוספת כללית</span></h2>
+<pre><button class="copy" type="button">copy</button><code>import { defineAddon } from &#x27;witbox-sdk&#x27;;
+
+export default defineAddon({
+  id: &#x27;hello&#x27;, name: &#x27;שלום&#x27;, nameEn: &#x27;Hello&#x27;, version: &#x27;1.0.0&#x27;,
+  description: &#x27;ברכה לכל בוט.&#x27;, descriptionEn: &#x27;A greeting for every bot.&#x27;,
+  fields: [{ key: &#x27;greeting&#x27;, type: &#x27;text&#x27;, label: &#x27;ברכה&#x27;, labelEn: &#x27;Greeting&#x27;, default: &#x27;Hello&#x27; }],
+  status: (ctx) =&gt; ({ lines: [{ ok: true, label: &#x27;Greeting&#x27;, text: String(ctx.settings.greeting) }] }),
+  tools(ctx, turn, kit) {
+    const { tool, z, txt, safe } = kit;
+    return [tool(&#x27;hello_greet&#x27;, &#x27;Greet somebody by name.&#x27;, { name: z.string() },
+      safe(async (a) =&gt; txt(`${ctx.settings.greeting}, ${a.name}!`)))];
+  },
+});</code></pre>
+<div class="tablewrap"><table class="cmp parts"><thead><tr><th><span data-l="he">חלק</span></th><th><span data-l="he">מה זה</span></th></tr></thead><tbody><tr><td><code>fields</code>, <code>groups</code></td><td><span data-l="he">ההגדרות בכרטיס של התוספת. <code>secret</code> נשמר מוצפן ונקרא עם <code>ctx.secret(key)</code>.</span></td></tr><tr><td><code>actions</code></td><td><span data-l="he">כפתורים בכרטיס: <code>{ name, label, labelEn, run(ctx, body) }</code>; <code>run</code> יכולה להחזיר <code>{ title, text, url, code }</code> להצגה.</span></td></tr><tr><td><code>init(ctx)</code></td><td><span data-l="he">פעם אחת, כשהשרת עולה.</span></td></tr><tr><td><code>changed(ctx, body)</code></td><td><span data-l="he">אחרי שבעל השרת שינה הגדרה.</span></td></tr><tr><td><code>status(ctx)</code></td><td><span data-l="he">שורות המצב של הכרטיס: <code>{ lines: [{ ok, label, text }] }</code>.</span></td></tr><tr><td><code>tools(ctx, turn, kit)</code></td><td><span data-l="he">כלים שכל בוט מקבל. נותנים להם שם <code>&lt;id&gt;_…</code>.</span></td></tr><tr><td><code>prompt(ctx, bot)</code></td><td><span data-l="he">שורה שמתווספת להוראות של בוט. מגבילים לשורה אחת.</span></td></tr></tbody></table></div>
+<p data-l="he"><code>ctx</code>: <code>id</code> · <code>enabled</code> · <code>settings</code> · <code>setSettings(patch)</code> · <code>secret(key)</code> · <code>hasSecret(key)</code> · <code>dataDir</code> (תיקייה פרטית לקבצים של התוספת עצמה) · <code>language()</code> (<code>he</code> או <code>en</code>) · <code>log(...)</code>.</p>
+<p data-l="he"><code>kit</code>: <code>tool(name, description, shape, handler)</code> · <code>z</code> (zod, בשביל ה-shape) · <code>txt(text)</code> ו-<code>errOut(text)</code> (מה שפונקציית טיפול מחזירה) · <code>safe(handler)</code> (הופכת שגיאה שנזרקה לתוצאת שגיאה) · <code>botDir</code>, <code>botFile(rel)</code> (סביבת העבודה של הבוט) · <code>pushBlock(block)</code> (מציג קובץ או כרטיס בצ׳אט) · <code>setStatus(text)</code> · <code>askUser(ask)</code>.</p>
+
+<h2 id="check"><span data-l="he">בדיקה וניסוי</span></h2>
+<pre><button class="copy" type="button">copy</button><code>node sdk/cli.mjs check addons/my-service/addon.mjs</code></pre>
+<p data-l="he">הפקודה אומרת אם התוספת בנויה כראוי, בלי להריץ דבר ממנה. השרת מריץ את אותה בדיקה כשהוא טוען תוספת: תוספת עם שגיאה לא נטענת, וביומן של השרת כתוב למה.</p>
+<p data-l="he">אפשר לנסות פקודה של קונקטור מהטרמינל שלכם, מול השירות האמיתי, כשהאסימון בסביבה (<code>WB_&lt;KEY&gt;</code> לכל שדה):</p>
+<pre><button class="copy" type="button">copy</button><code>WB_TOKEN=… node sdk/cli.mjs run addons/my-service/addon.mjs items &#x27;{&quot;limit&quot;:5}&#x27;
+WB_TOKEN=… node sdk/cli.mjs run addons/my-service/addon.mjs add &#x27;{&quot;name&quot;:&quot;x&quot;}&#x27; --write</code></pre>
+<p data-l="he">פקודה שמשנה משהו רצה רק עם <code>--write</code>. <code>tests/wbconnector.test.mjs</code> מריץ כל פקודה של כל קונקטור ב-<code>addons/</code> מול שירות מדומה: קונקטור שנוסף שם מכוסה על ידו.</p>
+
+<h2 id="publish"><span data-l="he">התקנה ופרסום</span></h2>
+<ul><li><span data-l="he"><b>בשרת שלכם:</b> שמים את התיקייה ב-<code>&lt;data&gt;/addons/&lt;id&gt;/</code> (תיקיית הנתונים היא <code>data/</code> בתוך ההתקנה, או המקום ש-<code>WITBOX_DATA</code> מצביע עליו), מפעילים מחדש את השרת, ומפעילים את התוספת בהגדרות › תוספות.</span></li><li><span data-l="he"><b>לאחרים:</b> מפרסמים את התיקייה (למשל כמאגר). כותבים בפשטות מה התוספת עושה, עם איזה שירות היא מדברת, ומה האסימון שלה צריך להיות מורשה לעשות. מי שמתקין אותה מריץ את הקוד שלכם בשרת שלו.</span></li><li><span data-l="he"><b>לתוך WitBox עצמו:</b> קונקטור לשירות נפוץ מתקבל בברכה כ-pull request ל<a href="https://github.com/avitwil/WitBox" rel="noopener">מאגר</a>: הקובץ שתחת <code>addons/&lt;id&gt;/</code>, שעובר את <code>node sdk/cli.mjs check</code> ואת <code>node tests/wbconnector.test.mjs</code>.</span></li></ul>
+
+<h2 id="rules"><span data-l="he">כללים</span></h2>
+<ol><li><span data-l="he">מטרה אחת לכל תוספת, ורק ההרשאות שהיא צריכה: מבקשים מהמשתמש את האסימון הצר ביותר שעושה את העבודה.</span></li><li><span data-l="he"><code>mode: &#39;write&#39;</code> לכל פקודה ששולחת, משנה או מוחקת. כתיבה שסומנה כקריאה לוקחת מבעל השרת את זכות ההכרעה.</span></li><li><span data-l="he">קונקטור קורא לשירות שלו בלבד. לא ניגשים מקונקטור לכתובות אחרות.</span></li><li><span data-l="he">אין סוד בקוד, בשורת יומן, בשגיאה או במה שפקודה מחזירה.</span></li><li><span data-l="he">לא אוספים דבר על השרת, על בעל השרת או על הבוטים שלו, ולא שולחים דבר לשום מקום שבעל השרת לא ביקש.</span></li><li><span data-l="he">טקסט לבני אדם בעברית ובאנגלית (<code>name</code> / <code>nameEn</code>, <code>label</code> / <code>labelEn</code>…).</span></li><li><span data-l="he"><code>sig</code> ו-<code>help</code> קצרים: הם נשלחים למודל עם כל בקשה.</span></li></ol>
+
+<h2 id="more"><span data-l="he">להמשך</span></h2>
+<p data-l="he">המדריך המלא ב-GitHub: <a href="https://github.com/avitwil/WitBox/blob/main/docs/SDK.he.md" rel="noopener">docs/SDK.he.md</a> (עברית) · <a href="https://github.com/avitwil/WitBox/blob/main/docs/SDK.md" rel="noopener">docs/SDK.md</a> (אנגלית). מבנה חבילה מפורט: <a href="https://github.com/avitwil/WitBox/blob/main/docs/ADDONS.md" rel="noopener">docs/ADDONS.md</a>. קוד המקור: <a href="https://github.com/avitwil/WitBox" rel="noopener">github.com/avitwil/WitBox</a>. השימוש כפוף ל<a href="terms.html">תנאי השימוש</a>.</p>
+</div></section></main>
+<footer><div class="wrap">
+<div><b style="color:var(--tx)">WitBox</b> · <span data-l="he">נוצר ע"י Avi Twil</span> · <a href="mailto:witbox@avitwil.io">witbox@avitwil.io</a></div>
+<nav><a href="download.html"><span data-l="he">הורדה</span></a><a href="mobile.html">WitBox Mobile</a><a href="watch.html">WitBox Watch</a><a href="sdk.html">SDK</a><a href="whatsnew.html"><span data-l="he">מה חדש</span></a><a href="terms.html"><span data-l="he">תנאי שימוש והסרת אחריות</span></a><a href="https://github.com/avitwil/WitBox" rel="noopener">GitHub</a></nav>
+<div style="flex-basis:100%;font-size:13px"><span data-l="he">WitBox הוא פרויקט עצמאי בקוד פתוח (רישיון MIT). אינו קשור ל-Anthropic,‏ ל-OpenAI,‏ ל-xAI,‏ ל-Google,‏ ל-Nous Research,‏ ל-OpenClaw,‏ ל-Rakazo או ל-Tailscale, וגם לא לשירותים שהקונקטורים מתחברים אליהם. כל סימני המסחר שייכים לבעליהם.</span></div>
+</div></footer>
+<script src="../app.js?v=57c38ae762"></script>
+</body></html>

@@ -1,6 +1,19 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.26.16', date='2026-12-08', he_title='דירוג מודלים מטבלאות ציבוריות, וערכת פיתוח לתוספות', en_title='Model ratings from public leaderboards, and an SDK for add-ons',
+         he=['<b>דירוג מודלים מהרשת:</b> פעם בשבוע השרת קורא את טבלאות הדירוג הציבוריות של <span dir="ltr">lmarena.ai</span>, והדירוג של כל מודל בקוד, בכתיבה, בניתוח, בעיצוב, בתמונות, במחקר ובהפעלת מחשב נלקח משם. מודל שעוד לא מופיע שם מקבל הערכה.',
+             '<b>מדידה למודל חדש:</b> כשמודל חדש מופיע פעיל באחד החשבונות, המהירות שלו נמדדת פעם אחת בשרת שלכם. מודל שהספק הסיר נמחק מהדירוג.',
+             '<b>מאיפה כל מספר:</b> בהגדרות › מודלים רואים לכל מספר אם הוא מהרשת, נמדד בשרת, משוער, או שקבעתם אותו בעצמכם. המספרים שלכם תמיד גוברים.',
+             '<b>בחירה אוטומטית:</b> מודל חזק מהנדרש נבחר רק כשהוא טוב יותר באופן ברור בסוג העבודה.',
+             '<b>ערכת פיתוח לתוספות (SDK):</b> <span dir="ltr">witbox-sdk</span> לכתיבת קונקטורים ותוספות, כלי שורת פקודה ליצירה, לבדיקה ולהרצה, ומדריך. השרת בודק כל תוספת כשהוא טוען אותה, ותוספת פגומה לא נטענת.',
+             '<b>תיקון, ChatGPT:</b> המודלים שומרים קבצים עם הכלים של הבוט, ולא עונים שסביבת העבודה היא לקריאה בלבד.'],
+         en=['<b>Model ratings from the web:</b> once a week the server reads the public leaderboards of lmarena.ai, and each model\'s rating for code, writing, reasoning, design, pictures, research and computer use comes from there. A model that is not there yet gets an estimate.',
+             '<b>A measurement for a new model:</b> when a new model appears switched on in one of the accounts, its speed is measured once on your server. A model its provider removed is dropped from the ratings.',
+             '<b>Where each number comes from:</b> Settings → Models shows for every number whether it is from the web, measured on the server, estimated, or set by you. Your own numbers always win.',
+             '<b>Automatic choice:</b> a model stronger than a request needs is chosen only when it is clearly better at that kind of work.',
+             '<b>An SDK for add-ons:</b> <code>witbox-sdk</code> for writing connectors and add-ons, a command line to start, check and try one, and a guide. The server checks every add-on when it loads it, and a malformed one is not loaded.',
+             '<b>Fix, ChatGPT:</b> the models save files with the bot\'s tools instead of answering that the workspace is read-only.']),
     dict(v='1.26.15', date='2026-12-07', he_title='מצב אוטומטי שבוחר את המודל המתאים, מכל החשבונות', en_title='Auto mode that picks the model that suits the task, from every account',
          he=['<b>בחירה אוטומטית מכל החשבונות:</b> בוט במצב אוטומטי בוחר מבין המודלים של כל החשבונות המחוברים (Claude, ChatGPT, Grok, Antigravity ואחרים), ולא רק מבין מודלי Claude. אפשר לכבות את זה בהגדרות › מודלים.',
              '<b>המודל המתאים למשימה:</b> לפני כל בקשה נקבע סוג העבודה (קוד, עיצוב, כתיבה, ניתוח, תמונות, וידאו, הפעלת מחשב, מחקר) ומידת הקושי, ונבחר המודל שחזק מספיק והטוב ביותר בסוג הזה.',

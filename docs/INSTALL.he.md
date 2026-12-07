@@ -69,6 +69,7 @@ irm https://witbox.avitwil.io/install.ps1 | iex
 | Node.js 24, עותק פרטי | nodejs.org (נבדק מול <span dir="ltr">`SHASUMS256.txt`</span>) | כשאין עותק בתיקייה |
 | המודולים של השרת (<span dir="ltr">`npm ci`</span>) | מאגר npm | תמיד; החבילה לא כוללת את <span dir="ltr">`node_modules`</span> |
 | noVNC (הצפייה החיה בשולחנות העבודה של הבוטים) | github.com/novnc | כשחסר |
+| Codex CLI (למנוי ChatGPT) | registry.npmjs.org (נבדק מול ה-SHA-512 שהמאגר מפרסם) | על ידי השרת, לא המתקין, כשמחובר מנוי ChatGPT |
 | המתקין של Tailscale | tailscale.com | רק עם <span dir="ltr">`--net system`</span>, כש-Tailscale לא מותקן |
 | `uv` ומודלי הקול העברי | astral.sh,‏ huggingface.co | רק עם הקול המקומי (<span dir="ltr">`--voice`</span>; ברירת המחדל כשהשפה עברית) |
 | whisper.cpp (קוד מקור) ומודל הדיבור שלו | github.com,‏ huggingface.co | רק עם <span dir="ltr">`--stt`</span> |
@@ -81,8 +82,9 @@ nodejs.org), המודולים של Node (npm בודק אותם מול הגיבו
 וקוד המקור של whisper.cpp. קבצים שמניחים בעצמכם ליד <span dir="ltr">`install.sh`</span> משמשים כמו שהם — אין מול מה להשוות אותם, והמתקין
 אומר זאת. בודקים אותם קודם: <span dir="ltr">`sha256sum -c --ignore-missing SHA256SUMS`</span> באותה תיקייה.
 
-לכן התקנה על מחשב בלי גישה לאינטרנט לא עובדת. את תוכנות שורת הפקודה של ספקים אחרים (Codex CLI,‏ Grok Build,‏
-Antigravity) WitBox **לא** מתקין: כשמחברים מנוי כזה, מסך הספקים מציג את פקודת ההתקנה של הספק, ומריצים אותה לבד.
+לכן התקנה על מחשב בלי גישה לאינטרנט לא עובדת. את Codex CLI (למנוי ChatGPT) השרת מוריד ומעדכן בעצמו ממאגר npm, אחרי
+בדיקת סכום הביקורת. את Grok Build ואת Antigravity ‏WitBox **לא** מתקין: כשמחברים מנוי כזה, מסך הספקים מציג את פקודת
+ההתקנה של הספק, ומריצים אותה לבד.
 
 ## 2. המתקין של לינוקס
 
