@@ -616,7 +616,9 @@ async function api(req, res, url) {
     if (seg[1] === 'widgets' && seg[2]) {
       const w = dash.getWidget(seg[2]); if (!w) return json(res, 404, { error: 'not found' });
       if (seg[3] === 'raw' && M === 'GET') {
-        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': 'sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals', 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' });
+        // the page may load from and talk to the widget's own sites only (dashboard.mjs widgetCsp); pictures also from this server
+        const host = String(req.headers.host || ''), self = /^(?:[\w.-]+|\[[0-9a-f:.]+\])(?::\d{1,5})?$/i.test(host) ? `${req.socket?.encrypted || req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http'}://${host}/api/` : '';
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': dash.widgetCsp(w, self), 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' });
         return res.end(dash.renderWidget(w.id, { theme: url.searchParams.get('theme'), accent: url.searchParams.get('acc'), lang: url.searchParams.get('lang') }));
       }
       if (seg[3] === 'refresh' && M === 'POST') return json(res, 200, { ok: await dash.refreshWidget(w.id) });

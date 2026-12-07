@@ -154,6 +154,39 @@ async function syncRefresh(w) {
   else { const r = R.createRoutine({ botId: w.botId, name: 'רענון וידג׳ט: ' + w.title, prompt, trigger: { type: 'interval', minutes: w.refresh.minutes } }); r.widgetId = w.id; r.lastRun = Date.now(); save(); }
 }
 
+// ---- the sites a widget may reach. A widget is a page a bot wrote, running in the owner's browser: it can load from
+// and talk to the sites it was approved for, and no others (the policy the /raw route sends, widgetCsp). The sites are
+// the ones written in the widget (its html, its ui, its data) plus the ones the bot declares for addresses its script
+// builds. A site the owner did not name and that is not a well-known one is approved by the owner once, when the bot
+// creates or changes the widget (agent.mjs); a widget from before this has the sites written in it.
+const HOST_RE = /(?:(?:https?:|wss?:)\/\/|(?<=["'(=])\/\/)((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}|\d{1,3}(?:\.\d{1,3}){3}|localhost)(?::\d{1,5})?(?=[\/'"\s?#)\\]|$)/gi;
+/** The hosts whose addresses are written in these texts, and the ones declared. */
+export function hostsOf({ html, ui, data, hosts } = {}) {
+  const out = new Set();
+  for (const t of [html, ui, typeof data === 'string' ? data : data === undefined ? '' : JSON.stringify(data ?? null)]) for (const m of String(t || '').matchAll(HOST_RE)) out.add(m[1].toLowerCase());
+  for (const h of Array.isArray(hosts) ? hosts : []) { const x = String(h || '').trim().toLowerCase().replace(/^[a-z]+:\/\//, '').replace(/[\/:?#].*$/, ''); if (/^(?:[a-z0-9-]+\.)+[a-z]{2,24}$|^\d{1,3}(?:\.\d{1,3}){3}$|^localhost$/.test(x)) out.add(x); }
+  return [...out].slice(0, 60);
+}
+/** The sites this widget may reach (a widget from before this: the ones written in it, kept from now on). */
+export function widgetHosts(w) {
+  if (!Array.isArray(w.hosts)) { w.hosts = hostsOf({ ...widgetSource(w.id) }); save(); }
+  return w.hosts;
+}
+/** The sites of `a` (the arguments of a create or an update) that this widget may not reach yet. */
+export function newHosts(a) {
+  const w = a.id ? getWidget(String(a.id)) : null, have = new Set(w ? widgetHosts(w) : []);
+  return hostsOf({ html: a.html, ui: a.ui, data: a.data, hosts: a.hosts }).filter((h) => !have.has(h));
+}
+/** The policy of the widget's page: what it is built from and talks to comes from its own sites only. */
+export function widgetCsp(w, self = '') {
+  // a host without a scheme matches https (and plain http only when the app itself is served over http, as on a tailnet address); any port
+  const hs = widgetHosts(w), web = hs.map((h) => h + ':*').join(' '), ws = hs.map((h) => `wss://${h}:* ws://${h}:*`).join(' ');
+  const or = (s) => s.trim() || "'none'";
+  return ['sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals', "default-src 'none'",
+    `script-src 'unsafe-inline' 'unsafe-eval' blob: ${web}`, `style-src 'unsafe-inline' ${web}`, `img-src data: blob: ${self} ${web}`, `media-src data: blob: ${self} ${web}`,
+    `font-src data: ${web}`, `connect-src ${or(web + ' ' + ws)}`, `frame-src ${or(web)}`, 'worker-src blob:', "form-action 'none'", "base-uri 'none'"].join('; ');
+}
+
 // Create (no id) or update (id) a widget. Only the fields that are passed change.
 export async function upsertWidget(bot, a) {
   const d = D();
@@ -185,6 +218,9 @@ export async function upsertWidget(bot, a) {
     w.refresh = m > 0 ? { minutes: Math.max(5, m), prompt: String(a.refresh_prompt || w.refresh?.prompt || '').slice(0, 2000) } : null;
     await syncRefresh(w);
   } else if (a.refresh_prompt && w.refresh) { w.refresh.prompt = String(a.refresh_prompt).slice(0, 2000); await syncRefresh(w); }
+  // the sites it may reach: the ones it had, the ones written in it now, and the ones the bot declared (agent.mjs asked the owner about the new ones)
+  if (a.hosts !== undefined) w.declared = hostsOf({ hosts: a.hosts });
+  w.hosts = [...new Set([...(Array.isArray(w.hosts) ? w.hosts : []), ...hostsOf({ ...widgetSource(w.id), hosts: w.declared })])].slice(0, 80);
   w.updatedAt = Date.now(); w.v = (w.v || 0) + 1;
   changed();
   return w;

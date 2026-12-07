@@ -21,6 +21,10 @@ const KNOWN = ['google.com', 'bing.com', 'duckduckgo.com', 'brave.com', 'startpa
   'debian.org', 'ubuntu.com', 'docker.com', 'docker.io', 'jsdelivr.net', 'unpkg.com', 'cdnjs.cloudflare.com', 'mozilla.org',
   'anthropic.com', 'claude.ai', 'openai.com', 'x.ai', 'gstatic.com', 'microsoft.com', 'apple.com'];
 
+// For a dashboard widget: the free public APIs and the libraries' hosts that widgets are commonly built on.
+const WIDGET_KNOWN = ['open-meteo.com', 'met.no', '7timer.info', 'fonts.googleapis.com', 'tailwindcss.com', 'esm.sh', 'esm.run', 'skypack.dev',
+  'frankfurter.app', 'coingecko.com', 'restcountries.com', 'worldtimeapi.org', 'hebcal.com', 'data.gov.il', 'thesportsdb.com'];
+
 const sessions = new Map(); // botId -> { tainted, urls:Set, said:Set }
 const of = (id) => sessions.get(id) || sessions.set(id, { tainted: false, urls: new Set(), said: new Set() }).get(id);
 /** A new model session: what was read before is no longer in front of the bot. */
@@ -56,6 +60,15 @@ const under = (host, list) => { for (const d of list) if (host === d || host.end
 const local = (host) => host === 'localhost' || host.endsWith('.local') || host.endsWith('.ts.net') || host.endsWith('.internal') || (net.isIP(host) ? forbiddenIp(host) : false);
 // can this address carry something out by itself?
 const carries = (u) => u.search.length > 1 || !!u.username || u.pathname.length > 64 || /[A-Za-z0-9_%+=-]{32,}/.test(u.pathname);
+
+/**
+ * May a dashboard widget reach this host without the owner being asked? The same trust as above (a well-known site,
+ * the local network, a site the owner named in this conversation or set up), plus the hosts widgets are built on.
+ */
+export function widgetHostOk(botId, host, trusted = []) {
+  const h = hostOf(host), s = sessions.get(botId);
+  return !h || local(h) || under(h, KNOWN) || under(h, WIDGET_KNOWN) || (s ? under(h, s.said) : false) || under(h, trusted);
+}
 
 /** What a shell script reaches: the addresses written in it, the hosts of upload tools, and whether it sends a body. */
 export function shellTargets(script) {
