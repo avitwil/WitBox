@@ -11,6 +11,7 @@ import { CATALOG, provider as catalogOf, publicCatalog, readListed, knownCtx, kn
 import { ProviderError, classify, explain, noteSecret } from '../engine/errors.mjs';
 import { adapter } from '../engine/cli/index.mjs';
 import { installed as cliInstalled, older } from '../engine/cli/common.mjs';
+import * as ratings from '../model-ratings.mjs';
 import { status as cliSandbox } from '../engine/cli/sandbox.mjs';
 
 const FILE = path.join(DATA, 'providers.json'), LOCK = FILE + '.lock';
@@ -265,16 +266,35 @@ export function remove(id) {
 export async function refresh(id) { const c = connection(id); if (!c) throw fail('no such connection', 404); if (c.kind === 'subscription') { await syncSub(c); changed(); return pubConn(c); } await check(c, keyOf(c), { strict: false }); changed(); return pubConn(c); }
 
 // Once a day every connection's model list is asked for again, so a model the provider added or took away shows in
-// the interface by itself (the owner's choices of which models are on stay). Not on a demo instance.
-let daily = null;
+// the interface by itself (the owner's choices of which models are on stay). A model that is gone loses what was
+// measured for it and the owner's numbers for it; a model that is new and switched on is measured once (its speed,
+// and whether it can use the tools). Once a week the public leaderboards are fetched (model-ratings.mjs). Not on a demo instance.
+let daily = null, measuring = false;
+const idsOf = () => db.connections.flatMap((c) => c.models.map((m) => modelId(c, m)));
 export async function refreshAll() {
+  const before = new Set(idsOf());
   for (const c of [...db.connections]) {
     if (c.status === 'needs-login') continue;
-    const before = c.models.map((m) => m.id).join(' ');
-    try { await refresh(c.id); } catch (e) { console.error(`models of ${c.label}: ${e.message}`); continue; }
-    const now = (connection(c.id)?.models || []).map((m) => m.id).join(' ');
-    if (now !== before) console.log(`models of ${c.label}: the list changed`);
+    try { await refresh(c.id); } catch (e) { console.error(`models of ${c.label}: ${e.message}`); }
   }
+  const now = new Set(idsOf()), gone = [...before].filter((id) => !now.has(id)), fresh = [...now].filter((id) => !before.has(id));
+  if (gone.length) { ratings.forget(gone); let n = 0; for (const id of gone) if (state.settings.modelSkills?.[id]) { delete state.settings.modelSkills[id]; n++; } if (n) save(); console.log('models that are gone from their provider:', gone.join(', ')); }
+  if (fresh.length) console.log('new models:', fresh.join(', '));
+  try { await ratings.weekly(); } catch (e) { console.error('model ratings:', e.message); }
+  await measureNew();
+}
+/** Measure, one after another, the switched-on models that were never measured. */
+export async function measureNew() {
+  if (measuring) return; measuring = true;
+  try {
+    for (const c of [...db.connections]) {
+      if (c.status !== 'ok') continue;
+      for (const m of [...c.models]) {
+        if (!m.enabled || ratings.measured(modelId(c, m)) || (m.ctx && m.ctx < MIN_CTX)) continue;
+        try { await probe(c.id, m.id); } catch (e) { console.error(`measuring ${c.label} ${m.id}: ${e.message}`); ratings.setMeasured(modelId(c, m), { ms: 60000, tools: 'unknown' }); }   // noted, so it is not tried again every day
+      }
+    }
+  } finally { measuring = false; }
 }
 export function startDaily() {
   if (daily) return;
@@ -314,6 +334,7 @@ export async function probe(id, model) {
   if (!m.ctxSet && localKind(r.conn) === 'ollama') { const s = await ollamaCtx(rootOf(r.conn), m.id); let ps = []; try { ps = (await getJson(rootOf(r.conn) + '/api/ps', {}, 3000)).models || []; } catch {} m.ctx = ps.find((x) => x.name === m.id)?.context_length || s.ctx || m.ctx; }
   const ctx = m.ctx || knownCtx(m.id) || null, small = !!ctx && ctx < MIN_CTX;
   m.tier = tools2; m.probedAt = Date.now(); changed();
+  if (!error) ratings.setMeasured(`p:${id}:${model}`, { ms: Date.now() - t0, tools: tools2 });   // how quick it is, measured once (model-ratings.mjs)
   // N19: "chat only" always comes with its reason, for the connection screen to show
   const reason = small ? (en() ? `Chat only: its context window (${ctx} tokens) is below the ${MIN_CTX} a bot needs for its tools.` : `שיחה בלבד: חלון ההקשר שלו (${ctx} טוקנים) קטן מ-${MIN_CTX} שבוט צריך בשביל הכלים.`)
     : tools2 === 'chat' ? (en() ? 'Chat only: in the test the model did not call the tools.' : 'שיחה בלבד: בבדיקה המודל לא הפעיל את הכלים.') : null;

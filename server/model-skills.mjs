@@ -4,9 +4,10 @@
 // 4 = the strongest and costliest). The rating starts from the model's family (its name), is moved by what its own
 // provider says about it (the description in the provider's model list: "our most capable model for complex
 // coding", "excels at visual understanding and computer use", "fast and affordable"…), and the owner's own numbers
-// (Settings → Models) win over both. These are starting points, not measurements: the families' strengths as they
-// are generally known, written down in one place where they are easy to correct.
+// (Settings → Models) win over both. These are starting points, not measurements. Where a model is found on the public
+// leaderboards its scores come from there instead, and its speed is measured on this server (model-ratings.mjs).
 import { state } from './store.mjs';
+import * as ratings from './model-ratings.mjs';
 
 export const KINDS = ['code', 'design', 'writing', 'reasoning', 'vision', 'video', 'computer', 'research', 'speed'];
 const R = (level, code, design, writing, reasoning, vision, video, computer, research, speed) => ({ level, code, design, writing, reasoning, vision, video, computer, research, speed });
@@ -37,7 +38,7 @@ export const bare = (id) => String(id || '').replace(/^p:[^:]+:/, '').replace(/^
 export const versionOf = (id) => { const m = /(\d+(?:[.-]\d+)?)/.exec(bare(id).replace(/^claude-(\w+)-/, '$1 ')); return m ? Number(m[1].replace('-', '.')) || 0 : 0; };
 
 /** { level, code, design, … } of a model. desc: what its provider says about it, when it says anything. */
-export function rate(id, desc = '') {
+export function rate(id, desc = '', withSource = false) {
   const name = bare(id), base = { ...(FAMILIES.find(([re]) => re.test(name))?.[1] || UNKNOWN) }, d = String(desc || '').toLowerCase();
   if (d) {
     if (/most capable|complex|professional/.test(d)) { base.level = Math.max(base.level, 4); base.reasoning = Math.max(base.reasoning, 5); }
@@ -50,8 +51,13 @@ export function rate(id, desc = '') {
     if (/research|search/.test(d)) base.research = Math.max(base.research, 4);
     if (/legacy/.test(d)) for (const k of KINDS) if (k !== 'speed') base[k] = Math.max(1, base[k] - 1);
   }
+  const src = Object.fromEntries(['level', ...KINDS].map((k) => [k, 'estimate']));
+  // how people ranked the model on the public leaderboards, for the kinds of work it was found in (model-ratings.mjs)
+  for (const [k, v] of Object.entries(ratings.web(id))) { base[k] = v; src[k] = 'web'; }
+  const m = ratings.measured(id); if (m?.speed) { base.speed = m.speed; src.speed = 'measured'; }
   const own = state.settings.modelSkills?.[id];
-  if (own && typeof own === 'object') for (const k of ['level', ...KINDS]) if (own[k] != null) base[k] = clamp(own[k], 1, k === 'level' ? 4 : 5);
+  if (own && typeof own === 'object') for (const k of ['level', ...KINDS]) if (own[k] != null) { base[k] = clamp(own[k], 1, k === 'level' ? 4 : 5); src[k] = 'owner'; }
+  if (withSource) return { ...base, src };
   return base;
 }
 
@@ -59,7 +65,8 @@ export function rate(id, desc = '') {
  * The model of `pool` for a request. kind: one of KINDS (or anything else: general work) · complexity 1-4 ·
  * meta(id) → { desc, connectors } · needConnectors: the request needs the user's connected accounts.
  * A trivial request goes to the quickest small model. Otherwise: among the models strong enough for the request,
- * the best at this kind of work; between equals the less costly one, then the newer one.
+ * the best at this kind of work, a stronger model than needed counting for less; between equals the less costly
+ * one, then the newer one.
  */
 export function pick(pool, { kind = '', complexity = 2, needConnectors = false, meta = () => ({}) } = {}) {
   let rows = pool.map((id, i) => ({ id, i, ...meta(id), r: rate(id, meta(id)?.desc), v: versionOf(id) }));
@@ -68,6 +75,7 @@ export function pick(pool, { kind = '', complexity = 2, needConnectors = false, 
   const top = Math.max(...rows.map((x) => x.r.level)), want = Math.min(clamp(complexity, 1, 4), top);
   const able = rows.filter((x) => x.r.level >= want);
   if (complexity <= 1) return able.sort((a, b) => a.r.level - b.r.level || b.r.speed - a.r.speed || a.i - b.i)[0];
-  const k = KINDS.includes(kind) && kind !== 'speed' ? kind : null, score = (x) => (k ? x.r[k] : (x.r.reasoning + x.r.writing) / 2);
+  // a model stronger (and costlier) than the request needs has to be better at the work by a full point per level to be chosen
+  const k = KINDS.includes(kind) && kind !== 'speed' ? kind : null, score = (x) => (k ? x.r[k] : (x.r.reasoning + x.r.writing) / 2) - (x.r.level - want);
   return able.sort((a, b) => score(b) - score(a) || a.r.level - b.r.level || b.v - a.v || a.i - b.i)[0];
 }

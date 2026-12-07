@@ -31,4 +31,26 @@ test("a request for the user's connected accounts stays with a model that reache
 test('when no model is as strong as the request, the strongest there is takes it', () => { eq(choose('code', 4, { pool: ['claude-haiku-5-5', 'claude-sonnet-5-5'] }), 'claude-sonnet-5-5'); eq(pick([], {}), null); });
 test("the owner's own numbers win", () => { state.settings.modelSkills = { 'claude-haiku-5-5': { video: 5, level: 3 } }; eq(choose('video', 3, { pool: CLAUDE }), 'claude-haiku-5-5'); state.settings.modelSkills = {}; ok(choose('video', 3, { pool: CLAUDE }) !== 'claude-haiku-5-5', 'and are gone when removed'); });
 test('between equal models the newer one', () => { eq(versionOf('p:c:gpt-6.2-sol'), 6.2); eq(versionOf('claude-opus-5-5'), 5.5); eq(bare('p:abc:GPT-6'), 'gpt-6'); eq(pick(['p:c:gpt-6-sol', 'p:c:gpt-6.2-sol'], { kind: 'writing', complexity: 2 }).id, 'p:c:gpt-6.2-sol'); });
+// ---- where the ratings come from (server/model-ratings.mjs)
+const R = await import('../server/model-ratings.mjs');
+test('a model goes by one name on the leaderboard and here', () => { for (const [a, b] of [['GPT-6.2 Astra (Max)', 'p:c:gpt-6.2-astra'], ['Claude Opus 5.5 (High)', 'claude-opus-5-5'], ['Gemini 4 Neon (xHigh)', 'p:a:gemini-4-neon'], ['kling-4.0-20261103', 'kling-4.0']]) eq(R.norm(a), R.norm(b), a + ':'); ok(R.norm('GPT-6.2 Sol') !== R.norm('GPT-6.2 Astra'), 'two models stay two'); });
+test('a place in the table becomes a score: the best is 5, variants of one model count once, the middle is low', () => {
+  const rows = Array.from({ length: 101 }, (_, i) => ({ model_name: 'M' + i, rating: 1500 - i * 3 })); rows.push({ model_name: 'M0 (Max)', rating: 1600 }, { model_name: 'M0 (Low)', rating: 900 });
+  const sc = R.scores(rows, 'rating'); eq(sc.m0, 5); eq(Object.keys(sc).length, 101); ok(sc.m10 > 3.8 && sc.m10 < 4.1 && sc.m50 === 1.5 && sc.m100 === 1, JSON.stringify([sc.m10, sc.m50, sc.m100]));
+});
+let asked = [];
+const fake = async (u) => { asked.push(u); const cfg = /config=(\w+)/.exec(u)[1], off = Number(/offset=(\d+)/.exec(u)[1]); if (cfg === 'search') return { ok: false, status: 503, json: async () => ({}) };
+  const all = [['Claude Opus 5.5 (High)', 1500], ['GPT-6.2 Sol', 1490], ['Gemini 4 Neon', 1480], ...Array.from({ length: 150 }, (_, i) => ['Old ' + i, 1400 - i])].map(([model_name, v]) => ({ row: { model_name, rating: v, index_score: v } }));
+  return { ok: true, status: 200, json: async () => ({ num_rows_total: all.length, rows: all.slice(off, off + 100) }) }; };
+await (async () => { R._test.reset(); const r = await R.fetchWeb({ fetcher: fake });
+  test('the leaderboards are fetched page by page; a table that fails keeps the others', () => { ok(!r.ok && /search/.test(r.error), 'the failure is said'); ok(r.kinds.code === 153 && r.kinds.computer === 153 && r.kinds.research === undefined, JSON.stringify(r.kinds)); ok(asked.some((u) => /offset=100/.test(u)), 'the second page was asked for'); ok(asked.every((u) => u.startsWith('https://datasets-server.huggingface.co/filter?dataset=lmarena-ai%2Fleaderboard-dataset&')), 'only the public table is read'); });
+  test('a model found on the leaderboard takes its score from there; the rest stays an estimate; the owner still wins', () => {
+    const x = rate('claude-opus-5-5', '', true); eq(x.code, 5); eq(x.src.code, 'web'); eq(x.src.video, 'estimate'); eq(x.src.research, 'estimate');
+    eq(rate('p:z:never-heard-of', '', true).src.code, 'estimate');
+    state.settings.modelSkills = { 'claude-opus-5-5': { code: 2 } }; const y = rate('claude-opus-5-5', '', true); eq(y.code, 2); eq(y.src.code, 'owner'); state.settings.modelSkills = {};
+  });
+  test('speed is measured here, once, and forgotten with a model that is gone', () => { eq(R.speedOf(5000), 5); eq(R.speedOf(20000), 3); eq(R.speedOf(90000), 1); R.setMeasured('p:c:gpt-6.2-sol', { ms: 20000, tools: 'full' }); const x = rate('p:c:gpt-6.2-sol', '', true); eq(x.speed, 3); eq(x.src.speed, 'measured'); eq(R.forget(['p:c:gpt-6.2-sol', 'p:c:other']), 1); eq(rate('p:c:gpt-6.2-sol', '', true).src.speed, 'estimate'); });
+  test('once a week: nothing is fetched again before a week has passed', async () => { asked = []; eq(await R.weekly({ fetcher: fake }), null); eq(asked.length, 0); });
+  R._test.reset();
+})();
 console.log(`\n${fail ? 'FAILED' : 'ALL PASS'} — ${pass}/${pass + fail}` + (fail ? '\n  ' + failed.join('\n  ') : '')); process.exit(fail ? 1 : 0);

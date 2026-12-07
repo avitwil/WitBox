@@ -25,6 +25,7 @@ import * as learn from './learn.mjs';
 import * as dash from './dashboard.mjs';
 import * as mobile from './mobile.mjs';
 import * as mskills from './model-skills.mjs';
+import * as mratings from './model-ratings.mjs';
 import * as addons from './addons.mjs';
 import * as desk from './desk.mjs';
 import * as update from './update.mjs';
@@ -166,7 +167,7 @@ const publicSettings = () => ({ ...state.settings, localModels: (state.settings.
 function allModels() {
   const conn = claudeauth.current().connectors !== false, legacy = !!state.settings.legacyTranslate;
   // skills: what the model is good at (model-skills.mjs), which is what automatic choice goes by
-  return rawModels(conn, legacy).map((m) => ({ ...m, skills: mskills.rate(m.id, m.desc) }));
+  return rawModels(conn, legacy).map((m) => { const { src, ...skills } = mskills.rate(m.id, m.desc, true); return { ...m, skills, skillsFrom: src }; });
 }
 function rawModels(conn, legacy) {
   return [
@@ -307,6 +308,9 @@ async function api(req, res, url) {
     } finally { fs.rmSync(src, { force: true }); fs.rmSync(wav, { force: true }); }
   }
   // ---- add-on packages (Settings → Add-ons)
+  // where the models' ratings come from (model-ratings.mjs): when the public leaderboards were last fetched; "fetch now"
+  if (p === '/models/ratings' && M === 'GET') return json(res, 200, mratings.info());
+  if (p === '/models/ratings/refresh' && M === 'POST') { const r = await mratings.fetchWeb(); emit('settings'); return json(res, 200, { ...mratings.info(), ok: r.ok }); }
   // a WitBox connector's card also says what each bot may do with it (the owner sets it there)
   const withPerms = async () => (await addons.publicList()).map((a) => (a.connector ? { ...a, connector: { ...a.connector, bots: state.bots.filter((b) => !b.hidden).map((b) => ({ id: b.id, name: b.name, ...agent.connPerm(b, a.connector.key) })) } } : a));
   if (p === '/addons' && M === 'GET') return json(res, 200, { addons: await withPerms() });

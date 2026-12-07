@@ -450,13 +450,20 @@ export function settingsPage(arg) {
   const skillBox = h('div', { style: { overflowX: 'auto' } });
   const drawSkills = () => {
     const pool = S.models.filter((m) => !m.id.startsWith('addon:') && m.skills && (m.toolTier === 'full' || m.toolTier === 'unknown') && ((S.settings.autoModels || []).includes(m.id) || (S.settings.autoAll !== false && /^p:/.test(m.id))));
-    const cell = (m, k) => h('input', { type: 'number', min: 1, max: k === 'level' ? 4 : 5, value: m.skills[k], class: 'in', style: { width: '46px', padding: '3px 4px', textAlign: 'center' }, 'aria-label': m.name + ' ' + k,
+    const FROM = { web: T('מהרשת', 'from the web'), measured: T('נמדד כאן', 'measured here'), owner: T('קבעתם', 'set by you'), estimate: T('משוער', 'estimated') };
+    const cell = (m, k) => h('input', { type: 'number', step: 'any', min: 1, max: k === 'level' ? 4 : 5, value: m.skills[k], class: 'in', title: FROM[m.skillsFrom?.[k]] || '', style: { width: '50px', padding: '3px 4px', textAlign: 'center', ...(m.skillsFrom?.[k] === 'estimate' ? { opacity: 0.55, fontStyle: 'italic' } : m.skillsFrom?.[k] === 'owner' ? { fontWeight: 700 } : {}) }, 'aria-label': m.name + ' ' + k,
       onchange: async (e) => { const n = Math.round(Number(e.target.value)); if (!(n >= 1 && n <= (k === 'level' ? 4 : 5))) { e.target.value = m.skills[k]; return; } m.skills[k] = n; await saveS({ modelSkills: { ...(S.settings.modelSkills || {}), [m.id]: { ...(S.settings.modelSkills?.[m.id] || {}), [k]: n } } }); } });
     skillBox.replaceChildren(pool.length ? h('table', { class: 'tiny', style: { borderCollapse: 'collapse', width: '100%' } },
       h('tr', {}, h('th', { style: { textAlign: 'start', padding: '4px' } }, T('מודל', 'Model')), ...KIND.map(([, l]) => h('th', { style: { padding: '4px', fontWeight: 500 } }, l))),
       ...pool.map((m) => h('tr', {}, h('td', { style: { padding: '4px', whiteSpace: 'nowrap' } }, h('b', {}, m.name), h('span', { class: 'muted' }, ' · ' + m.provider)), ...KIND.map(([k]) => h('td', { style: { padding: '2px', textAlign: 'center' } }, cell(m, k))))))
-      : h('div', { class: 'muted' }, T('אין מודלים לבחירה אוטומטית.', 'No models for automatic choice.')));
+      : h('div', { class: 'muted' }, T('אין מודלים לבחירה אוטומטית.', 'No models for automatic choice.')), ratingLine);
   };
+  const ratingLine = h('div', { class: 'tiny', style: { marginTop: '8px' } });
+  const drawRating = (r) => ratingLine.replaceChildren(
+    T('מספר רגיל: מדירוג ציבורי ברשת (lmarena.ai) או נמדד בשרת הזה. מספר דהוי ונטוי: הערכה, עד שיהיו נתונים. מספר מודגש: קבעתם בעצמכם. ', 'A plain number: from a public leaderboard on the web (lmarena.ai) or measured on this server. A faint italic number: an estimate, until there is data. A bold number: set by you. '),
+    r?.webAt ? T('עודכן מהרשת: ', 'Fetched from the web: ') + fmtTime(r.webAt) + ' · ' : T('עוד לא עודכן מהרשת · ', 'Not fetched from the web yet · '),
+    h('a', { href: '#', onclick: async (e) => { e.preventDefault(); e.target.textContent = '…'; try { const x = await post('/models/ratings/refresh'); S.models = (await api('/state')).models; drawSkills(); drawRating(x); toast(x.ok ? T('הדירוג עודכן', 'The ratings were updated') : T('חלק מהטבלאות לא התעדכנו', 'Some tables were not updated')); } catch (err) { toast(String(err.message || err)); drawRating(r); } } }, T('עדכון עכשיו', 'Update now')));
+  api('/models/ratings').then(drawRating).catch(() => {});
   drawSkills();
   const localBox = h('div');
   const drawLocal = () => localBox.replaceChildren(...(S.settings.localModels || []).map((l) => h('div', { class: 'row', style: { padding: '6px 0' } }, h('div', { class: 'grow' }, h('b', {}, '⌂ ' + l.name), h('div', { class: 'tiny', dir: 'ltr', style: { textAlign: 'start' } }, l.baseUrl + ' · ' + l.model)), ibtn('trash', '', async () => { await saveS({ localModels: S.settings.localModels.filter((x) => x.id !== l.id), autoModels: (S.settings.autoModels || []).filter((x) => x !== 'local:' + l.id) }); drawLocal(); drawAuto(); }))),
