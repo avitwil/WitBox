@@ -2,6 +2,14 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.26.7](https://github.com/avitwil/WitBox/releases/tag/v1.26.7) — 7 December 2026
+
+**Security fix: approval before information is sent to a site you did not ask for**
+
+- **An approval card in one case:** after a bot has read content from outside (a web page, a mail, a message), a request that sends data to a site that was not in your request, in the bot's instructions or in its routines waits for your approval.
+- **Nothing changes in ordinary use:** browsing, searching, calling an API and installing packages go on without questions, and so do the sites you named and well-known sites.
+- **"Always allow":** a site you always allowed is not asked about again, and it can be removed under the bot's settings → Permissions.
+
 ## [1.26.6](https://github.com/avitwil/WitBox/releases/tag/v1.26.6) — 7 December 2026
 
 **Security fixes**

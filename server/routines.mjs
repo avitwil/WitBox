@@ -160,7 +160,7 @@ export async function runRoutine(r, extra = '') {
     }
     const prompt = (r.trigger.type === 'email' ? EMAIL_PROMPT + (r.prompt ? '\n\nExtra instructions from the user:\n' + r.prompt : '') : r.prompt) + pre + (extra ? '\n\nTrigger payload:\n' + untrusted('payload sent to this routine\'s webhook', extra) : '');
     const model = auxModel('routine', { routine: r });
-    const res = await sendMessage(bot, prompt, { source: 'routine', routineName: r.name, journalText: r.trigger.type === 'email' ? 'New-mail check' : r.prompt, ...(r.trigger.type === 'email' ? { needsConnector: 'Gmail' } : {}), ...(model ? { model, effort: 'low' } : {}) });
+    const res = await sendMessage(bot, prompt, { source: 'routine', routineName: r.name, trustedText: r.prompt || '', ...(extra ? { outside: String(extra) } : {}), journalText: r.trigger.type === 'email' ? 'New-mail check' : r.prompt, ...(r.trigger.type === 'email' ? { needsConnector: 'Gmail' } : {}), ...(model ? { model, effort: 'low' } : {}) });
     const m = res.message || {};
     r.lastStatus = m.status === 'done' ? 'ok' : (m.status || 'error');
     r.lastResult = (m.status === 'error' && m.error ? m.error : res.text || '').slice(0, 300);

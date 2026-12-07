@@ -1,6 +1,13 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.26.7', date='2026-12-07', he_title='תיקון אבטחה: אישור לפני שליחת מידע לאתר שלא ביקשתם', en_title='Security fix: approval before information is sent to a site you did not ask for',
+         he=['<b>כרטיס אישור במקרה אחד:</b> אחרי שבוט קרא תוכן מבחוץ (דף אינטרנט, מייל, הודעה), בקשה ששולחת נתונים לאתר שלא הופיע בבקשה שלכם, בהוראות של הבוט או בשגרות שלו מחכה לאישור שלכם.',
+             '<b>בשימוש רגיל שום דבר לא משתנה:</b> גלישה, חיפוש, קריאה ל-API והתקנת חבילות ממשיכות בלי שאלות, וגם אתרים שהזכרתם ואתרים מוכרים.',
+             '<b>"אשר תמיד":</b> אתר שאישרתם תמיד לא יישאל שוב, ואפשר להסיר אותו בהגדרות הבוט › הרשאות.'],
+         en=['<b>An approval card in one case:</b> after a bot has read content from outside (a web page, a mail, a message), a request that sends data to a site that was not in your request, in the bot\'s instructions or in its routines waits for your approval.',
+             '<b>Nothing changes in ordinary use:</b> browsing, searching, calling an API and installing packages go on without questions, and so do the sites you named and well-known sites.',
+             '<b>"Always allow":</b> a site you always allowed is not asked about again, and it can be removed under the bot\'s settings → Permissions.']),
     dict(v='1.26.6', date='2026-12-07', wear=True, he_title='תיקוני אבטחה', en_title='Security fixes',
          he=['<b>תוכן חיצוני מסומן כמידע:</b> דפי אינטרנט, מיילים, הודעות ופלט של קונקטורים שבוט קורא מגיעים אליו מסומנים כמידע בלבד, ורק ההודעות שלכם נחשבות הוראות.',
              '<b>זיכרון ולמידה:</b> הזיכרון המשותף משמש את הבוטים כרקע בלבד ואינו יכול לאשר פעולה או להרחיב הרשאות. מנגנון הלמידה לומד רק ממה שכתבתם או עשיתם.',

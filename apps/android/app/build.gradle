@@ -18,8 +18,8 @@ android {
         applicationId 'net.witbox.app'
         minSdk 26
         targetSdk 34
-        versionCode 42
-        versionName '1.26.6'
+        versionCode 43
+        versionName '1.26.7'
         // The built-in connection (net/mobile/build.sh -> netlib/jniLibs/<abi>/libwitboxnet.so, ~18 MB per ABI,
         // ~6.5 MB in the APK). Both ARM ABIs by default, so every phone that could install the app before still
         // can; -PwitboxAbis=arm64-v8a,x86_64 (or WITBOX_ABIS for build.sh) picks others, e.g. for the emulator.

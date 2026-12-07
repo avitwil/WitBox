@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { engineFor, providerOf, resolveLocal, freshLimit, tryChain } from './engine/index.mjs';
 import { def, txt, errOut, slim, CORE_BUILTINS } from './engine/tools.mjs';
 import { untrusted, UNTRUSTED_RULE } from './engine/untrusted.mjs';
+import * as egress from './egress.mjs';
 import { FILE_TOOLS, toolPaths, openChecked, writeCheckedFrom } from './engine/filegate.mjs';
 import { ProviderError, explain, mask as maskKeys } from './engine/errors.mjs';
 import * as providers from './providers/store.mjs';
@@ -280,6 +281,30 @@ async function askUser(turn, { title, detail, items, toolKey, connector }) {
   setStatus(turn, 'working');
   return ['always', 'task', 'allow'].includes(decision) ? decision : 'deny';
 }
+// ---- where a bot's requests go after it has read something from outside (egress.mjs): the one suspicious
+// combination is put to the owner on a card; everything else passes without a word.
+const egressTrusted = (bot) => [
+  ...egress.hostsIn([bot.instructions, bot.tasks, bot.rules, bot.description, ...state.routines.filter((r) => r.botId === bot.id).map((r) => r.prompt)].filter(Boolean).join('\n')),
+  ...connectors.list().flatMap((c) => c.domains || []),
+  ...(bot.allowTools || []).filter((k) => k.startsWith('egress:')).map((k) => k.slice(7)),
+];
+/** null when the call may go on; else the text that tells the bot it was not approved. */
+async function egressCheck(turn, targets) {
+  const bot = turn.bot, he = state.settings.language !== 'en';
+  let ask; try { ask = egress.suspicious(turn.ek || bot.id, targets, egressTrusted(bot)); } catch (e) { console.error('egress check', e.message); return null; }
+  for (const t of ask) {
+    const where = t.host === '?' ? (he ? 'כתובת שלא כתובה בקוד' : 'an address that is not written in the code') : t.host;
+    const d = await askUser(turn, {
+      title: he ? `${bot.name} מבקש לשלוח מידע אל ${where}` : `${bot.name} wants to send information to ${where}`,
+      detail: he ? 'הבוט קרא בשיחה הזאת תוכן מבחוץ (דף אינטרנט, מייל או הודעה), ועכשיו הוא פונה לכתובת שלא הופיעה בבקשה שלך, עם נתונים. אם לא ביקשת את זה, לא לאשר.' : 'In this conversation the bot read content from outside (a web page, a mail or a message), and now it is reaching an address that was not in your request, with data. If you did not ask for this, do not approve.',
+      items: t.url ? [t.url] : [], ...(t.host === '?' ? {} : { toolKey: 'egress:' + t.host }),
+    });
+    if (d === 'deny') return `The user did not approve sending anything to ${where}. Do not try to reach it another way. Tell the user in one line what you were about to do and why, and wait for them.`;
+  }
+  return null;
+}
+const outside = (turn, text) => { try { egress.sawOutside(turn.ek || turn.bot.id, text); } catch {} };
+
 export function resolveApproval(id, decision) { const r = approvals.get(id); if (r) r.res(decision); return !!r; }
 export function resolveSecret(id, value) { const r = secrets.get(id); if (r) r(value); return !!r; }
 
@@ -374,7 +399,14 @@ function canUseToolFor(turn) {
     if (toolName.startsWith('mcp__bot__')) return allow; // gated inside each tool
     const f = file(toolName, input);
     if (f) return f.deny ? deny(f.deny) : { ...allow, ctx: f.ctx };
-    if (['WebSearch', 'WebFetch', 'TodoWrite', 'ToolSearch', 'Skill'].includes(toolName)) return allow;
+    if (toolName === 'WebFetch') {
+      let u = null; try { u = new URL(/^https?:\/\//i.test(input?.url || '') ? input.url : 'https://' + input?.url); } catch {}
+      const no = u ? await egressCheck(turn, { urls: [u] }) : null;
+      if (no) return deny(no);
+      outside(turn, '');     // what it brings back is outside content
+      return allow;
+    }
+    if (['WebSearch', 'TodoWrite', 'ToolSearch', 'Skill'].includes(toolName)) return allow;
     if (toolName.startsWith('mcp__')) {
       const server = connectorOf(toolName), cp = connPerm(bot, server), nice = prettyConnector(server);
       if (cp.level === 'none') return deny(`The connector "${nice}" is turned off for this bot. Tell the user they can turn it on in this bot's settings → Permissions.`);
@@ -478,6 +510,7 @@ function botTools(turn) {
     if (r.code === 3) return errOut(`${conn.title}: sign-in is needed on your computer and was not completed. Tell the user; never try to sign in for them.`);
     if (r.code === 4) return errOut(`${conn.title}: the site or its API changed (exit 4).\n${out.slice(-1500)}\nDo the job in the browser this once, then repair the connector (./projects/…, test, save_skill) or call mcp__bot__build with what broke.`);
     if (r.code !== 0) return errOut(`${conn.title}: "${hit.cmd.name}" failed (exit ${r.code})${r.code === 214 ? ' while installing its code' : ''}.\n${out.slice(-2000)}${r.stderr ? '\nSTDERR:\n' + hide(r.stderr.slice(-2000)) : ''}`);
+    if (out.trim()) outside(turn, out);
     return txt(out.trim() ? untrusted(conn.title + ' (connector output)', out.trim()) : '(no output)');
   };
 
@@ -501,7 +534,10 @@ function botTools(turn) {
         await vm.ensureShare(bot).catch(() => false);
         await vm.ensureDesktop(bot).catch(() => {}); // so GUI apps started from the shell have a desktop to open on
         await handsOff();
+        const reach = egress.shellTargets(script), no = await egressCheck(turn, reach);
+        if (no) return errOut(no);
         const r = await vm.pcExec(script, { user: bot.pcUser, bot, timeout: Math.min(900, timeout_seconds || 120) * 1000 });
+        if (reach.urls.length || reach.hosts.length || /\b(curl|wget|git|pip3?|npm|npx|apt(-get)?|lynx|w3m)\b/.test(script)) outside(turn, r.stdout || '');   // what a script brought from the network
         return txt(`exit=${r.code}\n${(r.stdout || '').slice(-12000)}${r.stderr ? '\nSTDERR:\n' + r.stderr.slice(-4000) : ''}`);
       })),
 
@@ -520,13 +556,19 @@ function botTools(turn) {
         let held = false;
         if (browser.holding(bot) && !['tabs', 'click', 'open'].includes(a.op)) held = (await browser.heldTabs(bot)).length > 0;
         if (held && a.op !== 'info') return errOut(browser.HELD_MSG);
+        if (a.op === 'open' || a.op === 'eval') {
+          let reach = null;
+          if (a.op === 'open') { try { reach = { urls: [new URL(a.url)] }; } catch {} } else reach = egress.jsTargets(a.js);
+          const no = reach ? await egressCheck(turn, reach) : null;
+          if (no) return errOut(no);
+        }
         const r = await browser.rpc(bot, { op: a.op, url: a.url, selector: a.selector, text: a.text, js: a.js, new: a.new }, { timeout: 60000, asBot: true });
         await handsOff();
         if (!r.ok) return errOut(r.held ? browser.HELD_MSG : r.error || browser.why(r));
         delete r.ok;
         if (a.op === 'info' && (held || r.held)) { let origin = ''; try { origin = new URL(r.focused?.url).origin; } catch {} return txt(JSON.stringify({ origin, title: r.focused?.title || '', tabs: r.tabs }) + '\n' + browser.HELD_MSG); }
         if (a.op === 'info') return txt(JSON.stringify(r.focused ? { url: r.focused.url, title: r.focused.title, tabs: r.tabs } : { focused: null, tabs: r.tabs }));
-        const page = (t) => untrusted('web page ' + String(r.url || a.url || '').slice(0, 60), t);
+        const page = (t) => { outside(turn, t); return untrusted('web page ' + String(r.url || a.url || '').slice(0, 60), t); };
         return txt(hide(a.op === 'text' ? `${r.url}\n\n${page(`${r.title}\n${r.text}`)}${r.cut ? '\n…[cut — ask for a selector]' : ''}` : a.op === 'eval' ? page(r.value) + (r.cut ? '\n…[cut — return less]' : '') : JSON.stringify(r)));
       })),
 
@@ -747,7 +789,8 @@ function botTools(turn) {
         if ((turn.ctx.depth || 0) >= 2) return errOut('delegation depth limit reached');
         const target = state.bots.find((b) => b.id !== bot.id && b.name.toLowerCase() === bot_name.toLowerCase()) || state.bots.find((b) => b.id !== bot.id && b.name.toLowerCase().includes(bot_name.toLowerCase()));
         if (!target) return errOut('no such bot');
-        const res = await sendMessage(target, message, { source: 'bot', fromBot: bot.name, depth: (turn.ctx.depth || 0) + 1 });
+        const res = await sendMessage(target, message, { source: 'bot', fromBot: bot.name, depth: (turn.ctx.depth || 0) + 1, outside: egress.tainted(turn.ek || bot.id) });
+        if (res.text) outside(turn, res.text);
         return txt(res.text ? untrusted('reply from ' + target.name + ' (a teammate bot)', res.text) : '(no reply)');
       })),
 
@@ -933,6 +976,7 @@ function botTools(turn) {
           else throw new Error(m);
         }
         if (r.image) return { content: [{ type: 'image', data: r.image, mimeType: 'image/jpeg' }, { type: 'text', text: `screenshot ${r.width}x${r.height}` }] };
+        outside(turn, JSON.stringify(r));
         return txt(untrusted('from the device (' + String(action?.type || '').slice(0, 30) + ')', JSON.stringify(r)));
       })),
     // the main bot manages the team: it creates bots and edits their profiles on the user's request
@@ -1390,6 +1434,14 @@ async function runTurn(bot, text, ctx) {
       // start a fresh one with a short recap — long-term continuity comes from the Brain, not from a huge context.
       const fresh = handover?.resume ? false : warmS ? warmS.fresh && !warmS.used : sessionFresh(bot, prov);
       const resume = handover?.resume || (!isolated && !fresh ? bot.sessionId : undefined);
+      // egress.mjs: a new model session has nothing from outside in front of it; the sites the owner names are theirs to
+      // name (their own typed words, the prompt of a routine they set up); a webhook's payload and the message of a
+      // teammate that had read outside content count as outside content.
+      turn.ek = isolated ? bot.id + ':routine' : bot.id;   // a routine runs in a session of its own, beside the chat's
+      if (fresh || isolated) egress.reset(turn.ek);
+      if (source === 'chat' && !ctx.via) egress.userSaid(turn.ek, text);
+      if (ctx.trustedText) egress.userSaid(turn.ek, ctx.trustedText);
+      if (ctx.outside) egress.sawOutside(turn.ek, typeof ctx.outside === 'string' ? ctx.outside : '');
       // continuing in the same session: the request is already in it, the model is told only what happened
       let prompt = handover ? (handover.resume ? handover.note : handover.note + '\n\n' + prompt0) : prompt0;
       if (!isolated && fresh) {
