@@ -847,7 +847,16 @@ function botTools(turn) {
       })),
 
     def('vault_list', "List the user's vault: saved logins (site, username — never the password) and contact details.", {},
-      safe(async () => txt(JSON.stringify(vault.forBot(bot.id), null, 1)))),
+      safe(async () => {
+        // A contact's details (mail, phone, address) are the user's to hand out. They are given as before when the user
+        // typed the request, and in a routine or a hand-over that has read nothing from outside. In a run the user did
+        // not type in which outside content was read, the list names the contacts and says how to get a detail.
+        const typed = (turn.ctx?.source || 'chat') === 'chat' && !turn.ctx?.via;
+        const list = vault.forBot(bot.id);
+        if (typed || !egress.tainted(turn.ek || bot.id)) return txt(JSON.stringify(list, null, 1));
+        return txt(JSON.stringify(list.map((it) => (it.kind === 'contact' ? { id: it.id, kind: 'contact', label: it.label, name: it.name, details: 'held back' } : it)), null, 1)
+          + '\n(Contact details are held back in this run: it was not started by a message the user typed, and content from outside was read in it. If the task needs a detail, tell the user which one and why, and let them give it or ask you in chat.)');
+      })),
 
     def('vault_fill', 'Type a saved login into the focused field (click it first); only on the saved site. A password is submitted for you (Enter, or submit = the button\'s selector); you never see it. keep = why it must stay unsubmitted (the user is asked).',
       { id: z.string(), field: z.enum(['username', 'password']), submit: z.string().optional(), keep: z.string().optional() },

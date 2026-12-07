@@ -382,6 +382,20 @@ if (CHROME) {
     } finally { answers.approval = 'allow'; }
   });
 
+  // agent.mjs vault_list: a contact's details are handed out as before, except in a run the user did not type in which outside content was read
+  await test('vault contacts: details for the user and for a run that read nothing from outside; names only after outside content in a run the user did not type', async () => {
+    const cbot = newBot('Contacts'); cbot.perms.vault = 'always';
+    vault.upsert(null, { kind: 'contact', label: 'Home', name: 'Noa Levi', email: 'noa@home.example', phone: '+972500000000', address: '1 Demo St, Tel Aviv', bots: [cbot.id] });
+    const L = ['mcp__bot__vault_list', {}];
+    const via = async (ctx) => { const start = mock.requests.length; let i = 0; mock.script = (rq) => (!rq.tools.length ? { text: 'ok' } : i++ === 0 ? { calls: [{ name: L[0], args: L[1] }] } : { text: 'done' }); await agent.sendMessage(cbot, 'check the contact list #test', ctx); const mine = mock.requests.slice(start).filter((q) => q.tools.length), last = mine[mine.length - 1]; return (last?.turns || []).filter((t) => t.role === 'tool').slice(-1)[0]?.text || ''; };
+    const full = (t) => /noa@home\.example/.test(t) && /\+972500000000/.test(t) && /1 Demo St/.test(t);
+    ok(full((await turn(cbot, [L], 'what is my saved address? #test')).results[0]), 'the user typed the request: the details are given');
+    ok(full(await via({ source: 'bot', fromBot: 'Scout', depth: 1 })), 'a hand-over that read nothing from outside: given');
+    const held = await via({ source: 'bot', fromBot: 'Scout', depth: 1, outside: true });
+    ok(/Noa Levi/.test(held) && /held back/.test(held) && !/noa@home\.example|972500000000|Demo St/.test(held), 'after outside content, in a run the user did not type: names only: ' + held);
+    ok(full((await turn(cbot, [L], 'and now give me my address #test')).results[0]), 'the user typing again gets the details, even in the same conversation');
+  });
+
   // dashboard.mjs: a widget reaches only its own sites; a site nobody named is the user's to approve when the widget is made
   await test('widget sites: a well-known or a named site needs no card; an unknown one takes a card; the page\'s policy lists exactly the approved sites', async () => {
     const dash = await import('../server/dashboard.mjs');
