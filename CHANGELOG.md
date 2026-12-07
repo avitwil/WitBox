@@ -2,6 +2,16 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.26.9](https://github.com/avitwil/WitBox/releases/tag/v1.26.9) — 7 December 2026
+
+**Security fixes, and a watch that connects sooner on mobile data**
+
+- **A watch away from its phone and from Wi-Fi:** when WitBox is opened on the watch and it has no network, the app asks the system for mobile data at once, instead of waiting minutes for the system to bring it up. Next to the phone or on Wi-Fi nothing changes.
+- **A key for every device:** each app (phone and desktop) shows the server a key of its own, and the server answers a device's id only with that device's key. An app that has not been updated yet keeps working as before. "Forget" in the settings forgets the key too.
+- **Dashboard widget on the phone's home screen:** a link opens only when it leads to one of the widget's own sites; any other link opens WitBox.
+- **Desktop app:** the built-in connection and the server installed from the Setup window are taken only from a release signed with the WitBox release key.
+- **Development port:** opens only when both PORT and WITBOX_DEV=1 are set. A normal installation is not affected.
+
 ## [1.26.8](https://github.com/avitwil/WitBox/releases/tag/v1.26.8) — 7 December 2026
 
 **Security fixes: signed releases, widgets, artifacts and the watch**

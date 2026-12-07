@@ -1,6 +1,17 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.26.9', date='2026-12-07', wear=True, he_title='תיקוני אבטחה, ושעון שמתחבר מהר יותר ברשת סלולרית', en_title='Security fixes, and a watch that connects sooner on mobile data',
+         he=['<b>שעון רחוק מהטלפון ומ-Wi-Fi:</b> כשפותחים את WitBox בשעון ואין לו רשת, האפליקציה מבקשת מהמערכת רשת סלולרית מיד, במקום לחכות כמה דקות עד שהמערכת מדליקה אותה. ליד הטלפון או על Wi-Fi שום דבר לא משתנה.',
+             '<b>מפתח לכל מכשיר:</b> כל אפליקציה (טלפון ומחשב) מציגה לשרת מפתח משלה, והשרת עונה למזהה של מכשיר רק עם המפתח שלו. אפליקציה שעוד לא עודכנה ממשיכה לעבוד כרגיל. "שכח מכשיר" בהגדרות שוכח גם את המפתח.',
+             '<b>וידג׳ט דשבורד במסך הבית של הטלפון:</b> קישור נפתח רק כשהוא מוביל לאחד מהאתרים של הווידג׳ט; קישור אחר פותח את WitBox.',
+             '<b>אפליקציית המחשב:</b> רכיב החיבור המובנה והתקנת השרת מחלון ההתקנה מתקבלים רק מגרסה חתומה במפתח השחרור של WitBox.',
+             '<b>פורט פיתוח:</b> נפתח רק כשמגדירים גם <span dir="ltr">PORT</span> וגם <span dir="ltr">WITBOX_DEV=1</span>. התקנה רגילה אינה מושפעת.'],
+         en=['<b>A watch away from its phone and from Wi-Fi:</b> when WitBox is opened on the watch and it has no network, the app asks the system for mobile data at once, instead of waiting minutes for the system to bring it up. Next to the phone or on Wi-Fi nothing changes.',
+             '<b>A key for every device:</b> each app (phone and desktop) shows the server a key of its own, and the server answers a device\'s id only with that device\'s key. An app that has not been updated yet keeps working as before. "Forget" in the settings forgets the key too.',
+             '<b>Dashboard widget on the phone\'s home screen:</b> a link opens only when it leads to one of the widget\'s own sites; any other link opens WitBox.',
+             '<b>Desktop app:</b> the built-in connection and the server installed from the Setup window are taken only from a release signed with the WitBox release key.',
+             '<b>Development port:</b> opens only when both PORT and WITBOX_DEV=1 are set. A normal installation is not affected.']),
     dict(v='1.26.8', date='2026-12-07', wear=True, he_title='תיקוני אבטחה: גרסאות חתומות, וידג׳טים, ארטיפקטים ושעון', en_title='Security fixes: signed releases, widgets, artifacts and the watch',
          he=['<b>גרסאות חתומות:</b> רשימת ה-checksums של כל גרסה חתומה במפתח השחרור של WitBox (<span dir="ltr">SHA256SUMS.sig</span>). ה"עדכון" של השרת, <span dir="ltr">witbox update</span> והמתקינים ל-Linux ול-Windows מקבלים גרסה רק כשהחתימה נכונה.',
              '<b>וידג׳טים בדשבורד:</b> וידג׳ט פונה רק לאתרים שלו. אתר שלא הוזכר בבקשה שלכם ואינו מוכר מאושר פעם אחת, כשהווידג׳ט נוצר. וידג׳טים קיימים ממשיכים לעבוד עם האתרים שכתובים בהם.',
