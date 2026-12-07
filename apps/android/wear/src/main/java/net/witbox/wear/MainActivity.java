@@ -244,9 +244,28 @@ public class MainActivity extends Activity implements Transport.Listener {
         if (main == null) main = bot;                       // no list yet: the bot used last
         if (main == null) return;                           // nothing known yet: the list is shown
         if (bot == null || !str(main, "id").equals(str(bot, "id")) || screen != TALK) choose(main);
+        // The microphone opens by itself only when the owner made WitBox the watch's assistant: then it is the system
+        // that calls. Any other app can send the same request; for those the bot is shown, and the owner taps to talk.
+        if (!chosenAssistant()) return;
         h.postDelayed(() -> {
             if (screen == TALK && !waiting && !listening && !hearing) mainButton();
         }, 350);
+    }
+
+    /** Did the owner choose WitBox as this watch's digital assistant (the system's setting)? */
+    private boolean chosenAssistant() {
+        try {
+            android.app.role.RoleManager rm = getSystemService(android.app.role.RoleManager.class);
+            if (rm != null && rm.isRoleAvailable(android.app.role.RoleManager.ROLE_ASSISTANT)) return rm.isRoleHeld(android.app.role.RoleManager.ROLE_ASSISTANT);
+        } catch (Throwable ignored) {
+        }
+        try {   // a system without that role: the setting it keeps instead
+            String a = android.provider.Settings.Secure.getString(getContentResolver(), "assistant");
+            String v = android.provider.Settings.Secure.getString(getContentResolver(), "voice_interaction_service");
+            return (a != null && a.startsWith(getPackageName() + "/")) || (v != null && v.startsWith(getPackageName() + "/"));
+        } catch (Throwable t) {
+            return false;
+        }
     }
 
     /** A bot's tile was tapped: open the conversation with that bot. */
