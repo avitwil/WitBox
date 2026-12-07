@@ -6,7 +6,21 @@ Every version, newest first. All versions can be downloaded from [GitHub Release
 
 **Security fixes**
 
-- Security fixes in the server, the interface and the apps.
+- **Outside content is marked as data:** web pages, mails, messages and connector output that a bot reads reach it marked as information only; only your own messages count as instructions.
+- **Memory and learning:** the shared memory serves the bots as background only and cannot approve an action or widen permissions. The learning system learns only from what you wrote or did.
+- **Buttons, widgets and suggestions:** a request sent by tapping a button a bot drew is told apart from a message you typed, and sensitive actions keep requiring approval.
+- **Messages between bots:** a message from another bot is treated as a colleague's message, not as your instruction.
+- **Connector approvals:** whether an action only reads is decided by what the connector itself reports.
+- **Webhooks:** accepted from services only, not from web pages.
+- **Disconnecting devices:** the identification of a disconnected device was hardened.
+- **Model providers:** the check of a provider's address was hardened, and the reply shown by a connection test is limited to what a model provider returns.
+- **Brain notes:** the check of a note's path was hardened.
+- **Android and desktop apps:** the app takes commands only from WitBox's main page, not from a widget or an artifact shown inside it.
+- **Android app update:** self-update installs only a build of the same edition.
+- **Installing the watch app from the phone:** connects only to an address on the local network.
+- **Watch update:** free space is checked before the download, and an update never goes back to an older version.
+- **Dashboard widgets:** a widget sends requests only to the app that shows it, at a limited rate.
+- **Log file:** on a server started by hand the log is created readable by its owner only.
 - Update the apps and the watch app.
 
 ## [1.26.5](https://github.com/avitwil/WitBox/releases/tag/v1.26.5) — 7 December 2026
