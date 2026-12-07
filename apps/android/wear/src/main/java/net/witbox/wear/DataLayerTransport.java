@@ -105,6 +105,11 @@ final class DataLayerTransport implements Transport, MessageClient.OnMessageRece
         send(Update.PATH_UPDATE, "{\"fetch\":true}".getBytes(java.nio.charset.StandardCharsets.UTF_8), null);   // "I can fetch it myself" (Fetch)
     }
 
+    @Override
+    public void connectDirect() {
+        send("/witbox/connect", new byte[0], null);
+    }
+
     /** Spoken answers arrive as a file on a channel named /witbox/voice/<req> (too big for a message). */
     private final ChannelClient.ChannelCallback voiceChannels = new ChannelClient.ChannelCallback() {
         @Override

@@ -269,6 +269,11 @@ final class DirectTransport {
 
     /** Worker thread. One GET from the server over the watch's own connection (the default network), as JSON. */
     static JSONObject fetchJson(Context c, String path) throws Exception {
+        return fetchJson(c, path, null);
+    }
+
+    /** The same with a JSON body: a POST. */
+    static JSONObject fetchJson(Context c, String path, JSONObject body) throws Exception {
         String[] node = open(c, null, 40_000);
         try {
             HttpURLConnection h = (HttpURLConnection) new URL(node[0] + path).openConnection();
@@ -278,6 +283,16 @@ final class DirectTransport {
                 h.setRequestProperty(NetNode.TOKEN_HEADER, NetNode.token());
                 h.setRequestProperty("X-CB", "1");
                 h.setRequestProperty("User-Agent", "WitBoxWear/" + BuildConfig.VERSION_NAME + " (android)");
+                if (body != null) {
+                    byte[] b = body.toString().getBytes(StandardCharsets.UTF_8);
+                    h.setRequestMethod("POST");
+                    h.setDoOutput(true);
+                    h.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                    h.setFixedLengthStreamingMode(b.length);
+                    try (OutputStream o = h.getOutputStream()) {
+                        o.write(b);
+                    }
+                }
                 int code = h.getResponseCode();
                 if (code < 200 || code >= 300) throw new IOException("HTTP " + code);
                 ByteArrayOutputStream out = new ByteArrayOutputStream();

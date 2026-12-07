@@ -72,4 +72,7 @@ interface Transport {
 
     /** Asks the phone to bring the newer watch app (see Update); answered by onUpdate, or onSendFailed. */
     void requestUpdate();
+
+    /** "Connect to Tailscale" in the watch's settings: the phone switches the watch's own connection on and opens the sign-in. */
+    void connectDirect();
 }

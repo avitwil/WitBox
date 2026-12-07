@@ -74,6 +74,8 @@ public class WearBridge extends WearableListenerService {
                 else if ("/witbox/say".equals(path)) say(node, new JSONObject(new String(data, StandardCharsets.UTF_8)));
                 else if (path != null && path.startsWith("/witbox/hear/")) hear(node, path, data);
                 else if ("/witbox/watchview".equals(path)) watchView(node);
+                else if ("/witbox/watchset".equals(path)) watchSet(node, new JSONObject(new String(data, StandardCharsets.UTF_8)));
+                else if ("/witbox/connect".equals(path)) connectWatch(getApplicationContext(), true);   // "Connect to Tailscale" in the watch's own settings
                 else if ("/witbox/login".equals(path)) watchLink(new JSONObject(new String(data, StandardCharsets.UTF_8)));
                 else if (PATH_VERSION.equals(path)) {
                     CompletableFuture<JSONObject> w = VERSION_WAIT.remove(node);
@@ -152,6 +154,22 @@ public class WearBridge extends WearableListenerService {
         send(node, "/witbox/watchview", o);
     }
 
+    /**
+     * A setting changed on the watch itself (its Settings screen): passed on to the server, where the watch's settings
+     * live, and answered with the fresh view. Only the watch's own two settings calls are taken.
+     */
+    private void watchSet(String node, JSONObject o) throws Exception {
+        String path = o.optString("path");
+        if (!"/api/watch/settings".equals(path) && !"/api/watch/face".equals(path)) return;
+        JSONObject body = o.optJSONObject("body");
+        try {
+            Api.post(this, path, body == null ? new JSONObject() : body);
+        } catch (Throwable t) {
+            Log.w(TAG, "watch setting: " + t);
+        }
+        watchView(node);
+    }
+
     private void watchLink(JSONObject o) throws Exception {
         String url = o.optString("url");
         if (!url.isEmpty() && !watchLogin(url)) o.remove("url");
@@ -187,6 +205,10 @@ public class WearBridge extends WearableListenerService {
         boolean he = Widgets.he(Widgets.cached(this));
         PendingIntent pi = PendingIntent.getActivity(this, 5, new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        try {   // straight to the sign-in page when Android lets this app open a screen now (it is in front); else the notification below
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (Throwable ignored) {
+        }
         NotificationManager nm = getSystemService(NotificationManager.class);
         if (nm != null) nm.notify(NOTIF_WATCH_LOGIN, new NotificationCompat.Builder(this, App.CH_MESSAGES)
                 .setSmallIcon(R.drawable.ic_stat)

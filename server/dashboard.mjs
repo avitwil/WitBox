@@ -94,9 +94,11 @@ export async function removeWatchElement(id) {
 // ---- the watch's settings and its last known state. The settings live here, not in the phone app, so any interface
 // can change them and the watch gets them with its view — through the phone, or by itself over its own connection.
 // cell: may the watch download an update over its own mobile data when it has no Wi-Fi (ask | always | never).
-export const watchSettings = () => ({ cell: ['always', 'never'].includes(state.settings.watchCell) ? state.settings.watchCell : 'ask' });
+// hidden: the bots the owner chose not to see on the watch (its list and its tiles).
+export const watchSettings = () => ({ cell: ['always', 'never'].includes(state.settings.watchCell) ? state.settings.watchCell : 'ask', hidden: (Array.isArray(state.settings.watchHidden) ? state.settings.watchHidden : []).filter((id) => getBot(id)) });
 export function setWatchSettings(a = {}) {
   if (a.cell !== undefined) { if (!['ask', 'always', 'never'].includes(a.cell)) throw new Error('cell: ask, always or never'); state.settings.watchCell = a.cell; }
+  if (a.hidden !== undefined) { if (!Array.isArray(a.hidden)) throw new Error('hidden: a list of bot ids'); state.settings.watchHidden = [...new Set(a.hidden.map(String))].filter((id) => getBot(id)).slice(0, 200); }
   changed(); return watchSettings();
 }
 // What the phone app last saw of the paired watch (its name, the watch app's version, the face, its own connection):

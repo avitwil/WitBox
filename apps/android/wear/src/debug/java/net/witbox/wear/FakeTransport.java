@@ -170,6 +170,10 @@ final class FakeTransport implements Transport {
     }
 
     @Override
+    public void connectDirect() {
+    }
+
+    @Override
     public void requestUpdate() {   // the phone downloads, sends, and here the package never arrives
         for (int i = 0; i <= 4; i++) update(400 + i * 500L, "download", i * 25, null);
         for (int i = 0; i <= 4; i++) update(3000 + i * 700L, "send", i * 25, null);

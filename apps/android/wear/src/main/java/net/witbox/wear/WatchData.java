@@ -51,10 +51,64 @@ final class WatchData {
         return System.currentTimeMillis() - sp(c).getLong("at", 0);
     }
 
-    /** The n-th bot (0-based) in the server's own order, or null. */
+    /** The n-th bot shown on the watch (0-based) in the server's own order, or null. */
     static JSONObject bot(JSONObject view, int n) {
-        JSONArray a = view == null ? null : view.optJSONArray("bots");
+        JSONArray a = view == null ? null : visible(view, view.optJSONArray("bots"));
         return a == null ? null : a.optJSONObject(n);
+    }
+
+    /** The ids of the bots the owner chose not to see on the watch (the view's settings.hidden). */
+    static java.util.Set<String> hidden(JSONObject view) {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        JSONObject st = view == null ? null : view.optJSONObject("settings");
+        JSONArray a = st == null ? null : st.optJSONArray("hidden");
+        for (int i = 0; a != null && i < a.length(); i++) out.add(a.optString(i));
+        return out;
+    }
+
+    /** A list of bots without the hidden ones; hiding every bot hides none. */
+    static JSONArray visible(JSONObject view, JSONArray bots) {
+        java.util.Set<String> hide = hidden(view);
+        if (bots == null || hide.isEmpty()) return bots;
+        JSONArray out = new JSONArray();
+        for (int i = 0; i < bots.length(); i++) {
+            JSONObject b = bots.optJSONObject(i);
+            if (b != null && !hide.contains(b.optString("id"))) out.put(b);
+        }
+        return out.length() == 0 ? bots : out;
+    }
+
+    /**
+     * A setting changed on the watch itself. It takes effect here at once ({@code patched}: the view as it will be),
+     * and goes to the server, where the watch's settings live: through the phone, or, with no phone in reach, over
+     * the watch's own connection. Either way the fresh view comes back.
+     */
+    static void change(Context c, JSONObject patched, final String path, final JSONObject body) {
+        final Context app = c.getApplicationContext();
+        if (patched != null) {
+            sp(app).edit().putString("json", patched.toString()).apply();
+            applied(app, patched);
+        }
+        final Runnable direct = () -> new Thread(() -> {
+            try {
+                if (!DirectTransport.ready(app)) return;
+                DirectTransport.fetchJson(app, path, body);
+                store(app, DirectTransport.fetchJson(app, "/api/mobile/watch"));
+            } catch (Throwable t) {
+                Log.w(TAG, "setting: " + t);
+            }
+        }, "watch-set").start();
+        try {
+            final byte[] msg = new JSONObject().put("path", path).put("body", body).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            Wearable.getNodeClient(app).getConnectedNodes().addOnSuccessListener(nodes -> {
+                Node best = null;
+                for (Node n : nodes) if (best == null || (n.isNearby() && !best.isNearby())) best = n;
+                if (best != null) Wearable.getMessageClient(app).sendMessage(best.getId(), "/witbox/watchset", msg).addOnFailureListener(e -> direct.run());
+                else direct.run();
+            }).addOnFailureListener(e -> direct.run());
+        } catch (Throwable t) {
+            direct.run();
+        }
     }
 
     /** Asks the phone for a fresh view (at most once in 20 s); the answer arrives at Link. */
@@ -99,7 +153,12 @@ final class WatchData {
         sp(c).edit().putString("json", view.toString()).putLong("at", System.currentTimeMillis()).apply();
         String lang = view.optString("lang");
         if ("he".equals(lang) || "en".equals(lang)) c.getSharedPreferences("wear", Context.MODE_PRIVATE).edit().putString("lang", lang).apply();
-        tilesFor(c, view.optJSONArray("bots").length());
+        applied(c, view);
+    }
+
+    /** A view took effect (a fresh one, or one a setting changed here): the tiles, the faces' places and the face follow. */
+    private static void applied(Context c, JSONObject view) {
+        tilesFor(c, visible(view, view.optJSONArray("bots")).length());
         Comp.changed(c);
         FacePush.sync(c, view);
         Runnable l = listener;

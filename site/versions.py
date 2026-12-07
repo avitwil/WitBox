@@ -1,13 +1,17 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
-    dict(v='1.26.3', date='2026-12-07', wear=True, he_title='מסך "שעון" בהגדרות, בכל ממשק', en_title='A "Watch" screen in Settings, on every interface',
+    dict(v='1.26.3', date='2026-12-07', wear=True, he_title='הגדרות השעון: מסך "שעון" בכל ממשק, והגדרות בשעון עצמו', en_title='Watch settings: a "Watch" screen on every interface, and settings on the watch itself',
          he=['<b>הגדרות › שעון:</b> כל מה שקשור לשעון במקום אחד: מצב השעון והעדכון שלו, פני השעון, הכרטיסים והאלמנטים. עד עכשיו זה היה בתוך "מכשירים".',
              '<b>גם מהמחשב ומהדפדפן:</b> ההגדרות של השעון נשמרות בשרת, ואפשר לשנות אותן מכל ממשק. במחשב מוצג מצב השעון כפי שהטלפון ראה אותו לאחרונה.',
+             '<b>הגדרות בשעון עצמו:</b> גלגל שיניים מתחת לרשימת הבוטים פותח מסך הגדרות: הפעלה ובחירה של פני השעון, אילו בוטים מוצגים, עוצמת קול, עדכון האפליקציה, עדכון בסלולרי וחיבור ל-Tailscale.',
+             '<b>חיבור ל-Tailscale מהשעון:</b> כשהטלפון ליד השעון, "חיבור ל-Tailscale" בהגדרות השעון פותח את ההתחברות בטלפון.',
              '<b>השעון פחות תלוי בטלפון:</b> שעון עם חיבור Tailscale משלו מקבל את ההגדרות ואת הנתונים לכרטיסים ישירות מהשרת כשהטלפון רחוק, ויכול גם להוריד עדכון בעצמו.',
              'צריך לעדכן את אפליקציית השעון.'],
          en=['<b>Settings → Watch:</b> everything about the watch in one place: its state and its update, the watch face, the tiles and the elements. Until now it was inside "Devices".',
              '<b>From the computer and the browser too:</b> the watch\'s settings are kept on the server and can be changed from any interface. A computer shows the watch as the phone last saw it.',
+             '<b>Settings on the watch itself:</b> a gear under the list of bots opens a settings screen: switching the watch face on and choosing it, which bots are shown, the volume, the app\'s update, updating over mobile data and the Tailscale connection.',
+             '<b>Connecting to Tailscale from the watch:</b> with the phone next to the watch, "Tailscale connection" in the watch\'s settings opens the sign-in on the phone.',
              '<b>The watch depends less on the phone:</b> a watch with its own Tailscale connection gets its settings and the tiles\' data straight from the server when the phone is away, and can fetch an update by itself.',
              'Update the watch app.']),
     dict(v='1.26.2', date='2026-12-07', wear=True, he_title='בוחרים אלמנט לפני השעון לפי שם ואייקון', en_title='Choosing an element for a watch face by name and icon',

@@ -49,7 +49,7 @@ import java.util.UUID;
 public class MainActivity extends Activity implements Transport.Listener {
     static final int BG = 0xFF0B0B0C, ACCENT = 0xFFD97757, TEXT = 0xFFECECEC, DIM = 0xFF9A9A9F,
             SURFACE = 0xFF1A1A1C, SURFACE_HI = 0xFF26262A, BLUE = 0xFF4C8DF6;
-    private static final int LIST = 0, TALK = 1, UPDATE = 2, DASH = 3;
+    private static final int LIST = 0, TALK = 1, UPDATE = 2, DASH = 3, SETTINGS = 4;
     private static final int LOADING = 0, OK = 1, ERROR = 2;
     private static final int REQ_SPEECH = 7, REQ_MIC = 8, REQ_FACE = 9;
     private static final long SUMMARY_TIMEOUT_MS = 10_000;
@@ -65,7 +65,9 @@ public class MainActivity extends Activity implements Transport.Listener {
     private int summaryState = LOADING;
     private String summaryMsg = "";
     private boolean direct;   // this summary is being fetched by the watch itself (no phone in reach)
-    private JSONArray bots = new JSONArray();
+    private JSONArray bots = new JSONArray(), allBots = new JSONArray();   // the bots shown on the watch, and all of them (for its settings)
+    private boolean netAsked;
+    private int setY;      // how far the settings are scrolled: a change redraws them in place
     private JSONObject bot;                 // the chosen bot (talk screen)
 
     // updating the app itself (see Update)
@@ -347,6 +349,8 @@ public class MainActivity extends Activity implements Transport.Listener {
         }
 
         JSONArray list = sum.optJSONArray("bots");
+        if (list != null) allBots = list;
+        list = WatchData.visible(WatchData.get(this), list);     // without the bots the owner hid on the watch
         String err = str(sum, "error");
         if (list == null || list.length() == 0) {
             bots = new JSONArray();
@@ -389,6 +393,7 @@ public class MainActivity extends Activity implements Transport.Listener {
         if (screen == LIST) showList();
         else if (screen == UPDATE) showUpdate();
         else if (screen == DASH) showDash();
+        else if (screen == SETTINGS) showSettings();
         else if (langChanged) showTalk();
         else {
             renderHeader();
@@ -590,9 +595,192 @@ public class MainActivity extends Activity implements Transport.Listener {
             if (o == null) continue;
             col.addView(botRow(o), rowParams());
         }
+        // under the bots: the watch's own settings
+        LinearLayout gear = new LinearLayout(this);
+        gear.setGravity(Gravity.CENTER);
+        gear.setBackground(pill(SURFACE, dp(18)));
+        ImageView gi = new ImageView(this);
+        gi.setImageResource(R.drawable.ic_el_settings);
+        gi.setImageTintList(ColorStateList.valueOf(DIM));
+        gear.addView(gi, new LinearLayout.LayoutParams(dp(18), dp(18)));
+        TextView gt = text(s.settings(), 13, DIM);
+        gt.setPaddingRelative(dp(6), 0, 0, 0);
+        gear.addView(gt);
+        gear.setOnClickListener(v -> {
+            setY = 0;
+            showSettings();
+        });
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36));
+        glp.topMargin = dp(10);
+        gear.setPadding(dp(16), 0, dp(16), 0);
+        col.addView(gear, glp);
         sv.addView(col, new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         root.addView(sv, matchParent());
         rotary(sv);
+    }
+
+    // ---------------------------------------------------------------- the watch's settings
+
+    private static final String[] FACE_STYLES = {"orbit", "minimal", "corners", "bold"}, FACE_COLORS = {"coral", "blue", "green", "purple", "yellow", "white"},
+            CELL = {"ask", "always", "never"};
+
+    private static String next(String[] all, String cur) {
+        for (int i = 0; i < all.length; i++) if (all[i].equals(cur)) return all[(i + 1) % all.length];
+        return all[0];
+    }
+
+    /** One line of the settings: a title, what it is now under it, and what a tap does (null: it only says something). */
+    private View setRow(String title, String sub, boolean accent, Runnable tap) {
+        LinearLayout r = new LinearLayout(this);
+        r.setOrientation(LinearLayout.VERTICAL);
+        r.setPadding(dp(14), dp(8), dp(14), dp(8));
+        r.setBackground(pill(SURFACE, dp(20)));
+        TextView t = text(title, 14, TEXT);
+        t.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
+        r.addView(t);
+        if (sub != null && !sub.isEmpty()) {
+            TextView u = text(sub, 12, accent ? ACCENT : DIM);
+            u.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
+            u.setPadding(0, dp(2), 0, 0);
+            r.addView(u);
+        }
+        if (tap != null) r.setOnClickListener(v -> tap.run());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(5);
+        r.setLayoutParams(lp);
+        return r;
+    }
+
+    private TextView setHead(String title) {
+        TextView t = text(title, 12, DIM);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(0, dp(12), 0, dp(2));
+        return t;
+    }
+
+    /** The view as it is now, for a setting to change (never null). */
+    private JSONObject viewNow() {
+        JSONObject v = WatchData.get(this);
+        try {
+            if (v == null) v = new JSONObject().put("bots", allBots);
+            if (v.optJSONObject("settings") == null) v.put("settings", new JSONObject());
+        } catch (Exception ignored) {
+        }
+        return v;
+    }
+
+    private void setFace(String style, String color, boolean on) {
+        try {
+            JSONObject v = viewNow();
+            if (on) v.put("face", new JSONObject().put("style", style).put("color", color));
+            else v.remove("face");
+            WatchData.change(this, v, "/api/watch/face", on ? new JSONObject().put("style", style).put("color", color) : new JSONObject().put("off", true));
+        } catch (Exception ignored) {
+        }
+        showSettings();
+    }
+
+    private void setSetting(String key, Object value) {
+        try {
+            JSONObject v = viewNow();
+            v.optJSONObject("settings").put(key, value);
+            WatchData.change(this, v, "/api/watch/settings", new JSONObject().put(key, value));
+        } catch (Exception ignored) {
+        }
+        if ("hidden".equals(key)) bots = WatchData.visible(viewNow(), allBots);
+        showSettings();
+    }
+
+    /**
+     * The watch's own settings (the gear under the bots): the WitBox face, the bots shown, the volume, the update and
+     * the watch's own connection. What is also set from the other interfaces (Settings → Watch) lives on the server
+     * and is changed there from here, through the phone or over the watch's own connection.
+     */
+    private void showSettings() {
+        if (waiting) stopAsk(false);
+        endConvo();
+        screen = SETTINGS;
+        stopSpeaking();
+        root.removeAllViews();
+        talkScroll = null;
+        bar = null;
+        WatchData.listener = () -> h.post(() -> {
+            if (screen == SETTINGS) showSettings();
+        });
+        final JSONObject view = viewNow();
+        int w = getResources().getDisplayMetrics().widthPixels, hgt = getResources().getDisplayMetrics().heightPixels;
+        final ScrollView sv = new ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);
+        sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        int side = round ? Math.round(w * 0.09f) : dp(8);
+        col.setPadding(side, round ? dp(22) : dp(8), side, round ? Math.round(hgt * 0.28f) : dp(12));
+        TextView title = text(s.settings(), 14, TEXT);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setGravity(Gravity.CENTER);
+        col.addView(title);
+
+        // the WitBox watch face
+        final JSONObject face = view.optJSONObject("face");
+        final String style = face == null ? "orbit" : face.optString("style", "orbit"), color = face == null ? "coral" : face.optString("color", "coral");
+        col.addView(setHead(s.setFace()));
+        if (!FacePush.supported()) col.addView(setRow(s.setFace(), s.setFaceNo(), false, null));
+        else {
+            col.addView(setRow(s.setFace(), face != null ? s.on() : s.off(), face != null, () -> setFace(style, color, face == null)));
+            if (face != null) {
+                col.addView(setRow(s.setStyle(), s.styleName(style), true, () -> setFace(next(FACE_STYLES, style), color, true)));
+                col.addView(setRow(s.setColor(), s.colorName(color), true, () -> setFace(style, next(FACE_COLORS, color), true)));
+            }
+        }
+        col.addView(setRow(s.setTiles(), s.setTilesHow(), false, null));
+
+        // which bots the watch shows (its list and its tiles)
+        if (allBots.length() > 1) {
+            col.addView(setHead(s.setBots()));
+            final java.util.Set<String> hide = WatchData.hidden(view);
+            for (int i = 0; i < allBots.length(); i++) {
+                JSONObject b = allBots.optJSONObject(i);
+                if (b == null) continue;
+                final String id = str(b, "id");
+                final boolean shown = !hide.contains(id);
+                col.addView(setRow(str(b, "name"), shown ? s.on() : s.off(), shown, () -> {
+                    java.util.Set<String> now = new java.util.HashSet<>(hide);
+                    if (shown) now.add(id);
+                    else now.remove(id);
+                    if (now.size() >= allBots.length()) return;      // at least one bot stays
+                    setSetting("hidden", new JSONArray(now));
+                }));
+            }
+        }
+
+        col.addView(setHead(s.volume()));
+        col.addView(setRow(s.volume(), null, false, this::openVolume));
+
+        // the app's own update
+        col.addView(setHead(s.setUpdate()));
+        boolean newer = updateAvailable();
+        col.addView(setRow("WitBox " + BuildConfig.VERSION_NAME, newer ? s.setNewer(watchLatest) : s.setUpToDate(), newer, newer ? this::startUpdate : () -> transport.requestSummary()));
+        JSONObject st = view.optJSONObject("settings");
+        final String cell = st == null ? "ask" : st.optString("cell", "ask");
+        col.addView(setRow(s.setCell(), s.cellName(cell), true, () -> setSetting("cell", next(CELL, cell))));
+
+        // the watch's own connection to the server (Tailscale), for when the phone is away
+        col.addView(setHead(s.setNet()));
+        JSONObject net = DirectTransport.summary(this);
+        boolean can = net.optBoolean("available"), signed = net.optBoolean("signedIn");
+        col.addView(setRow(s.setNet(), !can ? s.setNetNo() : signed ? s.setNetOn() : netAsked ? s.setNetWait() : s.setNetTap(), signed || netAsked, !can || signed ? null : () -> {
+            netAsked = true;
+            transport.connectDirect();
+            showSettings();
+        }));
+
+        sv.addView(col, new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(sv, matchParent());
+        rotary(sv);
+        final int y = setY;
+        if (y > 0) sv.post(() -> sv.scrollTo(0, y));
+        sv.setOnScrollChangeListener((v, x, ny, ox, oy) -> setY = ny);
     }
 
     // ---------------------------------------------------------------- the dashboard
@@ -1647,7 +1835,7 @@ public class MainActivity extends Activity implements Transport.Listener {
 
     /** The speaker button: how loud the answers are read, set with the crown / bezel or with the two buttons. */
     private void openVolume() {
-        if (screen != TALK) return;
+        if (screen != TALK && screen != SETTINGS) return;
         if (volBox != null && volBox.getParent() != null) {
             hideVolume();
             return;
@@ -1744,7 +1932,7 @@ public class MainActivity extends Activity implements Transport.Listener {
     @Override
     public void onBackPressed() {
         if (volBox != null && volBox.getParent() != null) hideVolume();
-        else if (screen == TALK || screen == DASH) backToList();
+        else if (screen == TALK || screen == DASH || screen == SETTINGS) backToList();
         else if (screen == UPDATE) leaveUpdate();
         else super.onBackPressed();
     }

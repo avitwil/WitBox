@@ -62,5 +62,27 @@ final class S {
     String quieter() { return t("Quieter", "הנמכה"); }
     String dashWaiting() { return t("The data comes from the phone. Keep it nearby.", "הנתונים מגיעים מהטלפון. ודאו שהוא קרוב."); }
     String dashEmpty() { return t("Nothing is shown on the watch yet. Ask a bot: \"add to my watch…\"", "עדיין אין מה להציג בשעון. בקשו מבוט: \"תוסיף לשעון…\""); }
+    String settings() { return t("Settings", "הגדרות"); }
+    String setFace() { return t("WitBox watch face", "פני שעון של WitBox"); }
+    String on() { return t("On", "פועל"); }
+    String off() { return t("Off", "כבוי"); }
+    String setFaceNo() { return t("This watch can't install a face from an app. Wear OS 6 is needed", "השעון הזה לא מתקין פני שעון מאפליקציה. נדרש Wear OS 6"); }
+    String setStyle() { return t("Style", "סגנון"); }
+    String setColor() { return t("Colour", "צבע"); }
+    String styleName(String k) { return "minimal".equals(k) ? t("Minimal", "נקי") : "corners".equals(k) ? t("Corners", "פינות") : "bold".equals(k) ? t("Bold", "מודגש") : t("Orbit", "מסלול"); }
+    String colorName(String k) { return "blue".equals(k) ? t("Blue", "כחול") : "green".equals(k) ? t("Green", "ירוק") : "purple".equals(k) ? t("Purple", "סגול") : "yellow".equals(k) ? t("Yellow", "צהוב") : "white".equals(k) ? t("White", "לבן") : t("Coral", "כתום"); }
+    String setTiles() { return t("Tiles", "כרטיסים"); }
+    String setTilesHow() { return t("Swipe from the watch face to the last tile and tap +", "החליקו מפני השעון עד הכרטיס האחרון והקישו +"); }
+    String setBots() { return t("Bots shown", "בוטים מוצגים"); }
+    String setUpdate() { return t("Update", "עדכון"); }
+    String setUpToDate() { return t("up to date", "מעודכן"); }
+    String setNewer(String v) { return t("Version " + v + " is ready. Tap to update", "גרסה " + v + " מוכנה. הקישו לעדכון"); }
+    String setCell() { return t("Update over mobile data", "עדכון בסלולרי"); }
+    String cellName(String k) { return "always".equals(k) ? t("Always", "תמיד") : "never".equals(k) ? t("Never", "אף פעם") : t("Ask every time", "לשאול כל פעם"); }
+    String setNet() { return t("Tailscale connection", "חיבור ל-Tailscale"); }
+    String setNetOn() { return t("Connected: the watch reaches the server without the phone", "מחובר: השעון מגיע לשרת גם בלי הטלפון"); }
+    String setNetTap() { return t("Tap to connect. The sign-in opens on the phone", "הקישו כדי להתחבר. ההתחברות נפתחת בטלפון"); }
+    String setNetWait() { return t("Approve the sign-in on the phone", "אשרו את ההתחברות בטלפון"); }
+    String setNetNo() { return t("Not available in this watch app", "לא זמין באפליקציית השעון הזאת"); }
     String louder() { return t("Louder", "הגברה"); }
 }

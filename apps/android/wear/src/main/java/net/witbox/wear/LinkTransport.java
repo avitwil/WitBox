@@ -93,6 +93,11 @@ final class LinkTransport implements Transport, Transport.Listener {
         phone.requestUpdate(); // through the phone; when it is out of reach, the watch asks the server itself (onSendFailed)
     }
 
+    @Override
+    public void connectDirect() {
+        phone.connectDirect();
+    }
+
     // ---- from the phone ----
 
     @Override
