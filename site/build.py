@@ -187,7 +187,7 @@ home = f'''
   {feature('05', 'עדכון בלחיצה אחת', 'Updates in one tap',
     'כשיוצאת גרסה חדשה מופיע כפתור כחול "עדכון". לחיצה אחת מעדכנת את השרת, ואחריו את האפליקציה במכשיר שבידכם ואת השעון.',
     'When a new version is out, a blue "Update" button appears. One tap updates the server, then the app on the device you are holding and the watch.',
-    [('ישר מ-GitHub, בלי להוריד ולהתקין מחדש', 'Straight from GitHub, nothing to download or reinstall'), ('אנדרואיד, Windows, לינוקס ושעון Wear OS', 'Android, Windows, Linux and the Wear OS watch'), ('כל קובץ נבדק (SHA-256 וחתימה) לפני שמשהו מוחלף', 'Every file is checked (SHA-256 and signature) before anything is replaced'), ('האפליקציות מורידות רק מהשרת שלכם, דרך Tailscale', 'The apps download only from your own server, over Tailscale')],
+    [('ישר מ-GitHub, בלי להוריד ולהתקין מחדש', 'Straight from GitHub, nothing to download or reinstall'), ('אנדרואיד, Windows, לינוקס ושעון Wear OS', 'Android, Windows, Linux and the Wear OS watch'), ('כל קובץ נבדק (SHA-256 וחתימה) לפני שמשהו מוחלף', 'Every file is checked (SHA-256 and signature) before anything is replaced'), ('האפליקציות למחשב ולטלפון מורידות רק מהשרת שלכם, דרך Tailscale', 'The computer and phone apps download only from your own server, over Tailscale'), ('חריג אחד: השעון יכול להוריד את העדכון שלו מדף הגרסה הציבורי ב-GitHub, כשאין לו חיבור Tailscale משלו או כשהחיבור הזה איטי. הוא מתקין את הקובץ רק אם טביעת האצבע זהה למה שהשרת שלכם הודיע', 'One exception: the watch may download its update from the public release page on GitHub, when it has no Tailscale connection of its own or when that connection is slow. It installs the file only when its checksum is the one your server announced')],
     pic('update', 'The Updates screen with the blue Update button', 1280, 800))}
   {feature('06', 'התקנה נוחה וקלה', 'Quick, easy installation',
     'מתקין אחד ל-Windows וללינוקס. בוחרים מה להתקין, וההתקנה מלווה אתכם שלב אחרי שלב עד החיבור לספק המודלים.',
@@ -602,7 +602,7 @@ w_features = ''.join([
 w_cards = '<div class="cards">' + ''.join([
   card('wave', 'עוזר דיגיטלי', 'Digital assistant', 'בשעון שמאפשר זאת, בוחרים את WitBox כעוזר הדיגיטלי. קריאה לעוזר פותחת את הבוט הראשי במצב הקשבה.', 'On a watch that allows it, choose WitBox as the digital assistant. Calling the assistant opens the main bot, listening.'),
   card('cloud', 'השעון בלי הטלפון', 'The watch without the phone', 'אחרי התחברות אחת ל-Tailscale השעון מגיע לשרת גם כשהטלפון רחוק, ב-Wi-Fi או ברשת הסלולרית: שיחה עם בוט, הנתונים לכרטיסים, ההגדרות והעדכון.', 'After one Tailscale sign-in the watch reaches the server when the phone is away too, over Wi-Fi or mobile data: a conversation with a bot, the tiles\' data, the settings and the update.'),
-  card('shield', 'רק ברשת שלכם', 'On your network only', 'השעון מדבר עם האפליקציה שבטלפון, או ישירות עם השרת שלכם ברשת ה-Tailscale. שום שרת אחר לא בדרך.', 'The watch talks to the app on the phone, or straight to your own server on your Tailscale network. No other server is on the way.'),
+  card('shield', 'רק ברשת שלכם', 'On your network only', 'השיחות, הנתונים וההגדרות עוברים רק בין השעון לאפליקציה שבטלפון, או ישירות לשרת שלכם ברשת ה-Tailscale. חריג אחד: קובץ העדכון של האפליקציה, שיכול לרדת מדף הגרסה הציבורי ב-GitHub.', 'Conversations, data and settings travel only between the watch and the app on the phone, or straight to your own server on your Tailscale network. One exception: the app\'s update file, which may come from the public release page on GitHub.'),
 ]) + '</div>'
 
 watch = f"""
