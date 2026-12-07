@@ -43,6 +43,7 @@
         android:roundIcon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
+        android:enableOnBackInvokedCallback="true"
         android:theme="@style/Theme.WitBoxWear">
 
         <!-- Not standalone: the phone app is the normal way to the server, and the only way to set the watch up. -->
@@ -52,6 +53,7 @@
 
         <activity
             android:name="net.witbox.wear.MainActivity"
+            android:theme="@style/Theme.WitBoxWear.Main"
             android:exported="true"
             android:launchMode="singleTop"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|locale|layoutDirection|uiMode|fontScale|density"

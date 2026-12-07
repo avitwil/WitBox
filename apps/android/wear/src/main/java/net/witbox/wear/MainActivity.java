@@ -143,6 +143,9 @@ public class MainActivity extends Activity implements Transport.Listener {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::goBack);
+        }
         prefs = getSharedPreferences("wear", MODE_PRIVATE);
         round = getResources().getConfiguration().isScreenRound();
         voiceOn = prefs.getBoolean("voice", true);
@@ -1929,12 +1932,51 @@ public class MainActivity extends Activity implements Transport.Listener {
         return super.onKeyDown(keyCode, e);
     }
 
-    @Override
-    public void onBackPressed() {
+    private long lastBack;
+    private float downX, downY;
+    private long downAt;
+
+    /**
+     * "Back": the watch's back button, the system's back gesture, or a swipe to the right. Inside the app it goes one
+     * screen back (the volume, a conversation, the dashboard, the settings, an update), and only from the list of
+     * bots does it leave the app.
+     */
+    private void goBack() {
+        long now = android.os.SystemClock.uptimeMillis();
+        if (now - lastBack < 400) return;                 // one press may arrive twice (the button and the gesture)
+        lastBack = now;
         if (volBox != null && volBox.getParent() != null) hideVolume();
         else if (screen == TALK || screen == DASH || screen == SETTINGS) backToList();
         else if (screen == UPDATE) leaveUpdate();
-        else super.onBackPressed();
+        else finish();
+    }
+
+    @Override
+    public void onBackPressed() {     // Wear OS 3; from Android 13 on the system calls the callback registered in onCreate
+        goBack();
+    }
+
+    /** A quick swipe to the right, mostly level: the watch's way of saying "back" (the system's own would close the app). */
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent e) {
+        int a = e.getActionMasked();
+        if (a == MotionEvent.ACTION_DOWN) {
+            downX = e.getX();
+            downY = e.getY();
+            downAt = e.getEventTime();
+        } else if (a == MotionEvent.ACTION_UP && (volBox == null || volBox.getParent() == null)) {
+            float dx = e.getX() - downX, dy = Math.abs(e.getY() - downY);
+            int w = getResources().getDisplayMetrics().widthPixels;
+            if (dx > w * 0.35f && dx > dy * 2.5f && e.getEventTime() - downAt < 700) {
+                MotionEvent cancel = MotionEvent.obtain(e);
+                cancel.setAction(MotionEvent.ACTION_CANCEL);       // not a tap on whatever was under the finger
+                super.dispatchTouchEvent(cancel);
+                cancel.recycle();
+                goBack();
+                return true;
+            }
+        }
+        return super.dispatchTouchEvent(e);
     }
 
     // ---------------------------------------------------------------- helpers

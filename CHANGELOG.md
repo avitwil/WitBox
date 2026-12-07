@@ -2,6 +2,13 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.26.4](https://github.com/avitwil/WitBox/releases/tag/v1.26.4) — 7 December 2026
+
+**"Back" on the watch goes one screen back**
+
+- Bug fix: the back button and the swipe to the right on the watch closed the app from any screen. Now they go one screen back (from the settings, a conversation, the dashboard), and only from the list of bots do they leave the app.
+- Update the watch app.
+
 ## [1.26.3](https://github.com/avitwil/WitBox/releases/tag/v1.26.3) — 7 December 2026
 
 **Watch settings: a "Watch" screen on every interface, and settings on the watch itself**

@@ -1,6 +1,11 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.26.4', date='2026-12-07', wear=True, he_title='"חזור" בשעון חוזר מסך אחד אחורה', en_title='"Back" on the watch goes one screen back',
+         he=['תיקון באג: כפתור החזור וההחלקה ימינה בשעון סגרו את האפליקציה מכל מסך. עכשיו הם חוזרים מסך אחד אחורה (מההגדרות, משיחה, מהדשבורד), ורק מרשימת הבוטים יוצאים מהאפליקציה.',
+             'צריך לעדכן את אפליקציית השעון.'],
+         en=['Bug fix: the back button and the swipe to the right on the watch closed the app from any screen. Now they go one screen back (from the settings, a conversation, the dashboard), and only from the list of bots do they leave the app.',
+             'Update the watch app.']),
     dict(v='1.26.3', date='2026-12-07', wear=True, he_title='הגדרות השעון: מסך "שעון" בכל ממשק, והגדרות בשעון עצמו', en_title='Watch settings: a "Watch" screen on every interface, and settings on the watch itself',
          he=['<b>הגדרות › שעון:</b> כל מה שקשור לשעון במקום אחד: מצב השעון והעדכון שלו, פני השעון, הכרטיסים והאלמנטים. עד עכשיו זה היה בתוך "מכשירים".',
              '<b>גם מהמחשב ומהדפדפן:</b> ההגדרות של השעון נשמרות בשרת, ואפשר לשנות אותן מכל ממשק. במחשב מוצג מצב השעון כפי שהטלפון ראה אותו לאחרונה.',

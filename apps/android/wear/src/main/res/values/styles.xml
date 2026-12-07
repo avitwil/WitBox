@@ -9,4 +9,8 @@
         <item name="android:textColorPrimary">@color/text</item>
         <item name="android:windowSwipeToDismiss">true</item>
     </style>
+    <!-- The main screen handles "back" itself (the button and the swipe to the right): inside the app it goes one screen back, and only from the list of bots does it leave the app. With the system's swipe-to-dismiss the swipe closed the whole app from any screen. -->
+    <style name="Theme.WitBoxWear.Main">
+        <item name="android:windowSwipeToDismiss">false</item>
+    </style>
 </resources>
