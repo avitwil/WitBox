@@ -1,7 +1,7 @@
 #!/bin/sh
 # WitBox Setup bootstrap (written and run by the desktop app; Linux and WSL).
 # Gets install.sh and the server package of this release into <stage>, checks both against the release's
-# SHA256SUMS, then hands over to install.sh. Progress lines for the app start with "@@WB ".
+# signed SHA256SUMS, then hands over to install.sh. Progress lines for the app start with "@@WB ".
 #   bootstrap.sh <stage dir> <release base url> <local dir or ""> -- <install.sh arguments…>
 set -u
 STAGE="$1"; BASE="${2%/}"; LOCAL="$3"; shift 3; [ "${1:-}" = "--" ] && shift
@@ -24,6 +24,24 @@ else
     echo "downloading $BASE/$f"
     get "$f" || fail "download of $f failed" "download failed - check the internet connection"
   done
+  # The list of checksums has to be the publisher's: it is signed (ECDSA P-256; SHA256SUMS.sig is the signature, DER
+  # in base64) with a key that is on neither GitHub nor the website. The same key is in release_key.rs, install.sh,
+  # packaging/install.ps1 and server/release-key.mjs. WITBOX_RELEASE_KEY (a PEM file) names another publisher's key.
+  if command -v openssl >/dev/null 2>&1; then
+    if [ -n "${WITBOX_RELEASE_KEY:-}" ] && [ -f "$WITBOX_RELEASE_KEY" ]; then cp "$WITBOX_RELEASE_KEY" release-key.pem
+    else cat > release-key.pem <<'KEY'
+-----BEGIN PUBLIC KEY-----
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAECjeskvRVioVZSr6q2dX8PUsfHsLK
+y+6gNHY4uzDIi4NveUFfeN5rKC/uyIrB6u6vMrqpSRJdc79mVAbYsPJ8zg==
+-----END PUBLIC KEY-----
+KEY
+    fi
+    get SHA256SUMS.sig 2>/dev/null || { rm -f install.sh "$PKG"; fail "the release has no SHA256SUMS.sig" "this release is not signed - nothing was installed"; }
+    openssl base64 -d -A -in SHA256SUMS.sig -out SHA256SUMS.sig.bin 2>/dev/null \
+      && openssl dgst -sha256 -verify release-key.pem -signature SHA256SUMS.sig.bin SHA256SUMS >/dev/null 2>&1 \
+      || { rm -f install.sh "$PKG"; fail "SHA256SUMS is not signed with the WitBox release key" "the release is not signed by WitBox - nothing was installed"; }
+    echo "signature ok: SHA256SUMS"
+  else echo "openssl is not installed: the release's signature is not checked, only its checksums"; fi
   for f in install.sh "$PKG"; do
     want="$(awk -v f="$f" '{ n=$2; sub(/^\*/, "", n); if (n == f) print $1 }' SHA256SUMS | head -n1)"
     got="$(sha256sum "$f" | cut -d' ' -f1)"

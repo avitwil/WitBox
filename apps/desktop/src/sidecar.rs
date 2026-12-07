@@ -285,17 +285,32 @@ pub fn sum_for(listing: &str, name: &str) -> Option<[u8; 32]> {
 }
 
 /// Fetches the sidecar of this app version from the release, checks it against the
-/// release's SHA256SUMS and installs it into `dest_dir`. Returns the installed path.
+/// release's signed SHA256SUMS and installs it into `dest_dir`. Returns the installed path.
 pub fn download_into(base: &str, dest_dir: &Path, progress: &mut dyn FnMut(u8)) -> Result<PathBuf, String> {
+    let key = crate::release_key::point(crate::release_key::RELEASE_KEY).ok_or("the release key is unreadable")?;
+    download_into_signed(base, dest_dir, &key, progress)
+}
+
+/// `download_into`, for a release signed with `key` (the publisher's; a test's own).
+pub fn download_into_signed(base: &str, dest_dir: &Path, key: &[u8], progress: &mut dyn FnMut(u8)) -> Result<PathBuf, String> {
     use crate::updater;
     std::fs::create_dir_all(dest_dir).map_err(|e| format!("cannot create {}: {e}", dest_dir.display()))?;
     let base = base.trim_end_matches('/');
     let parse = |u: String| url::Url::parse(&u).map_err(|e| format!("bad release address {u}: {e}"));
     let sums_tmp = dest_dir.join("SHA256SUMS.download");
+    let sig_tmp = dest_dir.join("SHA256SUMS.sig.download");
     let tmp = dest_dir.join(format!("{NET_NAME}.download"));
     let res = (|| {
         updater::download_follow(&parse(format!("{base}/SHA256SUMS"))?, &sums_tmp, 1024 * 1024, &mut |_| {})?;
-        let listing = std::fs::read_to_string(&sums_tmp).map_err(|e| format!("cannot read the checksum list: {e}"))?;
+        // the list has to be the publisher's: everything taken from the release is checked against it
+        updater::download_follow(&parse(format!("{base}/SHA256SUMS.sig"))?, &sig_tmp, 4096, &mut |_| {})
+            .map_err(|e| format!("this release is not signed (SHA256SUMS.sig: {e})"))?;
+        let list = std::fs::read(&sums_tmp).map_err(|e| format!("cannot read the checksum list: {e}"))?;
+        let sig = std::fs::read_to_string(&sig_tmp).unwrap_or_default();
+        if !crate::release_key::signed_with(&list, &sig, key) {
+            return Err("the release's SHA256SUMS is not signed with the WitBox release key".into());
+        }
+        let listing = String::from_utf8(list).map_err(|e| format!("cannot read the checksum list: {e}"))?;
         let want = sum_for(&listing, NET_NAME).ok_or_else(|| format!("the release's SHA256SUMS does not list {NET_NAME}"))?;
         let (size, hash) = updater::download_follow(&parse(format!("{base}/{NET_NAME}"))?, &tmp, 200 * 1024 * 1024, progress)?;
         updater::verify(size, &hash, None, &want)?;
@@ -305,6 +320,7 @@ pub fn download_into(base: &str, dest_dir: &Path, progress: &mut dyn FnMut(u8)) 
         Ok(dest)
     })();
     let _ = std::fs::remove_file(&sums_tmp);
+    let _ = std::fs::remove_file(&sig_tmp);
     if res.is_err() {
         let _ = std::fs::remove_file(&tmp);
     }

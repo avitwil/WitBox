@@ -56,6 +56,11 @@ console.log('the same key everywhere');
 const sh = fs.readFileSync(path.join(ROOT, 'install.sh'), 'utf8'), ps = fs.readFileSync(path.join(ROOT, 'packaging/install.ps1'), 'utf8');
 const shKey = /^RELEASE_KEY='(-----BEGIN PUBLIC KEY-----[\s\S]*?-----END PUBLIC KEY-----)'$/m.exec(sh)?.[1], psKey = /^\s*\$releaseKey = '([A-Za-z0-9+/=]+)'$/m.exec(ps)?.[1];
 test('install.sh, install.ps1 and the server hold one public key', () => { eq(RELEASE_KEYS.length, 1); eq(b64(shKey || ''), b64(RELEASE_KEYS[0]), 'install.sh:'); eq(psKey, b64(RELEASE_KEYS[0]), 'install.ps1:'); });
+test("the desktop app holds it too (its own downloads, and the server setup's bootstrap)", () => {
+  const rs = fs.readFileSync(path.join(ROOT, 'apps/desktop/src/release_key.rs'), 'utf8'), boot = fs.readFileSync(path.join(ROOT, 'apps/desktop/src/setup_bootstrap.sh'), 'utf8');
+  eq(/^pub const RELEASE_KEY: &str = "([A-Za-z0-9+/=]+)";$/m.exec(rs)?.[1], b64(RELEASE_KEYS[0]), 'release_key.rs:');
+  eq(b64(/-----BEGIN PUBLIC KEY-----[\s\S]*?-----END PUBLIC KEY-----/.exec(boot)?.[0] || ''), b64(RELEASE_KEYS[0]), 'setup_bootstrap.sh:');
+});
 test('the site serves the same installers', () => { for (const [a, b] of [['install.sh', 'site/install.sh'], ['packaging/install.ps1', 'site/install.ps1']]) eq(fs.readFileSync(path.join(ROOT, a), 'utf8'), fs.readFileSync(path.join(ROOT, b), 'utf8'), b + ':'); });
 test('the first signed release is named alike', () => { if (!ps.includes(`[version]'${FIRST_SIGNED}'`)) throw new Error('install.ps1 does not name ' + FIRST_SIGNED); });
 

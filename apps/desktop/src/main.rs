@@ -14,6 +14,7 @@ mod notify;
 mod pages;
 mod platform;
 mod qr;
+mod release_key;
 mod screen;
 mod setup;
 mod setup_win;

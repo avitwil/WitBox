@@ -1109,21 +1109,36 @@ mod tests {
     }
 
     #[test]
-    fn release_download_follows_redirects_and_checks_the_sum() {
-        use crate::sidecar::{download_into, NET_NAME};
+    fn release_download_follows_redirects_and_checks_the_signature_and_the_sum() {
+        use crate::sidecar::{download_into_signed, NET_NAME};
+        use ring::signature::KeyPair;
+        // the publisher of this test's releases, and somebody else
+        let rng = ring::rand::SystemRandom::new();
+        let pair = |rng: &ring::rand::SystemRandom| {
+            let doc = ring::signature::EcdsaKeyPair::generate_pkcs8(&ring::signature::ECDSA_P256_SHA256_ASN1_SIGNING, rng).unwrap();
+            ring::signature::EcdsaKeyPair::from_pkcs8(&ring::signature::ECDSA_P256_SHA256_ASN1_SIGNING, doc.as_ref(), rng).unwrap()
+        };
+        let (mine, other) = (pair(&rng), pair(&rng));
+        let key = mine.public_key().as_ref().to_vec();
+        let sign = |k: &ring::signature::EcdsaKeyPair, list: &[u8]| -> Vec<u8> {
+            use base64::Engine;
+            format!("{}\n", base64::engine::general_purpose::STANDARD.encode(k.sign(&rng, list).unwrap().as_ref())).into_bytes()
+        };
         let dir = temp_dir("release");
         let body = fake_exe("sidecar");
         let sums = format!("{}  other-file\n{}  {NET_NAME}\n", to_hex(&sha256(b"x")), to_hex(&sha256(&body)));
+        let sig = sign(&mine, sums.as_bytes());
         let asset: &'static str = Box::leak(format!("/v1/{NET_NAME}").into_boxed_str());
         let redirect = |to: &str| format!("HTTP/1.1 302 Found\r\nLocation: {to}\r\nContent-Length: 0\r\n\r\n").into_bytes();
         let (base, _) = serve_paths(vec![
             ("/v1/SHA256SUMS", ok_response(sums.as_bytes())),
+            ("/v1/SHA256SUMS.sig", ok_response(&sig)),
             (asset, redirect("/storage/hop")),
             ("/storage/hop", redirect("/storage/blob")),
             ("/storage/blob", ok_response(&body)),
         ]);
         let mut last = 0;
-        let path = download_into(&format!("{base}/v1"), &dir, &mut |pct| last = pct).unwrap();
+        let path = download_into_signed(&format!("{base}/v1"), &dir, &key, &mut |pct| last = pct).unwrap();
         assert_eq!(path, dir.join(NET_NAME));
         assert_eq!(std::fs::read(&path).unwrap(), body);
         assert_eq!(last, 100);
@@ -1132,15 +1147,26 @@ mod tests {
 
         // a file that does not match the release's checksum is not installed
         let dir2 = temp_dir("release-bad");
-        let (base, _) = serve_paths(vec![("/v1/SHA256SUMS", ok_response(sums.as_bytes())), (asset, ok_response(&fake_exe("tampered")))]);
-        let err = download_into(&format!("{base}/v1"), &dir2, &mut |_| {}).unwrap_err();
+        let (base, _) = serve_paths(vec![("/v1/SHA256SUMS", ok_response(sums.as_bytes())), ("/v1/SHA256SUMS.sig", ok_response(&sig)), (asset, ok_response(&fake_exe("tampered")))]);
+        let err = download_into_signed(&format!("{base}/v1"), &dir2, &key, &mut |_| {}).unwrap_err();
         assert!(err.contains("SHA-256 mismatch"), "{err}");
         assert_eq!(std::fs::read_dir(&dir2).unwrap().count(), 0);
+        // a release with no signature, with somebody else's, or whose list was changed after it was signed: nothing is installed
+        let (base, _) = serve_paths(vec![("/v1/SHA256SUMS", ok_response(sums.as_bytes())), (asset, ok_response(&body))]);
+        assert!(download_into_signed(&format!("{base}/v1"), &dir2, &key, &mut |_| {}).unwrap_err().contains("not signed"));
+        let (base, _) = serve_paths(vec![("/v1/SHA256SUMS", ok_response(sums.as_bytes())), ("/v1/SHA256SUMS.sig", ok_response(&sign(&other, sums.as_bytes()))), (asset, ok_response(&body))]);
+        assert!(download_into_signed(&format!("{base}/v1"), &dir2, &key, &mut |_| {}).unwrap_err().contains("not signed with the WitBox release key"));
+        let evil = fake_exe("evil");
+        let changed = format!("{}  {NET_NAME}\n", to_hex(&sha256(&evil)));
+        let (base, _) = serve_paths(vec![("/v1/SHA256SUMS", ok_response(changed.as_bytes())), ("/v1/SHA256SUMS.sig", ok_response(&sig)), (asset, ok_response(&evil))]);
+        assert!(download_into_signed(&format!("{base}/v1"), &dir2, &key, &mut |_| {}).unwrap_err().contains("not signed with the WitBox release key"));
+        assert_eq!(std::fs::read_dir(&dir2).unwrap().count(), 0);
         // not listed in SHA256SUMS / no SHA256SUMS at all
-        let (base, _) = serve_paths(vec![("/v1/SHA256SUMS", ok_response(b"abc  nothing\n")), (asset, ok_response(&body))]);
-        assert!(download_into(&format!("{base}/v1"), &dir2, &mut |_| {}).unwrap_err().contains("does not list"));
+        let short = b"abc  nothing\n";
+        let (base, _) = serve_paths(vec![("/v1/SHA256SUMS", ok_response(short)), ("/v1/SHA256SUMS.sig", ok_response(&sign(&mine, short))), (asset, ok_response(&body))]);
+        assert!(download_into_signed(&format!("{base}/v1"), &dir2, &key, &mut |_| {}).unwrap_err().contains("does not list"));
         let (base, _) = serve_paths(vec![(asset, ok_response(&body))]);
-        assert!(download_into(&format!("{base}/v1"), &dir2, &mut |_| {}).unwrap_err().contains("404"));
+        assert!(download_into_signed(&format!("{base}/v1"), &dir2, &key, &mut |_| {}).unwrap_err().contains("404"));
         // an https download never follows a redirect down to http
         let https = url::Url::parse("https://example.com/a").unwrap();
         assert_eq!(https.join("http://example.com/b").unwrap().scheme(), "http");

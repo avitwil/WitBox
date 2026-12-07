@@ -79,17 +79,33 @@ check "launcher written" 'grep -q "^Exec=\"$D/home/apps/witbox/witbox\"" "$D/hom
 echo "== no installer next to the app: downloaded from the release and checked against SHA256SUMS, Hebrew"
 REL="$W/release"; mkdir -p "$REL/v"; cp "$HERE/fake-install.sh" "$REL/v/install.sh"; head -c 20000 /dev/urandom > "$REL/v/witbox-linux-x86_64.tar.gz"
 ( cd "$REL/v" && sha256sum install.sh witbox-linux-x86_64.tar.gz > SHA256SUMS )
+# this test's own publisher: the bootstrap takes the key from WITBOX_RELEASE_KEY instead of the built-in one
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$W/pub.key" 2>/dev/null; openssl pkey -in "$W/pub.key" -pubout -out "$W/pub.pem"
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$W/other.key" 2>/dev/null
+signrel() { openssl dgst -sha256 -sign "$1" "$REL/v/SHA256SUMS" | openssl base64 -A > "$REL/v/SHA256SUMS.sig"; }
+signrel "$W/pub.key"
 PORT=$(python3 -I -c "import socket; s=socket.socket(); s.bind(('127.0.0.1',0)); print(s.getsockname()[1])")
 python3 -I -m http.server "$PORT" --bind 127.0.0.1 --directory "$REL" >/dev/null 2>&1 & HTTP=$!; sleep 0.7
-run fetch he '"what":"server","dir":"/opt/witbox-test","net":"builtin","pc":"containers","voice":false' WITBOX_INSTALL_SH="$W/missing" WITBOX_SETUP_ELEVATE="/usr/bin/env" WITBOX_RELEASE_BASE="http://127.0.0.1:$PORT/v"
+run fetch he '"what":"server","dir":"/opt/witbox-test","net":"builtin","pc":"containers","voice":false' WITBOX_INSTALL_SH="$W/missing" WITBOX_SETUP_ELEVATE="/usr/bin/env" WITBOX_RELEASE_BASE="http://127.0.0.1:$PORT/v" WITBOX_RELEASE_KEY="$W/pub.pem"
 check "phase done" '[ "$(field "$R" phase)" = done ]'
 check "first step is the download, then the installer's own plan" '[ "$(field "$R" steps.0.id)/$(field "$R" steps.0.state)/$(field "$R" steps.1.id)" = fetch/done/packages ]'
+check "the release's signature was verified" 'grep -q "signature ok: SHA256SUMS" "$R"'
 check "both files were verified" 'grep -q "checksum ok: install.sh" "$R" && grep -q "checksum ok: witbox-linux-x86_64.tar.gz" "$R"'
 check "the downloaded installer ran with the contract arguments" 'grep -qx -- "--server-only" "$D/args" && grep -qx -- "--progress-json" "$D/args"'
 echo "tampered" >> "$REL/v/witbox-linux-x86_64.tar.gz"
-run tampered en '"what":"server","dir":"/opt/witbox-test","net":"builtin","pc":"containers","voice":false' WITBOX_INSTALL_SH="$W/missing" WITBOX_SETUP_ELEVATE="/usr/bin/env" WITBOX_RELEASE_BASE="http://127.0.0.1:$PORT/v"
+run tampered en '"what":"server","dir":"/opt/witbox-test","net":"builtin","pc":"containers","voice":false' WITBOX_INSTALL_SH="$W/missing" WITBOX_SETUP_ELEVATE="/usr/bin/env" WITBOX_RELEASE_BASE="http://127.0.0.1:$PORT/v" WITBOX_RELEASE_KEY="$W/pub.pem"
 check "a package that does not match SHA256SUMS stops the setup" '[ "$(field "$R" phase)/$(field "$R" steps.0.state)" = failed/failed ] && field "$R" error | grep -q "checksum"'
 check "the installer was not run" '[ ! -e "$D/args" ]'
+( cd "$REL/v" && sha256sum install.sh witbox-linux-x86_64.tar.gz > SHA256SUMS )   # the changed package, listed: but the list is no longer the signed one
+run relisted en '"what":"server","dir":"/opt/witbox-test","net":"builtin","pc":"containers","voice":false' WITBOX_INSTALL_SH="$W/missing" WITBOX_SETUP_ELEVATE="/usr/bin/env" WITBOX_RELEASE_BASE="http://127.0.0.1:$PORT/v" WITBOX_RELEASE_KEY="$W/pub.pem"
+check "a list that was changed after it was signed stops the setup" '[ "$(field "$R" phase)/$(field "$R" steps.0.state)" = failed/failed ] && field "$R" error | grep -q "not signed by WitBox"'
+check "the installer was not run" '[ ! -e "$D/args" ]'
+signrel "$W/other.key"
+run stranger en '"what":"server","dir":"/opt/witbox-test","net":"builtin","pc":"containers","voice":false' WITBOX_INSTALL_SH="$W/missing" WITBOX_SETUP_ELEVATE="/usr/bin/env" WITBOX_RELEASE_BASE="http://127.0.0.1:$PORT/v" WITBOX_RELEASE_KEY="$W/pub.pem"
+check "a release signed by somebody else stops the setup" '[ "$(field "$R" phase)" = failed ] && field "$R" error | grep -q "not signed by WitBox" && [ ! -e "$D/args" ]'
+rm -f "$REL/v/SHA256SUMS.sig"
+run unsigned en '"what":"server","dir":"/opt/witbox-test","net":"builtin","pc":"containers","voice":false' WITBOX_INSTALL_SH="$W/missing" WITBOX_SETUP_ELEVATE="/usr/bin/env" WITBOX_RELEASE_BASE="http://127.0.0.1:$PORT/v" WITBOX_RELEASE_KEY="$W/pub.pem"
+check "a release with no signature stops the setup" '[ "$(field "$R" phase)" = failed ] && field "$R" error | grep -q "not signed" && [ ! -e "$D/args" ]'
 kill "$HTTP" 2>/dev/null || true
 
 [ "$fail" = 0 ] && echo "SETUP E2E PASSED ($(ls "$OUT"/app-*.png 2>/dev/null | wc -l) screenshots in $OUT)" || { echo "SETUP E2E FAILED"; for f in "$W"/*/app.log; do echo "--- $f"; tail -15 "$f"; done; exit 1; }
