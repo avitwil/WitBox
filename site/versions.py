@@ -1,6 +1,15 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.26.2', date='2026-12-07', wear=True, he_title='בוחרים אלמנט לפני השעון לפי שם ואייקון', en_title='Choosing an element for a watch face by name and icon',
+         he=['<b>"WitBox: בחירת אלמנט":</b> מקור חדש ברשימת האלמנטים של השעון, לכל פני שעון. כשמשבצים אותו, השעון פותח רשימה של האלמנטים שהבוטים בנו, כל אחד עם האייקון, השם והערך שלו.',
+             '<b>אייקון לכל אלמנט:</b> בוט יכול לתת לאלמנט בשעון אייקון (למשל שעון, מייל, גרף), והוא מוצג ברשימה ובפני שעון שמציגים אייקונים.',
+             '<b>שמות ואייקונים ברשימה של השעון:</b> ארבעת המקורות האוטומטיים נקראים "WitBox אוטומטי", ולכל המקורות של WitBox יש אייקון.',
+             'צריך לעדכן את אפליקציית השעון.'],
+         en=['<b>"WitBox: choose an element":</b> a new source in the watch\'s list of elements, for any watch face. Placing it opens a list of the elements your bots built, each with its icon, its name and its value.',
+             '<b>An icon for every element:</b> a bot can give a watch element an icon (a clock, mail, a chart and more); it is shown in the list and on watch faces that draw icons.',
+             '<b>Names and icons in the watch\'s list:</b> the four automatic sources are called "WitBox automatic", and every WitBox source has an icon.',
+             'Update the watch app.']),
     dict(v='1.26.1', date='2026-12-07', wear=True, he_title='השעון מוריד את העדכונים שלו בעצמו', en_title='The watch downloads its own updates',
          he=['<b>עדכון מהיר של אפליקציית השעון:</b> השעון מוריד את העדכון בעצמו ב-Wi-Fi, ורק ההוראה מגיעה מהטלפון ב-Bluetooth.',
              '<b>בלי Wi-Fi, ברשת הסלולרית של השעון:</b> השעון שואל לפני שהוא משתמש בה. בהגדרות › מכשירים בוחרים: לשאול כל פעם, תמיד או אף פעם. ב-Bluetooth העדכון עובר רק כשאין רשת אחרת.',

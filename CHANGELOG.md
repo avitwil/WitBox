@@ -2,6 +2,15 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.26.2](https://github.com/avitwil/WitBox/releases/tag/v1.26.2) — 7 December 2026
+
+**Choosing an element for a watch face by name and icon**
+
+- **"WitBox: choose an element":** a new source in the watch's list of elements, for any watch face. Placing it opens a list of the elements your bots built, each with its icon, its name and its value.
+- **An icon for every element:** a bot can give a watch element an icon (a clock, mail, a chart and more); it is shown in the list and on watch faces that draw icons.
+- **Names and icons in the watch's list:** the four automatic sources are called "WitBox automatic", and every WitBox source has an icon.
+- Update the watch app.
+
 ## [1.26.1](https://github.com/avitwil/WitBox/releases/tag/v1.26.1) — 7 December 2026
 
 **The watch downloads its own updates**

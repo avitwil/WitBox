@@ -14,8 +14,10 @@
     <string name="tile_bot10">WitBox בוט 10</string>
     <string name="tile_bot11">WitBox בוט 11</string>
     <string name="tile_bot12">WitBox בוט 12</string>
-    <string name="comp1">WitBox אלמנט 1</string>
-    <string name="comp2">WitBox אלמנט 2</string>
-    <string name="comp3">WitBox אלמנט 3</string>
-    <string name="comp4">WitBox אלמנט 4</string>
+    <string name="comp1">WitBox אוטומטי 1</string>
+    <string name="comp2">WitBox אוטומטי 2</string>
+    <string name="comp3">WitBox אוטומטי 3</string>
+    <string name="comp4">WitBox אוטומטי 4</string>
+    <string name="comp_choose">בחירת אלמנט</string>
+    <string name="comp_pick">WitBox: בחירת אלמנט</string>
 </resources>

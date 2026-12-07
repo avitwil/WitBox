@@ -51,8 +51,9 @@ export function glanceOf(w, cards) {
 // shift", "open tickets"). A bot keeps each one: a label and a value, optionally out of a maximum (drawn as progress),
 // optionally refreshed on a schedule like a widget.
 const MAX_WATCH = 12;
+export const WATCH_ICONS = ['check', 'clock', 'calendar', 'mail', 'bell', 'star', 'chart', 'list', 'heart', 'person', 'phone', 'alert', 'money', 'cloud', 'home']; // drawn by the watch app (res/drawable/ic_el_*)
 const W = () => (D().watch ||= []);
-export const watchElements = () => W().map((e) => ({ id: e.id, botId: e.botId, label: e.label, value: e.value, max: e.max || 0, updated: e.updatedAt, refresh_minutes: e.refresh?.minutes || null }));
+export const watchElements = () => W().map((e) => ({ id: e.id, botId: e.botId, label: e.label, value: e.value, icon: e.icon || '', max: e.max || 0, updated: e.updatedAt, refresh_minutes: e.refresh?.minutes || null }));
 async function syncWatchRefresh(e) {
   const R = await import('./routines.mjs');
   const old = state.routines.find((r) => r.watchId === e.id);
@@ -72,6 +73,7 @@ export async function setWatchElement(bot, a) {
   }
   if (a.label != null && String(a.label).trim()) e.label = String(a.label).trim().slice(0, 24);
   if (a.value != null && String(a.value).trim()) e.value = String(a.value).trim().slice(0, 40);
+  if (a.icon !== undefined) { const i = String(a.icon || '').trim().toLowerCase(); if (i && !WATCH_ICONS.includes(i)) throw new Error('unknown icon "' + i + '" — one of: ' + WATCH_ICONS.join(', ')); if (i) e.icon = i; else delete e.icon; }
   if (a.max !== undefined) { const m = Number(a.max) || 0; if (m > 0) e.max = m; else delete e.max; }
   if (a.refresh_minutes !== undefined) {
     const m = Math.round(Number(a.refresh_minutes) || 0);

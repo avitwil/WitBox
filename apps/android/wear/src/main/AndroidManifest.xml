@@ -161,30 +161,47 @@
             <meta-data android:name="androidx.wear.tiles.PREVIEW" android:resource="@mipmap/ic_launcher" />
         </service>
         <!-- What the places around the clock say on a watch face (Comp): WitBox's own faces use them, others may -->
-        <service android:name="net.witbox.wear.Comp$S1" android:exported="true" android:label="@string/comp1" android:icon="@mipmap/ic_launcher"
+        <service android:name="net.witbox.wear.Comp$S1" android:exported="true" android:label="@string/comp1" android:icon="@drawable/ic_el_auto"
             android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
             <intent-filter><action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" /></intent-filter>
             <meta-data android:name="android.support.wearable.complications.SUPPORTED_TYPES" android:value="SHORT_TEXT,LONG_TEXT" />
             <meta-data android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS" android:value="300" />
         </service>
-        <service android:name="net.witbox.wear.Comp$S2" android:exported="true" android:label="@string/comp2" android:icon="@mipmap/ic_launcher"
+        <service android:name="net.witbox.wear.Comp$S2" android:exported="true" android:label="@string/comp2" android:icon="@drawable/ic_el_auto"
             android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
             <intent-filter><action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" /></intent-filter>
             <meta-data android:name="android.support.wearable.complications.SUPPORTED_TYPES" android:value="SHORT_TEXT,LONG_TEXT" />
             <meta-data android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS" android:value="300" />
         </service>
-        <service android:name="net.witbox.wear.Comp$S3" android:exported="true" android:label="@string/comp3" android:icon="@mipmap/ic_launcher"
+        <service android:name="net.witbox.wear.Comp$S3" android:exported="true" android:label="@string/comp3" android:icon="@drawable/ic_el_auto"
             android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
             <intent-filter><action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" /></intent-filter>
             <meta-data android:name="android.support.wearable.complications.SUPPORTED_TYPES" android:value="SHORT_TEXT,LONG_TEXT" />
             <meta-data android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS" android:value="300" />
         </service>
-        <service android:name="net.witbox.wear.Comp$S4" android:exported="true" android:label="@string/comp4" android:icon="@mipmap/ic_launcher"
+        <service android:name="net.witbox.wear.Comp$S4" android:exported="true" android:label="@string/comp4" android:icon="@drawable/ic_el_auto"
             android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
             <intent-filter><action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" /></intent-filter>
             <meta-data android:name="android.support.wearable.complications.SUPPORTED_TYPES" android:value="SHORT_TEXT,LONG_TEXT" />
             <meta-data android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS" android:value="300" />
         </service>
+        <!-- "WitBox: choose an element": for any place on any face; placing it opens the list of the elements by name (CompConfig).
+             Apart from the four above, which WitBox's own faces use by default: a source that asks a question cannot be a default. -->
+        <service android:name="net.witbox.wear.Comp$Pick" android:exported="true" android:label="@string/comp_pick" android:icon="@drawable/ic_wb"
+            android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
+            <intent-filter><action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" /></intent-filter>
+            <meta-data android:name="android.support.wearable.complications.SUPPORTED_TYPES" android:value="SHORT_TEXT,LONG_TEXT" />
+            <meta-data android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS" android:value="300" />
+            <meta-data android:name="android.support.wearable.complications.PROVIDER_CONFIG_ACTION" android:value="net.witbox.wear.COMP_CONFIG" />
+        </service>
+        <!-- Placing a WitBox element on a watch face opens this list: which of the elements the bots keep (by name, with its icon and value) goes there -->
+        <activity android:name="net.witbox.wear.CompConfig" android:exported="true" android:label="@string/comp_choose" android:taskAffinity="">
+            <intent-filter>
+                <action android:name="net.witbox.wear.COMP_CONFIG" />
+                <category android:name="android.support.wearable.complications.category.PROVIDER_CONFIG" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
         <receiver android:name="net.witbox.wear.Update$Status" android:exported="false" />
         <receiver android:name="net.witbox.wear.Update$Replaced" android:exported="true">
             <intent-filter>
