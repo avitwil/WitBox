@@ -1,6 +1,21 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.26.8', date='2026-12-07', wear=True, he_title='תיקוני אבטחה: גרסאות חתומות, וידג׳טים, ארטיפקטים ושעון', en_title='Security fixes: signed releases, widgets, artifacts and the watch',
+         he=['<b>גרסאות חתומות:</b> רשימת ה-checksums של כל גרסה חתומה במפתח השחרור של WitBox (<span dir="ltr">SHA256SUMS.sig</span>). ה"עדכון" של השרת, <span dir="ltr">witbox update</span> והמתקינים ל-Linux ול-Windows מקבלים גרסה רק כשהחתימה נכונה.',
+             '<b>וידג׳טים בדשבורד:</b> וידג׳ט פונה רק לאתרים שלו. אתר שלא הוזכר בבקשה שלכם ואינו מוכר מאושר פעם אחת, כשהווידג׳ט נוצר. וידג׳טים קיימים ממשיכים לעבוד עם האתרים שכתובים בהם.',
+             '<b>ארטיפקטים:</b> ארטיפקט טוען את הספריות שהוא בנוי מהן ואינו שולח בקשות משלו.',
+             '<b>"אשר תמיד" לקונקטור:</b> נשאר קבוע לבקשות שלכם. פעולת כתיבה שבוט אחר יזם אחרי שנקרא תוכן מבחוץ מחכה לאישור שלכם.',
+             '<b>אנשי קשר בכספת:</b> כשאתם שואלים, הבוט מקבל את הפרטים כרגיל. בריצה שלא הקלדתם ושנקרא בה תוכן מבחוץ הוא מקבל שמות בלבד.',
+             '<b>אפליקציית הטלפון, כתובת השרת:</b> אזהרה חד-פעמית לפני שמירת כתובת <span dir="ltr">http</span> שאינה ברשת ה-Tailscale. כתובות Tailscale, <span dir="ltr">localhost</span> ו-<span dir="ltr">https</span> נשמרות כרגיל.',
+             '<b>שעון חדש:</b> הטלפון עונה רק לשעון שהוא מכיר. השעון שכבר מצומד ממשיך לעבוד בלי שאלה, ושעון נוסף מאושר פעם אחת בטלפון.'],
+         en=['<b>Signed releases:</b> each release\'s list of checksums is signed with the WitBox release key (SHA256SUMS.sig). The server\'s "Update", <code>witbox update</code> and the Linux and Windows installers take a release only when the signature is right.',
+             '<b>Dashboard widgets:</b> a widget reaches only its own sites. A site that was not in your request and is not a well-known one is approved once, when the widget is made. Existing widgets keep working with the sites written in them.',
+             '<b>Artifacts:</b> an artifact loads the libraries it is built from and sends no requests of its own.',
+             '<b>"Always allow" for a connector:</b> stays in force for your own requests. A write that another bot started after outside content was read waits for your approval.',
+             '<b>Contacts in the vault:</b> when you ask, the bot gets the details as before. In a run you did not type, in which outside content was read, it gets names only.',
+             '<b>Phone app, server address:</b> a one-time warning before a plain http address outside the Tailscale network is saved. Tailscale, localhost and https addresses are saved as before.',
+             '<b>A new watch:</b> the phone answers only a watch it knows. The watch that is already paired keeps working without a question, and another watch is allowed once, on the phone.']),
     dict(v='1.26.7', date='2026-12-07', he_title='תיקון אבטחה: אישור לפני שליחת מידע לאתר שלא ביקשתם', en_title='Security fix: approval before information is sent to a site you did not ask for',
          he=['<b>כרטיס אישור במקרה אחד:</b> אחרי שבוט קרא תוכן מבחוץ (דף אינטרנט, מייל, הודעה), בקשה ששולחת נתונים לאתר שלא הופיע בבקשה שלכם, בהוראות של הבוט או בשגרות שלו מחכה לאישור שלכם.',
              '<b>בשימוש רגיל שום דבר לא משתנה:</b> גלישה, חיפוש, קריאה ל-API והתקנת חבילות ממשיכות בלי שאלות, וגם אתרים שהזכרתם ואתרים מוכרים.',

@@ -2,6 +2,18 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.26.8](https://github.com/avitwil/WitBox/releases/tag/v1.26.8) — 7 December 2026
+
+**Security fixes: signed releases, widgets, artifacts and the watch**
+
+- **Signed releases:** each release's list of checksums is signed with the WitBox release key (SHA256SUMS.sig). The server's "Update", <code>witbox update</code> and the Linux and Windows installers take a release only when the signature is right.
+- **Dashboard widgets:** a widget reaches only its own sites. A site that was not in your request and is not a well-known one is approved once, when the widget is made. Existing widgets keep working with the sites written in them.
+- **Artifacts:** an artifact loads the libraries it is built from and sends no requests of its own.
+- **"Always allow" for a connector:** stays in force for your own requests. A write that another bot started after outside content was read waits for your approval.
+- **Contacts in the vault:** when you ask, the bot gets the details as before. In a run you did not type, in which outside content was read, it gets names only.
+- **Phone app, server address:** a one-time warning before a plain http address outside the Tailscale network is saved. Tailscale, localhost and https addresses are saved as before.
+- **A new watch:** the phone answers only a watch it knows. The watch that is already paired keeps working without a question, and another watch is allowed once, on the phone.
+
 ## [1.26.7](https://github.com/avitwil/WitBox/releases/tag/v1.26.7) — 7 December 2026
 
 **Security fix: approval before information is sent to a site you did not ask for**
