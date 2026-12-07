@@ -1039,7 +1039,9 @@ function botTools(turn) {
         return txt(`Updated "${target.name}": ${Object.keys(clean).join(', ')}.`);
       }))] : []),
     // tools of the add-on packages that are switched on (Settings → Add-ons)
-    ...addons.tools(turn, { tool: def, z, txt, errOut, safe, uid, botDir: botDir(bot.id), botFile: (rel) => botFile(bot.id, rel), pushBlock: (b) => pushBlock(turn, b), setStatus: (st) => setStatus(turn, st), askUser: (ask) => askUser(turn, ask) }),
+    ...addons.tools(turn, { tool: def, z, txt, errOut, safe, uid, botDir: botDir(bot.id), botFile: (rel) => botFile(bot.id, rel), pushBlock: (b) => pushBlock(turn, b), setStatus: (st) => setStatus(turn, st), askUser: (ask) => askUser(turn, ask),
+      // for WitBox connectors (wbconnector.mjs): the bot's access to one, the approval card before a write, and the answer marked as outside content
+      conn: { perm: (key) => connPerm(bot, key), gate: (key, toolKey, d) => connectorGate(turn, key, toolKey, d), out: (title, text) => { outside(turn, text); return txt(untrusted(title + ' (connector output)', text)); } } }),
   ];
 }
 

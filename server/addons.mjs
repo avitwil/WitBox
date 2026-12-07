@@ -57,7 +57,7 @@ export async function publicList() {
     let status = null; try { status = await def.status?.(ctx); } catch (e) { status = { lines: [{ ok: false, label: 'status', text: String(e.message) }] }; }
     out.push({
       id: def.id, name: def.name, nameEn: def.nameEn, description: def.description, descriptionEn: def.descriptionEn, version: def.version || '', icon: def.icon || 'plus',
-      enabled: ctx.enabled, status, groups: def.groups || [],
+      enabled: ctx.enabled, status, groups: def.groups || [], ...(def.connector ? { connector: def.connector } : {}),
       fields: (def.fields || []).map((f) => ({ ...f, value: f.type === 'secret' ? undefined : ctx.settings[f.key], set: f.type === 'secret' ? ctx.hasSecret(f.key) : undefined })),
       actions: (def.actions || []).map(({ run, ...a }) => a),
     });
@@ -102,3 +102,6 @@ export function provider(modelId) {
 }
 // Speech engines for voice chat: the first active add-on that offers one.
 export function voice() { for (const a of active()) { const v = quiet(() => a.def.voice?.(a.ctx), null); if (v) return v; } return null; }
+
+/** A WitBox connector (wbconnector.mjs) by its add-on id, or null. */
+export const connectorOf = (id) => loaded.get(id)?.def.connector || null;

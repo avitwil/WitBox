@@ -588,11 +588,22 @@ export function settingsPage(arg) {
           out.push(h('h4', { class: 'sgt' }, meta ? L(meta, 'title') : L(a, 'name')), h('div', { class: 'sgroup' }, main.map((f) => fieldRow(a, f)),
             adv.length ? h('details', { class: 'adv' }, h('summary', {}, T('מתקדם', 'Advanced')), adv.map((f) => fieldRow(a, f))) : null));
         }
+        // a WitBox connector: one sign-in for every bot, and here what each bot may do with it
+        if (a.connector) {
+          const LV = [['none', T('בלי גישה', 'No access')], ['read', T('קריאה בלבד', 'Read only')], ['ask', T('קריאה וכתיבה, עם אישור לפני כתיבה', 'Read and write, asking before a write')], ['write', T('קריאה וכתיבה', 'Read and write')]];
+          const cur = (b) => (b.level === 'write' ? (b.ask ? 'ask' : 'write') : b.level);
+          out.push(h('h4', { class: 'sgt' }, T('הרשאות לפי בוט', 'Permissions per bot')), h('div', { class: 'sgroup' },
+            (a.connector.bots || []).map((b) => row(b.name, null, sel(LV, cur(b), async (v) => { try { render((await post(`/addons/${a.id}/perm`, { botId: b.id, level: v === 'ask' ? 'write' : v, ask: v !== 'write' })).addons); } catch (e) { toast(String(e.message || e)); } })))),
+            h('p', { class: 'tiny' }, T('ההתחברות היא אחת לכל הבוטים, והאסימון נשאר בשרת: בוט מקבל רק את התשובות. פעולות שמשנות משהו: ', 'One sign-in serves every bot, and the token stays on the server: a bot gets only the answers. Commands that change something: ') + (a.connector.commands.filter((c) => c.mode === 'write').map((c) => c.name).join(', ') || '—')));
+        }
         return out;
       };
       const render = (list) => content.replaceChildren(h('h2', {}, T('תוספות', 'Add-ons')),
         h('p', { class: 'tiny', style: { margin: '-6px 4px 14px' } }, T('חבילות שמוסיפות יכולות לשרת ולבוטים. כל חבילה כבויה עד שמפעילים אותה, והמפתחות שלה נשמרים מוצפנים בשרת בלבד.', 'Packages that add capabilities to the server and the bots. Each one is off until you switch it on, and its keys are stored encrypted on the server only.')),
-        ...(list.length ? list.flatMap(card) : [h('div', { class: 'muted' }, T('אין חבילות מותקנות.', 'No packages installed.'))]));
+        ...(list.length ? list.filter((a) => !a.connector).flatMap(card) : [h('div', { class: 'muted' }, T('אין חבילות מותקנות.', 'No packages installed.'))]),
+        ...(list.some((a) => a.connector) ? [h('h3', { style: { margin: '26px 4px 4px' } }, T('קונקטורים של WitBox', 'WitBox connectors')),
+          h('p', { class: 'tiny', style: { margin: '0 4px 14px' } }, T('שירותים שכל בוט יכול להשתמש בהם, בכל מודל. מפעילים קונקטור, מדביקים את אסימון הגישה של השירות פעם אחת, וקובעים מה כל בוט רשאי לעשות בו.', 'Services every bot can use, on any model. Switch a connector on, paste the service\'s access token once, and set what each bot may do with it.')),
+          ...list.filter((a) => a.connector).flatMap(card)] : []));
       const load = () => api('/addons').then((r) => render(r.addons)).catch((e) => content.replaceChildren(String(e.message)));
       if (!content.querySelector('.sgroup')) content.replaceChildren(h('h2', {}, T('תוספות', 'Add-ons')));
       load();

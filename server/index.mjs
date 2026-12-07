@@ -299,10 +299,19 @@ async function api(req, res, url) {
     } finally { fs.rmSync(src, { force: true }); fs.rmSync(wav, { force: true }); }
   }
   // ---- add-on packages (Settings → Add-ons)
-  if (p === '/addons' && M === 'GET') return json(res, 200, { addons: await addons.publicList() });
+  // a WitBox connector's card also says what each bot may do with it (the owner sets it there)
+  const withPerms = async () => (await addons.publicList()).map((a) => (a.connector ? { ...a, connector: { ...a.connector, bots: state.bots.filter((b) => !b.hidden).map((b) => ({ id: b.id, name: b.name, ...agent.connPerm(b, a.connector.key) })) } } : a));
+  if (p === '/addons' && M === 'GET') return json(res, 200, { addons: await withPerms() });
   if (seg[0] === 'addons' && seg[1]) {
     try {
-      if (!seg[2] && M === 'PATCH') { await addons.update(seg[1], await readJson(req)); try { providers.migrate(); } catch {} return json(res, 200, { addons: await addons.publicList() }); }
+      if (!seg[2] && M === 'PATCH') { await addons.update(seg[1], await readJson(req)); try { providers.migrate(); } catch {} return json(res, 200, { addons: await withPerms() }); }
+      if (seg[2] === 'perm' && M === 'POST') {   // one bot's access to this connector: { botId, level: none | read | write, ask }
+        const c = addons.connectorOf(seg[1]), b = await readJson(req), bot = getBot(String(b.botId || ''));
+        if (!c) return json(res, 404, { error: 'not a connector' }); if (!bot) return json(res, 404, { error: 'no such bot' });
+        if (!['none', 'read', 'write'].includes(b.level)) return json(res, 400, { error: 'level: none, read or write' });
+        (bot.connPerms ||= {})[c.key] = { level: b.level, ask: b.ask !== false }; save(); emit('bots');
+        return json(res, 200, { addons: await withPerms() });
+      }
       if (seg[2] === 'action' && seg[3] && M === 'POST') return json(res, 200, (await addons.action(seg[1], seg[3], await readJson(req))) || {});
     } catch (e) { return json(res, 400, { error: String(e.message || e) }); }
   }

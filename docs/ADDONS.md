@@ -95,3 +95,32 @@ What the add-on gives today is the set of **tools for every bot**, whatever mode
   the add-on are copied into a Providers connection when the server starts, and model ids stored on bots keep working;
 - with a **ChatGPT subscription** (since 1.16, experimental): the Codex CLI runs the bot with WitBox's tools. See
   "Subscriptions" in [PROVIDERS_API.md](PROVIDERS_API.md).
+
+## WitBox connectors
+
+A connector is an add-on made with `connector()` from `server/wbconnector.mjs`: a service every bot can use, on any
+model, through one sign-in. The owner switches it on under Settings → Add-ons, pastes the service's access token once
+(kept encrypted on the server; it never reaches a bot or a model: the server makes the calls itself, to the service's
+own address only), and sets in the connector's card what each bot may do with it: no access, read, or read and write
+(asking before a write, or not).
+
+To a bot a connector is one tool, `wb_<id>`, taking `{ command, args }`. Every answer reaches the bot marked as
+outside content. A connector is a single file, `addons/<id>/addon.mjs`:
+
+```js
+import { connector, need, clip } from '../../server/wbconnector.mjs';
+export default connector({
+  id: 'example', name: 'Example', nameEn: 'Example', description: '…', descriptionEn: '…',
+  base: () => 'https://api.example.com/v1',
+  headers: (ctx) => ({ authorization: 'Bearer ' + ctx.secret('token') }),
+  whoami: async (api) => (await api('/me')).name,          // proves the token works (the card's status line)
+  commands: {
+    items: { mode: 'read', sig: 'items(limit?)', help: 'the items', run: async (api, a) => api('/items', { query: { limit: a.limit } }) },
+    add: { mode: 'write', sig: 'add(name)', help: 'a new item', run: async (api, a) => api('/items', { method: 'POST', json: { name: need(a, 'name') } }) },
+  },
+});
+```
+
+`mode: 'write'` is what decides whether the owner is asked. Return only what a bot needs (short fields, `clip()` for
+long text). `tests/wbconnector.test.mjs` runs every command of every shipped connector against a stand-in service.
+Shipped: GitHub, Notion, Slack, Telegram, Todoist, Trello, Linear, Jira, Home Assistant.

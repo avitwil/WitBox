@@ -2,6 +2,15 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.26.14](https://github.com/avitwil/WitBox/releases/tag/v1.26.14) — 7 December 2026
+
+**WitBox connectors: services for every bot, on any model**
+
+- **WitBox connectors, in the Add-ons tab:** a service you connect once and that works with every bot on any model (Claude, ChatGPT, a local model). Switch a connector on under Settings → Add-ons and paste the service's access token.
+- **The first nine connectors:** GitHub, Notion, Slack, Telegram, Todoist, Trello, Linear, Jira and Home Assistant.
+- **Permissions per bot:** each connector's card sets what every bot may do with it: no access, read only, or read and write (asking before each write, or not).
+- **The token stays on the server:** it is kept encrypted, and the server calls the service itself. A bot and a model get only the answers, and those are marked as outside content.
+
 ## [1.26.13](https://github.com/avitwil/WitBox/releases/tag/v1.26.13) — 7 December 2026
 
 **ChatGPT: the models use the tools, and model lists that keep themselves current**

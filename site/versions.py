@@ -1,6 +1,15 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.26.14', date='2026-12-07', he_title='קונקטורים של WitBox: שירותים לכל הבוטים, בכל מודל', en_title='WitBox connectors: services for every bot, on any model',
+         he=['<b>קונקטורים של WitBox, בלשונית התוספות:</b> שירות שמחברים פעם אחת ועובד עם כל בוט ובכל מודל (Claude, ChatGPT, מודל מקומי). מפעילים קונקטור בהגדרות › תוספות ומדביקים את אסימון הגישה של השירות.',
+             '<b>תשעה קונקטורים ראשונים:</b> GitHub, Notion, Slack, Telegram, Todoist, Trello, Linear, Jira ו-Home Assistant.',
+             '<b>הרשאות לכל בוט:</b> בכרטיס של כל קונקטור קובעים מה כל בוט רשאי לעשות בו: בלי גישה, קריאה בלבד, או קריאה וכתיבה (עם אישור לפני כל כתיבה, או בלי).',
+             '<b>האסימון נשאר בשרת:</b> הוא נשמר מוצפן, והשרת פונה לשירות בעצמו. בוט ומודל מקבלים רק את התשובות, והן מסומנות כתוכן מבחוץ.'],
+         en=['<b>WitBox connectors, in the Add-ons tab:</b> a service you connect once and that works with every bot on any model (Claude, ChatGPT, a local model). Switch a connector on under Settings → Add-ons and paste the service\'s access token.',
+             '<b>The first nine connectors:</b> GitHub, Notion, Slack, Telegram, Todoist, Trello, Linear, Jira and Home Assistant.',
+             '<b>Permissions per bot:</b> each connector\'s card sets what every bot may do with it: no access, read only, or read and write (asking before each write, or not).',
+             '<b>The token stays on the server:</b> it is kept encrypted, and the server calls the service itself. A bot and a model get only the answers, and those are marked as outside content.']),
     dict(v='1.26.13', date='2026-12-07', he_title='ChatGPT: המודלים מפעילים כלים, ורשימות מודלים שמתעדכנות לבד', en_title='ChatGPT: the models use the tools, and model lists that keep themselves current',
          he=['<b>תיקון, ChatGPT (דרך Codex CLI):</b> המודלים החדשים לא הצליחו להפעיל את הכלים של הבוט (שולחן העבודה, הדפדפן, הקבצים) וענו שהכלי אינו זמין. עכשיו הם מפעילים אותם.',
              '<b>WitBox מחזיק עותק עדכני של Codex CLI:</b> כשמחברים חשבון ChatGPT, השרת מוריד בעצמו את הגרסה הרשמית העדכנית (אחרי בדיקת ה-checksum שלה) ושומר אותה מעודכנת. אין צורך להתקין אותה ידנית.',
