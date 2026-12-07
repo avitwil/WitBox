@@ -38,7 +38,8 @@ export function summary() {
   return {
     lang: s.language === 'en' ? 'en' : 'he', user: s.userName || '', mainId, bots,
     suggestions: d.suggestions.slice(0, 6).map((x) => ({ id: x.id, botId: x.botId, bot: name(x.botId), title: x.title, text: x.text, priority: x.priority, ts: x.ts })),
-    widgets: d.widgets.map((w) => ({ id: w.id, title: w.title, size: w.size, botId: w.botId, bot: name(w.botId), v: w.v || 0, updated: w.updatedAt })),
+    // hosts: the sites this widget may reach (dashboard.mjs); a link on the home-screen widget opens only one of them
+    widgets: d.widgets.map((w) => ({ id: w.id, title: w.title, size: w.size, botId: w.botId, bot: name(w.botId), v: w.v || 0, updated: w.updatedAt, hosts: (() => { try { const full = dash.getWidget(w.id); return full ? dash.widgetHosts(full) : []; } catch { return []; } })() })),
     unread: state.bots.reduce((n, b) => n + (b.hidden ? 0 : b.unread || 0), 0),
   };
 }

@@ -214,7 +214,7 @@ public class BoardWidget extends AppWidgetProvider {
                 if (h == null) continue;
                 float cx = (float) (h.optDouble("x", -1) + h.optDouble("w", 0) / 2), cy = (float) (h.optDouble("y", -1) + h.optDouble("h", 0) / 2);
                 if (!(cx >= 0 && cx <= 1 && cy >= 0 && cy <= 1)) continue; // on a part of the page that the picture does not show
-                PendingIntent tap = tap(c, id, n, h.optString("act"), h.optString("value"), w.optString("botId"));
+                PendingIntent tap = tap(c, id, n, h.optString("act"), h.optString("value"), w.optString("botId"), w.optJSONArray("hosts"));
                 if (tap == null) continue;
                 float hw = Math.max((float) h.optDouble("w", 0) * iw, min) / 2, hh = Math.max((float) h.optDouble("h", 0) * ih, min) / 2;
                 float px = ox + cx * iw, py = oy + cy * ih;
@@ -229,8 +229,13 @@ public class BoardWidget extends AppWidgetProvider {
         return rv;
     }
 
-    /** What a tap on a button in the picture does: "say" hands its words to the widget's bot, "open" opens a web link. */
-    private static PendingIntent tap(Context c, int id, int n, String act, String value, String botId) {
+    /**
+     * What a tap on a button in the picture does: "say" hands its words to the widget's bot, "open" opens a web link.
+     * A link opens only when it leads to one of the widget's own sites (hosts: the ones the server lists for it, which
+     * the owner's request named or the owner approved) or to the server itself; any other link opens WitBox instead.
+     * A server from before this lists no sites (hosts == null): its links open as they always did.
+     */
+    private static PendingIntent tap(Context c, int id, int n, String act, String value, String botId, JSONArray hosts) {
         value = value == null ? "" : value.trim();
         if (value.isEmpty()) return null;
         int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
@@ -242,8 +247,25 @@ public class BoardWidget extends AppWidgetProvider {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
             return PendingIntent.getActivity(c, 0, i, flags);
         }
-        if ("open".equals(act) && value.matches("(?i)https?://\\S+"))
-            return PendingIntent.getActivity(c, 0, new Intent(Intent.ACTION_VIEW, Uri.parse(value)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), flags);
+        if ("open".equals(act) && value.matches("(?i)https?://\\S+")) {
+            if (hosts == null || ownSite(c, value, hosts))
+                return PendingIntent.getActivity(c, 0, new Intent(Intent.ACTION_VIEW, Uri.parse(value)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), flags);
+            Intent i = new Intent(c, MainActivity.class).setData(Uri.parse("witbox://board/open/" + id + "/" + n)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            return PendingIntent.getActivity(c, 0, i, flags);
+        }
         return null;
+    }
+
+    private static boolean ownSite(Context c, String url, JSONArray hosts) {
+        try {
+            String host = Uri.parse(url).getHost();
+            if (host == null) return false;
+            host = host.toLowerCase(java.util.Locale.ROOT);
+            String server = Uri.parse(Net.base(c)).getHost();
+            if (server != null && host.equals(server.toLowerCase(java.util.Locale.ROOT))) return true;
+            for (int i = 0; i < hosts.length(); i++) if (host.equals(hosts.optString(i))) return true;
+        } catch (Throwable ignored) {
+        }
+        return false;
     }
 }
