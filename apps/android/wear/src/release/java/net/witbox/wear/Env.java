@@ -25,6 +25,9 @@ final class Env {
     static void fetch(Activity a) {
     }
 
+    static void link(Transport.Listener l, Intent i) {
+    }
+
     static String updateFile(Intent i) {
         return null;
     }

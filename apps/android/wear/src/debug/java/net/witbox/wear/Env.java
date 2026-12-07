@@ -84,4 +84,16 @@ final class Env {
         int s = i == null ? 0 : i.getIntExtra("timeout_s", 0);
         return s > 0 ? s * 1000L : 180_000L;
     }
+
+    /** --es link "try-wifi,try-cell,cell,phone": the steps of the connection check, one every five seconds, as the screen shows them. */
+    static void link(final Transport.Listener l, Intent i) {
+        String v = i == null ? null : i.getStringExtra("link");
+        if (v == null) return;
+        android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
+        long at = 2500;
+        for (final String how : v.split(",")) {
+            h.postDelayed(() -> l.onLink(how), at);
+            at += 5000;
+        }
+    }
 }

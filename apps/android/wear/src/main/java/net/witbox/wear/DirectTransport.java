@@ -124,74 +124,190 @@ final class DirectTransport {
     void foreground() {
         front = true;
         main.removeCallbacks(idle);
-        if (usable()) io.execute(this::wake);
     }
 
-    // ---------------------------------------------------------------- a network of the watch's own
+    // ---------------------------------------------------------------- the network the watch goes out on by itself
     //
-    // Away from its phone and from Wi-Fi a watch has mobile data, but the system keeps it switched off to save the
-    // battery and brings it up by itself only after minutes. An app that needs the network now asks for it: so the
-    // watch's own connection asks, while the app is in use and there is no network to go out on, and gives the
-    // network back when the node stops. Next to the phone, or on Wi-Fi, nothing is asked for.
-    private static android.net.ConnectivityManager.NetworkCallback wakeCb;
-    private static volatile android.net.Network woke;   // the network that request brought up; the node goes out on it
+    // The order is the owner's: the phone first (LinkTransport), then Wi-Fi, then mobile data. Away from its phone a
+    // watch keeps Wi-Fi and mobile data switched off to save the battery and brings them up by itself only after
+    // minutes, so the watch's own connection asks for them: Wi-Fi first, mobile data when there is none. Each step is
+    // shown on the screen (onLink: "try-wifi", "try-cell", then "wifi" or "cell" once the server answers). While on
+    // mobile data it watches for Wi-Fi and moves over to it. The network is given back when the node stops.
+    private static final Object NET = new Object();
+    private static android.net.ConnectivityManager.NetworkCallback heldCb;    // the request that keeps `held` up
+    private static android.net.ConnectivityManager.NetworkCallback wifiWatch; // on mobile data: Wi-Fi coming back
+    private static volatile android.net.Network held;   // the network asked for; the node goes out on it
+    private static volatile String via = "";            // "wifi" | "cell" | "" (not known)
+    private volatile String told = "";                  // what the screen was last told
 
-    private static boolean online(android.net.ConnectivityManager cm) {
+    private static String kind(android.net.ConnectivityManager cm, android.net.Network n) {
         try {
-            android.net.Network n = cm.getActiveNetwork();
             android.net.NetworkCapabilities caps = n == null ? null : cm.getNetworkCapabilities(n);
-            return caps != null && caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                    && caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+            if (caps == null || !caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)) return "";
+            if (caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_BLUETOOTH)) return "bt";
+            if (caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR)) return "cell";
+            return caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) ? "wifi" : "";
         } catch (Throwable t) {
-            return true;   // cannot tell: leave the system's choice alone
+            return "";
         }
     }
 
-    /** Any thread. Asks the system for Wi-Fi or mobile data when the watch has no working network now. */
-    private void wake() {
-        synchronized (DirectTransport.class) {
-            if (wakeCb != null) return;
+    private void tell(final String how) {
+        told = how;
+        post(() -> listener.onLink(how));
+    }
+
+    /** Worker thread. Asks the system for a network of this kind and waits for it; null when there is none. */
+    private android.net.Network request(final android.net.ConnectivityManager cm, int transport, int timeoutMs) {
+        final java.util.concurrent.CompletableFuture<android.net.Network> f = new java.util.concurrent.CompletableFuture<>();
+        final Context app = ctx;
+        android.net.ConnectivityManager.NetworkCallback cb = new android.net.ConnectivityManager.NetworkCallback() {
+            @Override
+            public void onAvailable(android.net.Network n) {
+                f.complete(n);
+            }
+
+            @Override
+            public void onUnavailable() {
+                f.complete(null);
+            }
+
+            @Override
+            public void onLost(android.net.Network n) {
+                if (n.equals(held)) {       // gone: the next request looks for a network again
+                    held = null;
+                    via = "";
+                    NetNode.bind(app, null);
+                }
+            }
+        };
+        try {
+            cm.requestNetwork(new android.net.NetworkRequest.Builder().addTransportType(transport)
+                    .addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET).build(), cb, timeoutMs);
+            android.net.Network n = f.get(timeoutMs + 3000L, java.util.concurrent.TimeUnit.MILLISECONDS);
+            if (n != null) {
+                heldCb = cb;
+                return n;
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "direct: network " + transport + ": " + t);
+        }
+        try {
+            cm.unregisterNetworkCallback(cb);
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    /** Worker thread. A network for the node: the one the watch is on, else Wi-Fi, else mobile data. */
+    private void acquire() {
+        synchronized (NET) {
             final android.net.ConnectivityManager cm = ctx.getSystemService(android.net.ConnectivityManager.class);
-            if (cm == null || online(cm)) return;
-            final Context app = ctx;
-            android.net.ConnectivityManager.NetworkCallback cb = new android.net.ConnectivityManager.NetworkCallback() {
-                @Override
-                public void onAvailable(android.net.Network n) {
-                    woke = n;
-                    Log.i(TAG, "direct: a network of the watch's own is up");
+            if (cm == null || held != null) return;
+            android.net.Network now = cm.getActiveNetwork();
+            String k = kind(cm, now);
+            android.net.NetworkCapabilities caps = now == null ? null : cm.getNetworkCapabilities(now);
+            if (!k.isEmpty() && caps != null && caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+                via = "bt".equals(k) ? "" : k;      // a working network already: nothing to ask for
+                if ("cell".equals(k)) watchWifi(cm);
+                return;
+            }
+            tell("try-wifi");
+            android.net.Network n = request(cm, android.net.NetworkCapabilities.TRANSPORT_WIFI, 9_000);
+            String got = "wifi";
+            if (n == null) {
+                tell("try-cell");
+                n = request(cm, android.net.NetworkCapabilities.TRANSPORT_CELLULAR, 30_000);
+                got = "cell";
+            }
+            if (n == null) {
+                Log.i(TAG, "direct: neither Wi-Fi nor mobile data");
+                return;
+            }
+            held = n;
+            via = got;
+            Log.i(TAG, "direct: going out on " + got);
+            NetNode.bind(ctx, n);
+            if ("cell".equals(got)) watchWifi(cm);
+        }
+    }
+
+    /** On mobile data: when Wi-Fi turns up, the node moves over to it and the mobile data is given back. */
+    private void watchWifi(final android.net.ConnectivityManager cm) {
+        if (wifiWatch != null) return;
+        final Context app = ctx;
+        android.net.ConnectivityManager.NetworkCallback cb = new android.net.ConnectivityManager.NetworkCallback() {
+            @Override
+            public void onCapabilitiesChanged(android.net.Network n, android.net.NetworkCapabilities caps) {
+                if (!caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) || "wifi".equals(via)) return;
+                synchronized (NET) {
+                    if ("wifi".equals(via)) return;
+                    try {
+                        if (heldCb != null) cm.unregisterNetworkCallback(heldCb);
+                    } catch (Throwable ignored) {
+                    }
+                    heldCb = null;
+                    held = n;
+                    via = "wifi";
+                    Log.i(TAG, "direct: Wi-Fi is here, moving over to it");
                     NetNode.bind(app, n);
                 }
-
-                @Override
-                public void onLost(android.net.Network n) {
-                    if (n.equals(woke)) {
-                        woke = null;
-                        NetNode.bind(app, null);
-                    }
-                }
-            };
-            try {
-                cm.requestNetwork(new android.net.NetworkRequest.Builder().addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                        .addTransportType(android.net.NetworkCapabilities.TRANSPORT_WIFI).addTransportType(android.net.NetworkCapabilities.TRANSPORT_CELLULAR).build(), cb);
-                wakeCb = cb;
-                Log.i(TAG, "direct: no network; asked for Wi-Fi or mobile data");
-            } catch (Throwable t) {
-                Log.w(TAG, "direct: network request: " + t);
+                if (NetNode.started() && listener != null) tell("wifi");
             }
+
+            @Override
+            public void onLost(android.net.Network n) {
+                if (n.equals(held)) {
+                    held = null;
+                    via = "";
+                    NetNode.bind(app, null);
+                }
+            }
+        };
+        try {
+            cm.registerNetworkCallback(new android.net.NetworkRequest.Builder().addTransportType(android.net.NetworkCapabilities.TRANSPORT_WIFI)
+                    .addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET).build(), cb);
+            wifiWatch = cb;
+        } catch (Throwable t) {
+            Log.w(TAG, "direct: Wi-Fi watch: " + t);
         }
+    }
+
+    /** The server answered over the watch's own connection: the screen is told which network it is, once per change. */
+    private void connected() {
+        String v = via;
+        if (v.isEmpty()) {
+            android.net.ConnectivityManager cm = ctx.getSystemService(android.net.ConnectivityManager.class);
+            v = cm == null ? "" : kind(cm, cm.getActiveNetwork());
+            if ("bt".equals(v)) v = "";
+        }
+        if (!v.isEmpty() && !v.equals(told)) tell(v);
+    }
+
+    /** The phone answers again: the watch's own connection is not needed, and neither is the network it asked for. */
+    void rest() {
+        told = "";
+        if (busy > 0 || !NetNode.started()) return;
+        new Thread(() -> {
+            NetNode.stop();
+            sleep(ctx);
+        }).start();
     }
 
     /** Gives the network back (the node has stopped, or the phone's connection is switched off). */
     private static void sleep(Context c) {
-        synchronized (DirectTransport.class) {
-            if (wakeCb == null) return;
-            try {
-                android.net.ConnectivityManager cm = c.getSystemService(android.net.ConnectivityManager.class);
-                if (cm != null) cm.unregisterNetworkCallback(wakeCb);
-            } catch (Throwable ignored) {
+        synchronized (NET) {
+            android.net.ConnectivityManager cm = c.getSystemService(android.net.ConnectivityManager.class);
+            for (android.net.ConnectivityManager.NetworkCallback cb : new android.net.ConnectivityManager.NetworkCallback[]{heldCb, wifiWatch}) {
+                try {
+                    if (cb != null && cm != null) cm.unregisterNetworkCallback(cb);
+                } catch (Throwable ignored) {
+                }
             }
-            wakeCb = null;
-            woke = null;
+            heldCb = null;
+            wifiWatch = null;
+            held = null;
+            via = "";
             NetNode.bind(c.getApplicationContext(), null);
         }
     }
@@ -324,7 +440,7 @@ final class DirectTransport {
     private String up(long waitMs) throws IOException {
         if (!configured()) throw new IOException("not configured");
         NetNode.setListener(this::onStatus);
-        wake();
+        acquire();
         startNode(ctx, prefs);
         if (!ready()) status = NetNode.status();   // also a node that an update started (Fetch): its news never came here
         long end = System.currentTimeMillis() + waitMs;
@@ -426,7 +542,7 @@ final class DirectTransport {
 
     /** The node goes back to the default network; one that open() started, with no app on screen to use it, is stopped. */
     static void release(Context c, boolean mine) {
-        NetNode.bind(c.getApplicationContext(), woke);   // back to the default network, or to the one the app itself asked for
+        NetNode.bind(c.getApplicationContext(), held);   // back to the default network, or to the one the app itself asked for
         if (mine && Update.ui == null) NetNode.stop();
     }
 
@@ -513,6 +629,7 @@ final class DirectTransport {
                 } catch (Throwable ignored) {
                 }
                 Log.i(TAG, "direct: summary, " + bots.length() + " bots");
+                connected();
             } catch (Throwable t) {
                 Log.w(TAG, "direct summary: " + t);
                 try {

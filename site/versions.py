@@ -1,6 +1,15 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.26.10', date='2026-12-07', wear=True, he_title='השעון: בדיקת חיבור לפי סדר, עם הודעה על המסך', en_title='Watch: a connection check in order, shown on the screen',
+         he=['<b>בדיקת חיבור כשהאפליקציה נפתחת:</b> השעון מנסה לפי הסדר: דרך הטלפון, אחר כך Wi-Fi, אחר כך רשת סלולרית. כל שלב מוצג על המסך, ואם אחד לא עובד הוא עובר לבא.',
+             '<b>"מחובר כרגע דרך…":</b> כשנמצא חיבור, מופיעה לארבע שניות הודעה שאומרת דרך מה השעון מחובר: הטלפון, Wi-Fi או רשת סלולרית.',
+             '<b>חיבור טוב יותר תוך כדי שימוש:</b> כשהטלפון חוזר לטווח, או כש-Wi-Fi מופיע בזמן שהשעון על רשת סלולרית, השעון עובר אליו ומציג את אותה הודעה.',
+             '<b>השעון מבקש את הרשת בעצמו:</b> רחוק מהטלפון הוא מבקש מהמערכת Wi-Fi, ואם אין, רשת סלולרית, במקום לחכות שהמערכת תדליק אותן.'],
+         en=['<b>A connection check when the app opens:</b> the watch tries in order: through the phone, then Wi-Fi, then mobile data. Each step is shown on the screen, and when one does not work it moves on to the next.',
+             '<b>"Connected through…":</b> when a connection is found, a note says for four seconds what the watch is connected through: the phone, Wi-Fi or mobile data.',
+             '<b>A better connection while in use:</b> when the phone comes back in reach, or Wi-Fi appears while the watch is on mobile data, the watch moves over to it and shows the same note.',
+             '<b>The watch asks for the network itself:</b> away from the phone it asks the system for Wi-Fi and, when there is none, for mobile data, instead of waiting for the system to bring them up.']),
     dict(v='1.26.9', date='2026-12-07', wear=True, he_title='תיקוני אבטחה, ושעון שמתחבר מהר יותר ברשת סלולרית', en_title='Security fixes, and a watch that connects sooner on mobile data',
          he=['<b>שעון רחוק מהטלפון ומ-Wi-Fi:</b> כשפותחים את WitBox בשעון ואין לו רשת, האפליקציה מבקשת מהמערכת רשת סלולרית מיד, במקום לחכות כמה דקות עד שהמערכת מדליקה אותה. ליד הטלפון או על Wi-Fi שום דבר לא משתנה.',
              '<b>מפתח לכל מכשיר:</b> כל אפליקציה (טלפון ומחשב) מציגה לשרת מפתח משלה, והשרת עונה למזהה של מכשיר רק עם המפתח שלו. אפליקציה שעוד לא עודכנה ממשיכה לעבוד כרגיל. "שכח מכשיר" בהגדרות שוכח גם את המפתח.',

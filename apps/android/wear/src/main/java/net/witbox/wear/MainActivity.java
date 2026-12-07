@@ -204,6 +204,7 @@ public class MainActivity extends Activity implements Transport.Listener {
 
         Update.ui = this;
         Env.fetch(this);                        // always nothing in release builds
+        Env.link(this, getIntent());            // always nothing in release builds
         final String file = Env.updateFile(getIntent());   // always null in release builds
         if (file != null) {
             onUpdate(Update.obj("phase", "install"));
@@ -407,14 +408,62 @@ public class MainActivity extends Activity implements Transport.Listener {
         }
     }
 
-    /** No phone: the watch connects by itself, which takes its node a while to come up. */
+    /**
+     * The steps of finding a connection, in the owner's order (phone, Wi-Fi, mobile data), and the one that was found:
+     * "try-phone" | "direct" (no phone: the watch connects by itself) | "try-wifi" | "try-cell" while looking, then
+     * "phone" | "wifi" | "cell": shown for four seconds, also when a better connection turns up while the app is in use.
+     */
     @Override
     public void onLink(String how) {
-        if (summaryState != LOADING) return;
-        h.removeCallbacks(summaryTimeout);
-        h.postDelayed(summaryTimeout, 60_000);
-        direct = true;
+        if ("phone".equals(how) || "wifi".equals(how) || "cell".equals(how)) {
+            linkStage = "";
+            banner(s.via(how));
+            return;
+        }
+        linkStage = how;
+        if (summaryState != LOADING) {            // in the middle of a talk: the step is said in passing
+            if ("try-wifi".equals(how)) banner(s.tryWifi());
+            else if ("try-cell".equals(how)) banner(s.tryCell());
+            return;
+        }
+        if (!"try-phone".equals(how)) {
+            h.removeCallbacks(summaryTimeout);
+            h.postDelayed(summaryTimeout, 110_000);   // Wi-Fi, then mobile data, then the node: each takes its time
+            direct = true;
+        }
         if (screen == LIST) showList();
+    }
+
+    private String linkStage = "";
+    private TextView bannerView;
+    private final Runnable bannerOff = () -> {
+        if (bannerView != null) bannerView.setVisibility(View.GONE);
+    };
+
+    /** A short note over whatever is on the screen, for four seconds. */
+    private void banner(String text) {
+        if (bannerView == null) {
+            bannerView = text("", 13, TEXT);
+            bannerView.setGravity(Gravity.CENTER);
+            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+            bg.setColor(0xF0202024);
+            bg.setCornerRadius(dp(16));
+            bg.setStroke(dp(1), ACCENT);
+            bannerView.setBackground(bg);
+            bannerView.setPadding(dp(12), dp(7), dp(12), dp(7));
+            bannerView.setElevation(dp(8));
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+            int side = Math.round(getResources().getDisplayMetrics().widthPixels * 0.12f);
+            lp.leftMargin = side;
+            lp.rightMargin = side;
+            addContentView(bannerView, lp);     // over the screens, which come and go under it
+        }
+        bannerView.setText(text);
+        bannerView.setTextDirection(s.he ? View.TEXT_DIRECTION_RTL : View.TEXT_DIRECTION_LTR);
+        bannerView.setVisibility(View.VISIBLE);
+        bannerView.bringToFront();
+        h.removeCallbacks(bannerOff);
+        h.postDelayed(bannerOff, 4000);
     }
 
     @Override
@@ -1014,7 +1063,7 @@ public class MainActivity extends Activity implements Transport.Listener {
             ProgressBar pb = new ProgressBar(this);
             pb.setIndeterminateTintList(ColorStateList.valueOf(ACCENT));
             col.addView(pb, new LinearLayout.LayoutParams(dp(34), dp(34)));
-            TextView t = text(direct ? s.connectingDirect() : s.connecting(), 14, DIM);
+            TextView t = text("try-wifi".equals(linkStage) ? s.tryWifi() : "try-cell".equals(linkStage) ? s.tryCell() : direct ? s.connectingDirect() : "try-phone".equals(linkStage) ? s.tryPhone() : s.connecting(), 14, DIM);
             t.setGravity(Gravity.CENTER);
             t.setPadding(0, dp(8), 0, 0);
             col.addView(t);

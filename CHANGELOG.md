@@ -2,6 +2,15 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.26.10](https://github.com/avitwil/WitBox/releases/tag/v1.26.10) — 7 December 2026
+
+**Watch: a connection check in order, shown on the screen**
+
+- **A connection check when the app opens:** the watch tries in order: through the phone, then Wi-Fi, then mobile data. Each step is shown on the screen, and when one does not work it moves on to the next.
+- **"Connected through…":** when a connection is found, a note says for four seconds what the watch is connected through: the phone, Wi-Fi or mobile data.
+- **A better connection while in use:** when the phone comes back in reach, or Wi-Fi appears while the watch is on mobile data, the watch moves over to it and shows the same note.
+- **The watch asks for the network itself:** away from the phone it asks the system for Wi-Fi and, when there is none, for mobile data, instead of waiting for the system to bring them up.
+
 ## [1.26.9](https://github.com/avitwil/WitBox/releases/tag/v1.26.9) — 7 December 2026
 
 **Security fixes, and a watch that connects sooner on mobile data**
