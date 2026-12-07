@@ -301,8 +301,30 @@ public class ServerUrlActivity extends Activity {
         }
     }
 
+    /**
+     * A plain http address that is not on the Tailscale network. On a tailnet address (100.64.0.0/10, a .ts.net name)
+     * plain http is fine, the network itself encrypts; so is this device, and anything reached through the built-in
+     * connection. Any other http address travels in the clear on whatever network the phone is on.
+     */
+    private boolean plainOutsideTailnet(String url) {
+        try {
+            okhttp3.HttpUrl u = okhttp3.HttpUrl.parse(url);
+            if (u == null || u.isHttps() || Net.MODE_BUILTIN.equals(mode)) return false;
+            String h = u.host();
+            if (h.equals("localhost") || h.endsWith(".ts.net")) return false;
+            if (h.matches("\\d{1,3}(\\.\\d{1,3}){3}")) {
+                String[] p = h.split("\\.");
+                int a = Integer.parseInt(p[0]), b = Integer.parseInt(p[1]);
+                return !(a == 127 || (a == 100 && b >= 64 && b <= 127));
+            }
+            return !h.equals("::1");
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     private void save() {
-        String url = Prefs.normalizeUrl(input.getText().toString());
+        final String url = Prefs.normalizeUrl(input.getText().toString());
         if (url == null) {
             input.setError(getString(R.string.invalid_url));
             return;
@@ -310,6 +332,19 @@ public class ServerUrlActivity extends Activity {
         String ctl = control.getText().toString().trim();
         if (!ctl.isEmpty() && (ctl = Prefs.normalizeUrl(ctl)) == null) {
             control.setError(getString(R.string.invalid_url));
+            return;
+        }
+        // said once for each such address: the owner may well mean it (a server on the home network)
+        if (plainOutsideTailnet(url) && !url.equals(Prefs.sp(this).getString("http_ok", ""))) {
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle(R.string.http_warn_title)
+                    .setMessage(R.string.http_warn_body)
+                    .setPositiveButton(R.string.http_warn_go, (d, w) -> {
+                        Prefs.sp(this).edit().putString("http_ok", url).apply();
+                        save();
+                    })
+                    .setNegativeButton(R.string.cancel, null)
+                    .show();
             return;
         }
         boolean changed = !url.equals(Prefs.serverUrl(this)) || !mode.equals(Net.mode(this)) || !ctl.equals(Net.controlUrl(this));

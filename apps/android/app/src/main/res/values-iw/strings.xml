@@ -111,4 +111,7 @@
     <string name="w_write">כתיבה</string>
     <string name="w_speak">דיבור</string>
     <string name="w_refresh">רענון</string>
+    <string name="http_warn_title">הכתובת הזאת לא מוצפנת</string>
+    <string name="http_warn_body">זו כתובת http רגילה, מחוץ לרשת ה-Tailscale שלך. מי שנמצא באותה רשת יכול לראות את מה שעובר ולשנות אותו. כדאי להשתמש בה רק ברשת שסומכים עליה, למשל הרשת הביתית.</string>
+    <string name="http_warn_go">להשתמש בכל זאת</string>
 </resources>

@@ -115,4 +115,7 @@
     <string name="w_write">Write</string>
     <string name="w_speak">Speak</string>
     <string name="w_refresh">Refresh</string>
+    <string name="http_warn_title">This address is not encrypted</string>
+    <string name="http_warn_body">This is a plain http address outside your Tailscale network. Anyone on the same network can see what passes and change it. Use it only on a network you trust, such as your home network.</string>
+    <string name="http_warn_go">Use it anyway</string>
 </resources>
