@@ -53,6 +53,8 @@ JNIEXPORT jbyteArray JNICALL Java_net_witbox_net_Native_setNetwork(JNIEnv* env, 
     return bytes(env, err);
 }
 
+JNIEXPORT void JNICALL Java_net_witbox_net_Native_bindNetwork(JNIEnv* env, jclass cls, jlong handle) { wbBindNetwork((long long)handle); }
+
 // ---- the watch installer (package adbw): JSON answers ----
 
 JNIEXPORT jbyteArray JNICALL Java_net_witbox_net_Native_adbPair(JNIEnv* env, jclass cls, jstring dir, jstring addr, jstring code, jstring name) {

@@ -45,6 +45,12 @@ final class S {
     String updating() { return t("Updating WitBox…", "מעדכן את WitBox…"); }
     String updDownload() { return t("The phone is downloading", "הטלפון מוריד"); }
     String updSend() { return t("Coming from the phone", "מגיע מהטלפון"); }
+    String updNet() { return t("Looking for a fast network…", "מחפש רשת מהירה…"); }
+    String updFetch(boolean cell) { return cell ? t("Downloading over mobile data", "מוריד ברשת הסלולרית") : t("Downloading over Wi-Fi", "מוריד ב-Wi-Fi"); }
+    String updBluetooth() { return t("Coming over Bluetooth…", "מגיע בבלוטות׳…"); }
+    String updAsk(long mb) { return t("No Wi-Fi. Use mobile data (" + mb + " MB)?", "אין Wi-Fi. להוריד " + mb + "MB בסלולרי?"); }
+    String updCell() { return t("Mobile data", "סלולרי"); }
+    String updBt() { return t("Bluetooth (slow)", "בלוטות׳ (איטי)"); }
     String updInstall() { return t("Installing… WitBox will close", "מתקין… WitBox ייסגר"); }
     String updConfirm() { return t("Tap to approve the update", "הקישו כדי לאשר את העדכון"); }
     String updFailed() { return t("The update didn't work.", "העדכון לא הצליח."); }

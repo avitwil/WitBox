@@ -102,7 +102,7 @@ final class DataLayerTransport implements Transport, MessageClient.OnMessageRece
 
     @Override
     public void requestUpdate() {
-        send(Update.PATH_UPDATE, new byte[0], null);
+        send(Update.PATH_UPDATE, "{\"fetch\":true}".getBytes(java.nio.charset.StandardCharsets.UTF_8), null);   // "I can fetch it myself" (Fetch)
     }
 
     /** Spoken answers arrive as a file on a channel named /witbox/voice/<req> (too big for a message). */

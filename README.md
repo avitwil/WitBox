@@ -377,8 +377,11 @@ its connection, with buttons to install, update and connect it.
 WitBox checks GitHub for a new release by itself. When there is one, a blue **Update** button appears at the top of
 the bot list — on the web, on the phone and in the desktop apps. One tap downloads the release, checks it, updates the
 server and restarts it; then the app on the device you are holding replaces itself with the version your server now
-serves, and the watch app is sent from the phone over Bluetooth. Nothing is downloaded or reinstalled by hand, and the
-apps still talk to nothing but your own server. **Settings → Updates** shows the installed and newest versions and
+serves, and the watch app downloads its update itself: over Wi-Fi, or over the watch's own mobile data when you allow
+it, and over Bluetooth from the phone only when there is no other network. The watch takes the file from your server
+when it has its own Tailscale connection, and otherwise the same public file from the GitHub release; it installs it
+only when the checksum is the one your server announced. Nothing is downloaded or reinstalled by hand, and the phone
+and desktop apps still talk to nothing but your own server. **Settings → Updates** shows the installed and newest versions and
 what is new, and has a "Check now" button.
 
 The button updates WitBox's own files. It does not install system packages or touch the system service; when a

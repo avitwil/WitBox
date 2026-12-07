@@ -48,7 +48,8 @@ function progress(title) {
   const t = h('b', {}, title), line = h('div', { class: 'small muted', style: { marginTop: '6px', minHeight: '20px' } }), bar = h('i', {}), foot = h('div', { class: 'foot', hidden: true });
   const close = modal(h('div', { class: 'sheet updsheet', style: { width: 'min(420px,100%)' } }, h('div', { class: 'body' }, h('div', { class: 'row' }, h('span', { class: 'updico' }, icon('dl')), t), h('div', { class: 'updbar' }, bar), line), foot), { onclose: () => { dlg = null; } });
   dlg = { title: t, close,
-    set(text, pct) { line.textContent = text; bar.style.width = (pct == null ? 100 : Math.max(3, pct)) + '%'; bar.classList.toggle('run', pct == null); },
+    set(text, pct) { foot.hidden = true; line.className = 'small muted'; line.textContent = text; bar.style.width = (pct == null ? 100 : Math.max(3, pct)) + '%'; bar.classList.toggle('run', pct == null); },
+    ask(text, btns) { line.className = 'small'; line.textContent = text; bar.style.width = '0'; bar.classList.remove('run'); foot.hidden = false; foot.style.flexWrap = 'wrap'; foot.replaceChildren(...btns.map(([label, cls, fn]) => h('button', { class: 'btn ' + cls, onclick: fn }, label))); },
     end(text, bad) { line.textContent = text; line.className = 'small ' + (bad ? 'bad' : ''); bar.style.width = bad ? '0' : '100%'; bar.classList.remove('run'); foot.hidden = false; foot.replaceChildren(h('button', { class: 'btn primary', onclick: close }, T('סגור', 'Close'))); },
   };
   return dlg;
@@ -93,7 +94,13 @@ function nativeUpdate(cmd, file, evProgress, evError, title, phases) {
     const a = S.update.apps[file]; const d = progress(title); d.set(phases.download, 0);
     const offs = []; const done = (f, x) => { offs.forEach((o) => o()); clearTimeout(timer); f(x); };
     let timer = setTimeout(() => done(rej, new Error(T('אין תגובה מהאפליקציה', 'The app did not answer'))), 10 * 60000);
-    offs.push(native.on(evProgress, (e) => { d.set(phases[e.phase] || e.phase, e.phase === 'download' || e.phase === 'send' ? e.pct : null); if (e.phase === 'done') { d.end(phases.done); done(res); } }));
+    const say = (e) => { const t = phases[e.phase]; return typeof t === 'function' ? t(e) : t || e.phase; };
+    // the watch has no Wi-Fi and asks before it uses its own mobile data; no answer in forty seconds and it takes Bluetooth
+    const answer = (use, always) => { native.call('watchUpdateAnswer', { use, always: !!always }); if (always && U.watch) U.watch.cell = 'always'; d.set(say({ phase: use === 'cell' ? 'net' : 'bluetooth' }), null); };
+    offs.push(native.on(evProgress, (e) => {
+      if (e.phase === 'ask') return d.ask(say(e), [[T('בלוטות׳ (איטי)', 'Bluetooth (slow)'), '', () => answer('bt')], [T('תמיד סלולרי', 'Always mobile data'), '', () => answer('cell', true)], [T('סלולרי', 'Mobile data'), 'primary', () => answer('cell')]]);
+      d.set(say(e), ['download', 'send', 'fetch'].includes(e.phase) ? e.pct : null); if (e.phase === 'done') { d.end(phases.done); done(res); }
+    }));
     offs.push(native.on(evError, (e) => done(rej, new Error(phases[e.message] || ERR()[e.message] || e.message || 'error'))));
     // the desktop app replaces its built-in connection (witbox-net) in the same update, when this server has one for its platform
     const nf = cmd === 'updateApp' ? { 'witbox-linux-x86_64': 'witbox-net-linux-x86_64', 'WitBox-windows-x64.exe': 'witbox-net-windows-x64.exe' }[file] : null, n = nf && S.update.apps[nf];
@@ -111,7 +118,11 @@ function manual(file) {
 const updateApp = () => nativeUpdate('updateApp', appFile(), 'updateProgress', 'updateError', T('מעדכן את האפליקציה לגרסה ', 'Updating the app to ') + S.update.current,
   { download: T('מוריד מהשרת שלך…', 'Downloading from your server…'), verify: T('בודק את הקובץ…', 'Checking the file…'), install: native.platform === 'android' ? T('מתקין… האפליקציה תיסגר; פתח אותה שוב מההתראה. אם המערכת שואלת, אשר.', 'Installing… the app will close; reopen it from the notification. Confirm if the system asks.') : T('מתקין…', 'Installing…'), restart: T('מפעיל מחדש…', 'Restarting…'), done: T('עודכן', 'Updated') });
 const updateWatch = () => nativeUpdate('updateWatch', 'WitBox-wear.apk', 'watchUpdateProgress', 'watchUpdateError', T('מעדכן את אפליקציית השעון', 'Updating the watch app'),
-  { download: T('מוריד מהשרת שלך…', 'Downloading from your server…'), send: T('שולח לשעון בבלוטות׳…', 'Sending to the watch over Bluetooth…'), install: T('מתקין בשעון… אם השעון שואל, אשר בו.', 'Installing on the watch… confirm on the watch if it asks.'), confirm: T('פתח את WitBox בשעון ואשר את העדכון.', 'Open WitBox on the watch and approve the update.'), done: T('השעון עודכן', 'The watch was updated'), 'no watch': T('השעון לא מחובר לטלפון.', 'The watch is not connected to the phone.'), timeout: T('השעון לא ענה.', 'The watch did not answer.'), unsupported: T('השעון הזה לא מאפשר התקנה מתוך האפליקציה; את אפליקציית השעון עדכן דרך adb.', 'This watch does not allow installing from inside the app; update the watch app through adb.') })
+  { net: T('השעון מחפש רשת מהירה…', 'The watch is looking for a fast network…'),
+    fetch: (e) => (e.via === 'cell' ? T('השעון מוריד ברשת הסלולרית', 'The watch is downloading over mobile data') : T('השעון מוריד ב-Wi-Fi', 'The watch is downloading over Wi-Fi')) + (e.from === 'server' ? T(' מהשרת שלך…', ' from your server…') : T(' מ-GitHub…', ' from GitHub…')),
+    ask: (e) => { const mb = Math.max(1, Math.round((e.size || 0) / 1048576)); return T(`לשעון אין Wi-Fi. להוריד ${mb}MB ברשת הסלולרית של השעון?`, `The watch has no Wi-Fi. Download ${mb} MB over the watch's mobile data?`); },
+    bluetooth: T('אין לשעון רשת מהירה. מעביר בבלוטות׳…', 'The watch has no fast network. Sending over Bluetooth…'),
+    download: T('מוריד מהשרת שלך…', 'Downloading from your server…'), send: T('שולח לשעון בבלוטות׳…', 'Sending to the watch over Bluetooth…'), install: T('מתקין בשעון… אם השעון שואל, אשר בו.', 'Installing on the watch… confirm on the watch if it asks.'), confirm: T('פתח את WitBox בשעון ואשר את העדכון.', 'Open WitBox on the watch and approve the update.'), done: T('השעון עודכן', 'The watch was updated'), 'no watch': T('השעון לא מחובר לטלפון.', 'The watch is not connected to the phone.'), timeout: T('השעון לא ענה.', 'The watch did not answer.'), unsupported: T('השעון הזה לא מאפשר התקנה מתוך האפליקציה; את אפליקציית השעון עדכן דרך adb.', 'This watch does not allow installing from inside the app; update the watch app through adb.') })
   .then(() => native.call('getWatchInfo').then((w) => { if (!w.error) U.watch = w; }));
 
 export async function checkNow() { try { S.update = await post('/update', { action: 'check' }); } catch (e) { toast(String(e.message || e)); } changed(); return S.update; }

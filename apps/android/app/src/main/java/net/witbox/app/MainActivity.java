@@ -1611,6 +1611,14 @@ public class MainActivity extends Activity {
                     else replyError(id, err);
                     break;
                 }
+                case "setWatchCell": // may the watch use its own mobile data for an update when it has no Wi-Fi: ask | always | never
+                    WearBridge.setCellMode(getApplicationContext(), args.optString("mode"));
+                    replyOk(id);
+                    break;
+                case "watchUpdateAnswer": // the owner's answer to the watch's "mobile data or Bluetooth?"
+                    WearBridge.answer(getApplicationContext(), args.optString("use"), args.optBoolean("always"));
+                    replyOk(id);
+                    break;
                 case "updateWatch": {
                     String err = WearBridge.updateWatch(getApplicationContext(), args);
                     if (err == null) replyOk(id);

@@ -24,6 +24,9 @@ final class Native {
 
     static native byte[] setNetwork(String json);
 
+    /** The Android network (Network.getNetworkHandle()) the node's sockets go out on; 0 = the default network. */
+    static native void bindNetwork(long handle);
+
     // the watch installer (net/adbw): each answers JSON, {"ok":true,...} or {"error":"..."}
     static native byte[] adbPair(String dir, String addr, String code, String name);
 

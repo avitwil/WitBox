@@ -6,9 +6,13 @@
 package main
 
 /*
-#cgo LDFLAGS: -llog
+#cgo LDFLAGS: -llog -landroid
 #include <stdlib.h>
 #include <android/log.h>
+#include <android/multinetwork.h>
+
+// Puts a socket on one Android network (a Network's handle), whatever the default network is.
+static int wb_bind(long long h, int fd) { return android_setsocknetwork((net_handle_t)h, fd); }
 
 static void wb_log(const char* s) { __android_log_write(ANDROID_LOG_INFO, "WitBoxNet", s); }
 */
@@ -17,7 +21,10 @@ import "C"
 import (
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"unsafe"
+
+	"tailscale.com/net/netns"
 
 	"witbox.local/net/mobile"
 )
@@ -33,6 +40,24 @@ func init() {
 		C.free(unsafe.Pointer(s))
 	}
 }
+
+// The network the node's own sockets go out on, 0 = the default one. A watch next to its phone has Bluetooth as
+// the default network; the app asks Android for Wi-Fi or mobile data and names it here (NetNode.bind). Go opens
+// sockets without libc, so ConnectivityManager.bindProcessToNetwork does not reach them: each socket is bound
+// through tailscale's hook for exactly this.
+var boundNet atomic.Int64
+
+func init() {
+	netns.SetAndroidBindToNetworkFunc(func(fd int) error {
+		if h := boundNet.Load(); h != 0 {
+			C.wb_bind(C.longlong(h), C.int(fd)) // a network that just went away: the socket stays on the default one
+		}
+		return nil
+	})
+}
+
+//export wbBindNetwork
+func wbBindNetwork(handle C.longlong) { boundNet.Store(int64(handle)) }
 
 // out hands a Go string to C (freed there); "" becomes NULL.
 func out(s string) *C.char {

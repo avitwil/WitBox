@@ -12,6 +12,8 @@ import android.content.Intent;
  *                                  is already open on the talk screen) "hears" this text
  *   --es update_file /path.apk     install this package as an update of the app, as if the phone had sent it
  *                                  (the file must be readable by the app, e.g. in its cache directory)
+ *   --es fetch '{"version","sha256","size","release","cell"}'   what the phone would send for "fetch the update yourself" (Fetch)
+ *   --es fetch_net nowifi|none     with it: pretend the watch has no Wi-Fi but has mobile data / has no fast network at all
  *   --ei timeout_s 5               shorten the 3 minute reply timeout
  *   --es direct_server http://witbox.example [--es direct_control http://127.0.0.1:18480]
  *                                  what the phone would send to switch the watch's own connection on ("" = off);
@@ -59,6 +61,18 @@ final class Env {
             WatchData.store(a, new org.json.JSONObject(new String(b, java.nio.charset.StandardCharsets.UTF_8)));
         } catch (Throwable t) {
             android.util.Log.w("CBWatchData", "seed: " + t);
+        }
+    }
+
+    static void fetch(Activity a) {
+        if (a.getIntent() != null && a.getIntent().getBooleanExtra("await_test", false)) FacePush.selfTest();   // --ez await_test true
+        String f = a.getIntent() == null ? null : a.getIntent().getStringExtra("fetch");
+        if (f == null) return;
+        try {
+            Fetch.pretend = a.getIntent().getStringExtra("fetch_net");
+            Fetch.start(a, "", new org.json.JSONObject(f));
+        } catch (Throwable t) {
+            android.util.Log.w("WitBoxWear", "fetch: " + t);
         }
     }
 

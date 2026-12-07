@@ -9,6 +9,8 @@
          owner switches it on in the phone app -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Asking the system for Wi-Fi or mobile data for the length of an update's download: next to its phone a watch keeps both off (Fetch) -->
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
     <!-- listening inside the app (the talk screen), instead of the system's speech screen -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- keeps the screen on while a bot is answering -->
@@ -73,6 +75,11 @@
             <intent-filter>
                 <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
                 <data android:host="*" android:path="/witbox/version" android:scheme="wear" />
+            </intent-filter>
+            <!-- "fetch the update yourself" and the answer to "mobile data or Bluetooth?" (Fetch) -->
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
+                <data android:host="*" android:pathPrefix="/witbox/fetch" android:scheme="wear" />
             </intent-filter>
             <intent-filter>
                 <action android:name="com.google.android.gms.wearable.CHANNEL_EVENT" />

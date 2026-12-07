@@ -111,4 +111,5 @@ dependencies {
     // inside the app on Wear OS 6 (FacePush; the library asks for API 33, the calls are guarded)
     implementation 'androidx.wear.watchface:watchface-complications-data-source:1.2.1'
     implementation 'androidx.wear.watchfacepush:watchfacepush:1.0.0'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1' // FacePush calls the library's suspend functions through runBlocking
 }

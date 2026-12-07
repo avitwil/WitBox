@@ -50,6 +50,11 @@ import java.util.concurrent.TimeUnit;
  * and it brings the watch app its updates (the summary carries watchLatest, the newest watch app the server has):
  *   phone: /witbox/version  ->  watch: /witbox/version {version, code}        (a watch app before 1.13.1 does not answer)
  *   watch: /witbox/update   "bring me the update" (or the app's page asks: bridge command updateWatch)
+ *   a watch app that can (1.26.1 on; its version answer says fetch:true) fetches the package itself, over Wi-Fi or mobile data:
+ *   phone: /witbox/fetch {version, sha256, size, release, cell}     release: the package in the public release; cell: ask | always | never
+ *   watch: /witbox/update/state {phase:"net"} | {phase:"ask", size} | {phase:"fetch", pct, via, from} | {phase:"bluetooth"}
+ *   phone: /witbox/fetch/answer {use:"cell"|"bt"}                   the owner's answer to "ask" (bridge command watchUpdateAnswer)
+ *   on {phase:"bluetooth"}, and for an older watch app, the package goes over Bluetooth:
  *   phone: /witbox/update {phase:"download", pct} | {error}   then the package on the channel /witbox/update/<version>/<sha256>/<size>
  *   watch: /witbox/update/state {phase:"send", pct} | {phase:"install"} | {phase:"confirm"} | {phase:"done", version} | {error}
  * Every step also goes to the app's page as the event watchUpdateProgress {phase, pct?, version?} or watchUpdateError {message}.
@@ -73,8 +78,8 @@ public class WearBridge extends WearableListenerService {
                 else if (PATH_VERSION.equals(path)) {
                     CompletableFuture<JSONObject> w = VERSION_WAIT.remove(node);
                     if (w != null) w.complete(new JSONObject(new String(data, StandardCharsets.UTF_8)));
-                } else if (PATH_UPDATE.equals(path)) updateFromWatch(node);
-                else if (PATH_UPDATE_STATE.equals(path)) watchState(new JSONObject(new String(data, StandardCharsets.UTF_8)));
+                } else if (PATH_UPDATE.equals(path)) updateFromWatch(node, data != null && data.length > 0 && new JSONObject(new String(data, StandardCharsets.UTF_8)).optBoolean("fetch"));
+                else if (PATH_UPDATE_STATE.equals(path)) watchState(node, new JSONObject(new String(data, StandardCharsets.UTF_8)));
                 else if ("/witbox/stop".equals(path)) Api.post(getApplicationContext(), "/api/mobile/stop", new JSONObject().put("botId", new JSONObject(new String(data, StandardCharsets.UTF_8)).optString("botId")));
             } catch (Throwable t) {
                 Log.w(TAG, path + ": " + t);
@@ -297,6 +302,7 @@ public class WearBridge extends WearableListenerService {
 
     // ---------------------------------------------------------------- the watch app's updates
 
+    private static final String PATH_FETCH = "/witbox/fetch", PATH_FETCH_ANSWER = "/witbox/fetch/answer", KEY_CELL = "watch_update_cell";
     private static final String PATH_VERSION = "/witbox/version", PATH_UPDATE = "/witbox/update", PATH_UPDATE_STATE = "/witbox/update/state",
             WEAR_APK = "WitBox-wear.apk", WEAR_CAPABILITY = "witbox_wear";
     private static final ConcurrentHashMap<String, CompletableFuture<JSONObject>> VERSION_WAIT = new ConcurrentHashMap<>();
@@ -349,7 +355,7 @@ public class WearBridge extends WearableListenerService {
             JSONObject o = new JSONObject();
             try {
                 Object[] w = watch(c);
-                o.put("direct", Net.watchDirect(c)).put("connected", w != null).put("name", JSONObject.NULL).put("version", JSONObject.NULL).put("hasApp", w != null && (Boolean) w[1]);
+                o.put("cell", cellMode(c)).put("direct", Net.watchDirect(c)).put("connected", w != null).put("name", JSONObject.NULL).put("version", JSONObject.NULL).put("hasApp", w != null && (Boolean) w[1]);
                 if (w != null) {
                     Node n = (Node) w[0];
                     o.put("name", n.getDisplayName());
@@ -360,6 +366,7 @@ public class WearBridge extends WearableListenerService {
                         JSONObject a = f.get(4, TimeUnit.SECONDS);
                         String v = a.optString("version");
                         if (!v.isEmpty()) o.put("version", v).put("hasApp", true);
+                        o.put("fetch", a.optBoolean("fetch"));   // this watch app downloads its updates itself
                         if (a.optJSONObject("face") != null) o.put("face", a.optJSONObject("face")); // WitBox's watch face: {supported, installed, active, error}
                         if (a.optJSONObject("direct") != null) o.put("own", a.optJSONObject("direct")); // the watch's own connection: {on, signedIn, server, available}
                     } catch (Throwable t) { // an old watch app, or none at all: no answer
@@ -373,6 +380,65 @@ public class WearBridge extends WearableListenerService {
         });
     }
 
+    /** May the watch download an update over its own mobile data when it has no Wi-Fi: "ask" (default), "always", "never". */
+    static String cellMode(Context c) {
+        String m = Prefs.sp(c).getString(KEY_CELL, "ask");
+        return "always".equals(m) || "never".equals(m) ? m : "ask";
+    }
+
+    /** Bridge command setWatchCell {mode}. */
+    static void setCellMode(Context c, String mode) {
+        Prefs.sp(c).edit().putString(KEY_CELL, "always".equals(mode) || "never".equals(mode) ? mode : "ask").apply();
+    }
+
+    /** Bridge command watchUpdateAnswer {use:"cell"|"bt", always}: the owner's answer to the watch's "mobile data or Bluetooth?". */
+    static void answer(final Context c, final String use, boolean always) {
+        if (always && "cell".equals(use)) setCellMode(c, "always");
+        POOL.execute(() -> {
+            try {
+                Object[] w = watch(c);
+                if (w != null) Wearable.getMessageClient(c).sendMessage(((Node) w[0]).getId(), PATH_FETCH_ANSWER,
+                        new JSONObject().put("use", "cell".equals(use) ? "cell" : "bt").toString().getBytes(StandardCharsets.UTF_8));
+            } catch (Throwable t) {
+                Log.w(TAG, "answer: " + t);
+            }
+        });
+    }
+
+    /** Worker thread. Whether the watch app on this node fetches its updates itself (it says so with its version). */
+    private static boolean canFetch(Context c, String node) {
+        CompletableFuture<JSONObject> f = new CompletableFuture<>();
+        VERSION_WAIT.put(node, f);
+        try {
+            Tasks.await(Wearable.getMessageClient(c).sendMessage(node, PATH_VERSION, new byte[0]), 5, TimeUnit.SECONDS);
+            return f.get(4, TimeUnit.SECONDS).optBoolean("fetch");
+        } catch (Throwable t) {
+            VERSION_WAIT.remove(node, f);
+            return false;
+        }
+    }
+
+    /**
+     * Worker thread. Tells the watch to fetch the package itself; true when the instruction went out. What the
+     * watch needs comes from the server: the checksum of the package it serves, and where the same package is in
+     * the public release (for a watch without its own connection to the server).
+     */
+    private static boolean tellFetch(Context c, String node) {
+        try {
+            JSONObject u = Api.get(c, "/api/update"), f = u.getJSONObject("apps").getJSONObject(WEAR_APK);
+            String release = u.optString("release");
+            JSONObject o = new JSONObject().put("version", u.optString("current")).put("sha256", f.getString("sha256")).put("size", f.optLong("size", 0))
+                    .put("release", release.startsWith("https://github.com/") ? release + WEAR_APK : "").put("cell", cellMode(c));
+            Tasks.await(Wearable.getMessageClient(c).sendMessage(node, PATH_FETCH, o.toString().getBytes(StandardCharsets.UTF_8)), 8, TimeUnit.SECONDS);
+            arm(2 * 60_000L);
+            watchProgress(c, null, "net", -1);
+            return true;
+        } catch (Throwable t) {
+            Log.w(TAG, "fetch instruction: " + t);
+            return false;
+        }
+    }
+
     /** Bridge command updateWatch {url, sha256, version, size}. Returns null when it started, else the error. */
     static String updateWatch(final Context c, JSONObject args) {
         final String url = args.optString("url"), sha = args.optString("sha256"), version = args.optString("version");
@@ -382,16 +448,27 @@ public class WearBridge extends WearableListenerService {
         if (!updating.compareAndSet(false, true)) return "busy";
         POOL.execute(() -> {
             Object[] w = watch(c);
-            if (w == null) watchError(c, null, "no watch");
-            else transfer(c, ((Node) w[0]).getId(), url, sha, version, size);
+            if (w == null) {
+                watchError(c, null, "no watch");
+                return;
+            }
+            String node = ((Node) w[0]).getId();
+            if (canFetch(c, node) && tellFetch(c, node)) return;   // from here the watch reports (watchState)
+            transfer(c, node, url, sha, version, size);
         });
         return null;
     }
 
-    /** The watch's Update chip: the same transfer, with what the server says it has. */
-    private void updateFromWatch(String node) {
+    /** The watch's Update chip: the same, with what the server says it has. */
+    private void updateFromWatch(String node, boolean fetches) {
         Context c = getApplicationContext();
         if (!updating.compareAndSet(false, true)) return; // one is on its way already; its steps reach the watch too
+        if (fetches && Prefs.hasServer(c) && tellFetch(c, node)) return;
+        bluetooth(c, node);
+    }
+
+    /** Worker thread. The package over Bluetooth: for a watch app that cannot fetch it, and when the watch asks for it. */
+    private static void bluetooth(Context c, String node) {
         try {
             if (!Prefs.hasServer(c)) throw new IllegalStateException("no server");
             JSONObject u = Api.get(c, "/api/update"), f = u.getJSONObject("apps").getJSONObject(WEAR_APK);
@@ -449,7 +526,8 @@ public class WearBridge extends WearableListenerService {
     /** A step done on the phone: to the page, and to the watch's own "Updating" screen. */
     private static void watchProgress(Context c, String node, String phase, int pct) {
         try {
-            JSONObject o = new JSONObject().put("phase", phase).put("pct", pct);
+            JSONObject o = new JSONObject().put("phase", phase);
+            if (pct >= 0) o.put("pct", pct);
             emit("watchUpdateProgress", o);
             tell(c, node, o);
         } catch (Throwable ignored) {
@@ -466,23 +544,31 @@ public class WearBridge extends WearableListenerService {
         }
     }
 
-    /** What the watch reports while it receives and installs. */
-    private void watchState(JSONObject o) throws Exception {
+    /** What the watch reports while it fetches (or receives) and installs. */
+    private void watchState(String node, JSONObject o) throws Exception {
         String err = o.optString("error"), phase = o.optString("phase");
         if (!err.isEmpty()) {
             watchError(null, null, err);
             return;
         }
-        if (!phase.matches("send|install|confirm|done")) return;
+        if (!phase.matches("net|ask|fetch|bluetooth|send|install|confirm|done")) return;
         boolean done = "done".equals(phase);
         if (done) {
             updating.set(false);
             new File(Updater.dir(getApplicationContext()), WEAR_APK).delete();
         }
-        arm(done ? 0 : "confirm".equals(phase) ? 30 * 60_000L : 5 * 60_000L);
+        arm(done ? 0 : "confirm".equals(phase) ? 30 * 60_000L : "bluetooth".equals(phase) ? 15 * 60_000L : 5 * 60_000L);
         JSONObject e = new JSONObject().put("phase", phase);
         if (o.has("pct")) e.put("pct", o.optInt("pct"));
+        if (o.has("size")) e.put("size", o.optLong("size"));
+        if (!o.optString("via").isEmpty()) e.put("via", o.optString("via").equals("cell") ? "cell" : "wifi");
+        if (!o.optString("from").isEmpty()) e.put("from", o.optString("from").equals("server") ? "server" : "release");
         if (done) e.put("version", o.optString("version"));
         emit("watchUpdateProgress", e);
+        // the watch found no fast network (or the owner chose Bluetooth): the package goes the old way
+        if ("bluetooth".equals(phase)) {
+            updating.set(true);
+            bluetooth(getApplicationContext(), node);
+        }
     }
 }

@@ -316,6 +316,10 @@ function watchCard(redraw) {
     line('WitBox ' + w.version + (behind ? ' · ' + T('יש גרסה חדשה: ', 'a newer version is ready: ') + S.update.current : ' · ' + T('מעודכן', 'up to date'))),
     line(T('מחובר לשרת דרך הטלפון הזה', 'Connected to the server through this phone'), 'ok'),
     state ? line(state, own.on && own.signedIn ? 'ok' : '') : null,
+    // An update's package comes to the watch over Wi-Fi; without Wi-Fi, over the watch's own mobile data when the owner allows it; over Bluetooth last.
+    w.fetch ? h('div', { class: 'trow', style: { marginTop: '8px' } }, h('div', { class: 'grow' }, h('b', {}, T('עדכון ברשת הסלולרית של השעון', 'Updates over the watch\'s mobile data')), h('div', { class: 'tiny' }, T('כשאין לשעון Wi-Fi. בלוטות׳ משמש רק כשאין רשת אחרת.', 'When the watch has no Wi-Fi. Bluetooth is used only when there is no other network.'))),
+      h('select', { class: 'in', style: { width: 'auto', maxWidth: '45%', flex: 'none' }, onchange: async (e) => { const mode = e.target.value; const r = await native.call('setWatchCell', { mode }); if (r.error) toast(r.error); else w.cell = mode; } },
+        ...[['ask', T('לשאול כל פעם', 'Ask every time')], ['always', T('תמיד', 'Always')], ['never', T('אף פעם', 'Never')]].map(([v, t]) => h('option', { value: v, selected: (w.cell || 'ask') === v }, t)))) : null,
     h('div', { class: 'row wrap', style: { marginTop: '8px', gap: '8px' } },
       behind ? h('button', { class: 'btn sm blue', onclick: () => Upd.updateNow({ only: 'watch' }) }, icon('dl'), T('עדכן את השעון', 'Update the watch')) : null,
       !own || own.available ? h('button', { class: 'btn sm acc', onclick: () => connectWatch(refresh) }, own?.on && own.signedIn ? T('חבר מחדש לשרת', 'Connect to the server again') : own?.on ? T('המשך התחברות', 'Finish the sign-in') : T('חבר את השעון', 'Connect the watch')) : null,

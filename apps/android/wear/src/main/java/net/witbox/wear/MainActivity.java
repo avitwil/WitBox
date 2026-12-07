@@ -196,6 +196,7 @@ public class MainActivity extends Activity implements Transport.Listener {
         WatchData.refresh(this);   // the tiles: fresh whenever the app is opened
 
         Update.ui = this;
+        Env.fetch(this);                        // always nothing in release builds
         final String file = Env.updateFile(getIntent());   // always null in release builds
         if (file != null) {
             onUpdate(Update.obj("phase", "install"));
@@ -448,10 +449,10 @@ public class MainActivity extends Activity implements Transport.Listener {
         // an update the phone started shows up by itself, but never over an answer that is on its way
         if (screen != UPDATE && (waiting || updHidden || !err.isEmpty())) return;
         boolean same = screen == UPDATE && updLine != null && updState != null && str(updState, "error").isEmpty() && err.isEmpty()
-                && !"confirm".equals(phase) && !"confirm".equals(str(updState, "phase"));
+                && !"confirm".equals(phase) && !"confirm".equals(str(updState, "phase")) && !"ask".equals(phase) && !"ask".equals(str(updState, "phase"));
         updState = o;
         h.removeCallbacks(updateTimeout);
-        if (err.isEmpty() && !"confirm".equals(phase)) h.postDelayed(updateTimeout, 150_000);
+        if (err.isEmpty() && !"confirm".equals(phase)) h.postDelayed(updateTimeout, "bluetooth".equals(phase) ? 240_000 : 150_000);
         if (same) updLine.setText(updateLine());
         else showUpdate();
     }
@@ -463,6 +464,10 @@ public class MainActivity extends Activity implements Transport.Listener {
         if ("send".equals(phase)) return s.updSend() + pct;
         if ("install".equals(phase)) return s.updInstall();
         if ("confirm".equals(phase)) return s.updConfirm();
+        if ("net".equals(phase)) return s.updNet();
+        if ("fetch".equals(phase)) return s.updFetch("cell".equals(str(updState, "via"))) + pct;
+        if ("bluetooth".equals(phase)) return s.updBluetooth();
+        if ("ask".equals(phase)) return s.updAsk(Math.max(1, Math.round(updState.optLong("size") / 1048576f)));
         return "";
     }
 
@@ -491,6 +496,27 @@ public class MainActivity extends Activity implements Transport.Listener {
             updLine.setGravity(Gravity.CENTER);
             updLine.setPadding(0, dp(4), 0, 0);
             col.addView(updLine, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            if ("ask".equals(str(updState, "phase")) && Fetch.asking()) {   // no Wi-Fi: the owner chooses, mobile data or Bluetooth
+                pb.setVisibility(View.GONE);
+                t.setVisibility(View.GONE);
+                updLine.setTextColor(TEXT);
+                updLine.setTextSize(13);
+                updLine.setPadding(0, 0, 0, 0);
+                for (final String use : new String[]{"cell", "bt"}) {
+                    boolean cell = "cell".equals(use);
+                    TextView b = text(cell ? s.updCell() : s.updBt(), 13, cell ? 0xFF0B1220 : TEXT);
+                    b.setTypeface(Typeface.DEFAULT_BOLD);
+                    b.setGravity(Gravity.CENTER);
+                    b.setBackground(pill(cell ? BLUE : 0xFF2A2F3A, dp(18)));
+                    b.setOnClickListener(v -> {
+                        Fetch.answer(use);
+                        onUpdate(Update.obj("phase", cell ? "net" : "bluetooth"));
+                    });
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(30));
+                    lp.topMargin = dp(5);
+                    col.addView(b, lp);
+                }
+            }
             if ("confirm".equals(str(updState, "phase"))) {   // the system's question is over this screen; if it went away unanswered, a tap brings it back
                 updLine.setTextColor(BLUE);
                 col.setOnClickListener(v -> Update.askAgain(getApplicationContext()));

@@ -42,8 +42,26 @@ public final class NetNode {
     private static volatile Listener listener;
     private static ConnectivityManager.NetworkCallback callback;
     private static ConnectivityManager cm;
+    private static volatile Network bound;  // the network the node goes out on instead of the default one (bind)
 
     private NetNode() {}
+
+    /**
+     * Sends the node out on this network instead of the default one; null goes back to the default. For a watch
+     * next to its phone: its default network is Bluetooth, and a download wants the Wi-Fi or the mobile data the
+     * app asked Android for. Takes effect for sockets opened from now on; a running node is told the network
+     * changed, which makes it open its sockets again.
+     */
+    public static void bind(Context c, Network n) {
+        if (!load()) return;
+        bound = n;
+        Native.bindNetwork(n == null ? 0 : n.getNetworkHandle());
+        boolean up;
+        synchronized (NetNode.class) {
+            up = started;
+        }
+        if (up) pushNetwork(c.getApplicationContext());
+    }
 
     /**
      * Whether this build carries the library for this device's CPU (the app works without it, less one mode).
@@ -243,7 +261,8 @@ public final class NetNode {
         }
         String def = "", gateway = "";
         JSONArray dns = new JSONArray();
-        Network active = cm == null ? null : cm.getActiveNetwork();
+        Network chosen = bound;
+        Network active = cm == null ? null : chosen != null ? chosen : cm.getActiveNetwork();
         LinkProperties lp = active == null ? null : cm.getLinkProperties(active);
         NetworkCapabilities caps = active == null ? null : cm.getNetworkCapabilities(active);
         if (lp != null && caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {

@@ -227,21 +227,29 @@ final class DirectTransport {
         return "running".equals(status.optString("state")) && status.optBoolean("reachable");
     }
 
+    private static String nodeName() {
+        String model = (Build.MODEL == null ? "watch" : Build.MODEL).toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "-").replaceAll("^-+|-+$", "");
+        String name = "witbox-watch" + (model.isEmpty() ? "" : "-" + model);
+        return name.length() > 63 ? name.substring(0, 63) : name;
+    }
+
+    /** Starts the node when it is not up. True when this call started it. */
+    private static boolean startNode(Context c, SharedPreferences p) throws IOException {
+        synchronized (DirectTransport.class) {
+            if (NetNode.started()) return false;
+            String err = NetNode.start(c, new File(c.getNoBackupFilesDir(), "net"), nodeName(), p.getString(K_CONTROL, ""), p.getString(K_SERVER, ""));
+            if (err != null) throw new IOException(err);
+            Log.i(TAG, "direct: node started");
+            return true;
+        }
+    }
+
     /** Worker thread. Starts the node when needed and waits for it to reach the server; returns the proxy's base URL. */
     private String up(long waitMs) throws IOException {
         if (!configured()) throw new IOException("not configured");
-        synchronized (this) {
-            if (!NetNode.started()) {
-                NetNode.setListener(this::onStatus);
-                String model = (Build.MODEL == null ? "watch" : Build.MODEL).toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "-").replaceAll("^-+|-+$", "");
-                String name = "witbox-watch" + (model.isEmpty() ? "" : "-" + model);
-                String err = NetNode.start(ctx, new File(ctx.getNoBackupFilesDir(), "net"), name.length() > 63 ? name.substring(0, 63) : name,
-                        prefs.getString(K_CONTROL, ""), prefs.getString(K_SERVER, ""));
-                if (err != null) throw new IOException(err);
-                status = NetNode.status();
-                Log.i(TAG, "direct: node started");
-            }
-        }
+        NetNode.setListener(this::onStatus);
+        startNode(ctx, prefs);
+        if (!ready()) status = NetNode.status();   // also a node that an update started (Fetch): its news never came here
         long end = System.currentTimeMillis() + waitMs;
         while (!ready()) {
             String st = status.optString("state");
@@ -254,6 +262,48 @@ final class DirectTransport {
             }
         }
         return "http://" + status.optString("addr");
+    }
+
+    // ---- for the app's own update (Fetch), which may run while the app is closed: no instance, no listener ----
+
+    /** The watch has its own connection to the server, signed in. */
+    static boolean ready(Context c) {
+        SharedPreferences p = c.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        return NetNode.available(c) && !p.getString(K_SERVER, "").isEmpty() && p.getBoolean(K_SIGNED, false);
+    }
+
+    /**
+     * Worker thread. The node, going out on {@code net} (Wi-Fi or mobile data, instead of the Bluetooth a watch
+     * next to its phone has by default), up and reaching the server. Returns {base URL of the proxy, "1" when this
+     * call started the node}; the caller ends with {@link #release}.
+     */
+    static String[] open(Context c, android.net.Network net, long waitMs) throws IOException {
+        Context app = c.getApplicationContext();
+        if (!ready(app)) throw new IOException("not configured");
+        NetNode.bind(app, net);
+        boolean mine = startNode(app, app.getSharedPreferences(PREFS, Context.MODE_PRIVATE));
+        long end = System.currentTimeMillis() + waitMs;
+        while (true) {
+            JSONObject st = NetNode.status();
+            String state = st.optString("state");
+            if ("running".equals(state) && st.optBoolean("reachable")) return new String[]{"http://" + st.optString("addr"), mine ? "1" : ""};
+            if ("needs-login".equals(state) || "error".equals(state) || "stopped".equals(state) || System.currentTimeMillis() >= end) {
+                release(app, mine);
+                throw new IOException("needs-login".equals(state) ? "needs-login" : "unreachable");
+            }
+            try {
+                Thread.sleep(250);
+            } catch (InterruptedException e) {
+                release(app, mine);
+                throw new IOException("interrupted");
+            }
+        }
+    }
+
+    /** The node goes back to the default network; one that open() started, with no app on screen to use it, is stopped. */
+    static void release(Context c, boolean mine) {
+        NetNode.bind(c.getApplicationContext(), null);
+        if (mine && Update.ui == null) NetNode.stop();
     }
 
     private byte[] call(String method, String path, JSONObject body, int readMs) throws IOException {

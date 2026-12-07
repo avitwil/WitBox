@@ -22,6 +22,9 @@ final class Env {
     static void seedWatchView(Activity a) {
     }
 
+    static void fetch(Activity a) {
+    }
+
     static String updateFile(Intent i) {
         return null;
     }

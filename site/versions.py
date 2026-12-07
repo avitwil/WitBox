@@ -1,6 +1,17 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.26.1', date='2026-12-07', wear=True, he_title='השעון מוריד את העדכונים שלו בעצמו', en_title='The watch downloads its own updates',
+         he=['<b>עדכון מהיר של אפליקציית השעון:</b> השעון מוריד את העדכון בעצמו ב-Wi-Fi, ורק ההוראה מגיעה מהטלפון ב-Bluetooth.',
+             '<b>בלי Wi-Fi, ברשת הסלולרית של השעון:</b> השעון שואל לפני שהוא משתמש בה. בהגדרות › מכשירים בוחרים: לשאול כל פעם, תמיד או אף פעם. ב-Bluetooth העדכון עובר רק כשאין רשת אחרת.',
+             '<b>מאיפה הקובץ מגיע:</b> מהשרת שלכם, כשלשעון יש חיבור Tailscale משלו; אחרת מדף הגרסה הציבורי ב-GitHub. הקובץ מותקן רק אם טביעת האצבע שלו זהה למה שהשרת שלכם הודיע.',
+             'תיקון באג: פני השעון של WitBox לא הותקנו בשעון.',
+             'צריך לעדכן את אפליקציית השעון. העדכון הזה עצמו עוד מגיע ב-Bluetooth.'],
+         en=['<b>A fast update of the watch app:</b> the watch downloads the update itself over Wi-Fi, and only the instruction comes from the phone over Bluetooth.',
+             '<b>Without Wi-Fi, over the watch\'s own mobile data:</b> the watch asks before it uses it. Under Settings → Devices choose: ask every time, always or never. The update travels over Bluetooth only when there is no other network.',
+             '<b>Where the file comes from:</b> your server, when the watch has its own Tailscale connection; otherwise the public release page on GitHub. The file is installed only when its checksum is the one your server announced.',
+             'Bug fix: the WitBox watch face was not installed on the watch.',
+             'Update the watch app. This one update still arrives over Bluetooth.']),
     dict(v='1.26.0', date='2026-12-07', wear=True, show=[('watch-faces', 1960, 560, 'ארבעת הסגנונות של פני השעון, כל אחד בצבע אחר.', 'The four watch face styles, each in a different colour.')], he_title='פני שעון של WitBox', en_title='WitBox watch faces',
          he=['<b>ארבעה סגנונות מוכנים בשישה צבעים:</b> הלוגו של WitBox, השעה והתאריך באמצע, והאלמנטים שלכם מסביב.',
              '<b>בוחרים מה מוצג בכל מקום:</b> אלמנט של השעון או וידג\'ט מהדשבורד, או משאירים אוטומטי. בהגדרות › מכשירים › פני שעון.',

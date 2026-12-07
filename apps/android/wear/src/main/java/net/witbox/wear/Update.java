@@ -33,8 +33,9 @@ import java.util.HashSet;
 import java.util.Set;
 
 /**
- * The watch app updating itself. The watch has no route to the server, so the phone app brings the new
- * package over the Data Layer:
+ * The watch app updating itself. Since 1.26.1 the watch fetches the package itself over Wi-Fi or mobile data (Fetch)
+ * and only the instructions come over Bluetooth; when it cannot, and for a watch app older than that, the phone app
+ * brings the package over the Data Layer:
  *   phone -> /witbox/version                         watch -> /witbox/version {version, code}
  *   watch -> /witbox/update                          "start an update" (the Update chip); the phone may also start one itself
  *   phone -> /witbox/update {phase, pct} | {error}   what the phone is doing meanwhile (download)
@@ -75,7 +76,7 @@ final class Update {
         return c.getSharedPreferences("update", Context.MODE_PRIVATE);
     }
 
-    private static File file(Context c) {
+    static File file(Context c) {
         File d = new File(c.getCacheDir(), "update");
         d.mkdirs();
         return new File(d, "WitBox-wear.apk");
@@ -311,9 +312,19 @@ final class Update {
     public static class Link extends WearableListenerService {
         @Override
         public void onMessageReceived(MessageEvent e) {
+            if (Fetch.PATH.equals(e.getPath()) || Fetch.PATH_ANSWER.equals(e.getPath())) {   // the watch brings the package itself
+                try {
+                    JSONObject o = new JSONObject(new String(e.getData(), StandardCharsets.UTF_8));
+                    if (Fetch.PATH.equals(e.getPath())) Fetch.start(getApplicationContext(), e.getSourceNodeId(), o);
+                    else Fetch.answer(o.optString("use"));
+                } catch (Throwable t) {
+                    Log.w(TAG, "fetch: " + t);
+                }
+                return;
+            }
             if (!PATH_VERSION.equals(e.getPath())) return;
             try {
-                JSONObject o = new JSONObject().put("version", BuildConfig.VERSION_NAME).put("code", BuildConfig.VERSION_CODE).put("direct", DirectTransport.summary(getApplicationContext())).put("face", FacePush.summary(getApplicationContext()));
+                JSONObject o = new JSONObject().put("version", BuildConfig.VERSION_NAME).put("code", BuildConfig.VERSION_CODE).put("fetch", true).put("direct", DirectTransport.summary(getApplicationContext())).put("face", FacePush.summary(getApplicationContext()));
                 Wearable.getMessageClient(getApplicationContext()).sendMessage(e.getSourceNodeId(), PATH_VERSION, o.toString().getBytes(StandardCharsets.UTF_8));
             } catch (Throwable t) {
                 Log.w(TAG, "version: " + t);

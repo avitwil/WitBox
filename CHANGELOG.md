@@ -2,6 +2,16 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.26.1](https://github.com/avitwil/WitBox/releases/tag/v1.26.1) — 7 December 2026
+
+**The watch downloads its own updates**
+
+- **A fast update of the watch app:** the watch downloads the update itself over Wi-Fi, and only the instruction comes from the phone over Bluetooth.
+- **Without Wi-Fi, over the watch's own mobile data:** the watch asks before it uses it. Under Settings → Devices choose: ask every time, always or never. The update travels over Bluetooth only when there is no other network.
+- **Where the file comes from:** your server, when the watch has its own Tailscale connection; otherwise the public release page on GitHub. The file is installed only when its checksum is the one your server announced.
+- Bug fix: the WitBox watch face was not installed on the watch.
+- Update the watch app. This one update still arrives over Bluetooth.
+
 ## [1.26.0](https://github.com/avitwil/WitBox/releases/tag/v1.26.0) — 7 December 2026
 
 **WitBox watch faces**
