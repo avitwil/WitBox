@@ -71,6 +71,10 @@ const INERT = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg'
   '.txt': 'text/plain; charset=utf-8', '.md': 'text/plain; charset=utf-8', '.csv': 'text/plain; charset=utf-8', '.log': 'text/plain; charset=utf-8', '.json': 'text/plain; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf', '.otf': 'font/otf' }; // a style sheet or a font is never a page or a script
 const PREVIEW = { '.html': 'text/html; charset=utf-8', '.htm': 'text/html; charset=utf-8', '.svg': 'image/svg+xml' };
+// A page a bot wrote (an artifact), shown in its own sandbox. It may bring in what it is built from — libraries, style
+// sheets, fonts, pictures, over https — but its script cannot make requests of its own (fetch, XHR, sockets, beacons)
+// and its forms cannot post anywhere: what the page shows must not be a way to send the owner's data out.
+const ARTIFACT_CSP = "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' https: blob: data:; style-src 'unsafe-inline' https:; img-src https: data: blob:; font-src https: data:; media-src https: data: blob:; worker-src blob:; connect-src 'none'; form-action 'none'; base-uri 'none'";
 const SANDBOX_CSP = "sandbox; default-src 'none'; img-src data: blob:; media-src data: blob:; style-src 'unsafe-inline'";
 // An HTML report opened through the bot's view route (/api/bots/<id>/view/<path>) may also load its own pictures, style
 // sheets, fonts and media from that bot's folder — through that route only (a CSP source path that ends in "/" matches
@@ -481,7 +485,7 @@ async function api(req, res, url) {
       if (seg[4] === 'raw') {
         // An artifact is a page the bot wrote: it runs, but in a sandbox — an origin of its own, without this app's API.
         const html = meta.type === 'mermaid' ? `<!doctype html><meta charset="utf-8"><body style="margin:16px;font-family:sans-serif"><pre class="mermaid">${content.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]))}</pre><script type="module">import m from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';m.initialize({startOnLoad:true});</script>` : content;
-        res.writeHead(200, { 'content-type': meta.type === 'svg' ? 'image/svg+xml' : 'text/html; charset=utf-8', 'content-security-policy': 'sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads', 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' });
+        res.writeHead(200, { 'content-type': meta.type === 'svg' ? 'image/svg+xml' : 'text/html; charset=utf-8', 'content-security-policy': ARTIFACT_CSP, 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' });
         return res.end(html);
       }
       return json(res, 200, { ...meta, content, ...(meta.type === 'mermaid' ? { renderable: true } : {}) }); // renderable: /raw draws a diagram in its own sandboxed page
