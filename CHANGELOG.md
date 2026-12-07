@@ -2,6 +2,15 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.26.15](https://github.com/avitwil/WitBox/releases/tag/v1.26.15) — 7 December 2026
+
+**Auto mode that picks the model that suits the task, from every account**
+
+- **Automatic choice from every account:** a bot in auto mode picks among the models of every connected account (Claude, ChatGPT, Grok, Antigravity and others), not only among Claude models. It can be switched off under Settings → Models.
+- **The model that suits the task:** before each request the kind of work (code, design, writing, reasoning, pictures, video, computer use, research) and how hard it is are decided, and the model that is strong enough and the best at that kind is chosen.
+- **A rating for every model:** each model is rated on every kind of work. The starting numbers come from the model's family and from its provider's own description, and any number can be changed under Settings → Models.
+- **Your connected accounts:** a request that needs mail, a calendar or another connected account stays with a model that reaches them.
+
 ## [1.26.14](https://github.com/avitwil/WitBox/releases/tag/v1.26.14) — 7 December 2026
 
 **WitBox connectors: services for every bot, on any model**

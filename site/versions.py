@@ -1,6 +1,15 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.26.15', date='2026-12-07', he_title='מצב אוטומטי שבוחר את המודל המתאים, מכל החשבונות', en_title='Auto mode that picks the model that suits the task, from every account',
+         he=['<b>בחירה אוטומטית מכל החשבונות:</b> בוט במצב אוטומטי בוחר מבין המודלים של כל החשבונות המחוברים (Claude, ChatGPT, Grok, Antigravity ואחרים), ולא רק מבין מודלי Claude. אפשר לכבות את זה בהגדרות › מודלים.',
+             '<b>המודל המתאים למשימה:</b> לפני כל בקשה נקבע סוג העבודה (קוד, עיצוב, כתיבה, ניתוח, תמונות, וידאו, הפעלת מחשב, מחקר) ומידת הקושי, ונבחר המודל שחזק מספיק והטוב ביותר בסוג הזה.',
+             '<b>דירוג יכולות לכל מודל:</b> לכל מודל יש דירוג בכל סוג עבודה. הדירוג ההתחלתי מבוסס על משפחת המודל ועל התיאור שהספק עצמו נותן לו, וכל מספר ניתן לשינוי בהגדרות › מודלים.',
+             '<b>החשבונות המחוברים שלכם:</b> בקשה שצריכה מייל, יומן או חשבון מחובר אחר נשארת אצל מודל שמגיע אליהם.'],
+         en=['<b>Automatic choice from every account:</b> a bot in auto mode picks among the models of every connected account (Claude, ChatGPT, Grok, Antigravity and others), not only among Claude models. It can be switched off under Settings → Models.',
+             '<b>The model that suits the task:</b> before each request the kind of work (code, design, writing, reasoning, pictures, video, computer use, research) and how hard it is are decided, and the model that is strong enough and the best at that kind is chosen.',
+             '<b>A rating for every model:</b> each model is rated on every kind of work. The starting numbers come from the model\'s family and from its provider\'s own description, and any number can be changed under Settings → Models.',
+             '<b>Your connected accounts:</b> a request that needs mail, a calendar or another connected account stays with a model that reaches them.']),
     dict(v='1.26.14', date='2026-12-07', he_title='קונקטורים של WitBox: שירותים לכל הבוטים, בכל מודל', en_title='WitBox connectors: services for every bot, on any model',
          he=['<b>קונקטורים של WitBox, בלשונית התוספות:</b> שירות שמחברים פעם אחת ועובד עם כל בוט ובכל מודל (Claude, ChatGPT, מודל מקומי). מפעילים קונקטור בהגדרות › תוספות ומדביקים את אסימון הגישה של השירות.',
              '<b>תשעה קונקטורים ראשונים:</b> GitHub, Notion, Slack, Telegram, Todoist, Trello, Linear, Jira ו-Home Assistant.',

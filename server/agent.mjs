@@ -11,7 +11,8 @@ import * as egress from './egress.mjs';
 import { FILE_TOOLS, toolPaths, openChecked, writeCheckedFrom } from './engine/filegate.mjs';
 import { ProviderError, explain, mask as maskKeys } from './engine/errors.mjs';
 import * as providers from './providers/store.mjs';
-import { auxRun, auxModel, autoPool, tierOf, builderModel } from './engine/aux.mjs';
+import { auxRun, auxModel, autoPool, tierOf, builderModel, modelMeta } from './engine/aux.mjs';
+import * as mskills from './model-skills.mjs';
 import os from 'node:os';
 import * as memory from './memory.mjs';
 import { state, save, emit, uid, createBot, botDir, shareDir, realOf, botFile, getBot, addMessage, updateMessage, messages, MODELS, SHARED_DIR, SKILLS_DIR, BRAIN, memFile, journal, DATA, inside, tz } from './store.mjs';
@@ -1070,11 +1071,11 @@ export { resolveLocal, builderModel };
 
 async function quickClassify(text) {
   const { text: out } = await auxRun('classify', {
-    prompt: `Classify this request for an AI agent.\n<request>\n${text.slice(0, 3000)}\n</request>\nReturn ONLY JSON: {"complexity":1-4,"effort":"low"|"medium"|"high"}\ncomplexity: 1 = chit-chat, simple question, lookup, triage/classification; 2 = routine multi-step task, using tools/apps, summaries, drafting; 3 = hard reasoning, long multi-app workflows, coding, analysis, planning; 4 = exceptionally hard, long-horizon, research-grade.\neffort = how much thinking is needed.`,
+    prompt: `Classify this request for an AI agent.\n<request>\n${text.slice(0, 3000)}\n</request>\nReturn ONLY JSON: {"complexity":1-4,"effort":"low"|"medium"|"high","kind":"code"|"design"|"writing"|"reasoning"|"vision"|"video"|"computer"|"research"|"chat","accounts":true|false}\ncomplexity: 1 = chit-chat, simple question, lookup, triage/classification; 2 = routine multi-step task, using tools/apps, summaries, drafting; 3 = hard reasoning, long multi-app workflows, coding, analysis, planning; 4 = exceptionally hard, long-horizon, research-grade.\neffort = how much thinking is needed.\nkind = the main skill the work needs: code (programming, scripts, debugging) · design (visual design, UI, graphics, layout, slides) · writing (texts, mail, translation, summaries) · reasoning (analysis, planning, maths, decisions) · vision (understanding images, screenshots, documents as pictures) · video (video or audio: watching, cutting, producing) · computer (operating a desktop, a browser or apps step by step) · research (finding and checking current information on the web) · chat (anything else).\naccounts = true when the request needs the user's own mail, calendar, drive or another connected account.`,
     env: {}, system: 'You are a strict JSON classifier.', maxTurns: 1, builtins: [], tools: [], strictMcp: true, persist: false, cwd: DATA, effort: 'low',
   });
   const j = JSON.parse((out.match(/\{[\s\S]*\}/) || ['{}'])[0]);
-  return { complexity: Math.max(1, Math.min(4, Number(j.complexity) || 2)), effort: ['low', 'medium', 'high'].includes(j.effort) ? j.effort : 'medium' };
+  return { complexity: Math.max(1, Math.min(4, Number(j.complexity) || 2)), effort: ['low', 'medium', 'high'].includes(j.effort) ? j.effort : 'medium', kind: mskills.KINDS.includes(j.kind) ? j.kind : 'chat', accounts: j.accounts === true };
 }
 
 export async function chooseModel(bot, text, ctx = {}) {
@@ -1085,13 +1086,16 @@ export async function chooseModel(bot, text, ctx = {}) {
   const pool = autoPool();
   if (!pool.length) return { model: bot.model, effort: needAutoEffort ? 'medium' : effort, why: 'no auto models configured' };
   if (ctx.voice) return { model: needAutoModel ? pool[0] : model, effort: 'low', why: 'voice · fastest' }; // speed matters most in a spoken conversation
-  let cls = { complexity: 2, effort: 'medium' };
+  let cls = { complexity: 2, effort: 'medium', kind: 'chat', accounts: false };
   const t = text.trim();
-  if (t.length < 25 && !/[?？]/.test(t) && ctx.source !== 'routine') cls = { complexity: 1, effort: 'low' };
+  if (t.length < 25 && !/[?？]/.test(t) && ctx.source !== 'routine') cls = { ...cls, complexity: 1, effort: 'low' };
   else { try { cls = await quickClassify(t); } catch (e) { console.error('classify failed', e.message); } }
   if (needAutoModel) {
-    model = pool.find((id) => tierOf(id) >= cls.complexity) || pool[pool.length - 1];
-    why = `auto · complexity ${cls.complexity}`;
+    // The model that suits the request, out of every account's models (model-skills.mjs): strong enough for how hard it
+    // is, and the best at this kind of work. A request for the user's connected accounts stays with a model that reaches them.
+    const hit = mskills.pick(pool, { kind: cls.kind, complexity: cls.complexity, needConnectors: cls.accounts && claudeConnectorNames(bot).length > 0, meta: modelMeta });
+    model = hit?.id || pool[pool.length - 1];
+    why = `auto · ${cls.kind} · complexity ${cls.complexity}`;
   }
   if (needAutoEffort) effort = cls.effort;
   return { model, effort, why };

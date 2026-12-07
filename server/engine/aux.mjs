@@ -11,14 +11,19 @@ import * as claudeauth from '../claudeauth.mjs';
 const generic = (id) => { const r = /^p:/.test(id || '') ? providers.resolve(id) : null; return r?.model.enabled ? providers.publicModels().find((m) => m.id === r.id) : null; };
 export const tierOf = (id) => MODELS.find((m) => m.id === id)?.tier ?? generic(id)?.tier ?? 0;
 
-// The models automatic choice may use, cheapest first: the allowed Claude models, or whatever is allowed when none is.
+// The models automatic choice may use, cheapest first. With "every account" on (the default), that is every model the
+// owner left switched on in every connected account that can carry the bots' tools, next to the allowed Claude
+// models; with it off, only the models the owner ticked for automatic choice.
 export function autoPool() {
-  const allowed = (state.settings.autoModels || []).filter((id) => MODELS.some((m) => m.id === id) || resolveLocal(id));
-  // models of other connections join the pool when the owner allowed them and they can carry the whole tool set
-  const others = (state.settings.autoModels || []).filter((id) => ['full', 'unknown'].includes(generic(id)?.toolTier));
-  const main = [...allowed.filter((id) => !id.startsWith('local:')), ...others].sort((a, b) => tierOf(a) - tierOf(b));
+  const picked = state.settings.autoModels || [];
+  const allowed = picked.filter((id) => MODELS.some((m) => m.id === id) || resolveLocal(id));
+  const capable = (id) => ['full', 'unknown'].includes(generic(id)?.toolTier);
+  const others = state.settings.autoAll !== false ? providers.publicModels().map((m) => m.id).filter(capable) : picked.filter(capable);
+  const main = [...new Set([...allowed.filter((id) => !id.startsWith('local:')), ...others])].sort((a, b) => tierOf(a) - tierOf(b));
   return main.length ? main : allowed;
 }
+/** What automatic choice needs to know about a model of the pool: what its provider says of it, and whether it reaches the user's connected accounts. */
+export const modelMeta = (id) => ({ desc: generic(id)?.desc || '', connectors: MODELS.some((m) => m.id === id) });
 
 // Building is a one-time investment that makes every later run cheaper, so it gets the best model and deep thinking.
 export function builderModel() {

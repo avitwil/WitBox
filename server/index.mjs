@@ -24,6 +24,7 @@ const googleBusy = new Set(); // bots whose owner is signing in to Google on the
 import * as learn from './learn.mjs';
 import * as dash from './dashboard.mjs';
 import * as mobile from './mobile.mjs';
+import * as mskills from './model-skills.mjs';
 import * as addons from './addons.mjs';
 import * as desk from './desk.mjs';
 import * as update from './update.mjs';
@@ -164,6 +165,10 @@ const publicSettings = () => ({ ...state.settings, localModels: (state.settings.
 // A model of an add-on that became a connection is listed once, as the connection's (unless the old path is switched on).
 function allModels() {
   const conn = claudeauth.current().connectors !== false, legacy = !!state.settings.legacyTranslate;
+  // skills: what the model is good at (model-skills.mjs), which is what automatic choice goes by
+  return rawModels(conn, legacy).map((m) => ({ ...m, skills: mskills.rate(m.id, m.desc) }));
+}
+function rawModels(conn, legacy) {
   return [
     ...MODELS.map((m) => ({ ...m, provider: 'Claude', engine: 'claude', toolTier: 'full', ctx: 200000, connectors: conn })),
     ...addons.models().filter((m) => legacy || !providers.isAlias(m.id)).map((m) => ({ ...m, provider: m.addon, engine: 'claude', toolTier: 'full', ctx: null, connectors: false })),
@@ -186,6 +191,9 @@ async function usage() {
 const knownModel = (id) => typeof id === 'string' && allModels().some((m) => m.id === id);
 const zone = V.test((z) => z === 'auto' || (() => { try { new Intl.DateTimeFormat('en', { timeZone: z }); return true; } catch { return false; } })(), 'must be "auto" or a time zone name such as Asia/Jerusalem');
 const SETTINGS_SPEC = {
+  autoAll: V.bool(),
+  // the owner's own ratings of models: { [modelId]: { level?: 1-4, code?: 1-5, … } }; an empty object for a model takes it back to the built-in rating
+  modelSkills: (v, k) => { if (!v || typeof v !== 'object' || Array.isArray(v)) throw bad(k + ' must be an object'); const out = {}; for (const [id, r] of Object.entries(v).slice(0, 300)) { if (typeof id !== 'string' || id.length > 200 || !r || typeof r !== 'object') continue; const one = {}; for (const f of ['level', ...mskills.KINDS]) if (r[f] != null) { const n = Math.round(Number(r[f])); if (n >= 1 && n <= (f === 'level' ? 4 : 5)) one[f] = n; } if (Object.keys(one).length) out[id] = one; } return out; },
   autoModels: V.list(V.str(200), 60), localModels: V.list(V.obj({ id: V.str(80), name: V.str(120), baseUrl: V.str(500), model: V.str(200), apiKey: V.str(500), hasKey: V.bool() }), 30),
   language: V.oneOf(['he', 'en']), userName: V.str(80, { line: true }), voiceLang: V.str(20), voiceRate: V.num(0.25, 4), voiceName: V.nullable(V.str(120)), mainBotId: V.nullable(V.str(40)), builderModel: V.nullable(V.str(200)),
   groups: V.list(V.str(60, { line: true }), 60), timezone: V.all(V.str(80), zone), approvalMode: V.oneOf(['auto', 'normal', 'strict']), askRules: V.list(V.str(600), 60), allowRules: V.list(V.str(600), 60),

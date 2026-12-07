@@ -145,7 +145,7 @@ export default {
   async status() { const a = await ask(this, (rpc) => rpc.request('account/read', { refreshToken: false }, 30000)); return { signedIn: !!a.account, email: a.account?.email || '', plan: a.account?.planType || (a.account?.type === 'apiKey' ? 'API key' : '') }; },
   async listModels() {
     const r = await ask(this, (rpc) => rpc.request('model/list', {}, 30000));
-    return (r.data || []).filter((m) => !m.hidden).map((m) => ({ id: m.id, name: m.displayName || m.id, efforts: (m.supportedReasoningEfforts || []).map((e) => e.reasoningEffort).filter((e) => ['low', 'medium', 'high', 'xhigh', 'max'].includes(e)), images: (m.inputModalities || ['image']).includes('image'), isDefault: !!m.isDefault }));
+    return (r.data || []).filter((m) => !m.hidden).map((m) => ({ id: m.id, name: m.displayName || m.id, efforts: (m.supportedReasoningEfforts || []).map((e) => e.reasoningEffort).filter((e) => ['low', 'medium', 'high', 'xhigh', 'max'].includes(e)), images: (m.inputModalities || ['image']).includes('image'), isDefault: !!m.isDefault, desc: String(m.description || '').slice(0, 200) }));
   },
   /** Start the device-code sign-in. → { url, code, expiresAt, done: Promise<{ ok, error }>, cancel() } */
   async login() {

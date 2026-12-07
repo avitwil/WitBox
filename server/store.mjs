@@ -40,6 +40,8 @@ const defaults = () => ({
   dashboard: { widgets: [], suggestions: [] },
   settings: {
     autoModels: ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5'],
+    autoAll: true,                              // automatic choice looks at every connected account's models (engine/aux.mjs autoPool)
+    modelSkills: {},                            // the owner's own ratings of a model: { [modelId]: { level?, code?, design?, … } } (model-skills.mjs)
     localModels: [],            // {id, name, baseUrl, model, apiKey}
     allowedLogins: [],          // tailnet identities allowed in; empty = the owner of this tailnet node is detected at start-up
     language: CONFIG.WITBOX_LANG === 'en' ? 'en' : 'he',
