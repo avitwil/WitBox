@@ -694,7 +694,7 @@ export function settingsPage(arg) {
       // may the watch use its own mobile data for an update: kept on the server, so it can be set from any interface
       const cellBox = h('div', { class: 'sgroup' }, row('…'));
       const drawCell = (cur) => cellBox.replaceChildren(row(T('עדכון ברשת הסלולרית של השעון', 'Updates over the watch\'s mobile data'), T('כשאין לשעון Wi-Fi. בלוטות׳ משמש רק כשאין רשת אחרת.', 'When the watch has no Wi-Fi. Bluetooth is used only when there is no other network.'),
-        h('select', { class: 'in', style: { width: 'auto', maxWidth: '45%', flex: 'none' }, onchange: async (e) => { try { await post('/watch/settings', { cell: e.target.value }); if (native.platform === 'android') native.call('setWatchCell', { mode: e.target.value }); } catch (x) { toast(String(x.message || x)); } } },
+        h('select', { class: 'in', style: { width: 'auto', maxWidth: '60%', flex: 'none' }, onchange: async (e) => { try { await post('/watch/settings', { cell: e.target.value }); if (native.platform === 'android') native.call('setWatchCell', { mode: e.target.value }); } catch (x) { toast(String(x.message || x)); } } },
           ...[['ask', T('לשאול כל פעם', 'Ask every time')], ['always', T('תמיד', 'Always')], ['never', T('אף פעם', 'Never')]].map(([v, t]) => h('option', { value: v, selected: cur === v }, t)))));
       api('/watch').then((r) => { drawSeen(r.status); drawCell(r.settings?.cell || 'ask'); }).catch(() => { cellBox.replaceChildren(row('—')); });
       content.replaceChildren(h('h2', {}, T('שעון', 'Watch')),

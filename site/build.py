@@ -28,6 +28,7 @@ IC = {
  'phone': '<path d="M7 3h10v18H7zM11 18h2"/>', 'shield': '<path d="M12 3l8 3v6c0 5-3.500 8-8 9-4.500-1-8-4-8-9V6z"/>', 'wave': '<path d="M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4"/>',
  'cloud': '<path d="M7 18a4 4 0 0 1-.500-8 6 6 0 0 1 11.500 1.500A3.500 3.500 0 0 1 17.500 18z"/>', 'clock': '<path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2"/>',
  'lock': '<path d="M6 11h12v9H6zM9 11V8a3 3 0 0 1 6 0v3"/>', 'folder': '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>', 'hand': '<path d="M8 12V5a1.500 1.500 0 0 1 3 0v6V4a1.500 1.500 0 0 1 3 0v7V6a1.500 1.500 0 0 1 3 0v8c0 4-2 7-6 7s-5-2-7-6l-1-2a1.500 1.500 0 0 1 2.600-1.500z"/>',
+ 'bell': '<path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7zM10 20a2 2 0 0 0 4 0"/>',
  'dl': '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>', 'gh': '<path d="M9 19c-4 1.500-4-2-6-2m12 5v-3.500c0-1 .100-1.400-.500-2 2.800-.300 5.500-1.400 5.500-6a4.600 4.600 0 0 0-1.300-3.200 4.200 4.200 0 0 0-.100-3.200s-1.100-.300-3.500 1.300a12 12 0 0 0-6.200 0C6.500 2.800 5.400 3.100 5.400 3.100a4.200 4.200 0 0 0-.100 3.200A4.600 4.600 0 0 0 4 9.500c0 4.600 2.700 5.700 5.500 6-.600.600-.600 1.200-.500 2V21"/>',
  'server': '<path d="M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01"/>', 'win': '<path d="M3 5l8-1v7.500H3zM13 3.700L21 3v8.500h-8zM3 12.500h8V20l-8-1zM13 12.500h8V21l-8-1.200z"/>',
  'android': '<path d="M6 10h12v7a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2zM8 10a4 4 0 0 1 8 0M8 5L6.500 3M16 5l1.500-2M3 11v5M21 11v5"/>', 'linux': '<path d="M3 5h18v14H3zM7 10l3 2-3 2M12 15h5"/>',
@@ -317,7 +318,7 @@ p_android = panel('android', 'Android', 'אפליקציה לטלפון ולטא�
     (f'פותחים את WitBox ומזינים את כתובת השרת, למשל {ADDR}.', f'Open WitBox and enter the server address, for example {ADDR}.', ''),
     ('מאשרים התראות ומיקרופון כשהאפליקציה מבקשת.', 'Allow notifications and the microphone when the app asks.', ''),
     ('מכאן האפליקציה מתעדכנת לבד מהשרת שלכם: הגדרות › עדכונים.', 'From here on the app updates itself from your server: Settings → Updates.', '<div style="max-width:560px;margin-top:12px">' + pic('update', 'The Updates screen with the blue Update button', 1280, 800) + '</div>')))
-  + more('שעון Wear OS', 'A Wear OS watch', t('את אפליקציית השעון מתקינים מהטלפון: בהגדרות › מכשירים לוחצים "התקנה בשעון" ומקלידים את הקוד שהשעון מציג. ההוראות המלאות ב-<a href="watch.html">WitBox Watch</a>.', 'The watch app is installed from the phone: under Settings → Devices tap "Install on the watch" and type the code the watch shows. Full instructions on <a href="watch.html">WitBox Watch</a>.', 'p') + '<div class="duo" style="margin-top:14px">' + phone('m-watch-install', 'Installing WitBox on the watch from the phone') + phone('m-watch', 'The watch in Settings, Devices') + '</div>')
+  + more('שעון Wear OS', 'A Wear OS watch', t('את אפליקציית השעון מתקינים מהטלפון: בהגדרות › שעון לוחצים "התקנה בשעון" ומקלידים את הקוד שהשעון מציג. ההוראות המלאות ב-<a href="watch.html">WitBox Watch</a>.', 'The watch app is installed from the phone: under Settings → Watch tap "Install on the watch" and type the code the watch shows. Full instructions on <a href="watch.html">WitBox Watch</a>.', 'p') + '<div class="duo" style="margin-top:14px">' + phone('m-watch-install', 'Installing WitBox on the watch from the phone') + phone('m-watch', 'The Watch screen in Settings') + '</div>')
   + more('מהדורה מלאה: שליטה בטלפון', 'Full edition: phone control', t('מוסיפה שליטה במכשיר וכלים ישירים: SMS, שיחות, אנשי קשר, יומן, מיקום והתראות של אפליקציות אחרות. כל כלי הוא מתג בטלפון, כבוי כברירת מחדל. Android חוסם התקנה של אפליקציה כזו מהדפדפן, ולכן מתקינים אותה מהמחשב:', 'Adds device control and direct tools: SMS, calls, contacts, calendar, location and other apps\' notifications. Each tool is a switch on the phone, off by default. Android blocks installing such an app from the browser, so install it from a computer:', 'p')
       + pre('adb install -r WitBox-full.apk') + f'<div class="row">{btn("WitBox-full.apk", REL + "WitBox-full.apk")}</div>'))
 
@@ -460,40 +461,162 @@ if LANG == 'en':
     open(os.path.join(_root, 'CHANGELOG.md'), 'w').write(_changelog(False))
     open(os.path.join(_root, 'CHANGELOG.he.md'), 'w').write(_changelog(True))
 
-# ------------------------------------------------------------------ WitBox Mobile
+# ------------------------------------------------------------------ WitBox Mobile and WitBox Watch: what each app does, with screenshots
+def wfeat(he_h, en_h, he_p, en_p, bullets, media):
+    lis = ''.join(f'<li>{t(a, b)}</li>' for a, b in bullets)
+    return f'<div class="wfeat reveal"><h3>{t(he_h, en_h)}</h3>{t(he_p, en_p, "p")}<ul>{lis}</ul><div class="wshot">{media}</div></div>'
+def tablet(n, alt): return f'<div class="tablet"><img data-shot="{n}" src="img/{LANG}/{n}.webp" alt="{alt}" loading="lazy" width="1600" height="1000"></div>'
+def dlrow(file, he_note, en_note, anchor):
+    return (f'<div class="dlrow reveal">{btn(file, REL + file, True)}<a class="btn sm" href="{anchor}">{t("הוראות התקנה", "How to install")}</a>'
+            f'<span class="dlver">{t("גרסה " + V + " · " + he_note, "Version " + V + " · " + en_note)}</span></div>')
+
 SOON = lambda: f'<span class="tag soon">{t("בקרוב", "Coming soon")}</span>'
 p_ios = f"""<div class="ospanel soonpanel" data-os="ios" id="os-ios">
   <div class="oshead"><div><h2>{brand('ios')}iOS {SOON()}</h2>{t('גרסה ל-iPhone ול-iPad נמצאת בפיתוח ותגיע בקרוב.', 'A version for iPhone and iPad is in development and is coming soon.', 'p')}</div></div>
   {t(f'עד אז אפשר להשתמש ב-WitBox מהדפדפן: מתקינים {TS_FAR} מה-App Store, מתחברים לחשבון של השרת ופותחים את כתובת השרת ב-Safari.', f'Until then you can use WitBox from the browser: install {TS_FAR} from the App Store, sign in to the server&#39;s account and open the server address in Safari.', 'p').replace('<p ', '<p class="hint" ')}
 </div>"""
 MTABS = ostabs(('android', 'Android')) + f'<button type="button" class="ostab" disabled aria-disabled="true">{brand("ios")}<span>iOS</span>{SOON()}</button>'
+
+m_features = ''.join([
+  feature('01', 'שיחה עם כל בוט', 'Chat with every bot',
+    'רשימת הבוטים, והצ׳אט עם כל אחד מהם, כמו במחשב. מה שהתחלתם במחשב ממשיך בטלפון.', 'The list of bots and the chat with each of them, as on the computer. What you started at your desk carries on here.',
+    [('תשובות עם טבלאות, גרפים, טפסים וכפתורים, מצוירים בתוך הצ׳אט', 'Answers with tables, charts, forms and buttons, drawn inside the chat'),
+     ('כרטיסי אישור: בוט שצריך אישור לפעולה מחכה לתשובה שלכם', 'Approval cards: a bot that needs your approval for an action waits for your answer'),
+     ('הודעה קולית או הקלדה, ועצירת בוט באמצע עבודה', 'A voice message or typing, and stopping a bot in the middle of its work')],
+    '<div class="duo">' + phone('m-list', 'The bot list on a phone') + phone('m-chat', 'Chat on a phone') + '</div>'),
+  feature('02', 'גם בטאבלט', 'On a tablet too',
+    'אותה אפליקציה מתאימה את עצמה למסך רחב: רשימת הבוטים בצד, הצ׳אט באמצע, ולוח הפעילות של הבוט לצידו.', 'The same app fits a wide screen: the list of bots on the side, the chat in the middle and the bot\'s activity panel beside it.',
+    [('לאורך ולרוחב, בטלפון ובטאבלט', 'Portrait and landscape, on a phone and on a tablet'),
+     ('הדשבורד נפרש על כל המסך', 'The dashboard spreads over the whole screen')],
+    tablet('t-chat', 'WitBox on a tablet: the bot list, the chat and the activity panel') + '<div style="margin-top:16px">' + tablet('t-dashboard', 'The dashboard on a tablet') + '</div>'),
+  feature('03', 'הדשבורד', 'The dashboard',
+    'הווידג׳טים שהבוטים בנו לכם, וההצעות שלהם, במסך אחד.', 'The widgets your bots built for you, and their suggestions, on one screen.',
+    [('מבקשים מבוט וידג׳ט חדש ישירות מהדשבורד', 'Ask for a new widget straight from the dashboard'),
+     ('הווידג׳טים מתרעננים לבד לפי לוח הזמנים שקבעתם', 'The widgets refresh by themselves on the schedule you set'),
+     ('הצעה של בוט נענית בהקשה אחת', 'A bot\'s suggestion is answered with one tap')],
+    '<div class="duo">' + phone('m-dashboard', 'The dashboard on a phone') + '</div>'),
+  feature('04', 'וידג׳טים למסך הבית', 'Home-screen widgets',
+    'הצוות שלכם בהישג יד בלי לפתוח את האפליקציה.', 'Your team within reach without opening the app.',
+    [('<b>וידג׳ט הדשבורד:</b> הבוטים, המצב שלהם וההצעות האחרונות', '<b>The dashboard widget:</b> the bots, their state and the latest suggestions'),
+     ('<b>וידג׳ט שיחה:</b> שאלה לבוט בקול או בהקלדה, והתשובה מופיעה בווידג׳ט', '<b>The talk widget:</b> a question to a bot by voice or typing, and the answer appears in the widget'),
+     ('<b>וידג׳ט שבוט בונה:</b> מבקשים "שים לי את המשימות של היום במסך הבית", והבוט בונה אותו ומעדכן אותו', '<b>A widget a bot builds:</b> ask to "put today\'s tasks on my home screen", and the bot builds it and keeps it up to date')],
+    pic('widgets', 'WitBox widgets on an Android home screen', 1350, 1400)),
+  feature('05', 'שגרות', 'Routines',
+    'עבודה שהבוטים עושים לבד, לפי שעה או לפי אירוע.', 'Work the bots do by themselves, on a schedule or on an event.',
+    [('מפעילים, משהים ועורכים שגרה מהטלפון', 'Start, pause and edit a routine from the phone'),
+     ('"הרץ עכשיו" מריץ שגרה מיד', '"Run now" runs a routine at once'),
+     ('בוט שמצא משהו חשוב שולח התראה לטלפון', 'A bot that found something important sends a notification to the phone')],
+    '<div class="duo">' + phone('m-routines', 'Routines on a phone') + '</div>'),
+  feature('06', 'המחשבים, מהטלפון', 'The computers, from the phone',
+    'לכל בוט יש מחשב משלו על השרת, ולכם יש "המחשב שלי". את שניהם פותחים מהאפליקציה.', 'Every bot has a computer of its own on the server, and you have "My computer". Both open from the app.',
+    [('צופים בבוט עובד בזמן אמת, ולוקחים שליטה כשצריך', 'Watch a bot working live, and take over when needed'),
+     ('מחוות מגע: לחיצה ארוכה ללחיצה ימנית, גלילה בשתי אצבעות, הגדלה בצביטה', 'Touch gestures: a long press for a right click, two fingers to scroll, a pinch to zoom'),
+     ('סרגל מקשים עם Esc,‏ Tab,‏ Ctrl,‏ Alt וחיצים', 'A key bar with Esc, Tab, Ctrl, Alt and the arrows')],
+    pic('mypc', '"My computer": a personal desktop on the server', 1800, 1125)),
+  feature('07', 'השעון, מהטלפון', 'The watch, from the phone',
+    'בהגדרות › שעון נמצא כל מה שקשור לשעון.', 'Settings → Watch holds everything about the watch.',
+    [('התקנה של אפליקציית השעון מהטלפון, בלי מחשב', 'Installing the watch app from the phone, with no computer'),
+     ('פני השעון, הכרטיסים והאלמנטים שמוצגים בשעון', 'The watch face, the tiles and the elements shown on the watch'),
+     ('עדכון השעון וחיבור השעון ל-Tailscale', 'Updating the watch and connecting it to Tailscale'),
+     ('הכול ב-<a href="watch.html">WitBox Watch</a>', 'All of it on <a href="watch.html">WitBox Watch</a>')],
+    '<div class="duo">' + phone('m-watch', 'The Watch screen in Settings') + phone('m-watch-install', 'Installing WitBox on the watch from the phone') + '</div>'),
+])
+m_cards = '<div class="cards">' + ''.join([
+  card('wave', 'שיחת קול', 'Voice chat', 'מדברים עם בוט כמו בשיחת טלפון: הוא מקשיב, עונה בקול ומקשיב שוב. בוחרים קול, מהירות ושפה לכל בוט, כולל קול עברי טבעי שרץ בשרת שלכם.', 'Talk to a bot as on a phone call: it listens, answers aloud and listens again. Choose a voice, a speed and a language for each bot, including a natural Hebrew voice that runs on your own server.'),
+  card('bell', 'התראות', 'Notifications', 'בוט שסיים משימה, שמצא משהו חשוב או שמחכה לאישור שולח התראה. ההתראות מגיעות מהשרת שלכם.', 'A bot that finished a task, found something important or waits for approval sends a notification. Notifications come from your own server.'),
+  card('dl', 'עדכון בלחיצה', 'One-tap updates', 'האפליקציה מחליפה את עצמה בגרסה שהשרת שלכם מגיש. לא מורידים ולא מתקינים שום דבר ידנית.', 'The app replaces itself with the version your server serves. Nothing is downloaded or installed by hand.'),
+  card('shield', 'רק ברשת שלכם', 'On your network only', 'האפליקציה מדברת רק עם השרת שלכם, דרך Tailscale. יש לה גם חיבור מובנה, לטלפון בלי אפליקציית Tailscale.', 'The app talks only to your own server, over Tailscale. It also has a built-in connection, for a phone without the Tailscale app.'),
+  card('phone', 'שליטה בטלפון (מהדורה מלאה)', 'Phone control (full edition)', 'בוט שקיבל הרשאה יכול לפעול בטלפון: SMS, שיחות, אנשי קשר, יומן ומיקום. כל כלי הוא מתג בטלפון, כבוי כברירת מחדל, וכל שליחה מאושרת קודם בצ׳אט.', 'A bot with permission can act on the phone: SMS, calls, contacts, calendar and location. Each tool is a switch on the phone, off by default, and every outgoing message is approved in the chat first.'),
+]) + '</div>'
+
 mobile = f"""
 <main>
 <section class="page-head"><div class="wrap">
   <div class="kicker">WitBox Mobile</div><h1 style="font-size:clamp(34px,5.4vw,58px);font-weight:900">{t('הצוות שלכם, בכיס', 'Your team, in your pocket')}</h1>
-  {t('האפליקציה לטלפון ולטאבלט: שיחה עם הבוטים, התראות, שיחת קול, הדשבורד, וידג׳טים למסך הבית ו"המחשב שלי".', 'The app for phone and tablet: chat with your bots, notifications, voice chat, the dashboard, home-screen widgets and "My computer".', 'p').replace('<p ', '<p class="lead" ')}
+  {t('האפליקציה לטלפון ולטאבלט Android: שיחה עם הבוטים, שיחת קול, הדשבורד, וידג׳טים למסך הבית, המחשבים של הבוטים ו"המחשב שלי".', 'The app for Android phones and tablets: chat with your bots, voice chat, the dashboard, home-screen widgets, the bots\' computers and "My computer".', 'p').replace('<p ', '<p class="lead" ')}
+  {dlrow('WitBox.apk', 'Android 8 ומעלה · כ-16MB', 'Android 8 and up · about 16 MB', '#os-android')}
 </div></section>
-<section style="padding-top:30px"><div class="wrap">
+<section style="padding-top:10px"><div class="wrap">
+  <h2 class="sech reveal">{t('מה יש באפליקציה', 'What the app does')}</h2>
+  {m_features}
+  {m_cards}
+  <h2 class="sech reveal" id="install">{t('התקנה', 'Install')}</h2>
   <div class="oschoose">{t('בחרו מערכת הפעלה:', 'Choose your system:')}</div>
   <div class="ostabs" role="tablist">{MTABS}</div>
   {p_android}
   {p_ios}
-  <div class="duo reveal" style="margin-top:44px">{phone('m-list', 'The bot list on a phone')}{phone('m-chat', 'Chat on a phone')}{phone('m-dashboard', 'Dashboard on a phone')}</div>
   {t(f'מחפשים את האפליקציה לשעון? <a href="watch.html" style="color:var(--acc2)">WitBox Watch</a>. למחשב: <a href="download.html" style="color:var(--acc2)">הורדה</a>. השימוש כפוף ל<a href="terms.html" style="color:var(--acc2)">תנאי השימוש</a>.', f'Looking for the watch app? <a href="watch.html" style="color:var(--acc2)">WitBox Watch</a>. For a computer: <a href="download.html" style="color:var(--acc2)">Download</a>. Use is subject to the <a href="terms.html" style="color:var(--acc2)">terms of use</a>.', 'p').replace('<p ', '<p class="fine reveal" style="margin-top:34px;font-size:15px" ')}
 </div></section>
 </main>"""
-page('mobile.html', 'WitBox Mobile — האפליקציה לטלפון ולטאבלט', 'WitBox Mobile — the app for phone and tablet', 'WitBox Mobile: the WitBox app for Android phones and tablets, with install instructions. An iOS version is coming soon.', mobile)
+page('mobile.html', 'WitBox Mobile — האפליקציה לטלפון ולטאבלט', 'WitBox Mobile — the app for phone and tablet', 'WitBox Mobile: the WitBox app for Android phones and tablets. Every feature with screenshots, the download of the latest version and install instructions. An iOS version is coming soon.', mobile)
 
 # ------------------------------------------------------------------ WitBox Watch
+w_features = ''.join([
+  wfeat('שיחה בקול עם כל בוט', 'A spoken conversation with every bot',
+    'פותחים את WitBox בשעון, בוחרים בוט ומקישים על המיקרופון.', 'Open WitBox on the watch, pick a bot and tap the microphone.',
+    [('<b>שיחה רציפה:</b> השעון מקשיב, שולח את השאלה, מקריא את התשובה ומקשיב שוב. הקשה נוספת מסיימת.', '<b>A continuous conversation:</b> the watch listens, sends the question, reads the answer aloud and listens again. Another tap ends it.'),
+     ('<b>גם בעברית:</b> ההקלטה נכתבת בשרת שלכם, והתשובה מוקראת בקול של השרת.', '<b>In Hebrew too:</b> the recording is written down on your server, and the answer is read in the server\'s own voice.'),
+     ('<b>מצב הבוט בזמן אמת:</b> בחשיבה, בעבודה או ממתין לאישור שלכם. כפתור העצירה עוצר אותו.', '<b>The bot\'s state, live:</b> thinking, working or waiting for your approval. The stop button stops it.'),
+     ('<b>עוצמת קול:</b> כפתור הרמקול פותח מסך עוצמה. מכוונים בכתר, בחוגה או בכפתורים שעל המסך.', '<b>Volume:</b> the speaker button opens a volume screen. Turn the crown or the bezel, or tap the buttons on the screen.')],
+    pic('watch', 'The WitBox app for Wear OS: the bot list and a conversation', 1960, 560)),
+  wfeat('תשובות עם כרטיסים', 'Answers with cards',
+    'כשמספרים, רשימה או בחירה מסבירים טוב יותר ממשפט, הבוט מצרף לתשובה כרטיסים שהשעון מצייר בעצמו.', 'When numbers, a list or a choice say it better than a sentence, the bot adds cards to its answer, drawn natively by the watch.',
+    [('נתון גדול עם מגמה, שורות של שם וערך, פס התקדמות ופריטים עם סימון', 'A big figure with its trend, rows of a name and a value, a progress bar and checked items'),
+     ('כפתורים שממשיכים את השיחה בהקשה', 'Buttons that carry the conversation on with a tap'),
+     ('גוללים באצבע או בחוגה', 'Scroll with a finger or with the bezel')],
+    pic('watch-cards', 'An answer with cards on the watch: a figure, rows, progress and items', 1960, 560)),
+  wfeat('כרטיסי מידע', 'Tiles',
+    'מידע מהבוטים בהחלקה אחת מפני השעון, בלי לפתוח את האפליקציה.', 'What your bots have for you, one swipe from the watch face, without opening the app.',
+    [('<b>כרטיס הדשבורד:</b> הלוגו, השעה והתאריך, והאלמנטים הראשונים שלכם. הקשה פותחת את הרשימה המלאה.', '<b>The dashboard tile:</b> the logo, the time and the date, and your first elements. A tap opens the whole list.'),
+     ('<b>כרטיס לכל בוט:</b> הפנים שלו, המצב וההודעה האחרונה. הקשה פותחת את השיחה איתו.', '<b>A tile for each bot:</b> its face, its state and its last message. A tap opens the conversation with it.'),
+     ('מוסיפים אותם ברשימת הכרטיסים של השעון', 'Add them in the watch\'s list of tiles')],
+    pic('watch-tiles', 'WitBox tiles on a watch: the dashboard tile and a bot tile', 1960, 560)),
+  wfeat('האלמנטים שלכם, שהבוטים בונים', 'Your own elements, built by the bots',
+    'מבקשים מבוט בצ׳אט "תציג לי בשעון את המשמרת הבאה שלי", והוא שומר בשעון אלמנט קצר ומרענן אותו לפי לוח זמנים.', 'Ask a bot in chat to "show my next shift on my watch", and it keeps a short element on the watch and refreshes it on a schedule.',
+    [('<b>הדשבורד בשעון:</b> רשימה נגללת עם כל האלמנטים וכל הווידג׳טים שבחרתם להציג', '<b>The dashboard on the watch:</b> a list that scrolls, with every element and every widget you chose to show'),
+     ('<b>שם, ערך ואייקון:</b> לכל אלמנט יש שם קצר, ערך ואייקון. ערך מתוך יעד מוצג כהתקדמות.', '<b>A name, a value and an icon:</b> every element has a short name, a value and an icon. A value out of a goal is shown as progress.'),
+     ('<b>בחירה לפי שם:</b> משבצים בכל פני שעון את "WitBox: בחירת אלמנט", והשעון פותח רשימה של האלמנטים עם האייקון, השם והערך', '<b>Choosing by name:</b> place "WitBox: choose an element" on any watch face, and the watch opens a list of the elements with their icon, name and value')],
+    pic('watch-elements', 'The dashboard list on the watch and the list for choosing an element', 1960, 560)),
+  wfeat('פני שעון של WitBox', 'WitBox watch faces',
+    'ארבעה סגנונות בשישה צבעים: הלוגו, השעה והתאריך באמצע, והאלמנטים שלכם מסביב.', 'Four styles in six colours: the logo, the time and the date in the middle, your elements around them.',
+    [('בוחרים סגנון, צבע ומה מוצג בכל מקום: בהגדרות › שעון, בשעון עצמו, או בבקשה מבוט בצ׳אט', 'Choose the style, the colour and what each place shows: under Settings → Watch, on the watch itself, or by asking a bot in chat'),
+     ('שומרים סגנונות בשם וחוזרים אליהם', 'Save sets by name and bring them back'),
+     ('ב-Wear OS 6 אפליקציית השעון מתקינה את הפנים בעצמה. בכל שעון אפשר לשבץ את האלמנטים של WitBox בפני שעון אחרים.', 'On Wear OS 6 the watch app installs the face by itself. On any watch, the WitBox elements can be placed on other faces.')],
+    pic('watch-faces', 'The four WitBox watch face styles', 1960, 560)),
+  wfeat('הגדרות, בשעון ובכל ממשק', 'Settings, on the watch and on every interface',
+    'גלגל השיניים מתחת לרשימת הבוטים פותח את ההגדרות של השעון. אותן הגדרות נמצאות גם בהגדרות › שעון בטלפון, במחשב ובדפדפן.', 'The gear under the list of bots opens the watch\'s settings. The same settings are under Settings → Watch on the phone, on the computer and in the browser.',
+    [('פני השעון: הפעלה, סגנון וצבע', 'The watch face: on or off, its style and its colour'),
+     ('אילו בוטים מוצגים בשעון, ברשימה ובכרטיסים', 'Which bots the watch shows, in its list and in its tiles'),
+     ('עוצמת קול, עדכון האפליקציה ועדכון ברשת הסלולרית', 'The volume, the app\'s update and updating over mobile data'),
+     ('חיבור ל-Tailscale: ההתחברות נפתחת בטלפון שליד השעון', 'The Tailscale connection: the sign-in opens on the phone next to the watch'),
+     ('ההגדרות נשמרות בשרת שלכם. השעון מקבל אותן דרך הטלפון, או בעצמו כשיש לו חיבור משלו.', 'The settings are kept on your server. The watch gets them through the phone, or by itself when it has its own connection.')],
+    pic('watch-settings', 'The settings screen of the watch app', 1960, 560) + '<div style="margin-top:16px">' + pic('watch-web', 'Settings, Watch on a computer', 1280, 860) + '</div>'),
+  wfeat('עדכון מהיר', 'A fast update',
+    'אפליקציית השעון מתעדכנת יחד עם שאר המערכת, ומורידה את העדכון בעצמה.', 'The watch app updates together with the rest of the system, and downloads the update itself.',
+    [('<b>Wi-Fi קודם:</b> מהטלפון מגיעה רק ההוראה, והשעון מוריד את הקובץ ב-Wi-Fi', '<b>Wi-Fi first:</b> only the instruction comes from the phone, and the watch downloads the file over Wi-Fi'),
+     ('<b>בלי Wi-Fi:</b> השעון שואל אם להשתמש ברשת הסלולרית שלו. אפשר לקבוע: לשאול כל פעם, תמיד או אף פעם.', '<b>Without Wi-Fi:</b> the watch asks whether to use its own mobile data. You can set: ask every time, always or never.'),
+     ('<b>Bluetooth אחרון:</b> רק כשאין רשת אחרת', '<b>Bluetooth last:</b> only when there is no other network'),
+     ('הקובץ מגיע מהשרת שלכם כשלשעון יש חיבור Tailscale משלו, ואחרת מדף הגרסה ב-GitHub. הוא מותקן רק אם טביעת האצבע שלו זהה למה שהשרת שלכם הודיע.', 'The file comes from your server when the watch has its own Tailscale connection, and otherwise from the release page on GitHub. It is installed only when its checksum is the one your server announced.')],
+    pic('watch-update', 'Updating the watch app: over Wi-Fi, the mobile data question, Bluetooth', 1960, 560)),
+])
+w_cards = '<div class="cards">' + ''.join([
+  card('wave', 'עוזר דיגיטלי', 'Digital assistant', 'בשעון שמאפשר זאת, בוחרים את WitBox כעוזר הדיגיטלי. קריאה לעוזר פותחת את הבוט הראשי במצב הקשבה.', 'On a watch that allows it, choose WitBox as the digital assistant. Calling the assistant opens the main bot, listening.'),
+  card('cloud', 'השעון בלי הטלפון', 'The watch without the phone', 'אחרי התחברות אחת ל-Tailscale השעון מגיע לשרת גם כשהטלפון רחוק, ב-Wi-Fi או ברשת הסלולרית: שיחה עם בוט, הנתונים לכרטיסים, ההגדרות והעדכון.', 'After one Tailscale sign-in the watch reaches the server when the phone is away too, over Wi-Fi or mobile data: a conversation with a bot, the tiles\' data, the settings and the update.'),
+  card('shield', 'רק ברשת שלכם', 'On your network only', 'השעון מדבר עם האפליקציה שבטלפון, או ישירות עם השרת שלכם ברשת ה-Tailscale. שום שרת אחר לא בדרך.', 'The watch talks to the app on the phone, or straight to your own server on your Tailscale network. No other server is on the way.'),
+]) + '</div>'
+
 watch = f"""
 <main>
 <section class="page-head"><div class="wrap">
   <div class="kicker">WitBox Watch</div><h1 style="font-size:clamp(34px,5.4vw,58px);font-weight:900">{t('הבוטים שלכם, על פרק היד', 'Your bots, on your wrist')}</h1>
-  {t('אפליקציה לשעוני Wear OS: בוחרים בוט, מדברים, והתשובה מוצגת על השעון ומוקראת בקול.', 'An app for Wear OS watches: pick a bot, speak, and the answer is shown on the watch and read aloud.', 'p').replace('<p ', '<p class="lead" ')}
+  {t('אפליקציה לשעוני Wear OS: שיחה בקול עם כל בוט, כרטיסי מידע, פני שעון, והאלמנטים שהבוטים בונים בשבילכם.', 'An app for Wear OS watches: a spoken conversation with every bot, tiles, watch faces and the elements your bots build for you.', 'p').replace('<p ', '<p class="lead" ')}
+  {dlrow('WitBox-wear.apk', 'Wear OS 3 ומעלה · מתקינים מהטלפון', 'Wear OS 3 and up · installed from the phone', '#os-wear')}
 </div></section>
-<section style="padding-top:30px"><div class="wrap">
-  <div class="reveal">{pic('watch', 'The WitBox app for Wear OS watches', 1960, 560)}</div>
-  <div class="reveal" style="margin-top:16px">{pic('watch-tiles', 'WitBox tiles, volume and conversation on a watch', 1960, 560)}</div>
+<section style="padding-top:10px"><div class="wrap">
+  <h2 class="sech reveal">{t('מה יש בשעון', 'What the watch does')}</h2>
+  {w_features}
+  {w_cards}
+  <h2 class="sech reveal" id="install">{t('התקנה', 'Install')}</h2>
   <div class="ospanel on" data-os="android" id="os-wear" style="margin-top:26px">
     <div class="oshead"><div><h2>{brand('android')}Wear OS</h2>{t('השעון עובד דרך אפליקציית WitBox בטלפון, ולכן מתקינים קודם את <a href="mobile.html">WitBox Mobile</a>.', 'The watch works through the WitBox app on your phone, so install <a href="mobile.html">WitBox Mobile</a> first.', 'p')}</div></div>
     {part('מה צריך', 'What you need', '<ul class="plain">' + ''.join(f'<li>{t(a, b)}</li>' for a, b in [
@@ -503,24 +626,17 @@ watch = f"""
     {part('התקנה מהטלפון', 'Install from the phone', steps(
       ('בשעון: הגדרות › מידע על השעון › מידע על התוכנה, ומקישים שבע פעמים על "גרסת התוכנה" כדי לפתוח את אפשרויות המפתחים.', 'On the watch: Settings → About watch → Software information, and tap "Software version" seven times to unlock Developer options.', ''),
       ('בשעון: הגדרות › אפשרויות למפתחים › ניפוי באגים אלחוטי, ומפעילים אותו. בוחרים "התאמת מכשיר חדש": השעון מציג קוד בן 6 ספרות.', 'On the watch: Settings → Developer options → Wireless debugging, and switch it on. Choose "Pair new device": the watch shows a 6-digit code.', ''),
-      ('בטלפון, ב-WitBox: הגדרות › מכשירים › "התקנה בשעון". מקלידים את הקוד ולוחצים "התקן".', 'On the phone, in WitBox: Settings → Devices → "Install on the watch". Type the code and tap "Install".', '<div class="duo" style="margin-top:14px">' + phone('m-watch-install', 'Installing WitBox on the watch from the phone') + phone('m-watch', 'The watch in Settings, Devices') + '</div>'),
+      ('בטלפון, ב-WitBox: הגדרות › שעון › "התקנה בשעון". מקלידים את הקוד ולוחצים "התקן".', 'On the phone, in WitBox: Settings → Watch → "Install on the watch". Type the code and tap "Install".', '<div class="duo" style="margin-top:14px">' + phone('m-watch-install', 'Installing WitBox on the watch from the phone') + phone('m-watch', 'The Watch screen in Settings') + '</div>'),
       ('הטלפון מוריד את האפליקציה מהשרת שלכם, מתקין אותה בשעון ופותח אותה. השעון מתחבר לבד לאפליקציה שבטלפון.', 'The phone downloads the app from your server, installs it on the watch and opens it. The watch connects by itself to the app on the phone.', ''),
       ('מומלץ לכבות אחר כך את ניפוי הבאגים האלחוטי בשעון.', 'Afterwards it is best to turn Wireless debugging off on the watch.', '')))}
     {more('התקנה ממחשב', 'Install from a computer', t('אפשר להתקין גם ממחשב עם <code>adb</code>: מורידים את הקובץ, ועם הכתובות והקוד שהשעון מציג מריצים את הפקודות האלה.', 'You can also install from a computer with <code>adb</code>: download the file, and with the addresses and the code the watch shows run these commands.', 'p') + f'<div class="row">{btn("WitBox-wear.apk", REL + "WitBox-wear.apk")}</div>' + pre('adb pair <ip>:<pairing-port>\nadb connect <ip>:<port>\nadb install -r WitBox-wear.apk'))}
-    {part('מה יש בשעון', 'What the watch does', '<ul class="plain">' + ''.join(f'<li>{t(a, b)}</li>' for a, b in [
-        ('<b>שיחה רציפה:</b> מקישים על המיקרופון, והשעון מקשיב, שולח את השאלה, מקריא את התשובה ומקשיב שוב. הקשה נוספת מסיימת.', '<b>A continuous conversation:</b> tap the microphone and the watch listens, sends the question, reads the answer aloud and listens again. Another tap ends it.'),
-        ('<b>עוצמת קול:</b> כפתור הרמקול פותח מסך עוצמה. מגבירים ומנמיכים בכתר, בחוגה או בכפתורים שעל המסך.', '<b>Volume:</b> the speaker button opens a volume screen. Turn the crown or the bezel, or tap the buttons on the screen.'),
-        ('<b>כרטיסי מידע:</b> כרטיס לדשבורד וכרטיס לכל בוט, עם הפנים שלו, המצב וההודעה האחרונה. מוסיפים אותם ברשימת הכרטיסים של השעון.', '<b>Tiles:</b> one for the dashboard and one per bot, with its face, state and last message. Add them from the watch\'s tile list.'),
-        ('<b>אלמנטים משלכם:</b> מבקשים מבוט בצ׳אט "תציג לי בשעון את הפגישה הבאה", והוא שומר שם אלמנט קצר ומרענן אותו. בהגדרות › מכשירים בוחרים מה מוצג.', '<b>Your own elements:</b> ask a bot in chat to "show my next meeting on my watch", and it keeps a short element there and refreshes it. Choose what is shown under Settings → Devices.'),
-        ('<b>פני שעון:</b> ארבעה סגנונות בשישה צבעים, עם הלוגו, השעה והתאריך באמצע והאלמנטים שלכם מסביב. בוחרים בהגדרות › מכשירים › פני שעון, או מבקשים מבוט בצ׳אט. ב-Wear OS 6 האפליקציה מתקינה את הפנים בעצמה, ובוחרים אותם ברשימת פני השעון.', '<b>Watch faces:</b> four styles in six colours, with the logo, the time and the date in the middle and your elements around them. Choose under Settings → Devices → Watch face, or ask a bot in chat. On Wear OS 6 the app installs the face by itself; pick it in the watch\'s list of faces.'),
-        ('<b>עוזר דיגיטלי:</b> בשעון שמאפשר זאת, בוחרים את WitBox כעוזר הדיגיטלי, וקריאה לעוזר פותחת את הבוט הראשי במצב הקשבה.', '<b>Digital assistant:</b> on a watch that allows it, choose WitBox as the digital assistant; calling the assistant opens the main bot, listening.')]) + '</ul>')}
-    {more('השעון בלי הטלפון', 'The watch without the phone', t('כברירת מחדל השעון מדבר רק עם האפליקציה שבטלפון. כדי שיגיע לשרת גם כשהטלפון רחוק, לוחצים "חבר את השעון" בהגדרות › מכשירים באפליקציית הטלפון ומתחברים פעם אחת ל-Tailscale. גם אז הכול עובר רק ברשת ה-Tailscale שלכם.', 'By default the watch talks only to the app on the phone. To let it reach the server when the phone is away, tap "Connect the watch" under Settings → Devices in the phone app and sign in to Tailscale once. Even then everything travels only over your Tailscale network.', 'p'))}
-    {more('עדכונים', 'Updates', t('אחרי ההתקנה הראשונה השעון מתעדכן יחד עם שאר המערכת: הגדרות › עדכונים באפליקציית הטלפון.', 'After the first install the watch updates together with the rest of the system: Settings → Updates in the phone app.', 'p'))}
+    {more('השעון בלי הטלפון', 'The watch without the phone', t('כברירת מחדל השעון מדבר רק עם האפליקציה שבטלפון. כדי שיגיע לשרת גם כשהטלפון רחוק, מקישים "חיבור ל-Tailscale" בהגדרות של השעון, או "חבר את השעון" בהגדרות › שעון באפליקציית הטלפון, ומתחברים פעם אחת ל-Tailscale בטלפון. גם אז הכול עובר רק ברשת ה-Tailscale שלכם.', 'By default the watch talks only to the app on the phone. To let it reach the server when the phone is away, tap "Tailscale connection" in the watch\'s settings, or "Connect the watch" under Settings → Watch in the phone app, and sign in to Tailscale once on the phone. Even then everything travels only over your Tailscale network.', 'p'))}
+    {more('עדכונים', 'Updates', t('אחרי ההתקנה הראשונה השעון מתעדכן יחד עם שאר המערכת: הכפתור הכחול "עדכון" באפליקציית הטלפון, או "עדכון" בהגדרות של השעון.', 'After the first install the watch updates together with the rest of the system: the blue "Update" button in the phone app, or "Update" in the watch\'s settings.', 'p'))}
   </div>
   {t(f'לטלפון ולטאבלט: <a href="mobile.html" style="color:var(--acc2)">WitBox Mobile</a>. למחשב: <a href="download.html" style="color:var(--acc2)">הורדה</a>. השימוש כפוף ל<a href="terms.html" style="color:var(--acc2)">תנאי השימוש</a>.', f'For a phone or tablet: <a href="mobile.html" style="color:var(--acc2)">WitBox Mobile</a>. For a computer: <a href="download.html" style="color:var(--acc2)">Download</a>. Use is subject to the <a href="terms.html" style="color:var(--acc2)">terms of use</a>.', 'p').replace('<p ', '<p class="fine reveal" style="margin-top:34px;font-size:15px" ')}
 </div></section>
 </main>"""
-page('watch.html', 'WitBox Watch — האפליקציה לשעון', 'WitBox Watch — the app for your watch', 'WitBox Watch: the WitBox app for Wear OS watches, with install instructions.', watch)
+page('watch.html', 'WitBox Watch — האפליקציה לשעון', 'WitBox Watch — the app for your watch', 'WitBox Watch: the WitBox app for Wear OS watches. Every feature with screenshots, the download of the latest version and install instructions.', watch)
 
 # ---- the second language, and what search engines read: the site map and robots.txt
 if LANG == 'en' and 'SITE_LANG' not in os.environ:
