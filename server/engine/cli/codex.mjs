@@ -140,6 +140,9 @@ export default {
   install: { command: 'npm install -g @openai/codex', url: 'https://developers.openai.com/codex/cli' },
   env: (home) => { const d = path.join(home, '.codex'); fs.mkdirSync(d, { recursive: true, mode: 0o700 }); return { CODEX_HOME: d }; }, // Codex refuses a home that does not exist
   caps: { usage: true, thinking: true, images: true, warm: true },
+  // Codex tells its model that the workspace is read-only (its own sandbox, which is what we want: its own file tools are
+  // off). Without a word about it some models answer "the workspace is read-only" instead of writing with our tools.
+  system: (s) => s + '\n\n# Where your work happens\nThe sandbox you run in is read-only on purpose, and it is not where you work. Files are read, written and changed with the file tools of the bot tool server (Read, Write, Edit, Glob, Grep), and commands run on your own computer with pc_shell. So never answer that the workspace is read-only or that a file could not be saved: use those tools.',
   // the model sees the tools as the group mcp__bot with the tool's name — what the prompt already calls them: no note needed
   curated: [{ id: 'gpt-6.2-sol', name: 'GPT-6.2-Sol', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] }, { id: 'gpt-6.1-sol', name: 'GPT-6.1-Sol', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] }, { id: 'gpt-6-astra', name: 'GPT-6-Astra', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] }],
   async status() { const a = await ask(this, (rpc) => rpc.request('account/read', { refreshToken: false }, 30000)); return { signedIn: !!a.account, email: a.account?.email || '', plan: a.account?.planType || (a.account?.type === 'apiKey' ? 'API key' : '') }; },
