@@ -521,7 +521,7 @@ as `--flags`; see [docs/INSTALL.md](docs/INSTALL.md#6-windows).
 `./install.sh` there. WitBox itself is then not downloaded, but the installer still needs the internet: system
 packages, Node.js, the server's npm modules, noVNC (from GitHub) and, depending on your choices, Tailscale, the voice
 models and the bots' computer image ([the full list](docs/INSTALL.md#manual)). Files next to `install.sh` are used as they are (nothing to compare
-them with); downloads are checked against the release's `SHA256SUMS`, and a file that cannot be verified stops the
+them with); downloads are checked against the release's `SHA256SUMS`, which is signed with the WitBox release key, and a file that cannot be verified stops the
 install. `./install.sh --help` lists every option, for example:
 
 ```bash
@@ -552,7 +552,7 @@ Manage the server with the `witbox` command:
 witbox status | setup | start | stop | restart | logs | url | net | login | build-vm | update | uninstall
 ```
 
-`build-vm` builds the virtual machine only (for containers: `witbox setup computer`). `update` downloads the latest `install.sh`, checks it against that release's `SHA256SUMS`, and runs it
+`build-vm` builds the virtual machine only (for containers: `witbox setup computer`). `update` downloads the latest `install.sh`, checks it against that release's signed `SHA256SUMS`, and runs it
 again over your install, including its root step.
 
 ## The apps

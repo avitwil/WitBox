@@ -11,8 +11,11 @@ import { ROOT, DATA, state, emit } from './store.mjs';
 import * as devices from './devices.mjs';
 import { guard } from './safe.mjs';
 import { readJsonSafe, writeAtomic } from './persist.mjs';
+import { keysFor, signedBy } from './release-key.mjs';
 
 const REPO = process.env.WITBOX_REPO || 'avitwil/WitBox';
+const KEYS = keysFor(REPO); // a release is taken only when its checksums are signed with one of these (release-key.mjs)
+const trusted = () => !KEYS.length || memo.signed === true; // were the checksums in the memo checked against the signature?
 const PKG = 'witbox-linux-x86_64.tar.gz';
 const WORK = path.join(DATA, 'update');
 const MEMO = path.join(DATA, 'update.json');
@@ -60,7 +63,7 @@ let recheckAt = 0;
 function releaseBase() {
   if (!/^\d+\.\d+\.\d+$/.test(VERSION)) return '';
   const local = apps()['WitBox-wear.apk']?.sha256;
-  if (local && memo.latest === VERSION && memo.assets?.['WitBox-wear.apk']?.sha256 === local) return `https://github.com/${REPO}/releases/download/v${VERSION}/`;
+  if (local && trusted() && memo.latest === VERSION && memo.assets?.['WitBox-wear.apk']?.sha256 === local) return `https://github.com/${REPO}/releases/download/v${VERSION}/`;
   if (memo.latest !== VERSION && Date.now() - recheckAt > 5 * 60000 && ['idle', 'failed'].includes(job.phase)) { recheckAt = Date.now(); setTimeout(() => check({ quiet: true }).catch(() => {}), 50); }
   return '';
 }
@@ -69,7 +72,7 @@ export function status() {
   const available = !!memo.latest && newer(memo.latest, VERSION);
   return {
     current: VERSION, latest: memo.latest || null, available, notes: available ? memo.notes?.[state.settings.language === 'en' ? 'en' : 'he'] || memo.notes?.en || '' : '', url: memo.url || '', checkedAt: memo.checkedAt || 0,
-    auto: state.settings.updateCheck !== false, canInstall: available && !why && !!memo.assets?.[PKG], why: available ? why : null,
+    auto: state.settings.updateCheck !== false, canInstall: available && !why && trusted() && !!memo.assets?.[PKG], why: available ? why : null,
     phase: job.phase, pct: job.pct, error: job.error, last: memo.last || null, apps: apps(),
     watchCell: ['always', 'never'].includes(state.settings.watchCell) ? state.settings.watchCell : 'ask', // may the watch use its own mobile data for an update (Settings → Watch)
     release: releaseBase(), // the same files, public: a watch on Wi-Fi or mobile data fetches its update there when it has no connection of its own to this server
@@ -88,9 +91,17 @@ export async function check({ quiet = false } = {}) {
     const tag = /\/releases\/tag\/([^/?#]+)/.exec(r.headers.get('location') || '')?.[1];
     if (!tag) throw new Error('GitHub ' + r.status);
     const latest = decodeURIComponent(tag).replace(/^v/, ''); const base = `https://github.com/${REPO}/releases/download/${tag}/`;
-    if (latest !== memo.latest || !memo.assets?.[PKG]) {
+    if (latest !== memo.latest || !memo.assets?.[PKG] || !trusted()) {
       const sums = await fetch(base + 'SHA256SUMS', { headers: ua, signal: AbortSignal.timeout(30000) }); if (!sums.ok) throw new Error('GitHub ' + sums.status + ' (checksums)');
-      memo.assets = Object.fromEntries((await sums.text()).split('\n').map((l) => l.trim().split(/\s+/)).filter((l) => /^[0-9a-f]{64}$/.test(l[0]) && l[1]).map((l) => [l[1].replace(/^\*/, ''), { url: base + l[1].replace(/^\*/, ''), sha256: l[0] }]));
+      const list = Buffer.from(await sums.arrayBuffer());
+      if (KEYS.length) { // the list of checksums has to be the publisher's: everything installed from this release is checked against it
+        const sig = await fetch(base + 'SHA256SUMS.sig', { headers: ua, signal: AbortSignal.timeout(30000) });
+        if (sig.status === 404) throw new Error('release ' + latest + ' is not signed, so it is not installed');
+        if (!sig.ok) throw new Error('GitHub ' + sig.status + ' (signature)');
+        if (!signedBy(list, (await sig.text()).slice(0, 1000), KEYS)) throw new Error('release ' + latest + ' is not signed with the WitBox release key, so it is not installed');
+      }
+      memo.signed = KEYS.length > 0;
+      memo.assets = Object.fromEntries(list.toString('utf8').split('\n').map((l) => l.trim().split(/\s+/)).filter((l) => /^[0-9a-f]{64}$/.test(l[0]) && l[1]).map((l) => [l[1].replace(/^\*/, ''), { url: base + l[1].replace(/^\*/, ''), sha256: l[0] }]));
       memo.notes = {};
       for (const [lang, file] of [['en', 'CHANGELOG.md'], ['he', 'CHANGELOG.he.md']]) try {
         const t = await (await fetch(`https://raw.githubusercontent.com/${REPO}/${tag}/${file}`, { headers: ua, signal: AbortSignal.timeout(20000) })).text();

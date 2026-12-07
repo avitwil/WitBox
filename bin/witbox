@@ -62,7 +62,7 @@ case "${1:-status}" in
     else rm -f "$DATA/claude.env"; "$CLAUDE_BIN" auth login || exit 1; fi
     if unit; then sudo systemctl restart witbox; else proc_stop; proc_start; fi ;;
   build-vm) shift; if [ -w /dev/kvm ]; then "$DIR/vm/build-vm.sh" "$@"; else sg kvm -c "$DIR/vm/build-vm.sh $*"; fi && sudo systemctl start witbox-vm ;;
-  update) # the latest release's install.sh, checked against the SHA256SUMS of the same release before it runs
+  update) # the latest release's install.sh, checked against the signed SHA256SUMS of the same release before it runs
     REPO="${WITBOX_REPO:-avitwil/WitBox}"
     TAG="$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest" 2>/dev/null | sed -n 's|.*/releases/tag/||p')"
     if [ -n "$TAG" ]; then BASE="https://github.com/$REPO/releases/download/$TAG"; else BASE="https://github.com/$REPO/releases/latest/download"; fi
@@ -70,6 +70,14 @@ case "${1:-status}" in
     trap 'rm -rf "$T"' EXIT
     curl -fsSL --retry 3 -o "$T/install.sh" "$BASE/install.sh" || { echo "could not download install.sh from $BASE"; exit 1; }
     if curl -fsSL --retry 3 -o "$T/SHA256SUMS" "$BASE/SHA256SUMS" 2>/dev/null; then
+      # the list has to be the publisher's: signed with the release key this install already holds (server/release-key.mjs)
+      curl -fsSL --retry 3 -o "$T/SHA256SUMS.sig" "$BASE/SHA256SUMS.sig" 2>/dev/null || : > "$T/SHA256SUMS.sig"
+      "$NODE" "$DIR/server/release-key.mjs" check "$REPO" "$T/SHA256SUMS" "$T/SHA256SUMS.sig"; SIGNED=$?
+      case "$SIGNED" in
+        0) echo "the release ${TAG:-(latest)} is signed with the WitBox release key";;
+        3) ;;   # another repository, with no key of its own: its checksums alone
+        *) if [ -s "$T/SHA256SUMS.sig" ]; then echo "the release ${TAG:-(latest)} is not signed with the WitBox release key (tampered with) — install.sh not run"; else echo "the release ${TAG:-(latest)} is not signed — install.sh not run"; fi; exit 1;;
+      esac
       WANT="$(awk '$2 == "install.sh" || $2 == "*install.sh" {print $1}' "$T/SHA256SUMS" | head -n1)"
       [ -n "$WANT" ] || { echo "install.sh is not listed in the release's SHA256SUMS — not run"; exit 1; }
       [ "$(sha256sum "$T/install.sh" | awk '{print $1}')" = "$WANT" ] || { echo "install.sh does not match the release's SHA256SUMS (corrupted or tampered with) — not run"; exit 1; }

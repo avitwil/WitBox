@@ -46,6 +46,14 @@ match, is not listed, or comes from a release without `SHA256SUMS` is deleted an
 optional network helper is then left out instead). `witbox update` checks the `install.sh` it downloads against the
 `SHA256SUMS` of the same release before running it.
 
+From 1.26.8 the release's `SHA256SUMS` is itself signed by the publisher (`SHA256SUMS.sig`, ECDSA P-256), with a key that
+is kept on neither GitHub nor this website. The installers, `witbox update` and the server's own "Update" take a release
+only when that signature is right, so a release counts as WitBox's because of the key and not because of where it was
+downloaded from. The public key is in the installers and in `server/release-key.mjs`. To check by hand:
+`openssl base64 -d -A -in SHA256SUMS.sig -out sig.bin && openssl dgst -sha256 -verify release-key.pem -signature sig.bin SHA256SUMS`.
+A copy that follows another repository (`WITBOX_REPO`) names its own public key in `WITBOX_RELEASE_KEY` (a PEM file),
+or goes by the checksums alone.
+
 ### Manual
 Download `install.sh` and `witbox-linux-x86_64.tar.gz` from the release page into one folder and run `./install.sh`
 there. With the package next to it the installer does not download WitBox itself. It still needs the internet; a

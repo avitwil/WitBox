@@ -51,6 +51,14 @@ irm https://witbox.avitwil.io/install.ps1 | iex
 או שבא מגרסה בלי `SHA256SUMS` נמחק וההתקנה נעצרת (רק רכיב הרשת האופציונלי של האפליקציה פשוט לא מותקן במקרה כזה).
 <span dir="ltr">`witbox update`</span> בודקת את <span dir="ltr">`install.sh`</span> שהיא מורידה מול ה-`SHA256SUMS` של אותה גרסה לפני שהיא מריצה אותו.
 
+החל מ-1.26.8 ה-`SHA256SUMS` של הגרסה חתום בעצמו על ידי המפרסם (<span dir="ltr">`SHA256SUMS.sig`</span>, <span dir="ltr">ECDSA P-256</span>), במפתח שאינו נשמר
+ב-GitHub ולא באתר. המתקינים, <span dir="ltr">`witbox update`</span> וה"עדכון" של השרת עצמו מקבלים גרסה רק כשהחתימה נכונה, כך שגרסה
+נחשבת של WitBox בזכות המפתח ולא בזכות המקום שממנו הורדה. המפתח הציבורי נמצא במתקינים וב-<span dir="ltr">`server/release-key.mjs`</span>.
+בדיקה ידנית:
+<span dir="ltr">`openssl base64 -d -A -in SHA256SUMS.sig -out sig.bin && openssl dgst -sha256 -verify release-key.pem -signature sig.bin SHA256SUMS`</span>.
+עותק שעוקב אחרי ריפו אחר (<span dir="ltr">`WITBOX_REPO`</span>) מציין את המפתח הציבורי שלו ב-<span dir="ltr">`WITBOX_RELEASE_KEY`</span> (קובץ PEM), או
+מסתמך על ה-checksums בלבד.
+
 ### ידני
 מורידים את `install.sh` ואת `witbox-linux-x86_64.tar.gz` מעמוד הגרסאות לאותה תיקייה ומריצים שם `./install.sh`.
 כשהחבילה לצידו המתקין לא מוריד את WitBox עצמו. הוא עדיין צריך אינטרנט; בהתקנת שרת יורדים:

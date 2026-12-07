@@ -11,6 +11,7 @@
 #   witbox-app_<ver>_amd64.deb   witbox-app-<ver>-1.x86_64.rpm   the Linux desktop app as packages (the .rpm needs rpmbuild)
 #   winget/…                     the winget manifest of this version, ready to submit (not a release asset)
 #   SHA256SUMS                   of every file above; the installers check their downloads against it
+#   SHA256SUMS.sig               the publisher's signature of SHA256SUMS (see below)
 # Build the apps first: apps/android/build.sh, apps/desktop/build.sh, net/build.sh
 # WITBOX_SKIP_WININST=1 keeps the WitBox-Setup.exe that is already in downloads/ instead of building it again.
 set -euo pipefail
@@ -32,7 +33,20 @@ tar -C "$STAGE" --owner=0 --group=0 --numeric-owner -czf "$DIST/witbox-linux-x86
 cp install.sh packaging/install-server.ps1 packaging/install.ps1 "$DIST/"
 for f in $APPS WitBox-Setup.exe; do cp "downloads/$f" "$DIST/"; done
 packaging/linux-packages.sh downloads/witbox-linux-x86_64 downloads/witbox-net-linux-x86_64 assets/icon-256.png "$VER" "$DIST"
-( cd "$DIST" && sha256sum -- * > SHA256SUMS )
+( cd "$DIST" && rm -f SHA256SUMS SHA256SUMS.sig && sha256sum -- * > SHA256SUMS )
+# The publisher's signature of the checksums (ECDSA P-256, DER in base64): the server's updater and the installers
+# take a release only with it (server/release-key.mjs holds the public key). The private key is kept outside the
+# repository, on neither GitHub nor the website. Without it the build is not signed: fine for a build of your own
+# (a fork signs with its own key, WITBOX_SIGNING_KEY, and names the public one in WITBOX_RELEASE_KEY), not for a release.
+SIGN_KEY="${WITBOX_SIGNING_KEY:-$HOME/.config/witbox-release/signing-key.pem}"
+if [ -f "$SIGN_KEY" ]; then
+  openssl dgst -sha256 -sign "$SIGN_KEY" "$DIST/SHA256SUMS" | openssl base64 -A > "$DIST/SHA256SUMS.sig"; echo >> "$DIST/SHA256SUMS.sig"
+  if [ -z "${WITBOX_SIGNING_KEY:-}" ]; then   # the publisher's key: the signature has to be one the released code accepts
+    node --input-type=module -e 'import fs from "node:fs"; import { signedBy } from "./server/release-key.mjs"; process.exit(signedBy(fs.readFileSync(process.argv[1]), fs.readFileSync(process.argv[2], "utf8")) ? 0 : 1)' "$DIST/SHA256SUMS" "$DIST/SHA256SUMS.sig" \
+      || { echo "SHA256SUMS.sig does not verify with the key in server/release-key.mjs — not a release" >&2; exit 1; }
+  fi
+  echo "signed: SHA256SUMS.sig"
+else echo "NOT SIGNED: no signing key at $SIGN_KEY (the updater and the installers refuse an unsigned release)" >&2; fi
 # the winget manifest of this version (submit the three files to microsoft/winget-pkgs under manifests/a/AviTwil/WitBox/<version>/)
 WG="$DIST/winget/manifests/a/AviTwil/WitBox/$VER"; mkdir -p "$WG"
 SHA="$(sha256sum "$DIST/WitBox-Setup.exe" | awk '{print toupper($1)}')"

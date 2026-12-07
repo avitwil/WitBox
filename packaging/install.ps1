@@ -3,7 +3,7 @@
 #     irm https://witbox.avitwil.io/install.ps1 | iex
 #
 # Asks what to install — the WitBox app, the WitBox server, or both — downloads it from the latest GitHub release,
-# checks every file against the release's SHA256SUMS, and runs it:
+# checks the release's signature and every file against the release's signed SHA256SUMS, and runs it:
 #   the app      WitBox-Setup.exe (per user, no administrator rights), silently, into the folder you choose
 #   the server   a Linux program: it is installed inside WSL2 by install-server.ps1 (asks for administrator rights once)
 # For scripts, set the answers before the line above (nothing is asked for what is set):
@@ -79,6 +79,49 @@ function Install-WitBox {
   Say "Downloading from $base"
   $sumsFile = Join-Path $work 'SHA256SUMS'
   Invoke-WebRequest -UseBasicParsing -Uri "$base/SHA256SUMS" -OutFile $sumsFile
+  # The list of checksums has to be the publisher's. It is signed (ECDSA P-256; SHA256SUMS.sig is the signature, DER in
+  # base64) with a key that is on neither GitHub nor the website: a release is WitBox's because of this key, not because
+  # of where it was downloaded from. The same key is in server/release-key.mjs and install.sh. Releases before 1.26.8
+  # carry no signature, and another repository's releases are not signed with this key: those go by the checksums.
+  $releaseKey = 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAECjeskvRVioVZSr6q2dX8PUsfHsLKy+6gNHY4uzDIi4NveUFfeN5rKC/uyIrB6u6vMrqpSRJdc79mVAbYsPJ8zg=='
+  $signed = $Repo -eq 'avitwil/WitBox'
+  if ($signed -and $Version) { try { if ([version]$Version -lt [version]'1.26.8') { $signed = $false } } catch {} }
+  if ($signed) {
+    $ec = $null
+    try {   # the key, as this system's own verifier
+      $spki = [Convert]::FromBase64String($releaseKey)
+      $q = New-Object System.Security.Cryptography.ECPoint
+      $q.X = [byte[]]$spki[($spki.Length - 64)..($spki.Length - 33)]
+      $q.Y = [byte[]]$spki[($spki.Length - 32)..($spki.Length - 1)]
+      $p = New-Object System.Security.Cryptography.ECParameters
+      $p.Curve = [System.Security.Cryptography.ECCurve+NamedCurves]::nistP256
+      $p.Q = $q
+      $ec = [System.Security.Cryptography.ECDsa]::Create($p)
+    } catch { $ec = $null }
+    if (-not $ec) { Write-Host "  ! This system cannot check the release's signature (it needs .NET 4.7 or later); going by the checksums alone." -ForegroundColor Yellow }
+    else {
+      $sigFile = Join-Path $work 'SHA256SUMS.sig'
+      try { Invoke-WebRequest -UseBasicParsing -Uri "$base/SHA256SUMS.sig" -OutFile $sigFile } catch { throw "This release is not signed (it has no SHA256SUMS.sig). Nothing was installed." }
+      $ok = $false
+      try {
+        $der = [Convert]::FromBase64String(((Get-Content -LiteralPath $sigFile -Raw) -replace '\s', ''))
+        # DER (SEQUENCE of two INTEGERs) to the two 32-byte numbers side by side, which is what .NET takes
+        $i = 0
+        if ($der[$i++] -ne 0x30) { throw 'not a signature' }
+        if ($der[$i] -band 0x80) { $i += 1 + ($der[$i] -band 0x7f) } else { $i++ }
+        $sig = New-Object byte[] 64
+        foreach ($at in 0, 32) {
+          if ($der[$i++] -ne 0x02) { throw 'not a signature' }
+          $len = [int]$der[$i++]; $from = $i; $i += $len
+          while ($len -gt 32 -and $der[$from] -eq 0) { $from++; $len-- }
+          if ($len -lt 1 -or $len -gt 32 -or $i -gt $der.Length) { throw 'not a signature' }
+          [Array]::Copy($der, $from, $sig, $at + 32 - $len, $len)
+        }
+        $ok = $ec.VerifyData([IO.File]::ReadAllBytes($sumsFile), $sig, [System.Security.Cryptography.HashAlgorithmName]::SHA256)
+      } catch { $ok = $false }
+      if (-not $ok) { throw "The release's SHA256SUMS is not signed with the WitBox release key (tampered with). Nothing was installed." }
+    }
+  }
   $sums = @{}
   foreach ($line in Get-Content -LiteralPath $sumsFile) { if ($line -match '^([0-9a-fA-F]{64})\s+\*?(.+)$') { $sums[$Matches[2].Trim()] = $Matches[1].ToLower() } }
   function Get-Verified([string]$name) {
