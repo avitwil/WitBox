@@ -309,11 +309,15 @@ export function resolveApproval(id, decision) { const r = approvals.get(id); if 
 export function resolveSecret(id, value) { const r = secrets.get(id); if (r) r(value); return !!r; }
 
 // Approval for a write to a connector. Calls that arrive while a card for the same connector is open join that card.
+// A write that a teammate asked for, in a chain where outside content was read: the user's standing "always allow" was
+// given for what they ask themselves (and for their routines), so it does not cover this one; a card is shown. An
+// approval given on that card counts for the rest of the turn, as usual.
+const delegatedRisk = (turn) => turn.ctx?.source === 'bot' && egress.tainted(turn.ek || turn.bot.id);
 async function connectorGate(turn, server, toolName, d) {
   const bot = turn.bot, verb = d.label.split(' · ').slice(1).join(' · '), line = `${verb}: ${d.item || (state.settings.language === 'en' ? 'an item whose details are not known' : 'פריט שפרטיו לא ידועים')}`;
   for (;;) {
     if (turn.denied?.has(server)) return false;
-    if (!strictMode() && (turn.granted?.has(server) || !connPerm(bot, server).ask || bot.allowTools?.includes(toolName))) return true;
+    if (!strictMode() && (turn.granted?.has(server) || (!delegatedRisk(turn) && (!connPerm(bot, server).ask || bot.allowTools?.includes(toolName))))) return true;
     const open = turn.asking?.get(server);
     if (!open || strictMode()) break;
     if (open.block && open.block.status === 'pending' && open.block.items.length < 60) { open.block.items.push(line); updateMessage(bot.id, turn.msg); }
@@ -833,7 +837,7 @@ function botTools(turn) {
           const cp = connPerm(bot, server);
           if (cp.level !== 'write') return errOut(`This bot may not write to ${prettyConnector(server)} (bot settings → Permissions).`);
           if (turn.denied?.has(server)) return errOut('The user did not approve this.');
-          if (!strictMode() && (!cp.ask || turn.granted?.has(server))) return txt('approved');
+          if (!strictMode() && (turn.granted?.has(server) || (!cp.ask && !delegatedRisk(turn)))) return txt('approved');
           const d = await askUser(turn, { title: `${prettyConnector(server)}: ${title}`, detail, items, connector: server });
           if (d === 'deny') { if (!strictMode()) (turn.denied ||= new Set()).add(server); return errOut('The user did not approve this. Do not perform these actions.'); }
           if (d === 'task' || d === 'always') (turn.granted ||= new Set()).add(server);

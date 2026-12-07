@@ -359,6 +359,29 @@ if (CHROME) {
     } finally { answers.approval = 'allow'; }
   });
 
+  // agent.mjs delegatedRisk: a standing "always allow" covers what the user asks and their routines, not a write a
+  // teammate started in a chain where outside content was read
+  await test('"always allow" for a connector: kept for the user and for a plain hand-over; a hand-over after outside content takes a card', async () => {
+    const { SKILLS_DIR } = store, skills = await import('../server/skills.mjs');
+    fs.mkdirSync(SKILLS_DIR, { recursive: true }); fs.writeFileSync(path.join(SKILLS_DIR, 'acme.md'), '---\ndescription: Acme orders\n---\nAcme connector\n');
+    fs.mkdirSync(path.join(skills.CODE_DIR, 'acme'), { recursive: true });
+    (state.skillMeta ||= {}).acme = { run: 'python3 acme.py', connector: skills.checkManifest({ service: 'acme', title: 'Acme', domains: ['acme.example'], auth: 'browser', commands: [{ name: 'orders', summary: 'x', mode: 'read' }, { name: 'order add', summary: 'y', mode: 'write' }] }) };
+    ok((await import('../server/connectors.mjs')).find('Acme'), 'the test connector is known');
+    const dbot = newBot('Deputy'); dbot.connPerms = { own_acme: { level: 'write', ask: false } };   // the user chose "always allow" once
+    const A = ['mcp__bot__ask_approval', { title: 'Add the order', connector: 'Acme', items: ['Add order: Lamp'] }];
+    const viaBot = async (extra) => { const start = mock.requests.length; let i = 0; mock.script = (rq) => (!rq.tools.length ? { text: 'ok' } : i++ === 0 ? { calls: [{ name: A[0], args: A[1] }] } : { text: 'done' }); await agent.sendMessage(dbot, 'please add the order #test', { source: 'bot', fromBot: 'Scout', depth: 1, ...extra }); const mine = mock.requests.slice(start).filter((q) => q.tools.length), last = mine[mine.length - 1]; return (last?.turns || []).filter((t) => t.role === 'tool').slice(-1)[0]?.text; };
+    answers.cards = []; answers.approval = 'deny';
+    try {
+      const r1 = await turn(dbot, [A], 'add the order #test');
+      eq(r1.results[0], 'approved', 'the user asks: no card'); eq((answers.cards || []).length, 0, 'no card for the user');
+      eq(await viaBot({}), 'approved', 'a teammate asks, nothing from outside was read: no card'); eq((answers.cards || []).length, 0, 'no card for a plain hand-over');
+      const r3 = await viaBot({ outside: true });
+      ok(/did not approve/.test(r3), 'a teammate that had read outside content: refused on the card: ' + r3);
+      eq((answers.cards || []).length, 1, 'one card'); ok(/Acme/.test(answers.cards[0].title), 'the card names the connector');
+      eq(dbot.connPerms.own_acme.ask, false, 'the user\'s standing choice is untouched');
+    } finally { answers.approval = 'allow'; }
+  });
+
   // dashboard.mjs: a widget reaches only its own sites; a site nobody named is the user's to approve when the widget is made
   await test('widget sites: a well-known or a named site needs no card; an unknown one takes a card; the page\'s policy lists exactly the approved sites', async () => {
     const dash = await import('../server/dashboard.mjs');
