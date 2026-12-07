@@ -207,8 +207,10 @@ final class DirectTransport {
             android.net.Network now = cm.getActiveNetwork();
             String k = kind(cm, now);
             android.net.NetworkCapabilities caps = now == null ? null : cm.getNetworkCapabilities(now);
-            if (!k.isEmpty() && caps != null && caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
-                via = "bt".equals(k) ? "" : k;      // a working network already: nothing to ask for
+            // The owner's order while the app is in use: Wi-Fi, then mobile data. The Bluetooth of a phone that is near
+            // is a slow way out, so it is used only when neither of the two comes up.
+            if (("wifi".equals(k) || "cell".equals(k)) && caps != null && caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+                via = k;                            // a working network already: nothing to ask for
                 if ("cell".equals(k)) watchWifi(cm);
                 return;
             }
@@ -221,7 +223,9 @@ final class DirectTransport {
                 got = "cell";
             }
             if (n == null) {
-                Log.i(TAG, "direct: neither Wi-Fi nor mobile data");
+                Log.i(TAG, "direct: neither Wi-Fi nor mobile data" + ("bt".equals(k) ? "; going out through the phone's Bluetooth" : ""));
+                via = "";
+                watchWifi(cm);
                 return;
             }
             held = n;
@@ -279,7 +283,7 @@ final class DirectTransport {
         if (v.isEmpty()) {
             android.net.ConnectivityManager cm = ctx.getSystemService(android.net.ConnectivityManager.class);
             v = cm == null ? "" : kind(cm, cm.getActiveNetwork());
-            if ("bt".equals(v)) v = "";
+            if ("bt".equals(v)) v = "phone";   // the phone's Bluetooth: its internet, not its app
         }
         if (!v.isEmpty() && !v.equals(told)) tell(v);
     }
@@ -638,6 +642,21 @@ final class DirectTransport {
                 }
             }
             post(() -> listener.onSummary(out));
+        });
+    }
+
+    /** The conversation with a bot, a page of it (the server's /api/mobile/history); nothing of it is kept on the watch. */
+    void history(final String botId, final long before) {
+        run(() -> {
+            JSONObject page;
+            try {
+                page = json("GET", "/api/mobile/history?limit=30&botId=" + java.net.URLEncoder.encode(botId, "UTF-8") + (before > 0 ? "&before=" + before : ""), null, 20_000);
+            } catch (Throwable t) {
+                Log.w(TAG, "direct history: " + t);
+                page = Update.obj("error", "unreachable");
+            }
+            final JSONObject out = page;
+            post(() -> listener.onHistory(botId, out));
         });
     }
 

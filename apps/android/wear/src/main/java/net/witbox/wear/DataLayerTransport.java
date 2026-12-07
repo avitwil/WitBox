@@ -106,6 +106,14 @@ final class DataLayerTransport implements Transport, MessageClient.OnMessageRece
     }
 
     @Override
+    public void history(String botId, long before) {
+        try {
+            send(PATH_HISTORY, new JSONObject().put("botId", botId).put("before", before).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8), null);
+        } catch (Exception ignored) {
+        }
+    }
+
+    @Override
     public void connectDirect() {
         send("/witbox/connect", new byte[0], null);
     }
@@ -227,7 +235,7 @@ final class DataLayerTransport implements Transport, MessageClient.OnMessageRece
     @Override
     public void onMessageReceived(MessageEvent ev) {
         String path = ev.getPath();
-        if (!PATH_SUMMARY.equals(path) && !PATH_REPLY.equals(path) && !PATH_VOICE.equals(path) && !PATH_HEARD.equals(path) && !PATH_DIRECT.equals(path) && !Update.PATH_UPDATE.equals(path)) return;
+        if (!PATH_SUMMARY.equals(path) && !PATH_REPLY.equals(path) && !PATH_VOICE.equals(path) && !PATH_HEARD.equals(path) && !PATH_DIRECT.equals(path) && !PATH_HISTORY.equals(path) && !Update.PATH_UPDATE.equals(path)) return;
         JSONObject o;
         try {
             byte[] d = ev.getData();
@@ -240,6 +248,7 @@ final class DataLayerTransport implements Transport, MessageClient.OnMessageRece
             if (Update.PATH_UPDATE.equals(path)) listener.onUpdate(o);
             else if (PATH_VOICE.equals(path)) listener.onVoiceFailed(o.optString("req"));
             else if (PATH_DIRECT.equals(path)) listener.onDirect(o);
+            else if (PATH_HISTORY.equals(path)) listener.onHistory(o.optString("botId"), o);
             else if (PATH_HEARD.equals(path)) listener.onHeard(o.optString("req"), o.optString("text"), o.optString("error"));
             else if (PATH_SUMMARY.equals(path)) listener.onSummary(o);
             else listener.onReply(o);

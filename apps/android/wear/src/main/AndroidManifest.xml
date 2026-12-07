@@ -15,6 +15,9 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- keeps the screen on while a bot is answering -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- the bots' notifications on the watch (Notifier); the quarter-hourly look is kept across restarts -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- the watch app updates itself with a package the phone app brings (see Update.java) -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
@@ -88,6 +91,14 @@
                 <data android:host="*" android:pathPrefix="/witbox/update" android:scheme="wear" />
             </intent-filter>
         </service>
+        <!-- The bots' notifications: from the phone app while the watch is with it; else the watch looks by itself every quarter of an hour (Notifier) -->
+        <service android:name="net.witbox.wear.Notifier$Link" android:exported="true">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
+                <data android:host="*" android:path="/witbox/notify" android:scheme="wear" />
+            </intent-filter>
+        </service>
+        <service android:name="net.witbox.wear.Notifier$Check" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
         <!-- The tiles' data arrives from the phone here, also when the app is closed (WatchData) -->
         <service android:name="net.witbox.wear.WatchData$Link" android:exported="true">
             <intent-filter>

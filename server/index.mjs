@@ -248,6 +248,8 @@ async function api(req, res, url) {
     }
     if (seg[1] === 'reply' && M === 'GET') { const r = await mobile.reply(String(url.searchParams.get('id') || ''), Number(url.searchParams.get('wait')) || 25000); return r ? json(res, 200, r) : json(res, 404, { error: 'not found' }); }
     if (seg[1] === 'stop' && M === 'POST') { const b = await readJson(req); agent.stopBot(String(b.botId || '')); return json(res, 200, { ok: true }); }
+    if (seg[1] === 'history' && M === 'GET') { const bot = getBot(String(url.searchParams.get('botId') || '')); if (!bot) return json(res, 404, { error: 'no such bot' }); return json(res, 200, mobile.history(bot.id, { before: Number(url.searchParams.get('before')) || 0, limit: Number(url.searchParams.get('limit')) || 30 })); }
+    if (seg[1] === 'inbox' && M === 'GET') return json(res, 200, mobile.inboxSince(Number(url.searchParams.get('since')) || 0));
     return json(res, 404, { error: 'not found' });
   }
   // ---- an external picture, fetched by the server for the page (click-to-load in the chat): https only, a public

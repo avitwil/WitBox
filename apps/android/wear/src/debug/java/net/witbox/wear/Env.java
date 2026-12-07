@@ -87,6 +87,12 @@ final class Env {
 
     /** --es link "try-wifi,try-cell,cell,phone": the steps of the connection check, one every five seconds, as the screen shows them. */
     static void link(final Transport.Listener l, Intent i) {
+        String note = i == null ? null : i.getStringExtra("notify");     // --es notify "title|body": a notification, as the phone would pass one on
+        if (note != null && l instanceof Activity) try {
+            String[] x = note.split("\\|", 2);
+            Notifier.show((Activity) l, new org.json.JSONObject().put("id", "t" + System.currentTimeMillis()).put("bot", "Max").put("title", x[0]).put("body", x.length > 1 ? x[1] : ""));
+        } catch (Exception ignored) {
+        }
         String v = i == null ? null : i.getStringExtra("link");
         if (v == null) return;
         android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());

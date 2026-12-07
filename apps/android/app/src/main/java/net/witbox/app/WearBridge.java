@@ -81,6 +81,7 @@ public class WearBridge extends WearableListenerService {
                 else if ("/witbox/say".equals(path)) say(node, new JSONObject(new String(data, StandardCharsets.UTF_8)));
                 else if (path != null && path.startsWith("/witbox/hear/")) hear(node, path, data);
                 else if ("/witbox/watchview".equals(path)) watchView(node);
+                else if ("/witbox/history".equals(path)) history(node, new JSONObject(new String(data, StandardCharsets.UTF_8)));
                 else if ("/witbox/watchset".equals(path)) watchSet(node, new JSONObject(new String(data, StandardCharsets.UTF_8)));
                 else if ("/witbox/connect".equals(path)) connectWatch(getApplicationContext(), true);   // "Connect to Tailscale" in the watch's own settings
                 else if ("/witbox/login".equals(path)) watchLink(new JSONObject(new String(data, StandardCharsets.UTF_8)));
@@ -119,6 +120,33 @@ public class WearBridge extends WearableListenerService {
             send(node, "/witbox/reply", new JSONObject().put("req", new JSONObject(new String(data, StandardCharsets.UTF_8)).optString("req")).put("done", true)
                     .put("text", "").put("status", "").put("error", Widgets.L(he, "אשרו את השעון הזה ב-WitBox בטלפון.", "Approve this watch in WitBox on your phone.")));
         }
+    }
+
+    /**
+     * A notification for the owner, passed on to the watch app while the watch is with this phone (the watch app shows
+     * it itself; away from the phone it looks for new ones by itself every quarter of an hour). Any thread but the
+     * main one. True when a watch took it: the phone then keeps its own copy off the watch, so it is not shown twice.
+     */
+    static boolean pushNotify(Context c, JSONObject n) {
+        boolean sent = false;
+        try {
+            byte[] data = new JSONObject().put("id", n.optString("id")).put("botId", n.optString("botId")).put("bot", n.optString("botName"))
+                    .put("title", n.optString("title")).put("body", n.optString("body")).put("ts", n.optLong("ts", System.currentTimeMillis()))
+                    .put("high", "high".equals(n.optString("priority"))).toString().getBytes(StandardCharsets.UTF_8);
+            if (data.length > 60_000) return false;
+            for (Node node : Tasks.await(Wearable.getCapabilityClient(c).getCapability(WEAR_CAPABILITY, CapabilityClient.FILTER_REACHABLE), 3, TimeUnit.SECONDS).getNodes()) {
+                if (!Watches.known(c, node.getId())) continue;      // a watch the owner has not allowed gets nothing
+                try {
+                    Tasks.await(Wearable.getMessageClient(c).sendMessage(node.getId(), "/witbox/notify", data), 4, TimeUnit.SECONDS);
+                    sent = true;
+                } catch (Throwable t) {
+                    Log.w(TAG, "notify the watch: " + t);
+                }
+            }
+        } catch (Throwable t) {      // no Google Play services, no watch
+            Log.w(TAG, "notify the watch: " + t);
+        }
+        return sent;
     }
 
     /** The owner allowed a new watch (or not), in the app: an allowed watch gets its bots now. */
@@ -189,6 +217,21 @@ public class WearBridge extends WearableListenerService {
             o.put("widgets", new JSONArray());
         }
         send(node, "/witbox/watchview", o);
+    }
+
+    /** The conversation with a bot, a page of it, for a watch that has no connection of its own (the server's /api/mobile/history). */
+    private void history(String node, JSONObject q) throws Exception {
+        String botId = q.optString("botId");
+        long before = q.optLong("before");
+        JSONObject o;
+        try {
+            o = Api.get(this, "/api/mobile/history?limit=30&botId=" + Uri.encode(botId) + (before > 0 ? "&before=" + before : ""));
+            JSONArray m = o.optJSONArray("messages");
+            while (m != null && m.length() > 4 && o.toString().getBytes(StandardCharsets.UTF_8).length > 80_000) m.remove(0);   // a message holds about 100 KB
+        } catch (Throwable t) {
+            o = new JSONObject().put("error", "unreachable");
+        }
+        send(node, "/witbox/history", o.put("botId", botId));
     }
 
     /**

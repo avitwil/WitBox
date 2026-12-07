@@ -203,6 +203,12 @@ public class MainActivity extends Activity implements Transport.Listener {
         WatchData.refresh(this);   // the tiles: fresh whenever the app is opened
 
         Update.ui = this;
+        Notifier.schedule(this);
+        if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                && !prefs.getBoolean("asked_notify", false)) {      // once: the bots' notifications on the watch
+            prefs.edit().putBoolean("asked_notify", true).apply();
+            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 77);
+        }
         Env.fetch(this);                        // always nothing in release builds
         Env.link(this, getIntent());            // always nothing in release builds
         final String file = Env.updateFile(getIntent());   // always null in release builds
@@ -1070,7 +1076,100 @@ public class MainActivity extends Activity implements Transport.Listener {
         }
         bot = o;
         prefs.edit().putString("bot", o.toString()).apply();
+        if (!same) {
+            hist = null;
+            histMore = false;
+            histLoading = false;
+            histFailed = false;
+        }
         showTalk();
+    }
+
+    // ---------------------------------------------------------------- the conversation so far
+    //
+    // Opening a bot shows the conversation with it, as the server has it. Nothing of it is kept on the watch: it is
+    // asked for each time, lives in memory while the bot is on the screen, and is dropped with it.
+    private JSONArray hist;                 // [{role:"user"|"bot", ts, text}], oldest first; null: not here yet
+    private boolean histMore, histLoading, histFailed;
+    private LinearLayout historyBox;
+
+    private void loadHistory(long before) {
+        if (bot == null || histLoading) return;
+        histLoading = true;
+        histFailed = false;
+        renderHistory(false);
+        transport.history(str(bot, "id"), before);
+    }
+
+    @Override
+    public void onHistory(String botId, JSONObject page) {
+        histLoading = false;
+        if (bot == null || (!botId.isEmpty() && !botId.equals(str(bot, "id")))) return;
+        JSONArray got = page == null ? null : page.optJSONArray("messages");
+        if (got == null) {
+            histFailed = true;
+            renderHistory(false);
+            return;
+        }
+        boolean first = hist == null;
+        JSONArray all = new JSONArray();
+        for (int i = 0; i < got.length(); i++) all.put(got.opt(i));
+        if (!first) {                                   // an earlier page: it goes in front
+            long oldest = hist.length() > 0 ? hist.optJSONObject(0).optLong("ts") : Long.MAX_VALUE;
+            if (got.length() > 0 && got.optJSONObject(got.length() - 1).optLong("ts") >= oldest) return;   // the same page twice
+            for (int i = 0; i < hist.length(); i++) all.put(hist.opt(i));
+        }
+        hist = all;
+        histMore = page.optBoolean("more");
+        renderHistory(first);
+    }
+
+    /** The last exchange on the screen joins the conversation above when the next one starts. */
+    private void keepExchange() {
+        if (hist == null || heard == null || answer == null || answer.isEmpty()) return;
+        try {
+            long now = System.currentTimeMillis();
+            hist.put(new JSONObject().put("role", "user").put("ts", now - 1).put("text", heard));
+            hist.put(new JSONObject().put("role", "bot").put("ts", now).put("text", answer));
+        } catch (Exception ignored) {
+        }
+        renderHistory(false);
+    }
+
+    private void renderHistory(boolean toEnd) {
+        if (screen != TALK || historyBox == null) return;
+        historyBox.removeAllViews();
+        int n = hist == null ? 0 : hist.length();
+        if (histLoading || histFailed || histMore) {
+            TextView t = text(histLoading ? s.histLoading() : histFailed ? s.histFailed() : s.histEarlier(), 12, histLoading ? DIM : ACCENT);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(0, dp(4), 0, dp(8));
+            if (!histLoading) t.setOnClickListener(v -> loadHistory(histFailed || n == 0 ? 0 : hist.optJSONObject(0).optLong("ts")));
+            historyBox.addView(t, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+        for (int i = 0; i < n; i++) {
+            JSONObject m = hist.optJSONObject(i);
+            if (m == null) continue;
+            boolean mine = "user".equals(str(m, "role"));
+            TextView t = text(mine ? "“" + str(m, "text") + "”" : str(m, "text"), mine ? 12 : 13, mine ? DIM : 0xFFC9C9CE);
+            t.setLineSpacing(dp(1), 1f);
+            t.setTextDirection(s.he ? View.TEXT_DIRECTION_FIRST_STRONG_RTL : View.TEXT_DIRECTION_FIRST_STRONG_LTR);
+            if (mine) t.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
+            t.setPadding(0, 0, 0, dp(mine ? 4 : 10));
+            historyBox.addView(t, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+        if (n > 0) {                                    // a thin line between what was said before and now
+            View line = new View(this);
+            line.setBackgroundColor(0x33FFFFFF);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(40), dp(1));
+            lp.gravity = Gravity.CENTER_HORIZONTAL;
+            lp.bottomMargin = dp(8);
+            historyBox.addView(line, lp);
+        }
+        historyBox.setVisibility(historyBox.getChildCount() > 0 ? View.VISIBLE : View.GONE);
+        if (toEnd && talkScroll != null) talkScroll.postDelayed(() -> {      // after the new lines are laid out: the newest is at the bottom
+            if (talkScroll != null && screen == TALK) talkScroll.scrollTo(0, Integer.MAX_VALUE / 2);
+        }, 150);
     }
 
     /** Loading and error states of the picker: plain words, tap anywhere to retry. */
@@ -1135,6 +1234,10 @@ public class MainActivity extends Activity implements Transport.Listener {
         head.setOnClickListener(v -> backToList());
         col.addView(head, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        historyBox = new LinearLayout(this);
+        historyBox.setOrientation(LinearLayout.VERTICAL);
+        col.addView(historyBox, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
         heardView = text("", 13, DIM);
         heardView.setTextDirection(s.he ? View.TEXT_DIRECTION_FIRST_STRONG_RTL : View.TEXT_DIRECTION_FIRST_STRONG_LTR);
         heardView.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
@@ -1160,6 +1263,8 @@ public class MainActivity extends Activity implements Transport.Listener {
         col.addView(cardsBox, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         talkScroll.addView(col, new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        renderHistory(false);
+        if (hist == null && !histLoading && !histFailed) loadHistory(0);
         root.addView(talkScroll, matchParent());
 
         // the text fades out behind the buttons
@@ -1313,6 +1418,10 @@ public class MainActivity extends Activity implements Transport.Listener {
 
     private void backToList() {
         endConvo();
+        hist = null;                // the conversation is not kept: it is asked for again when a bot is opened
+        histMore = false;
+        histFailed = false;
+        histLoading = false;
         showList();
         if (summaryState == OK) transport.requestSummary();   // fresh status dots
         else loadSummary();
@@ -1685,6 +1794,7 @@ public class MainActivity extends Activity implements Transport.Listener {
         if (text.isEmpty() || bot == null || waiting) return;
         if (listening) endListening();
         stopSpeaking();
+        keepExchange();
         heard = text;
         answer = "";
         note = null;

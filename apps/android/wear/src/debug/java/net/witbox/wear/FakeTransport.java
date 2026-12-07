@@ -93,6 +93,21 @@ final class FakeTransport implements Transport {
     }
 
     @Override
+    public void history(final String botId, final long before) {
+        h.postDelayed(() -> {
+            if (listener == null) return;
+            try {
+                org.json.JSONArray m = new org.json.JSONArray();
+                long t = before > 0 ? before - 100_000 : System.currentTimeMillis() - 100_000;
+                String[][] he = {{"user", "מה יש לי היום?"}, {"bot", "שתי פגישות: בעשר עם דנה, ובשלוש סקירת הספרינט."}, {"user", "ומה עם המייל מהבנק?"}, {"bot", "הגיע הבוקר. הם מבקשים אישור עד יום חמישי; הכנתי טיוטת תשובה."}};
+                for (String[] x : he) m.put(new org.json.JSONObject().put("role", x[0]).put("ts", t += 1000).put("text", (before > 0 ? "(קודם) " : "") + x[1]));
+                listener.onHistory(botId, new org.json.JSONObject().put("messages", m).put("more", before == 0));
+            } catch (Exception ignored) {
+            }
+        }, 500);
+    }
+
+    @Override
     public void ask(String req, String botId, String text) {
         String t = text == null ? "" : text.toLowerCase();
         String full = he ? LONG_HE : LONG_EN;

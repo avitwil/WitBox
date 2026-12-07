@@ -2,6 +2,16 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.26.11](https://github.com/avitwil/WitBox/releases/tag/v1.26.11) — 7 December 2026
+
+**Watch: a direct connection to the server, the conversation so far, and notifications**
+
+- **A direct connection while in use:** while the watch app is open it talks to the server directly over Tailscale, not through the phone app, so it answers sooner. The order of networks: Wi-Fi, then mobile data. The phone is for installing and the first setup, and stands in for the direct connection only when that cannot reach the server.
+- **The conversation so far:** choosing a bot shows the conversation with it as the server has it, with "Earlier messages" at the top. Nothing of it is kept on the watch.
+- **Notifications on the watch:** with its phone, the phone passes each notification on to the watch app. Away from the phone, the watch looks by itself every quarter of an hour, shows what is new and closes the connection. No connection stays open in the background.
+- **Values on a locked watch:** a new switch under Settings → Watch, and in the watch's own settings: whether the elements on the watch face are shown while the watch is locked. They are, unless you switch it off.
+- **Security fix, the assistant on the watch:** the microphone opens by itself only when WitBox is the watch's chosen digital assistant.
+
 ## [1.26.10](https://github.com/avitwil/WitBox/releases/tag/v1.26.10) — 7 December 2026
 
 **Watch: a connection check in order, shown on the screen**

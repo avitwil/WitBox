@@ -90,6 +90,21 @@ export function ask(bot, text, { voice = true, from = 'phone' } = {}) {
     .catch((e) => { a.error = String(e?.message || e).slice(0, 300); a.done = true; a.ts = Date.now(); bus.emit('ask:' + id); });
   return id;
 }
+// The conversation with a bot as a watch can show it: the words only, newest last, a page at a time (the watch keeps
+// none of it: it asks again every time the bot is opened). before: the ts of the oldest message already shown.
+export function history(botId, { before = 0, limit = 30 } = {}) {
+  const all = messages(botId).filter((m) => (m.role === 'user' || m.role === 'assistant') && textOf(m));
+  const upTo = before > 0 ? all.filter((m) => (m.ts || 0) < before) : all;
+  const n = Math.max(1, Math.min(60, limit | 0 || 30)), page = upTo.slice(-n);
+  return { more: upTo.length > page.length, messages: page.map((m) => ({ role: m.role === 'user' ? 'user' : 'bot', ts: m.ts || 0, text: plain(textOf(m)).slice(0, 1200) })) };
+}
+// What a watch that was away missed: the notifications after `since`, oldest first (it checks every quarter of an
+// hour when its phone is not there to pass them on). now: the time to ask from next.
+export function inboxSince(since = 0) {
+  const now = Date.now();
+  const list = state.inbox.filter((n) => n.type === 'notification' && n.ts > since && n.ts > now - 24 * 3600e3).slice(0, 20).reverse();
+  return { now, notifications: list.map((n) => ({ id: n.id, botId: n.botId || '', bot: n.botName || '', title: String(n.title || '').slice(0, 120), body: plain(String(n.body || '')).slice(0, 300), ts: n.ts })) };
+}
 // Long poll: resolves when the answer is ready or after `wait` ms, with what there is so far.
 export async function reply(id, wait = 25000) {
   const a = asks.get(id); if (!a) return null;

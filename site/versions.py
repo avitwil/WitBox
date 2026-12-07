@@ -1,6 +1,17 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.26.11', date='2026-12-07', wear=True, he_title='השעון: חיבור ישיר לשרת, היסטוריית השיחה והתראות', en_title='Watch: a direct connection to the server, the conversation so far, and notifications',
+         he=['<b>חיבור ישיר בזמן שימוש:</b> כשהאפליקציה בשעון פתוחה, היא מדברת עם השרת ישירות דרך Tailscale ולא דרך אפליקציית הטלפון, ולכן מגיבה מהר יותר. סדר הרשתות: Wi-Fi, ואחריו רשת סלולרית. הטלפון משמש להתקנה ולהגדרה הראשונה, ומחליף את החיבור הישיר רק כשהוא לא מצליח להגיע לשרת.',
+             '<b>היסטוריית השיחה:</b> כשבוחרים בוט, מוצגת השיחה איתו כפי שהיא בשרת, עם "הודעות קודמות" למעלה. ההיסטוריה אינה נשמרת בשעון.',
+             '<b>התראות בשעון:</b> כשהשעון עם הטלפון, הטלפון מעביר כל התראה לאפליקציית השעון. כשהוא רחוק מהטלפון, השעון בודק בעצמו כל רבע שעה אם יש משהו חדש, מציג אותו וסוגר את החיבור. אין חיבור פתוח ברקע.',
+             '<b>ערכים כשהשעון נעול:</b> מתג חדש בהגדרות › שעון, ובהגדרות השעון עצמו: האם האלמנטים על פני השעון מוצגים גם כשהשעון נעול. ברירת המחדל: מוצגים.',
+             '<b>תיקון אבטחה, העוזר בשעון:</b> המיקרופון נפתח מעצמו רק כש-WitBox מוגדר כעוזר הדיגיטלי של השעון.'],
+         en=['<b>A direct connection while in use:</b> while the watch app is open it talks to the server directly over Tailscale, not through the phone app, so it answers sooner. The order of networks: Wi-Fi, then mobile data. The phone is for installing and the first setup, and stands in for the direct connection only when that cannot reach the server.',
+             '<b>The conversation so far:</b> choosing a bot shows the conversation with it as the server has it, with "Earlier messages" at the top. Nothing of it is kept on the watch.',
+             '<b>Notifications on the watch:</b> with its phone, the phone passes each notification on to the watch app. Away from the phone, the watch looks by itself every quarter of an hour, shows what is new and closes the connection. No connection stays open in the background.',
+             '<b>Values on a locked watch:</b> a new switch under Settings → Watch, and in the watch\'s own settings: whether the elements on the watch face are shown while the watch is locked. They are, unless you switch it off.',
+             '<b>Security fix, the assistant on the watch:</b> the microphone opens by itself only when WitBox is the watch\'s chosen digital assistant.']),
     dict(v='1.26.10', date='2026-12-07', wear=True, he_title='השעון: בדיקת חיבור לפי סדר, עם הודעה על המסך', en_title='Watch: a connection check in order, shown on the screen',
          he=['<b>בדיקת חיבור כשהאפליקציה נפתחת:</b> השעון מנסה לפי הסדר: דרך הטלפון, אחר כך Wi-Fi, אחר כך רשת סלולרית. כל שלב מוצג על המסך, ואם אחד לא עובד הוא עובר לבא.',
              '<b>"מחובר כרגע דרך…":</b> כשנמצא חיבור, מופיעה לארבע שניות הודעה שאומרת דרך מה השעון מחובר: הטלפון, Wi-Fi או רשת סלולרית.',

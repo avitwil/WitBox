@@ -176,6 +176,17 @@ public class NotifyService extends Service implements ReconnectingSocket.Listene
             return;
         }
         if (!"notification".equals(msg.optString("type"))) return;
+        // off the main thread: the watch is asked first (WearBridge.pushNotify waits for it a moment)
+        new Thread(() -> {
+            try {
+                show(msg);
+            } catch (Throwable t) {
+                Log.w(TAG, "notification: " + t);
+            }
+        }, "witbox-notify").start();
+    }
+
+    private void show(JSONObject msg) {
         String id = msg.optString("id", "");
         if (id.isEmpty()) id = String.valueOf(System.currentTimeMillis());
         String botId = msg.optString("botId", "");
@@ -184,6 +195,9 @@ public class NotifyService extends Service implements ReconnectingSocket.Listene
         String body = msg.optString("body", "");
         String url = msg.optString("url", "");
         boolean high = "high".equals(msg.optString("priority", "normal"));
+
+        // The watch app shows it itself when the watch is here: this phone's copy then stays on the phone.
+        final boolean onWatch = WearBridge.pushNotify(getApplicationContext(), msg);
 
         if (url.isEmpty() && !botId.isEmpty()) url = "/#/bot/" + botId;
         if (title.isEmpty()) title = botName.isEmpty() ? getString(R.string.app_name) : botName;
@@ -206,6 +220,7 @@ public class NotifyService extends Service implements ReconnectingSocket.Listene
                 .setCategory(NotificationCompat.CATEGORY_MESSAGE)
                 .setPriority(high ? NotificationCompat.PRIORITY_HIGH : NotificationCompat.PRIORITY_DEFAULT)
                 .setDefaults(NotificationCompat.DEFAULT_ALL)
+                .setLocalOnly(onWatch)
                 .setContentIntent(pi);
         if (!botName.isEmpty() && !botName.equals(title)) b.setSubText(botName);
         // Buttons the server offers with the notification (e.g. "Keep open" of My computer): each opens its address in the app.

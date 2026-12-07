@@ -7,9 +7,11 @@ import org.json.JSONObject;
 import java.nio.charset.StandardCharsets;
 
 /**
- * The watch's link as the app uses it: the phone (DataLayerTransport), exactly as before — and, only when a
- * message could not be handed to the phone at all, the same request sent by the watch itself (DirectTransport),
- * if the owner switched that on in the phone app and signed the watch in.
+ * The watch's link as the app uses it. While the app is in use the watch talks to the server by itself
+ * (DirectTransport: its own connection to the owner's Tailscale network, over Wi-Fi and, when there is none, over
+ * mobile data), which is quicker than passing every message through the phone. The phone app (DataLayerTransport)
+ * sets that connection up (the server's address, the sign-in), and stands in for it when it is not set up or the
+ * server cannot be reached that way.
  */
 final class LinkTransport implements Transport, Transport.Listener {
     private final Context ctx;
@@ -20,32 +22,9 @@ final class LinkTransport implements Transport, Transport.Listener {
     private String askReq, askBot, askText, sayReq, sayText, stopBot, hearReq, hearLang;
     private byte[] hearWav;
     boolean signInOnStart;   // debug builds: there is no phone whose answer would start the sign-in
-    // Which way the watch is connected now: "" not known yet, "phone", or "direct" (by itself: Wi-Fi or mobile data,
-    // DirectTransport says which). The order of preference is phone, Wi-Fi, mobile data; each step and each change is
-    // shown on the screen (Listener.onLink). While the watch is on its own, the phone is tried again every so often.
-    private String link = "";
-    private boolean probing, front;
-    private final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
-    private final Runnable probe = new Runnable() {
-        @Override
-        public void run() {
-            if (ui == null || !front || !"direct".equals(link)) return;
-            probing = true;
-            phone.requestSummary();
-            h.postDelayed(this, PROBE_MS);
-        }
-    };
-    private static final long PROBE_MS = 20_000;
-
-    private void viaPhone() {
-        h.removeCallbacks(probe);
-        probing = false;
-        if ("phone".equals(link)) return;
-        boolean was = "direct".equals(link);
-        link = "phone";
-        if (was) direct.rest();
-        if (ui != null) ui.onLink("phone");
-    }
+    // The watch's own connection could not reach the server: until the next look (requestSummary) the phone stands in.
+    private boolean viaPhone;
+    private boolean saidPhone;
 
     LinkTransport(Context c) {
         ctx = c.getApplicationContext();
@@ -53,11 +32,72 @@ final class LinkTransport implements Transport, Transport.Listener {
         direct = new DirectTransport(c);
     }
 
+    /** By itself now? (Set up and signed in, and not found unreachable at the last look.) */
+    private boolean own() {
+        return direct.usable() && !viaPhone;
+    }
+
+    /** What the watch's own connection reports: passed on, except "the server cannot be reached", which hands over to the phone. */
+    private final Listener fromDirect = new Listener() {
+        @Override
+        public void onSummary(JSONObject sum) {
+            if (ui == null) return;
+            if ("direct".equals(sum.optString("error"))) {
+                viaPhone = true;
+                saidPhone = false;
+                ui.onLink("try-phone");
+                phone.requestSummary();
+                return;
+            }
+            ui.onSummary(sum);
+        }
+
+        @Override
+        public void onReply(JSONObject frame) {
+            if (ui != null) ui.onReply(frame);
+        }
+
+        @Override
+        public void onSendFailed(String path, String req) {
+            if (ui != null) ui.onSendFailed(path, req);
+        }
+
+        @Override
+        public void onVoice(String req, java.io.File audio) {
+            if (ui != null) ui.onVoice(req, audio);
+        }
+
+        @Override
+        public void onUpdate(JSONObject state) {
+            if (ui != null) ui.onUpdate(state);
+        }
+
+        @Override
+        public void onVoiceFailed(String req) {
+            if (ui != null) ui.onVoiceFailed(req);
+        }
+
+        @Override
+        public void onHeard(String req, String text, String error) {
+            if (ui != null) ui.onHeard(req, text, error);
+        }
+
+        @Override
+        public void onHistory(String botId, JSONObject page) {
+            if (ui != null) ui.onHistory(botId, page);
+        }
+
+        @Override
+        public void onLink(String how) {
+            if (ui != null) ui.onLink(how);
+        }
+    };
+
     @Override
     public void start(Listener l) {
         ui = l;
         phone.start(this);
-        direct.start(l, st -> { // the watch's sign-in link and the steps of connecting: the phone shows them
+        direct.start(fromDirect, st -> { // the watch's sign-in link and the steps of connecting: the phone shows them
             phone.send(PATH_LOGIN, st.toString().getBytes(StandardCharsets.UTF_8));
         });
         if (signInOnStart) direct.signInIfNeeded();
@@ -66,31 +106,37 @@ final class LinkTransport implements Transport, Transport.Listener {
     @Override
     public void stop() {
         ui = null;
-        h.removeCallbacksAndMessages(null);
         phone.stop();
         direct.stop();
     }
 
     @Override
     public void foreground() {
-        front = true;
         direct.foreground();
-        h.removeCallbacks(probe);
-        if ("direct".equals(link)) h.postDelayed(probe, PROBE_MS);
     }
 
     @Override
     public void background() {
-        front = false;
-        h.removeCallbacks(probe);
         direct.background();
     }
 
     @Override
     public void requestSummary() {
-        probing = false;
-        if (link.isEmpty() && ui != null) ui.onLink("try-phone");
-        phone.requestSummary();
+        viaPhone = false;                       // every look starts with the watch's own connection
+        if (direct.usable()) {
+            if (ui != null) ui.onLink("direct");
+            direct.requestSummary();
+            phone.requestSummary();             // quietly: the phone's answer carries the connection's settings (onSummary)
+        } else {
+            if (ui != null) ui.onLink("try-phone");
+            phone.requestSummary();
+        }
+    }
+
+    @Override
+    public void history(String botId, long before) {
+        if (own()) direct.history(botId, before);
+        else phone.history(botId, before);
     }
 
     @Override
@@ -98,20 +144,23 @@ final class LinkTransport implements Transport, Transport.Listener {
         askReq = req;
         askBot = botId;
         askText = text;
-        phone.ask(req, botId, text);
+        if (own()) direct.ask(req, botId, text);
+        else phone.ask(req, botId, text);
     }
 
     @Override
     public void stopBot(String botId) {
         stopBot = botId;
-        phone.stopBot(botId);
+        if (own()) direct.stopBot(botId);
+        else phone.stopBot(botId);
     }
 
     @Override
     public void say(String req, String text) {
         sayReq = req;
         sayText = text;
-        phone.say(req, text);
+        if (own()) direct.say(req, text);
+        else phone.say(req, text);
     }
 
     @Override
@@ -119,12 +168,16 @@ final class LinkTransport implements Transport, Transport.Listener {
         hearReq = req;
         hearWav = wav;
         hearLang = lang;
-        phone.hear(req, wav, lang);
+        if (own()) {
+            hearWav = null;
+            direct.hear(req, wav, lang);
+        } else phone.hear(req, wav, lang);
     }
 
     @Override
     public void requestUpdate() {
-        phone.requestUpdate(); // through the phone; when it is out of reach, the watch asks the server itself (onSendFailed)
+        if (own()) direct.requestUpdate();
+        else phone.requestUpdate(); // through the phone; when it is out of reach, the watch asks the server itself (onSendFailed)
     }
 
     @Override
@@ -139,49 +192,25 @@ final class LinkTransport implements Transport, Transport.Listener {
         // The phone is in reach. It also says whether the watch may connect by itself, and where to.
         DirectTransport.configure(ctx, sum.optJSONObject("direct"));
         direct.signInIfNeeded();
-        if (sum.optString("error").isEmpty() || sum.optJSONArray("bots") != null && sum.optJSONArray("bots").length() > 0) viaPhone();
-        if (ui != null) ui.onSummary(sum);
+        if (ui == null || own()) return;        // the watch has its own answer: the phone's was asked for the settings only
+        if (!saidPhone && (sum.optString("error").isEmpty() || sum.optJSONArray("bots") != null && sum.optJSONArray("bots").length() > 0)) {
+            saidPhone = true;
+            ui.onLink("phone");
+        }
+        ui.onSummary(sum);
     }
 
     @Override
     public void onSendFailed(String path, String req) {
         if (ui == null) return;
-        if (PATH_SUMMARY.equals(path) && probing) {   // only asking whether the phone is back: it is not
-            probing = false;
+        if (PATH_SUMMARY.equals(path) && own()) return;   // the quiet question to the phone: the watch is on its own
+        if (PATH_HISTORY.equals(path)) {
+            ui.onHistory("", Update.obj("error", "unreachable"));
             return;
         }
-        if (direct.usable()) {
-            if (!"direct".equals(link)) {
-                link = "direct";
-                h.removeCallbacks(probe);
-                if (front) h.postDelayed(probe, PROBE_MS);
-            }
-            if (PATH_SUMMARY.equals(path)) {
-                ui.onLink("direct");
-                direct.requestSummary();
-                return;
-            }
+        if (direct.usable() && !viaPhone) {     // (not reached: with its own connection the watch does not ask the phone)
             if (PATH_ASK.equals(path) && req != null && req.equals(askReq)) {
                 direct.ask(askReq, askBot, askText);
-                return;
-            }
-            if (PATH_SAY.equals(path) && req != null && req.equals(sayReq)) {
-                direct.say(sayReq, sayText);
-                return;
-            }
-            if (PATH_HEAR.equals(path)) {
-                if (req == null || !req.equals(hearReq) || hearWav == null) return;   // every lost part reports: once is enough
-                byte[] wav = hearWav;
-                hearWav = null;
-                direct.hear(hearReq, wav, hearLang);
-                return;
-            }
-            if (Update.PATH_UPDATE.equals(path)) {
-                direct.requestUpdate();
-                return;
-            }
-            if (PATH_STOP.equals(path) && stopBot != null) {
-                direct.stopBot(stopBot);
                 return;
             }
         }
@@ -190,7 +219,6 @@ final class LinkTransport implements Transport, Transport.Listener {
 
     @Override
     public void onReply(JSONObject frame) {
-        viaPhone();   // an answer that came through the phone
         if (ui != null) ui.onReply(frame);
     }
 
@@ -221,5 +249,10 @@ final class LinkTransport implements Transport, Transport.Listener {
     public void onHeard(String req, String text, String error) {
         hearWav = null;
         if (ui != null) ui.onHeard(req, text, error);
+    }
+
+    @Override
+    public void onHistory(String botId, JSONObject page) {
+        if (ui != null) ui.onHistory(botId, page);
     }
 }

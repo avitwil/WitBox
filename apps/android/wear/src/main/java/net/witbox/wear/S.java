@@ -17,11 +17,14 @@ final class S {
 
     String chooseBot() { return t("Choose a bot", "בחרו בוט"); }
     String connecting() { return t("Connecting to the phone…", "מתחבר לטלפון…"); }
-    String tryPhone() { return t("Checking the connection: phone…", "בודק חיבור: טלפון…"); }
-    String tryWifi() { return t("No phone. Trying Wi-Fi…", "אין טלפון. מנסה Wi-Fi…"); }
+    String histLoading() { return t("Loading the conversation…", "טוען את השיחה…"); }
+    String histFailed() { return t("The conversation did not load. Tap to try again", "השיחה לא נטענה. הקישו כדי לנסות שוב"); }
+    String histEarlier() { return t("Earlier messages", "הודעות קודמות"); }
+    String tryPhone() { return t("Connecting through the phone…", "מתחבר דרך הטלפון…"); }
+    String tryWifi() { return t("Connecting: Wi-Fi…", "מתחבר: Wi-Fi…"); }
     String tryCell() { return t("No Wi-Fi. Trying mobile data…", "אין Wi-Fi. מנסה רשת סלולרית…"); }
     String via(String how) { return "phone".equals(how) ? t("Connected through the phone", "מחובר כרגע דרך הטלפון") : "wifi".equals(how) ? t("Connected through Wi-Fi", "מחובר כרגע דרך Wi-Fi") : t("Connected through mobile data", "מחובר כרגע דרך רשת סלולרית"); }
-    String connectingDirect() { return t("No phone nearby. Connecting directly…", "אין טלפון בקרבת מקום. מתחבר ישירות…"); }
+    String connectingDirect() { return t("Connecting to your server…", "מתחבר לשרת שלכם…"); }
     String directDown() { return t("No phone nearby, and the watch couldn't reach your WitBox server by itself.", "אין טלפון בקרבת מקום, והשעון לא הצליח להגיע לבד לשרת ה-WitBox."); }
     String noPhone() { return t("Can't reach the phone. Keep it nearby, with WitBox installed on it.", "אין חיבור לטלפון. ודאו שהוא קרוב ושמותקן בו WitBox."); }
     String noAnswer() { return t("WitBox on the phone isn't answering. Open it once on the phone.", "WitBox בטלפון לא עונה. פתחו אותו פעם אחת בטלפון."); }

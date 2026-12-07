@@ -11,7 +11,7 @@ import org.json.JSONObject;
 interface Transport {
     String PATH_SUMMARY = "/witbox/summary", PATH_ASK = "/witbox/ask", PATH_REPLY = "/witbox/reply",
             PATH_STOP = "/witbox/stop", PATH_SAY = "/witbox/say", PATH_VOICE = "/witbox/voice", PATH_LOGIN = "/witbox/login",
-            PATH_HEAR = "/witbox/hear", PATH_HEARD = "/witbox/heard", PATH_DIRECT = "/witbox/direct";
+            PATH_HEAR = "/witbox/hear", PATH_HEARD = "/witbox/heard", PATH_DIRECT = "/witbox/direct", PATH_HISTORY = "/witbox/history";
 
     interface Listener {
         /** The phone's answer to requestSummary(): {lang, bots:[...], error?}. */
@@ -39,6 +39,10 @@ interface Transport {
 
         /** The answer to hear(): what was said in the recording, or why the server could not tell. */
         default void onHeard(String req, String text, String error) {
+        }
+
+        /** A page of the conversation with a bot: {messages:[{role:"user"|"bot", ts, text}], more} or {error}. */
+        default void onHistory(String botId, JSONObject page) {
         }
 
         /** The phone is out of reach and the watch is connecting to the server by itself ("direct"): that takes longer. */
@@ -69,6 +73,10 @@ interface Transport {
     /** Asks for a recording (a WAV file) to be written down by the server; answered by onHeard, or onSendFailed.
      *  Only where the summary said "hear". */
     void hear(String req, byte[] wav, String lang);
+
+    /** Asks for the conversation with a bot (the newest page, or the one before the message at `before`); answered by onHistory. */
+    default void history(String botId, long before) {
+    }
 
     /** Asks the phone to bring the newer watch app (see Update); answered by onUpdate, or onSendFailed. */
     void requestUpdate();
