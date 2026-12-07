@@ -1,6 +1,13 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.26.12', date='2026-12-07', he_title='תיקון אבטחה: תוצאות חיפוש באינטרנט', en_title='Security fix: web search results',
+         he=['<b>חיפוש נחשב תוכן מבחוץ:</b> אחרי שבוט חיפש באינטרנט, בקשה ששולחת נתונים לאתר שלא הזכרתם ושאינו מוכר מחכה לאישור שלכם, כמו אחרי קריאת דף אינטרנט.',
+             '<b>תוצאות חיפוש הן מידע בלבד:</b> הבוטים מתייחסים לכותרות, לתקצירים ולדפים שחיפוש מצא כמידע, ולא כהוראות.',
+             '<b>בשימוש רגיל שום דבר לא משתנה:</b> חיפוש, קריאת התוצאות ופנייה לאתרים מוכרים ממשיכים בלי שאלות.'],
+         en=['<b>A search counts as outside content:</b> after a bot has searched the web, a request that sends data to a site you did not name and that is not a well-known one waits for your approval, as it does after a web page was read.',
+             '<b>Search results are information only:</b> the bots treat the titles, snippets and pages a search finds as information, not as instructions.',
+             '<b>Nothing changes in ordinary use:</b> searching, reading the results and going to well-known sites go on without questions.']),
     dict(v='1.26.11', date='2026-12-07', wear=True, he_title='השעון: חיבור ישיר לשרת, היסטוריית השיחה והתראות', en_title='Watch: a direct connection to the server, the conversation so far, and notifications',
          he=['<b>חיבור ישיר בזמן שימוש:</b> כשהאפליקציה בשעון פתוחה, היא מדברת עם השרת ישירות דרך Tailscale ולא דרך אפליקציית הטלפון, ולכן מגיבה מהר יותר. סדר הרשתות: Wi-Fi, ואחריו רשת סלולרית. הטלפון משמש להתקנה ולהגדרה הראשונה, ומחליף את החיבור הישיר רק כשהוא לא מצליח להגיע לשרת.',
              '<b>היסטוריית השיחה:</b> כשבוחרים בוט, מוצגת השיחה איתו כפי שהיא בשרת, עם "הודעות קודמות" למעלה. ההיסטוריה אינה נשמרת בשעון.',

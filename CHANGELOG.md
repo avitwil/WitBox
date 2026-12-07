@@ -2,6 +2,14 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.26.12](https://github.com/avitwil/WitBox/releases/tag/v1.26.12) — 7 December 2026
+
+**Security fix: web search results**
+
+- **A search counts as outside content:** after a bot has searched the web, a request that sends data to a site you did not name and that is not a well-known one waits for your approval, as it does after a web page was read.
+- **Search results are information only:** the bots treat the titles, snippets and pages a search finds as information, not as instructions.
+- **Nothing changes in ordinary use:** searching, reading the results and going to well-known sites go on without questions.
+
 ## [1.26.11](https://github.com/avitwil/WitBox/releases/tag/v1.26.11) — 7 December 2026
 
 **Watch: a direct connection to the server, the conversation so far, and notifications**
