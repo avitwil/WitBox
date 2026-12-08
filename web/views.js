@@ -5,6 +5,7 @@ import { openComputer } from './panel.js';
 import * as Upd from './update.js';
 import { netGroup } from './net.js';
 import { mypcSettings } from './mypc.js';
+import { bugsView, askCard as bugsAskCard } from './bugs.js';
 import { P as PV, providersView, modelBtn, modelName, canUseConnectors, connectorsWarning, connectorsHint, botsWithConnectors, botModelGroups, tierPill, swc, errText, hint, TIER_HINT } from './providers.js';
 
 const field = (label, el, hint) => [h('label', { class: 'f' }, label), el, hint ? h('div', { class: 'tiny', style: { marginTop: '4px' } }, hint) : null];
@@ -489,13 +490,14 @@ export function settingsPage(arg) {
   loadConn();
   const vm = S.vm || {};
   const cat = arg || (matchMedia('(min-width: 821px)').matches ? 'general' : '');
-  const CATS = [['general', 'gear', T('כללי', 'General')], ['computer', 'monitor', T('מחשב', 'Computer')], ['mypc', 'mypc', T('המחשב שלי', 'My computer')], ['devices', 'devices', T('מכשירים', 'Devices')], ['watch', 'watch', T('שעון', 'Watch')], ['permissions', 'shield', T('הרשאות', 'Permissions')], ['vault', 'vault', T('כספת', 'Vault')], ['providers', 'plug', T('ספקים', 'Providers')], ['models', 'spark', T('מודלים', 'Models')], ['connectors', 'cloud', T('קונקטורים', 'Connectors')], ['addons', 'grid', T('תוספות', 'Add-ons')], ['usage', 'usage', T('שימוש', 'Usage')], ['updates', 'dl', T('עדכונים', 'Updates')]].filter(Boolean);
+  const CATS = [['general', 'gear', T('כללי', 'General')], ['computer', 'monitor', T('מחשב', 'Computer')], ['mypc', 'mypc', T('המחשב שלי', 'My computer')], ['devices', 'devices', T('מכשירים', 'Devices')], ['watch', 'watch', T('שעון', 'Watch')], ['permissions', 'shield', T('הרשאות', 'Permissions')], ['vault', 'vault', T('כספת', 'Vault')], ['providers', 'plug', T('ספקים', 'Providers')], ['models', 'spark', T('מודלים', 'Models')], ['connectors', 'cloud', T('קונקטורים', 'Connectors')], ['addons', 'grid', T('תוספות', 'Add-ons')], ['usage', 'usage', T('שימוש', 'Usage')], ['bugs', 'bug', T('דיווח באגים', 'Bug reports')], ['updates', 'dl', T('עדכונים', 'Updates')]].filter(Boolean);
   const row = (title, sub, ctl) => h('div', { class: 'srow' }, h('div', { class: 'grow' }, h('div', {}, title), sub ? h('div', { class: 'tiny' }, sub) : null), ctl);
   const group = (title, ...rows) => [h('h4', { class: 'sgt' }, title), h('div', { class: 'sgroup' }, rows)];
   const pref = (k, d) => localStorage[k] ?? d;
   const setPref = (k, v) => { localStorage[k] = v; applyPrefs(); };
   const sel = (opts, val, onchange) => h('select', { class: 'dsel', onchange: (e) => onchange(e.target.value) }, opts.map(([k, l]) => h('option', { value: k, selected: String(k) === String(val) }, l)));
-  const content = h('div', { class: 'scontent' });
+  // the one-time question about bug reports sits above every tab's own content (the Bug reports tab shows it itself)
+  const content = h('div'), pane = h('div', { class: 'scontent' }, cat !== 'bugs' ? bugsAskCard() : null, content);
   const draw = {
     general: () => {
       const micSel = h('span', {}, sel([['', T('ברירת המחדל של המערכת', 'System default')]], '', () => {}));
@@ -580,6 +582,7 @@ export function settingsPage(arg) {
         h('p', { class: 'tiny', style: { marginTop: '14px' } }, T('הכללים חלים על כל הבוטים. הרשאות לבוט בודד: הגדרות הבוט › הרשאות.', 'Rules apply to all bots. Per-bot permissions: bot settings → Permissions.')));
     },
     vault: () => vaultView(content),
+    bugs: () => bugsView(content),
     mypc: () => mypcSettings(content),
     providers: () => providersView(content),
     models: () => content.replaceChildren(h('h2', {}, T('מודלים', 'Models')),
@@ -790,7 +793,7 @@ export function settingsPage(arg) {
   };
   const nav = h('nav', { class: 'snav' }, CATS.map(([k, ic, l]) => h('button', { class: cat === k ? 'on' : '', onclick: () => go('#/settings/' + k) }, icon(ic), h('span', {}, l))), h('div', { class: 'about' }, h('img', { src: '/assets/icon-96.png', alt: '' }), h('div', {}, h('b', {}, 'WitBox ' + (S.server?.version || '')), h('small', {}, T('נוצר ע"י Avi Twil', 'Created by Avi Twil')))));
   if (cat && draw[cat]) draw[cat]();
-  return [pageHead(cat && !matchMedia('(min-width: 821px)').matches ? CATS.find((c) => c[0] === cat)?.[2] : T('הגדרות', 'Settings')), h('div', { class: 'settings' + (cat ? ' has-cat' : '') }, nav, content)];
+  return [pageHead(cat && !matchMedia('(min-width: 821px)').matches ? CATS.find((c) => c[0] === cat)?.[2] : T('הגדרות', 'Settings')), h('div', { class: 'settings' + (cat ? ' has-cat' : '') }, nav, pane)];
 }
 function importDlg() {
   const ta = h('textarea', { class: 'in', dir: 'auto', style: { minHeight: '220px' }, placeholder: T('הדבק כאן את מה שהעוזר האחר יודע עליך…', 'Paste what the other assistant knows about you…') });

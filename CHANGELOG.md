@@ -2,6 +2,19 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.26.19](https://github.com/avitwil/WitBox/releases/tag/v1.26.19) — 8 December 2026
+
+**Bug reports: a bot writes the report, and you approve it before it is sent**
+
+- **A new tab, Settings → Bug reports:** when something fails or gets stuck, the bug-report bot reads the tool's own logs, finds what happened and writes an ordered report. The feature is off until you switch it on, and you can switch it off at any time.
+- **Describe a problem in your own words:** write what happened, and the bot asks guiding questions (what, where, when) before it writes the report.
+- **Nothing is sent before you have seen it:** before every send you see the whole report, exactly as it will be sent. You can ask the bot to change or remove something, send now, or save and send several reports together later.
+- **No personal information:** a report holds no chat history, no memory and no files. Names, e-mail addresses, IP addresses, host names, keys and tokens are removed automatically, once on your server and again on the receiving side.
+- **Where it goes:** the report is sent encrypted (HTTPS only) to the project's site and published as a public issue on GitHub. The screen says so before every send. No account, installation id or address is attached to a report.
+- **Which model writes the report:** a specific model, the cheapest, or the best, as you choose. A model runs only when you ask for a report.
+- **At installation:** the installer and the set-up wizard ask whether to allow bug reports. The default is no, and it can be switched on later in Settings.
+- **The terms of use and the privacy text** were updated accordingly.
+
 ## [1.26.18](https://github.com/avitwil/WitBox/releases/tag/v1.26.18) — 8 December 2026
 
 **Quota meters for every connected subscription**

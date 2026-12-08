@@ -1,6 +1,23 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.26.19', date='2026-12-08', he_title='דיווח באגים: בוט שמכין דוח, ואתם מאשרים לפני שהוא נשלח', en_title='Bug reports: a bot writes the report, and you approve it before it is sent',
+         he=['<b>כרטיסייה חדשה, הגדרות › דיווח באגים:</b> כשמשהו נכשל או נתקע, בוט דיווח הבאגים בודק את הלוגים של הכלי, מוצא מה קרה ומכין דוח מסודר. הפיצ׳ר כבוי עד שמפעילים אותו, ואפשר לכבות אותו בכל רגע.',
+             '<b>לתאר תקלה במילים שלכם:</b> כותבים מה קרה, והבוט שואל שאלות מכוונות (מה, איפה, מתי) לפני שהוא כותב את הדוח.',
+             '<b>שום דבר לא נשלח בלי שראיתם אותו:</b> לפני כל שליחה רואים את הדוח המלא, בדיוק כפי שיישלח. אפשר לבקש מהבוט לשנות או להסיר משהו, לשלוח עכשיו, או לשמור ולשלוח כמה דוחות יחד מאוחר יותר.',
+             '<b>בלי מידע אישי:</b> בדוח אין היסטוריית שיחות, אין זיכרון ואין קבצים. שמות, כתובות מייל, כתובות IP, שמות מחשב, מפתחות ואסימונים מוסרים אוטומטית, פעם בשרת שלכם ופעם נוספת בצד המקבל.',
+             '<b>לאן זה נשלח:</b> הדוח נשלח מוצפן (HTTPS בלבד) לאתר הפרויקט ומתפרסם כ-issue ציבורי ב-GitHub. המסך אומר זאת לפני כל שליחה. לדוח לא מצורפים חשבון, מזהה התקנה או כתובת.',
+             '<b>איזה מודל כותב את הדוח:</b> מודל מסוים, הזול ביותר, או הטוב ביותר, לפי בחירתכם. מודל מופעל רק כשאתם מבקשים דוח.',
+             '<b>בהתקנה:</b> ההתקנה ואשף ההגדרה שואלים אם לאפשר דיווחי באגים. ברירת המחדל היא לא, ואפשר להפעיל מאוחר יותר בהגדרות.',
+             '<b>תנאי השימוש והפרטיות</b> עודכנו בהתאם.'],
+         en=['<b>A new tab, Settings → Bug reports:</b> when something fails or gets stuck, the bug-report bot reads the tool\'s own logs, finds what happened and writes an ordered report. The feature is off until you switch it on, and you can switch it off at any time.',
+             '<b>Describe a problem in your own words:</b> write what happened, and the bot asks guiding questions (what, where, when) before it writes the report.',
+             '<b>Nothing is sent before you have seen it:</b> before every send you see the whole report, exactly as it will be sent. You can ask the bot to change or remove something, send now, or save and send several reports together later.',
+             '<b>No personal information:</b> a report holds no chat history, no memory and no files. Names, e-mail addresses, IP addresses, host names, keys and tokens are removed automatically, once on your server and again on the receiving side.',
+             '<b>Where it goes:</b> the report is sent encrypted (HTTPS only) to the project\'s site and published as a public issue on GitHub. The screen says so before every send. No account, installation id or address is attached to a report.',
+             '<b>Which model writes the report:</b> a specific model, the cheapest, or the best, as you choose. A model runs only when you ask for a report.',
+             '<b>At installation:</b> the installer and the set-up wizard ask whether to allow bug reports. The default is no, and it can be switched on later in Settings.',
+             '<b>The terms of use and the privacy text</b> were updated accordingly.']),
     dict(v='1.26.18', date='2026-12-08', he_title='מדי מכסות לכל המנויים המחוברים', en_title='Quota meters for every connected subscription',
          he=['<b>מכסות של כל המנויים:</b> במסך הגדרות › שימוש מופיע עכשיו מד מכסה לכל מנוי מחובר: Claude, ChatGPT, Grok ו-Antigravity. לכל חשבון רואים את התוכנית, כמה נוצל מכל חלון (5 שעות, שבועי או חודשי) ומתי הוא מתאפס.',
              '<b>רק מה שמחובר:</b> חשבון שלא מחובר לא מוצג.',

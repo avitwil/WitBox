@@ -15,7 +15,7 @@ import { auxRun, auxModel, autoPool, tierOf, builderModel, modelMeta } from './e
 import * as mskills from './model-skills.mjs';
 import os from 'node:os';
 import * as memory from './memory.mjs';
-import { state, save, emit, uid, createBot, botDir, shareDir, realOf, botFile, getBot, addMessage, updateMessage, messages, MODELS, SHARED_DIR, SKILLS_DIR, BRAIN, memFile, journal, DATA, inside, tz } from './store.mjs';
+import { state, save, emit, bus, uid, createBot, botDir, shareDir, realOf, botFile, getBot, addMessage, updateMessage, messages, MODELS, SHARED_DIR, SKILLS_DIR, BRAIN, memFile, journal, DATA, inside, tz } from './store.mjs';
 import * as mypc from './mypc.mjs';
 import * as vm from './pc.mjs';
 const OWN_PC = vm.BACKEND === 'containers'; // each bot has a computer of its own (a container) instead of a user on the shared machine: the words to the bot differ
@@ -1591,6 +1591,7 @@ async function runTurn(bot, text, ctx) {
     if (pendingEmit) clearTimeout(pendingEmit);
     if (trailing) { clearTimeout(trailing); trailing = null; }
     if (running.get(bot.id)?.ending === 'restart' && msg.status !== 'done') { msg.status = 'error'; msg.error = RESTART_NOTE(); msg.meta.interrupted = 'restart'; turn.reveal?.(); }
+    if (msg.status === 'error' && msg.meta?.interrupted !== 'restart') bus.emit('incident', { where: source === 'routine' ? 'routine' : 'chat turn', text: msg.error, model: msg.meta?.model }); // bugs.mjs records it (a failure, not a stop or a restart)
     if (!getBot(bot.id)) { running.delete(bot.id); emit('status', { botId: bot.id, status: null }); return { text: finalText, message: msg, noop: true }; } // the bot was deleted while it worked: nothing is written for it any more
     msg.blocks.forEach((b) => { if (b.type === 'tool' && b.status === 'running') b.status = msg.status === 'done' ? 'done' : 'stopped'; if ((b.type === 'approval' || b.type === 'secret' || b.type === 'login' || b.type === 'takeover') && b.status === 'pending') b.status = 'cancelled'; });
     running.delete(bot.id);

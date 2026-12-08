@@ -1,5 +1,5 @@
 // Routines & triggers: schedules, new-email hooks, webhooks. Only proactive bots run email/webhook hooks.
-import { state, save, emit, uid, getBot, tz, STATE_PATH } from './store.mjs';
+import { state, save, emit, bus, uid, getBot, tz, STATE_PATH } from './store.mjs';
 import * as persist from './persist.mjs';
 import { sendMessage, isRunning } from './agent.mjs';
 import { auxModel } from './engine/aux.mjs';
@@ -165,7 +165,7 @@ export async function runRoutine(r, extra = '') {
     r.lastStatus = m.status === 'done' ? 'ok' : (m.status || 'error');
     r.lastResult = (m.status === 'error' && m.error ? m.error : res.text || '').slice(0, 300);
     record(r, { k: m.status !== 'done' ? 'error' : res.noop ? 'noop' : 'report', ms: Date.now() - t0, c: Math.round((m.meta?.cost || 0) * 10000) / 10000, i: m.meta?.tok?.in || 0, o: m.meta?.tok?.out || 0, m: m.meta?.model });
-  } catch (e) { r.lastStatus = 'error'; r.lastResult = String(e.message || e).slice(0, 300); record(r, { k: 'error', ms: Date.now() - t0 }); }
+  } catch (e) { r.lastStatus = 'error'; r.lastResult = String(e.message || e).slice(0, 300); record(r, { k: 'error', ms: Date.now() - t0 }); bus.emit('incident', { where: 'routine', text: String(e.message || e) }); }
   active.delete(r.id); save(); emit('routines');
 }
 

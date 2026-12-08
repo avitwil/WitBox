@@ -530,3 +530,22 @@ body.mypc-on{overflow:hidden}
 .mypcrow .mpico{width:44px;height:44px;border-radius:14px;background:var(--bg3);color:var(--tx2);display:grid;place-items:center;flex:none;position:relative}
 .mypcrow .mpico svg{width:24px;height:24px} .mypcrow .mpico.on{background:#d9775722;color:var(--acc)} .mypcrow .mpico.zz{color:var(--warn)}
 .tiny.ok{color:var(--ok)} .tiny.bad{color:var(--bad)}
+/* Settings → Bug reports (web/bugs.js) */
+.bugask{border-color:var(--line2)} .bugask b{font-size:15px}
+.bugrow{flex-wrap:wrap;row-gap:8px} .bugrow>.grow{flex:1 1 240px} .bugrow .row{flex:none;margin-inline-start:auto} .bugsum{overflow-wrap:anywhere;word-break:break-word}
+button.srow.bugrep{cursor:pointer;color:inherit} button.srow.bugrep:hover .bugsum{color:var(--acc2)} .sgroup button.srow+button.srow{border-top:1px solid var(--line)}
+.bugul{margin:4px 0 6px;padding-inline-start:1.2em;color:var(--tx2)} .bugul li{margin:6px 0}
+.bugconv{display:flex;flex-direction:column;gap:8px} .bugturn{background:var(--bg3);border-radius:14px;padding:7px 12px 9px;max-width:92%;align-self:flex-start}
+.bugturn.you{align-self:flex-end;background:var(--bg4)} .bugtext{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px}
+.bugprev{padding:2px 16px 14px} .bugfield{padding:12px 0 0} .bugfield+.bugfield{border-top:1px solid var(--line);margin-top:12px}
+.bugtitle{font-weight:600;overflow-wrap:anywhere;margin-top:3px}
+.bugmd{font-size:14px;line-height:1.5;overflow-wrap:anywhere;margin-top:2px} .bugmd p{margin:.4em 0} .bugmd h4,.bugmd h5{margin:.8em 0 .3em;font-size:14px} .bugmd ul,.bugmd ol{margin:.3em 0;padding-inline-start:1.4em}
+.bugmd pre{background:#0f0f11;border:1px solid var(--line);border-radius:10px;padding:8px 10px;overflow:auto;max-height:340px;text-align:left;font:12px/1.45 ui-monospace,monospace;white-space:pre-wrap;color:var(--tx2)}
+.bugmd code{background:var(--bg3);border-radius:5px;padding:0 5px;font:.88em ui-monospace,monospace} .bugmd pre code{background:none;padding:0;font:inherit}
+.bugmd blockquote{border-inline-start:3px solid var(--line2);margin:.4em 0;padding:.1em .8em;color:var(--tx2)}
+.bugenv{width:100%;border-collapse:collapse;font-size:13px;margin-top:4px} .bugenv th,.bugenv td{padding:6px 4px;border-top:1px solid var(--line);text-align:start;vertical-align:top}
+.bugenv tr:first-child th,.bugenv tr:first-child td{border-top:0} .bugenv th{color:var(--tx2);font-weight:500;width:38%} .bugenv td{overflow-wrap:anywhere}
+.bugraw{max-height:420px;margin-top:8px} .bugacts{margin-top:16px} .bugissue{font-weight:600}
+:root[data-theme=light] .bugmd pre{background:#f0f0f3}
+/* a report is written for the public tracker, usually in English: each paragraph takes the direction of its own text */
+.bugmd{direction:ltr;text-align:left} .bugmd p,.bugmd h4,.bugmd h5,.bugmd li,.bugmd blockquote{unicode-bidi:plaintext;text-align:start} .bugmd ol,.bugmd ul{padding-inline-start:1.5em}

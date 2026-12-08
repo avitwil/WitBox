@@ -96,6 +96,7 @@ function onEvent(e) {
     case 'notification': S.inbox.unshift(e.notification); renderSidebarSoon(); webNotify(e.notification); if (route.name === 'inbox') renderMain(); break;
     case 'learning': { const b = botById(e.botId); if (b) { b._learning = e.on; if (route.name === 'bot' && route.id === e.botId) renderStatus(); } break; }
     case 'bots': case 'routines': case 'settings': case 'devices': case 'inbox': case 'dashboard': softRefresh(); break;
+    case 'bugs': window.dispatchEvent(new CustomEvent('cb-bugs', { detail: e })); break; // bug reports changed (web/bugs.js redraws its tab)
     case 'brain': case 'skills': if (route.name === 'brain') V.brainChanged?.(); break;
     case 'mypc': S.mypc = e.mypc; MyPc.onMypcEvent(); renderSidebarSoon(); if (route.name === 'dashboard') Dash.update(); break;
   }

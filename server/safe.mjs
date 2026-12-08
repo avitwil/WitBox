@@ -3,6 +3,7 @@
 // "the server recovered from N internal errors — see the log" (state.server.faults). What stays fatal: an error while
 // the server is still starting, and a storm of faults (something is badly wrong: let the service manager restart us).
 export const faults = { count: 0, last: null };
+export const hooks = { fault: null }; // bugs.mjs records each fault as an incident (set there; nothing here depends on it)
 const seen = new Set(), recent = [];
 let started = false;
 export const markStarted = () => { started = true; };
@@ -10,6 +11,7 @@ export const markStarted = () => { started = true; };
 export function report(where, e) {
   const message = String(e?.message || e).slice(0, 300), key = where + '|' + message;
   faults.count++; faults.last = { where, message, at: Date.now() };
+  try { hooks.fault?.(where, message); } catch {}
   if (!seen.has(key)) { if (seen.size > 200) seen.clear(); seen.add(key); console.error(`[internal error] ${where}: ${e?.stack || message}`); }
   const now = Date.now(); recent.push(now); while (recent.length && now - recent[0] > 60000) recent.shift();
   if (recent.length > 200) { console.error('[fatal] more than 200 internal errors in a minute; exiting so the service manager can restart the server'); process.exit(1); }

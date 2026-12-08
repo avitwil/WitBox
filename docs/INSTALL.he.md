@@ -109,6 +109,7 @@ nodejs.org), המודולים של Node (npm בודק אותם מול הגיבו
 | <span dir="ltr">`--lang he\|en`, `--name NAME`</span> | שפת הממשק, ואיך הבוטים קוראים לכם. |
 | <span dir="ltr">`--skip-claude`</span> | לא להציע התחברות ל-Claude בזמן ההתקנה. |
 | <span dir="ltr">`--voice` / `--no-voice`, `--stt`</span> | הקול העברי המקומי (כ-700MB); זיהוי דיבור בצד השרת. |
+| <span dir="ltr">`--bug-reports` / `--no-bug-reports`</span> | לאפשר דיווח באגים או לא (נכתב ל-<span dir="ltr">`data/config.env`</span> כ-<span dir="ltr">`WITBOX_BUG_REPORTS=1`</span> או `0`). התקנה חדשה עם טרמינל שואלת (ברירת מחדל: לא); בלי טרמינל לא נשאל כלום, והדיווח כבוי עד שמפעילים אותו בהגדרות › דיווח באגים. דיווח נשלח רק אחרי שקראתם ואישרתם אותו. |
 | <span dir="ltr">`--yes`</span> | לא לשאול כלום, לקחת את ברירות המחדל המומלצות, לא לחכות להתחברויות. |
 | <span dir="ltr">`--net-wait SEC`</span> | כמה זמן לחכות להתחברות לרשת (ברירת מחדל 900; 0 עם `--yes`). |
 | <span dir="ltr">`--service systemd\|process\|none`</span> | שירות systemd (ברירת המחדל); תהליך רגיל ברקע כשאין systemd (קונטיינרים, WSL בלי systemd); או לא להפעיל כלום (`--no-service` זהה ל-`none`). |

@@ -452,6 +452,7 @@ Google, for example) and the bot keeps working in that account.
 - **Bots that get cheaper and faster over time** — repeated work turns into code the bot writes for itself: a strong model builds and tests a small program, and from then on it runs alone and returns only the results. A routine with a coded pre-check wakes a model only when something is new, and each bot's memory is rewritten in order instead of piling up.
 - **A desktop you can work on together** — every bot's computer has a modern desktop (taskbar, start menu, pinned apps). A chat sidebar on the right edge of the desktop opens and closes with one click; share mouse and keyboard with the bot while it works, write to it from there and talk to it by voice.
 - **Add-ons** — packages that add capabilities to the server, off until switched on in Settings → Add-ons: the WitBox connectors above, and **OpenAI** — tools for every bot: image generation, speech and transcription (with an API key), and consulting GPT (also with a ChatGPT subscription). Bots that *run* on GPT models are set up in Settings → Providers, with an API key or a ChatGPT subscription. An add-on runs inside the server with the server's rights, so install only packages you trust. To write your own: the [SDK](https://witbox.avitwil.io/sdk.html) ([docs/SDK.md](docs/SDK.md)). Package format: [docs/ADDONS.md](docs/ADDONS.md).
+- **Bug reports** — off by default. When something fails, WitBox can offer to write a report for its developers; you read exactly what will be sent, can ask the bug-report bot to change it, and send it now or later. A report becomes a public GitHub issue and holds no chat history and no personal details (Settings → Bug reports; see [Security model](#security-model)).
 - Hebrew and English interface, light and dark themes.
 
 </details>
@@ -502,7 +503,8 @@ Whatever the engine, the bot gets the same WitBox tools, approvals, memory and v
 conversation contains is sent to the provider of the model that bot runs on, and to the services, connectors and sites
 the bot uses; never to a WitBox service. The server itself also contacts GitHub (new versions), the npm registry (Codex
 CLI, with a ChatGPT subscription), Hugging Face (public model leaderboards, weekly) and each model provider (its model
-list, daily); these requests carry no chats, files or memory.
+list, daily); these requests carry no chats, files or memory. The one thing sent to the project is a bug report, and only
+when you have switched bug reports on and approved that exact report (see [Security model](#security-model)).
 
 ## Requirements
 
@@ -721,6 +723,19 @@ The short version; the full description, with what each protection does not cove
   packages you trust ([SDK](https://witbox.avitwil.io/sdk.html)).
 - **Other vendors' command-line apps** run in a sandbox where bubblewrap works; the Providers screen shows it.
 - **Containers** (experimental) isolate bots less than the virtual machine does: they share the server's kernel.
+- **Bug reports** are off unless you switch them on (in the installer, the setup wizard or Settings → Bug reports).
+  When something fails, or when you describe a problem, WitBox can write a report with your own model account
+  (tokens). Nothing is sent until you have seen the exact report that will be sent — field by field, or as the raw
+  data — and approved it. A report holds a description of the problem, cleaned lines from the server's log, the WitBox
+  version, OS, architecture, Node version, how it is installed, the kind of provider and model involved and how often
+  it happened; for a problem you describe, also your conversation with the bug-report bot. It never holds chat
+  history, the Brain, files, names, e-mail addresses, IP addresses, host names, keys or tokens: they are removed
+  automatically twice, on your server and again on the receiving side. Automatic cleaning cannot be guaranteed
+  perfect, which is why you review every report. It is sent over HTTPS to witbox.avitwil.io and published as a
+  **public** issue at [github.com/avitwil/WitBox](https://github.com/avitwil/WitBox/issues), where it stays under
+  GitHub's terms; the app cannot recall it (to have one removed, comment on it or open an issue). No account,
+  installation id or address is attached, and the receiving side keeps no addresses — only a salted hash that
+  changes daily, for rate limiting.
 
 AI agents make mistakes. Review what your bots do, keep approvals on for anything that matters, and read the
 [terms of use](https://witbox.avitwil.io/terms.html).

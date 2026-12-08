@@ -48,7 +48,7 @@ PKG_NAME="witbox-linux-x86_64.tar.gz"; APP_NAME="witbox-linux-x86_64"
 NODE_MAJOR=24
 NOVNC_VERSION=1.6.0
 DIR=""; APP_DIR=""; LANG_UI=""; USER_NAME=""; VM_RAM=""; VM_CPU=""; MODE=""; NET_OPT=""; PC_OPT=""; SERVICE=""; NET_WAIT=""
-PC_BUILD=1; WITH_VOICE=""; WITH_STT=0; ASSUME_YES=0; DEPS_ONLY=0; DO_UNINSTALL=0; SKIP_CLAUDE=0; PROGRESS=0; ROOT_DONE=0; AUTOSTART=""
+PC_BUILD=1; WITH_VOICE=""; BUG_REPORTS=""; WITH_STT=0; ASSUME_YES=0; DEPS_ONLY=0; DO_UNINSTALL=0; SKIP_CLAUDE=0; PROGRESS=0; ROOT_DONE=0; AUTOSTART=""
 
 usage() { cat <<'USAGE'
 WitBox installer
@@ -78,6 +78,9 @@ Server choices (each is asked, with a recommendation from a check of this machin
   --skip-claude      do not offer the Claude sign-in now (providers are connected in the setup wizard afterwards)
   --voice | --no-voice     the natural Hebrew voice for voice chat (default when the language is Hebrew; ~700 MB)
   --stt              build whisper.cpp for server-side speech recognition (~600 MB)
+  --bug-reports | --no-bug-reports   allow (or not) bug reports with no personal information and no chat history.
+                           Asked on a new install with a terminal (default: no); a report is only ever sent after you
+                           read and approve it. Can be changed later in Settings → Bug reports
 
 How
   --yes              ask nothing, take the recommended defaults; do not wait for sign-ins
@@ -99,7 +102,7 @@ while [ $# -gt 0 ]; do case "$1" in
   --net) NET_OPT="$2"; shift 2;; --pc) PC_OPT="$2"; shift 2;; --no-vm) PC_BUILD=0; shift;;
   --lang) LANG_UI="$2"; shift 2;; --name) USER_NAME="$2"; shift 2;;
   --vm-ram) VM_RAM="$2"; shift 2;; --vm-cpus) VM_CPU="$2"; shift 2;;
-  --voice) WITH_VOICE=1; shift;; --no-voice) WITH_VOICE=0; shift;; --stt) WITH_STT=1; shift;; --skip-claude) SKIP_CLAUDE=1; shift;;
+  --voice) WITH_VOICE=1; shift;; --no-voice) WITH_VOICE=0; shift;; --bug-reports) BUG_REPORTS=1; shift;; --no-bug-reports) BUG_REPORTS=0; shift;; --stt) WITH_STT=1; shift;; --skip-claude) SKIP_CLAUDE=1; shift;;
   --yes|-y) ASSUME_YES=1; shift;; --net-wait) NET_WAIT="$2"; shift 2;; --service) SERVICE="$2"; shift 2;; --no-service) SERVICE=none; shift;;
   --progress-json) PROGRESS=1; shift;; --root-done) ROOT_DONE=1; shift;; --root-steps) shift; ROOT_ARGS=("$@"); MODE=root; break;;
   --deps-only) DEPS_ONLY=1; shift;; --uninstall) DO_UNINSTALL=1; shift;;
@@ -509,6 +512,19 @@ sbegin questions "A few questions"
 if [ -z "$LANG_UI" ]; then case "${LANG:-}${LC_ALL:-}" in he*|*he_IL*) d=he;; *) d=en;; esac; ask "Interface language — he (עברית) or en (English)" "$d"; LANG_UI="$REPLY"; fi
 [ "$LANG_UI" = he ] || LANG_UI=en
 if [ -z "$USER_NAME" ] && [ "$UPGRADE" = 0 ] && [ -z "$(cfg_get WITBOX_USER_NAME)" ]; then ask "Your first name (how the bots call you)" "$(getent passwd "$RUN_USER" | cut -d: -f5 | cut -d, -f1 | awk '{print $1}')"; USER_NAME="$REPLY"; fi
+# Bug reports (server/bugs.mjs): asked once, on a new install with a terminal; the answer goes to config.env as
+# WITBOX_BUG_REPORTS=1|0. Without a terminal (--yes, --progress-json) nothing is asked and nothing is written: the
+# feature stays off, and the app asks once in Settings. Off unless the owner says yes.
+bug_question() {
+  if [ "$LANG_UI" = he ]; then
+    printf '\n  דיווח באגים\n  כשמשהו נכשל, WitBox יכול להציע לשלוח למפתחים דיווח באג. בדיווח אין מידע אישי ואין היסטוריית שיחות,\n  ושום דבר לא נשלח לפני שקראתם את הדיווח ואישרתם אותו. דיווח שנשלח מתפרסם כ-issue ציבורי ב-GitHub.\n  מי שעונה "לא" יכול להפעיל את זה אחר כך בהגדרות › דיווח באגים.\n'
+    yesno "לאפשר דיווחי באגים ושגיאות שאין בהם מידע אישי ואין בהם היסטוריית שיחות, כדי לעזור לשפר את WitBox?" n && BUG_REPORTS=1 || BUG_REPORTS=0
+  else
+    printf '\n  Bug reports\n  When something fails, WitBox can offer to send its developers a bug report. Reports contain no personal\n  information and no chat history, and nothing is sent until you have read the report and approved it.\n  A report that is sent becomes a public issue on GitHub.\n  If you say no, you can switch this on later in Settings → Bug reports.\n'
+    yesno "Allow bug and error reports that contain no personal information and no chat history, to help improve WitBox?" n && BUG_REPORTS=1 || BUG_REPORTS=0
+  fi
+}
+if [ -z "$BUG_REPORTS" ] && [ "$UPGRADE" = 0 ] && [ -n "$ASK_FD" ] && [ -z "$(cfg_get WITBOX_BUG_REPORTS)" ]; then bug_question; fi
 if [ -z "$WITH_VOICE" ]; then if [ -x "$DIR/tts/src/.venv/bin/python" ]; then WITH_VOICE=1; elif [ "$LANG_UI" = he ] && [ "$UPGRADE" = 0 ]; then yesno "Install the natural Hebrew voice for voice chat (about 700 MB; free for non-commercial use)?" y && WITH_VOICE=1 || WITH_VOICE=0; else WITH_VOICE=0; fi; fi
 ok "language: $LANG_UI · network: $NET · the bots' computer: $PC"; send done
 
@@ -562,6 +578,7 @@ sbegin settings "Settings"
 setcfg() { touch "$CFG"; grep -q "^$1=" "$CFG" || printf '%s=%s\n' "$1" "$2" >> "$CFG"; }                                       # only when not set yet
 forcecfg() { touch "$CFG"; if grep -q "^$1=" "$CFG"; then sed -i "s|^$1=.*|$1=$2|" "$CFG"; else printf '%s=%s\n' "$1" "$2" >> "$CFG"; fi; } # a choice made now
 setcfg VM_CPUS "$VM_CPU"; setcfg VM_RAM_GB "$VM_RAM"; setcfg WITBOX_LANG "$LANG_UI"
+[ -n "$BUG_REPORTS" ] && forcecfg WITBOX_BUG_REPORTS "$BUG_REPORTS"   # a choice made now (the question or a flag)
 [ -n "$USER_NAME" ] && setcfg WITBOX_USER_NAME "$(printf '%s' "$USER_NAME" | tr -d '"\n')"
 # an install from before these choices existed keeps running exactly as it did: nothing is written for it unless asked
 { [ -n "$NET_OPT" ] || [ "$UPGRADE" = 0 ]; } && forcecfg NET_MODE "$NET"

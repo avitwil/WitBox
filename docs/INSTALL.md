@@ -103,6 +103,7 @@ Run it as your normal user, never as root: the bots run under your account.
 | `--lang he\|en`, `--name NAME` | Interface language, and how the bots call you. |
 | `--skip-claude` | Do not offer the Claude sign-in during the install. |
 | `--voice` / `--no-voice`, `--stt` | The local Hebrew voice (about 700 MB); server-side speech recognition. |
+| `--bug-reports` / `--no-bug-reports` | Allow bug reports or not (written to `data/config.env` as `WITBOX_BUG_REPORTS=1` or `0`). A new install with a terminal asks (default: no); without a terminal nothing is asked and they stay off until switched on in Settings → Bug reports. A report is only ever sent after you read and approve it. |
 | `--yes` | Ask nothing, take the recommended defaults, do not wait for sign-ins. |
 | `--net-wait SEC` | How long to wait for the network sign-in (default 900; 0 with `--yes`). |
 | `--service systemd\|process\|none` | A systemd service (default); a plain background process where there is no systemd (containers, WSL without systemd); or start nothing (`--no-service` is the same as `none`). |

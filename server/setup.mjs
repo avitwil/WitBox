@@ -155,6 +155,7 @@ async function view(local) {
   return {
     pending: pending(), done: !pending(), version: (() => { try { return fs.readFileSync(path.join(ROOT, 'VERSION'), 'utf8').trim(); } catch { return 'dev'; } })(),
     language: state.settings.language === 'en' ? 'en' : 'he', userName: state.settings.userName || '',
+    bugReports: (await import('./bugs.mjs')).flag(), // the profile step asks the installer's question too (web/setup.js)
     steps: {
       profile: memo.profile === 'done' || (!pending() && !!state.settings.userName) ? 'done' : st('profile', false),
       network: st('network', netDone),
@@ -193,6 +194,7 @@ export async function api(req, res, url, { json, readJson }) {
     if (p === '/profile') {
       if (b.language === 'he' || b.language === 'en') { state.settings.language = b.language; if (!state.settings.voiceLang || /^(he-IL|en-US)$/.test(state.settings.voiceLang)) state.settings.voiceLang = b.language === 'en' ? 'en-US' : 'he-IL'; }
       if (typeof b.userName === 'string') state.settings.userName = b.userName.replace(/[\r\n"]/g, ' ').trim().slice(0, 60);
+      if (typeof b.bugReports === 'boolean') (await import('./bugs.mjs')).setSettings({ enabled: b.bugReports, asked: true });
       save(); emit('settings'); if (b.done !== false) memo('profile', 'done');
     } else if (p === '/step') {
       if (!STEPS.includes(b.id) || !['skipped', 'done', 'todo'].includes(b.state)) throw fail(en() ? 'unknown step' : 'שלב לא מוכר');

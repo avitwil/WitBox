@@ -271,7 +271,21 @@ Off until you switch it on in Settings → My computer. Then:
   to be transcribed. Your server transcribes and speaks locally (whisper.cpp with `--stt`, the local Hebrew voice),
   unless a voice add-on you installed has taken over speech: that add-on uses its own service. Without a server voice
   the device's own voice reads the answers.
-- There is no WitBox cloud, and WitBox itself sends no telemetry. The vendors' programs that run the bots are started
+- **Bug reports** (off unless you switch them on: in the installer, the setup wizard or Settings → Bug reports).
+  While they are on, a failure the server notices is only recorded and offered to you; no model runs and nothing is
+  sent until you ask. A report is written with your own model account (tokens), from evidence that is cleaned
+  before the model sees it. Before anything is sent you see the exact report that a send transmits, field by field and
+  as the raw data, and nothing that is not shown is sent. It holds a description of the problem, cleaned lines from
+  the server's log, the WitBox version, OS, architecture, Node version, how it is installed, the kind of provider and
+  model involved and how often it happened; for a problem you describe, also your conversation with the bug-report
+  bot. It never holds chat history, the Brain, files, names, e-mail addresses, IP addresses, host names, keys or
+  tokens: they are removed automatically twice, on your server and again on the receiving side. Automatic cleaning
+  cannot be guaranteed perfect, which is why you review every report. It travels only over HTTPS (certificate
+  checked, no redirect followed) to witbox.avitwil.io, which files it as a **public** issue at
+  github.com/avitwil/WitBox; there it stays under GitHub's terms, and the app cannot recall it — to have one removed,
+  comment on it or open an issue. No account, installation id or address is attached to a report, and the receiving
+  side keeps no addresses: only a salted hash that changes daily, for rate limiting.
+- There is no WitBox cloud, and WitBox itself sends no telemetry (a bug report, above, is sent only when you approve it). The vendors' programs that run the bots are started
   with their own opt-outs switched on: Claude Code with `DISABLE_TELEMETRY`, `DISABLE_ERROR_REPORTING` and
   `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` (no usage telemetry, no error reports, no auto-update checks); Codex
   with `analytics.enabled=false`; Grok Build with its telemetry, trace upload and error reporting off; Antigravity

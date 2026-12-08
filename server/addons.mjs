@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { ROOT, DATA, state, save, emit } from './store.mjs';
+import { ROOT, DATA, state, save, emit, bus } from './store.mjs';
 import { seal, open } from './vault.mjs';
 import { check as checkAddon } from '../sdk/check.mjs';
 
@@ -45,7 +45,7 @@ export async function loadAddons() {
         if (!def?.id || !/^[a-z0-9-]{2,32}$/.test(def.id) || loaded.has(def.id)) { console.error('add-on skipped (bad or duplicate id):', file); continue; }
         // a malformed add-on is not loaded, and says why (sdk/check.mjs; the same check as `node sdk/cli.mjs check`)
         const problems = checkAddon(def), errors = problems.filter((p) => p.level === 'error');
-        if (errors.length) { console.error(`add-on skipped (${file}): ` + errors.map((p) => p.text).join('; ')); continue; }
+        if (errors.length) { console.error(`add-on skipped (${file}): ` + errors.map((p) => p.text).join('; ')); bus.emit('incident', { where: 'add-on', text: `add-on skipped (${file}): ` + errors.map((p) => p.text).join('; ') }); continue; }
         if (base.startsWith(DATA)) for (const p of problems) console.log(`[addon ${def.id}] ${p.text}`);
         const a = { def, dir: path.dirname(file), ctx: makeCtx(def) };
         loaded.set(def.id, a);
@@ -54,7 +54,7 @@ export async function loadAddons() {
         try { await Promise.race([Promise.resolve().then(() => def.init?.(a.ctx)), new Promise((_, no) => { timer = setTimeout(() => no(Object.assign(new Error(`init() did not finish within ${INIT_S} s; the add-on is skipped`), { slow: true })), limit); })]); }
         catch (e) { if (e.slow) loaded.delete(def.id); throw e; } finally { clearTimeout(timer); }
         console.log(`add-on loaded: ${def.id} ${def.version || ''}${a.ctx.enabled ? ' (on)' : ''}`);
-      } catch (e) { console.error('add-on failed to load:', file, e.message); }
+      } catch (e) { console.error('add-on failed to load:', file, e.message); bus.emit('incident', { where: 'add-on', text: `add-on failed to load: ${file}: ${e.message}` }); }
     }
   }
 }

@@ -11,6 +11,7 @@ const root = document.getElementById('su');
 const ORDER = ['profile', 'network', 'providers', 'computer', 'apps', 'done'];
 const ADMIN = 'https://login.tailscale.com/admin/';
 let V = null, cur = null, gone = false, timer = null, finished = null, nameDraft = null, limits = null, provBox = null;
+let bugDraft; // the answer to the bug-report question, before Continue (undefined: not touched yet)
 
 const names = () => ({
   profile: [T('שפה ושם', 'Language and name'), T('איך WitBox מדבר איתך', 'How WitBox talks to you')],
@@ -102,7 +103,19 @@ function profile() {
     h('div', { class: 'su-choice' }, [['he', 'עברית', 'Hebrew'], ['en', 'English', 'אנגלית']].map(([l, a, b]) => h('button', { class: S.lang === l ? 'on' : '', 'aria-pressed': S.lang === l, onclick: () => { nameDraft = name.value; saveLang(l); } }, a, h('small', {}, b)))),
     h('label', { class: 'f', style: { marginTop: '18px' } }, T('איך לקרוא לך?', 'What should the bots call you?')), name,
     h('div', { class: 'tiny', style: { marginTop: '6px' } }, T('הבוטים פונים אליך בשם הזה. אפשר לשנות בהגדרות.', 'The bots address you by this name. You can change it in Settings.')),
-  ], primary: () => cont(null, async () => { await send('/profile', { language: S.lang, userName: name.value }); nameDraft = null; }) };
+    bugQuestion(),
+  ], primary: () => cont(null, async () => { await send('/profile', { language: S.lang, userName: name.value, ...(typeof bugDraft === 'boolean' ? { bugReports: bugDraft } : {}) }); nameDraft = null; }) };
+}
+// The same question as the installer's (install.sh). Not answering is fine: the app then asks once, in Settings.
+function bugQuestion() {
+  const br = V.bugReports || {}, val = bugDraft !== undefined ? bugDraft : br.asked ? !!br.enabled : null;
+  const box = h('div', {});
+  const draw = (v) => box.replaceChildren(
+    h('label', { class: 'f', style: { marginTop: '18px' }, id: 'su-bug-l' }, T('דיווח באגים', 'Bug reports')),
+    h('div', { class: 'tiny', style: { margin: '0 0 8px' } }, T('לאפשר דיווחי באגים ושגיאות שאין בהם מידע אישי ואין בהם היסטוריית שיחות, כדי לעזור לשפר את WitBox? שום דבר לא נשלח לפני שקראתם את הדיווח ואישרתם אותו, ודיווח שנשלח מתפרסם כ-issue ציבורי ב-GitHub. אפשר לשנות את זה אחר כך בהגדרות › דיווח באגים.', 'Allow bug and error reports that contain no personal information and no chat history, to help improve WitBox? Nothing is sent before you have read a report and approved it, and a report that is sent becomes a public issue on GitHub. You can change this later in Settings → Bug reports.')),
+    h('div', { class: 'su-choice', role: 'group', 'aria-labelledby': 'su-bug-l' }, [[false, T('לא', 'No'), T('ברירת המחדל', 'The default')], [true, T('כן', 'Yes'), T('תמיד עם אישור שלכם', 'Always with your approval')]].map(([k, a, b]) => h('button', { class: v === k ? 'on' : '', 'aria-pressed': String(v === k), onclick: () => { bugDraft = k; draw(k); } }, a, h('small', {}, b)))));
+  draw(val);
+  return box;
 }
 
 // ---- 2. the network

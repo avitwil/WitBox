@@ -38,6 +38,7 @@ import * as setup from './setup.mjs';
 import * as persist from './persist.mjs';
 import * as mypc from './mypc.mjs';
 import * as stream from './stream.mjs';
+import * as bugs from './bugs.mjs'; // before the add-ons load: an add-on that fails to load is an incident
 import { inRecovery, STATE_PATH, validState } from './store.mjs';
 import { openChecked, writeChecked } from './engine/filegate.mjs';
 
@@ -204,7 +205,7 @@ async function fullState() {
 }
 
 // Settings as a client sees them: the key of a local model (the pre-1.15 list) stays on the server.
-const publicSettings = () => ({ ...state.settings, localModels: (state.settings.localModels || []).map(({ apiKey, ...m }) => ({ ...m, apiKey: '', hasKey: !!apiKey || !!providers.resolve('local:' + m.id)?.conn.key })) });
+const publicSettings = () => ({ ...state.settings, bugReports: bugs.flag(), localModels: (state.settings.localModels || []).map(({ apiKey, ...m }) => ({ ...m, apiKey: '', hasKey: !!apiKey || !!providers.resolve('local:' + m.id)?.conn.key })) });
 // The flat model list of the app: Claude through the subscription, then every enabled model of every connection.
 // A model of an add-on that became a connection is listed once, as the connection's (unless the old path is switched on).
 function allModels() {
@@ -405,6 +406,23 @@ async function api(req, res, url) {
     }
     save(); emit('settings');
     return json(res, 200, publicSettings());
+  }
+  // ---- bug reports (bugs.mjs): failures the server recorded, and reports the owner reads before anything is sent
+  if (seg[0] === 'bugs') {
+    const id = seg[2] ? decodeURIComponent(seg[2]) : '';
+    if (!seg[1] && M === 'GET') return json(res, 200, bugs.overview());
+    if (seg[1] === 'settings' && !seg[2] && M === 'PATCH') return json(res, 200, bugs.setSettings(await readJson(req), knownModel));
+    if (seg[1] === 'send-saved' && !seg[2] && M === 'POST') return json(res, 200, await bugs.sendSaved());
+    if (seg[1] === 'incidents' && id && !seg[3] && M === 'DELETE') return json(res, 200, bugs.dismiss(id));
+    if (seg[1] === 'reports' && !seg[2] && M === 'POST') return json(res, 200, bugs.create(await readJson(req)));
+    if (seg[1] === 'reports' && id && !seg[4]) {
+      if (!seg[3] && M === 'GET') return json(res, 200, bugs.get(id));
+      if (!seg[3] && M === 'DELETE') return json(res, 200, bugs.remove(id));
+      if (seg[3] === 'chat' && M === 'POST') return json(res, 200, bugs.chat(id, await readJson(req)));
+      if (seg[3] === 'save' && M === 'POST') return json(res, 200, bugs.saveReport(id));
+      if (seg[3] === 'send' && M === 'POST') return json(res, 200, await bugs.send(id));
+    }
+    return json(res, 404, { error: 'not found' });
   }
   // ---- model providers (docs/PROVIDERS_API.md). No answer here ever carries a key.
   if (seg[0] === 'providers') {
