@@ -151,6 +151,16 @@ curl -fsSL https://witbox.avitwil.io/install.sh -o install.sh && bash install.sh
 
 </div>
 
+בשרת עם Docker (למשל VPS), עם הקובץ [`docker-compose.yml`](docker-compose.yml) שבריפו:
+
+<div dir="ltr">
+
+```bash
+SETUP_CODE='choose-a-long-code' docker compose up -d     # then open http://<server address>:8080
+```
+
+</div>
+
 המתקין שואל מה להתקין ואיפה, ומדפיס קישור לאשף ההגדרה. אפשר [לקרוא את הסקריפט](https://witbox.avitwil.io/install.sh)
 קודם, ולבדוק כל קובץ מול [SHA256SUMS](https://github.com/avitwil/WitBox/releases/latest/download/SHA256SUMS) ומול החתימה
 שלו, `SHA256SUMS.sig` ([איך](docs/INSTALL.he.md)). Windows,
@@ -549,7 +559,7 @@ irm https://witbox.avitwil.io/install.ps1 | iex
 שהסיסמה מתבקשת פעם אחת. הרצה נוספת על התקנה קיימת משדרגת אותה ושומרת על המידע ועל הבחירות שלכם.
 
 **4. ‏Docker (למשל על VPS).** קונטיינר אחד מכיל את השרת, את החיבור שלו ל-Tailscale ואת המחשבים של הבוטים.
-מורידים את [`packaging/docker/docker-compose.yml`](packaging/docker/docker-compose.yml) (גם ב-<span dir="ltr">[witbox.avitwil.io/docker-compose.yml](https://witbox.avitwil.io/docker-compose.yml)</span>),
+מורידים את [`docker-compose.yml`](docker-compose.yml) (גם ב-<span dir="ltr">[witbox.avitwil.io/docker-compose.yml](https://witbox.avitwil.io/docker-compose.yml)</span>),
 בוחרים קוד הגדרה חד־פעמי ומפעילים:
 
 <div dir="ltr">

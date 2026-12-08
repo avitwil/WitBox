@@ -90,7 +90,7 @@ For a server that runs Docker, for example a VPS. One container holds the WitBox
 connection (the built-in network) and the bots' computers, which run as containers inside it. Nothing of the bots
 shows in the host's `docker ps`, and `docker compose down -v` removes all of it.
 
-1. Download [`packaging/docker/docker-compose.yml`](../packaging/docker/docker-compose.yml) (the site has the same file:
+1. Download [`docker-compose.yml`](../docker-compose.yml) (the site has the same file:
    <https://witbox.avitwil.io/docker-compose.yml>).
 2. Choose a **setup code**: at least 10 characters, not a password you use anywhere else. It is used once.
 3. Start it. In a terminal: `SETUP_CODE='choose-a-long-code' docker compose up -d`. In a Docker control panel: paste

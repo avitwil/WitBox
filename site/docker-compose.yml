@@ -1,47 +1,36 @@
-# WitBox — one-click install with Docker (for example on a VPS).
-#
-# Before you start: choose a SETUP CODE (at least 10 characters, used once). After the container starts, open
-#   http://<your server's address>:8080
-# enter the code, and connect the server to your Tailscale account (an existing one, or a new free one). The page
-# then helps you turn on MagicDNS and HTTPS, gives you WitBox's private address, and closes for good: from then on
-# WitBox is reachable only on your private Tailscale network, with no port open to the internet.
+# WitBox — one-click install with Docker, from the ready image (ghcr.io/avitwil/witbox): the image
+# packaging/docker/Dockerfile builds from the release's signed package, published for this version.
+# (packaging/docker/docker-compose.yml builds the same image yourself; packaging/docker/hostinger/ is the Deploy button's copy.)
 #
 #   SETUP_CODE='choose-a-long-code' docker compose up -d
 #
-# Updating: take the docker-compose.yml of the new version and run  docker compose up -d --build
-# Removing everything (the server, the bots' computers, all data):  docker compose down -v
-#
-# Why the container needs more than the default privileges: it runs the bots' computers as containers INSIDE it, each
-# in its own user namespace with its own limits, Chrome's sandbox on. It does not get the host's Docker socket and
-# is not "privileged".
+# After the deploy: open http://<your VPS address>:8080, enter your SETUP_CODE and connect the server to your
+# Tailscale account (an existing one, or a new free one). The page closes for good when you are done: from then on
+# WitBox is reachable only on your private Tailscale network. Recommended VPS: 4 vCPU, 8 GB RAM (KVM 2 or larger).
 name: witbox
 services:
   witbox:
-    build:
-      # this folder of the WitBox repository at the release's tag; the image installs that release's signed package
-      context: https://github.com/avitwil/WitBox.git#v1.26.21:packaging/docker
-      args: { WITBOX_VERSION: "1.26.21" }
-    image: witbox:1.26.21
+    image: ghcr.io/avitwil/witbox:1.26.21
     container_name: witbox
-    init: true                         # reaps the exited helpers of the bots' containers
+    init: true
     restart: unless-stopped
     environment:
       SETUP_CODE: ${SETUP_CODE:?choose a setup code of at least 10 characters (SETUP_CODE)}
-      WITBOX_LANG: ${WITBOX_LANG:-en}  # en or he: the language of the server's first messages
-      NET_HOSTNAME: ${NET_HOSTNAME:-witbox}  # the server's name on your tailnet: https://<name>.<tailnet>.ts.net
-      NET_AUTHKEY: ${TS_AUTHKEY:-}     # optional: a Tailscale auth key joins the tailnet by itself (the page is then only for HTTPS)
+      WITBOX_LANG: ${WITBOX_LANG:-en}
+      NET_HOSTNAME: ${NET_HOSTNAME:-witbox}
+      NET_AUTHKEY: ${TS_AUTHKEY:-}
     ports:
       - "8080:8080"                    # the one-time connect page only; nothing listens here after it is done
-    cap_add: [SYS_ADMIN, SYS_PTRACE]   # the bots' containers: mounts and namespaces; their network setup
-    devices: ["/dev/net/tun"]          # the bots' network (pasta)
+    cap_add: [SYS_ADMIN, SYS_PTRACE]
+    devices: ["/dev/net/tun"]
     security_opt:
-      - systempaths=unconfined         # a fresh /proc in the bots' namespaces
-      - apparmor=unconfined            # Docker's default AppArmor profile forbids mount
-    mem_limit: ${MEM_LIMIT:-8g}        # the server + every bot's computer
+      - systempaths=unconfined
+      - apparmor=unconfined
+    mem_limit: ${MEM_LIMIT:-8g}
     pids_limit: 16384
     volumes:
-      - data:/data                     # settings, chats, memory, vault (encrypted)
-      - containers:/var/lib/containers # the bots' computers: their image, containers and home folders
+      - data:/data
+      - containers:/var/lib/containers
 
 volumes:
   data:

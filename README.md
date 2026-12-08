@@ -145,6 +145,12 @@ One line, on a Linux machine that stays on (8 GB of RAM; 16 GB with the bots' vi
 curl -fsSL https://witbox.avitwil.io/install.sh -o install.sh && bash install.sh
 ```
 
+On a server with Docker (for example a VPS), with this repository's [`docker-compose.yml`](docker-compose.yml):
+
+```bash
+SETUP_CODE='choose-a-long-code' docker compose up -d     # then open http://<server address>:8080
+```
+
 The installer asks what to install and where, then prints a link to the setup wizard. You can
 [read the script](https://witbox.avitwil.io/install.sh) first, and check any release file against
 [SHA256SUMS](https://github.com/avitwil/WitBox/releases/latest/download/SHA256SUMS) and its signature,
@@ -563,7 +569,7 @@ the start, so the password is asked for once. Running it again over an existing 
 data and your choices.
 
 **4. Docker (for example on a VPS).** One container holds the server, its own Tailscale connection and the bots'
-computers. Download [`packaging/docker/docker-compose.yml`](packaging/docker/docker-compose.yml) (also at
+computers. Download [`docker-compose.yml`](docker-compose.yml) (also at
 [witbox.avitwil.io/docker-compose.yml](https://witbox.avitwil.io/docker-compose.yml)), choose a one-time setup code and
 start it:
 

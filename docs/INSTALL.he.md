@@ -91,7 +91,7 @@ nodejs.org), המודולים של Node (npm בודק אותם מול הגיבו
 לשרת שמריץ Docker, למשל VPS. קונטיינר אחד מכיל את שרת WitBox, את החיבור שלו ל-Tailscale (הרשת המובנית) ואת המחשבים
 של הבוטים, שרצים כקונטיינרים בתוכו. שום דבר של הבוטים לא מופיע ב-`docker ps` של המארח, ו-<span dir="ltr">`docker compose down -v`</span> מסיר הכול.
 
-1. מורידים את [`packaging/docker/docker-compose.yml`](../packaging/docker/docker-compose.yml) (אותו קובץ באתר:
+1. מורידים את [`docker-compose.yml`](../docker-compose.yml) (אותו קובץ באתר:
    <span dir="ltr"><https://witbox.avitwil.io/docker-compose.yml></span>).
 2. בוחרים **קוד הגדרה**: לפחות 10 תווים, לא סיסמה שמשמשת במקום אחר. משתמשים בו פעם אחת.
 3. מפעילים. בטרמינל: <span dir="ltr">`SETUP_CODE='choose-a-long-code' docker compose up -d`</span>. בלוח בקרה של Docker: מדביקים
