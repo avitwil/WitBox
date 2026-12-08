@@ -240,8 +240,11 @@ html.intro-done .stage .ring,html.intro-done .stage .halo,html.intro-done .stage
 .js .ospanel:not(.on){display:none}
 .oshead{display:flex;gap:18px;align-items:center;margin-bottom:8px}
 .oshead .brand-ic{flex:none;width:28px;height:28px;color:var(--tx)}
-.ospanel[data-os=android] .oshead .brand-ic{color:#3ddc84}
-.ospanel[data-os=windows] .oshead .brand-ic{color:#4cc2ff}
+/* each platform's own colour, on its tab and in its panel's heading */
+.ostab[data-os=android] .brand-ic,.ospanel[data-os=android] .oshead .brand-ic{color:#3ddc84}
+.ostab[data-os=windows] .brand-ic,.ospanel[data-os=windows] .oshead .brand-ic{color:#4cc2ff}
+.ostab[data-os=linux] .brand-ic,.ospanel[data-os=linux] .oshead .brand-ic{color:#fcc624}
+.ostab[data-os=docker] .brand-ic,.ospanel[data-os=docker] .oshead .brand-ic{color:#2496ed}
 .oshead h2{font-size:30px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .oshead p{color:var(--tx2);font-size:16px}
 .tag.det{display:none;background:#4cc38a22;color:var(--ok)}
