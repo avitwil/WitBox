@@ -89,7 +89,7 @@ function whatIsSent() {
       h('li', {}, T('היסטוריית השיחות, המוח (הזיכרון) וקבצים אינם מצורפים לדיווח. שמות, כתובות מייל, כתובות IP, שמות מחשבים, מפתחות וטוקנים מסוננים אוטומטית פעמיים, בשרת שלכם ושוב בצד שמקבל את הדיווח, אבל הסינון עלול לפספס, ולכן אתם עוברים על כל דיווח לפני שהוא נשלח.', 'Chat history, the Brain (memory) and files are not attached to a report. Names, e-mail addresses, IP addresses, host names, keys and tokens are filtered out automatically twice, on your server and again on the receiving side, but the filter can miss some, which is why you review every report before it is sent.')),
       h('li', {}, T('לדיווח לא מצורפים חשבון, מזהה התקנה או כתובת. הצד המקבל לא שומר כתובות: רק גיבוב עם מלח שמשתנה כל יום, כדי להגביל כמות.', 'No account, installation id or address is attached to a report. The receiving side keeps no addresses: only a salted hash that changes daily, to limit how many reports arrive.')),
       h('li', {}, T('מה המודל מקבל: כשאתם מבקשים דיווח, או כותבים לבוט הדיווח, המודל שבחרתם מקבל את שורות היומן של השרת אחרי הסינון, את נתוני הסביבה (גרסאות, מערכת הפעלה, אופן ההתקנה) ואת מה שכתבתם בעצמכם בשיחת הדיווח. הוא לא מקבל את היסטוריית השיחות, את המוח או קבצים. זה קורה לפני שאישרתם את הפרסום, מול ספק המודל שלכם ובחשבון שלכם (טוקנים).', 'What the model receives: when you ask for a report, or write to the bug-report bot, the model you chose receives the server\'s log lines after filtering, the environment details (versions, operating system, how WitBox is installed) and what you wrote yourself in the report conversation. It does not receive your chat history, the Brain or files. This happens before you approve publication, with your own model provider and on your own account (tokens).')),
-      h('li', {}, T(`כדי להסיר issue שנשלח: כתבו תגובה עליו, או פתחו issue חדש ב-${ISSUES}, ובקשו להסיר אותו.`, `To have a sent issue removed: comment on it, or open a new issue at ${ISSUES}, and ask for it to be removed.`))));
+      h('li', {}, T('דיווח שנשלח לא ניתן למחוק.', 'A report that was sent cannot be deleted.'))));
 }
 
 function modelChoice(s) {
@@ -169,7 +169,7 @@ function reportPage() {
   ];
   if (r.status === 'sent') out.push(h('div', { class: 'card small', role: 'status' }, T('נשלח ', 'Sent ') + when(r.sentAt) + '. ', T('ה-issue הציבורי: ', 'The public issue: '),
     r.issueUrl ? h('a', { href: r.issueUrl, target: '_blank', rel: 'noopener noreferrer', dir: 'ltr', class: 'bugissue' }, r.issueNumber ? '#' + r.issueNumber : r.issueUrl) : '—',
-    h('div', { class: 'tiny', style: { marginTop: '6px' } }, T(`כדי להסיר אותו: כתבו תגובה על ה-issue, או פתחו issue חדש ב-${ISSUES}, ובקשו להסיר אותו.`, `To have it removed: comment on the issue, or open a new issue at ${ISSUES}, and ask for it to be removed.`))));
+    h('div', { class: 'tiny', style: { marginTop: '6px' } }, T('דיווח שנשלח לא ניתן למחוק.', 'A report that was sent cannot be deleted.'))));
   if (r.status === 'failed') out.push(h('div', { class: 'pverr', role: 'alert', dir: 'auto' }, T('השליחה נכשלה: ', 'The send failed: ') + (r.error || '')));
   else if (r.error) out.push(h('div', { class: 'pvnote', role: 'note', dir: 'auto' }, r.error));
   if (r.fallback) out.push(h('div', { class: 'pvnote', role: 'note' }, T('הדיווח הורכב בלי מודל', 'This report was put together without a model') + (r.fallbackReason ? ` (${WHY()[r.fallbackReason] || r.fallbackReason})` : '') + T('. הוא כולל את העובדות בלבד.', '. It holds the facts only.')));
@@ -277,7 +277,7 @@ async function removeReport(r) {
   const ok = await new Promise((res) => { let done = false; const fin = (v) => { if (!done) { done = true; res(v); } close(); };
     const close = alertDlg(h('div', { class: 'sheet bugdlg', style: { width: 'min(440px,100%)' } }, h('div', { class: 'body' },
       h('p', { style: { margin: '4px 0 8px', fontSize: '16px' } }, T('למחוק את הדיווח מהשרת?', 'Delete this report from the server?')),
-      r.status === 'sent' ? h('p', { class: 'small muted', style: { margin: 0 } }, T(`ה-issue הציבורי ב-GitHub נשאר. כדי להסיר אותו, כתבו תגובה עליו או פתחו issue חדש ב-${ISSUES}.`, `The public issue on GitHub stays. To have it removed, comment on it or open a new issue at ${ISSUES}.`)) : null),
+      r.status === 'sent' ? h('p', { class: 'small muted', style: { margin: 0 } }, T('ה-issue הציבורי ב-GitHub נשאר: דיווח שנשלח לא ניתן למחוק.', 'The public issue on GitHub stays: a report that was sent cannot be deleted.')) : null),
       h('div', { class: 'foot' }, h('button', { class: 'btn', onclick: () => fin(false) }, T('ביטול', 'Cancel')), h('button', { class: 'btn danger', onclick: () => fin(true) }, T('מחיקה', 'Delete')))), { onclose: () => fin(false) }); });
   if (!ok) return;
   await act('del:' + r.id, async () => { await del('/bugs/reports/' + r.id); if (st.openId === r.id) { st.openId = null; st.rep = null; } });

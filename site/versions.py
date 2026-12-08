@@ -3,9 +3,11 @@
 VERSIONS = [
     dict(v='1.26.20', date='2026-12-08', he_title='דיווח באגים: ניסוח מדויק יותר של מה נשלח ומה המודל מקבל', en_title='Bug reports: more exact wording of what is sent and what the model receives',
          he=['<b>מה מצורף ומה מסונן:</b> המסך, תנאי השימוש והמסמכים מפרידים עכשיו בין מה שלא מצורף לדיווח (היסטוריית השיחות, הזיכרון וקבצים) לבין מה שמסונן אוטומטית (שמות, כתובות מייל, כתובות IP, מפתחות), ואומרים במפורש שהסינון עלול לפספס.',
-             '<b>מה המודל מקבל:</b> נוסף הסבר מה נשלח למודל שכותב את הדיווח ומתי: שורות היומן אחרי הסינון, נתוני הסביבה ומה שכתבתם לבוט הדיווח, לפני שאישרתם את הפרסום.'],
+             '<b>מה המודל מקבל:</b> נוסף הסבר מה נשלח למודל שכותב את הדיווח ומתי: שורות היומן אחרי הסינון, נתוני הסביבה ומה שכתבתם לבוט הדיווח, לפני שאישרתם את הפרסום.',
+             '<b>דיווח שנשלח לא ניתן למחוק:</b> המסך, תנאי השימוש והמסמכים אומרים זאת במפורש, ופסקת הפרטיות על דיווחי באגים נוספה גם לתנאי השימוש ול-README.'],
          en=['<b>What is attached and what is filtered:</b> the screen, the terms and the docs now separate what is not attached to a report (chat history, memory and files) from what is filtered automatically (names, e-mail addresses, IP addresses, keys), and say plainly that the filter can miss some.',
-             '<b>What the model receives:</b> an explanation was added of what is sent to the model that writes the report, and when: the log lines after filtering, the environment details and what you wrote to the bug-report bot, before you approve publication.']),
+             '<b>What the model receives:</b> an explanation was added of what is sent to the model that writes the report, and when: the log lines after filtering, the environment details and what you wrote to the bug-report bot, before you approve publication.',
+             '<b>A sent report cannot be deleted:</b> the screen, the terms and the docs now say so plainly, and the privacy paragraph about bug reports was added to the terms and to the README as well.']),
     dict(v='1.26.19', date='2026-12-08', he_title='דיווח באגים: בוט שמכין דוח, ואתם מאשרים לפני שהוא נשלח', en_title='Bug reports: a bot writes the report, and you approve it before it is sent',
          he=['<b>כרטיסייה חדשה, הגדרות › דיווח באגים:</b> כשמשהו נכשל או נתקע, בוט דיווח הבאגים בודק את הלוגים של הכלי, מוצא מה קרה ומכין דוח מסודר. הפיצ׳ר כבוי עד שמפעילים אותו, ואפשר לכבות אותו בכל רגע.',
              '<b>לתאר תקלה במילים שלכם:</b> כותבים מה קרה, והבוט שואל שאלות מכוונות (מה, איפה, מתי) לפני שהוא כותב את הדוח.',

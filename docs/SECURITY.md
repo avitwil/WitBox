@@ -280,8 +280,7 @@ Off until you switch it on in Settings → My computer. Then:
   model involved and how often it happened; for a problem you describe, also your conversation with the bug-report
   bot. Chat history, the Brain (memory) and files are not attached to a report. Names, e-mail addresses, IP addresses, host names, keys and tokens are filtered out automatically twice, on your server and again on the receiving side, but the filter can miss some, which is why you review every report before it is sent. It travels only over HTTPS (certificate
   checked, no redirect followed) to witbox.avitwil.io, which files it as a **public** issue at
-  github.com/avitwil/WitBox; there it stays under GitHub's terms, and the app cannot recall it — to have one removed,
-  comment on it or open an issue. No account, installation id or address is attached to a report, and the receiving
+  github.com/avitwil/WitBox; there it stays under GitHub's terms, and a report that was sent cannot be deleted. No account, installation id or address is attached to a report, and the receiving
   side keeps no addresses: only a salted hash that changes daily, for rate limiting.
 - There is no WitBox cloud, and WitBox itself sends no telemetry (a bug report, above, is sent only when you approve it). The vendors' programs that run the bots are started
   with their own opt-outs switched on: Claude Code with `DISABLE_TELEMETRY`, `DISABLE_ERROR_REPORTING` and

@@ -8,6 +8,7 @@ Every version, newest first. All versions can be downloaded from [GitHub Release
 
 - **What is attached and what is filtered:** the screen, the terms and the docs now separate what is not attached to a report (chat history, memory and files) from what is filtered automatically (names, e-mail addresses, IP addresses, keys), and say plainly that the filter can miss some.
 - **What the model receives:** an explanation was added of what is sent to the model that writes the report, and when: the log lines after filtering, the environment details and what you wrote to the bug-report bot, before you approve publication.
+- **A sent report cannot be deleted:** the screen, the terms and the docs now say so plainly, and the privacy paragraph about bug reports was added to the terms and to the README as well.
 
 ## [1.26.19](https://github.com/avitwil/WitBox/releases/tag/v1.26.19) — 8 December 2026
 

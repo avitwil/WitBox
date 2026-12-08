@@ -723,14 +723,15 @@ The short version; the full description, with what each protection does not cove
   packages you trust ([SDK](https://witbox.avitwil.io/sdk.html)).
 - **Other vendors' command-line apps** run in a sandbox where bubblewrap works; the Providers screen shows it.
 - **Containers** (experimental) isolate bots less than the virtual machine does: they share the server's kernel.
-- **Bug reports** are off unless you switch them on (in the installer, the setup wizard or Settings → Bug reports).
+- **Bug reports.** WitBox does not send diagnostic data to the operator of the service automatically. If you choose to report a problem, the whole report is shown to you before it is sent. Only after your approval does the report, as it was shown, pass through WitBox's relay server and get published as a public issue on GitHub. No GitHub account is needed to report. The report does not include history from other conversations in WitBox, but it may include diagnostic details and parts of the dedicated conversation with the bug-report bot, as they appear in the preview. The report stays public also after it is closed.
+  Bug reports are off unless you switch them on (in the installer, the setup wizard or Settings → Bug reports).
   When something fails, or when you describe a problem, WitBox can write a report with your own model account
   (tokens). Nothing is sent until you have seen the exact report that will be sent — field by field, or as the raw
   data — and approved it. A report holds a description of the problem, cleaned lines from the server's log, the WitBox
   version, OS, architecture, Node version, how it is installed, the kind of provider and model involved and how often
   it happened; for a problem you describe, also your conversation with the bug-report bot. Chat history, the Brain (memory) and files are not attached to a report. Names, e-mail addresses, IP addresses, host names, keys and tokens are filtered out automatically twice, on your server and again on the receiving side, but the filter can miss some, which is why you review every report before it is sent. It is sent over HTTPS to witbox.avitwil.io and published as a
   **public** issue at [github.com/avitwil/WitBox](https://github.com/avitwil/WitBox/issues), where it stays under
-  GitHub's terms; the app cannot recall it (to have one removed, comment on it or open an issue). No account,
+  GitHub's terms; a report that was sent cannot be deleted. No account,
   installation id or address is attached, and the receiving side keeps no addresses — only a salted hash that
   changes daily, for rate limiting.
 
