@@ -4,6 +4,7 @@ Run:  python3 site/build.py     (writes next to this file; the site is plain sta
 import os, html, json, re, sys, subprocess
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = 'https://github.com/avitwil/WitBox'
+YOUTUBE = 'https://www.youtube.com/@witboxapp'
 REL = REPO + '/releases/latest/download/'
 MAIL = 'witbox@avitwil.io'
 import hashlib
@@ -63,7 +64,7 @@ def page(name, title_he, title_en, desc, body, active='', desc_he=None):
 </div></header>'''
     foot = f'''<footer><div class="wrap">
 <div><b style="color:var(--tx)">WitBox</b> · {t('נוצר ע"י Avi Twil','Created by Avi Twil')} · <a href="mailto:{MAIL}">{MAIL}</a></div>
-<nav><a href="download.html">{t('הורדה','Download')}</a><a href="mobile.html">WitBox Mobile</a><a href="watch.html">WitBox Watch</a><a href="sdk.html">SDK</a><a href="whatsnew.html">{t('מה חדש','What\'s new')}</a><a href="terms.html">{t('תנאי שימוש והסרת אחריות','Terms of use and disclaimer')}</a><a href="{REPO}" rel="noopener">GitHub</a></nav>
+<nav><a href="download.html">{t('הורדה','Download')}</a><a href="mobile.html">WitBox Mobile</a><a href="watch.html">WitBox Watch</a><a href="sdk.html">SDK</a><a href="whatsnew.html">{t('מה חדש','What\'s new')}</a><a href="terms.html">{t('תנאי שימוש והסרת אחריות','Terms of use and disclaimer')}</a><a href="{REPO}" rel="noopener">GitHub</a><a href="{YOUTUBE}" rel="noopener">YouTube</a></nav>
 <div style="flex-basis:100%;font-size:13px">{t('WitBox הוא פרויקט עצמאי בקוד פתוח (רישיון MIT). אינו קשור ל-Anthropic,‏ ל-OpenAI,‏ ל-xAI,‏ ל-Google,‏ ל-Nous Research,‏ ל-OpenClaw,‏ ל-Rakazo או ל-Tailscale, וגם לא לשירותים שהקונקטורים מתחברים אליהם. כל סימני המסחר שייכים לבעליהם.','WitBox is an independent open-source project (MIT licence). Not affiliated with Anthropic, OpenAI, xAI, Google, Nous Research, OpenClaw, Rakazo or Tailscale, or with the services its connectors reach. All trademarks belong to their owners.')}</div>
 </div></footer>'''
     doc = f'''<!doctype html>
@@ -147,6 +148,7 @@ home = f'''
   <div class="chips"><span class="chip"><i></i>{t('פרטי: רק ברשת ה-Tailscale שלכם', 'Private: on your Tailscale network only')}</span><span class="chip">{t('קוד פתוח · MIT', 'Open source · MIT')}</span><span class="chip">{t('מנוי, מפתח API או מודל מקומי', 'A subscription, an API key or a local model')}</span></div>
   {t('צריך מחשב לינוקס שנשאר דלוק, עם 8GB זיכרון (16GB עם המכונה הווירטואלית של הבוטים) וכ-15GB דיסק. <a href="download.html">כל הדרישות</a>.', 'It needs a Linux machine that stays on, with 8 GB of RAM (16 GB with the bots\' virtual machine) and about 15 GB of disk. <a href="download.html">All requirements</a>.', 'p').replace('<p ', '<p class="fine" style="margin-top:14px" ')}
   <div class="heroshot"><div class="frame"><div class=bar><i></i><i></i><i></i></div><video controls playsinline preload="metadata" poster="img/promo-{LANG}.jpg" width="1280" height="720" style="display:block;width:100%;height:auto" aria-label="{'WitBox ב-75 שניות' if LANG == 'he' else 'WitBox in 75 seconds'}"><source src="img/promo-{LANG}.mp4" type="video/mp4"></video></div></div>
+  <p class="fine" style="text-align:center;margin-top:10px">{t('עוד סרטונים בערוץ היוטיוב של WitBox', 'More videos on the WitBox YouTube channel')}: <a href="{YOUTUBE}" rel="noopener">youtube.com/@witboxapp</a></p>
 </div></section>
 
 <section class="dilemma"><div class="wrap"><div class="box reveal">

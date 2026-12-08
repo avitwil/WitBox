@@ -12,6 +12,7 @@
 </p>
 <p align="center">
   <a href="https://witbox.avitwil.io/he/">אתר</a> ·
+  <a href="https://www.youtube.com/@witboxapp">YouTube</a> ·
   <a href="https://witbox.avitwil.io/he/download.html">התקנה</a> ·
   <a href="https://witbox.avitwil.io/he/mobile.html">Mobile</a> ·
   <a href="https://witbox.avitwil.io/he/watch.html">Watch</a> ·
@@ -30,7 +31,7 @@
 
 <p align="center">
   <a href="https://witbox.avitwil.io/img/promo-he.mp4"><img src="docs/screenshots/he/promo.gif" alt="WitBox ב-75 שניות: בקשה מהשעון, בוט עם מחשב לינוקס משלו, שולחן עבודה משותף, תשובה ויזואלית בטלפון וכרטיס אישור" width="820"></a><br>
-  <sub>▶ <a href="https://witbox.avitwil.io/img/promo-he.mp4">WitBox ב-75 שניות (סרטון עם קול)</a> · <a href="https://witbox.avitwil.io/he/">באתר</a></sub>
+  <sub>▶ <a href="https://witbox.avitwil.io/img/promo-he.mp4">WitBox ב-75 שניות (סרטון עם קול)</a> · <a href="https://witbox.avitwil.io/he/">באתר</a> · <a href="https://www.youtube.com/@witboxapp">עוד סרטונים ביוטיוב</a></sub>
 </p>
 
 ## מה זה WitBox?
