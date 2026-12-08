@@ -13,6 +13,8 @@ ARG NODE_MAJOR=24
 ARG NOVNC_VERSION=1.6.0
 ARG NOVNC_SHA256=5066103959ef4e9b10f37e5a148627360dd8414e4cf8a7db92bdbd022e728aaa
 ENV DEBIAN_FRONTEND=noninteractive
+LABEL org.opencontainers.image.source=https://github.com/avitwil/WitBox org.opencontainers.image.licenses=Apache-2.0 \
+      org.opencontainers.image.description="WitBox server: one container, the bots' computers inside"
 # Debian trixie: podman 5 (as root it can use pasta, the bots' network, as WitBox's rootless podman does)
 RUN apt-get update -q && apt-get install -y -q --no-install-recommends \
       podman passt uidmap crun catatonit fuse-overlayfs ca-certificates curl tar xz-utils openssl socat openssh-client \

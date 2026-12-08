@@ -18,7 +18,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"; cd "$ROOT"
 VER="$(cat VERSION)"; DIST="${WITBOX_DIST:-$ROOT/dist}"; STAGE="$(mktemp -d)"; trap 'rm -rf "$STAGE"' EXIT
 # the Docker install builds from this version's tag and signed package: both files must name it
-grep -q "#v$VER:packaging/docker" packaging/docker/docker-compose.yml && grep -q "WITBOX_VERSION: \"$VER\"" packaging/docker/docker-compose.yml && grep -q "^ARG WITBOX_VERSION=$VER\$" packaging/docker/Dockerfile || { echo "packaging/docker: set the version to $VER in docker-compose.yml (context tag, WITBOX_VERSION, image) and in the Dockerfile" >&2; exit 1; }
+grep -q "#v$VER:packaging/docker" packaging/docker/docker-compose.yml && grep -q "WITBOX_VERSION: \"$VER\"" packaging/docker/docker-compose.yml && grep -q "^ARG WITBOX_VERSION=$VER\$" packaging/docker/Dockerfile && grep -q "ghcr.io/avitwil/witbox:$VER" packaging/docker/hostinger/docker-compose.yml || { echo "packaging/docker: set the version to $VER in docker-compose.yml (context tag, WITBOX_VERSION, image) and in the Dockerfile" >&2; exit 1; }
 rm -rf "$DIST"; mkdir -p "$DIST" "$STAGE/witbox/downloads"
 APPS="WitBox.apk WitBox-full.apk WitBox-wear.apk WitBox-windows-x64.exe witbox-linux-x86_64 witbox-net-linux-x86_64 witbox-net-windows-x64.exe"
 for f in $APPS; do [ -f "downloads/$f" ] || { echo "missing downloads/$f — build the apps first (apps/android/build.sh, apps/desktop/build.sh, net/build.sh)" >&2; exit 1; }; done
