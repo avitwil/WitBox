@@ -1,17 +1,25 @@
 // The Claude engine: the Claude Agent SDK (Claude Code on the local Claude subscription) behind the engine interface.
 // Nothing else in the server talks to the SDK. A run takes a neutral description (see run) and gives back a handle that
 // yields neutral events, so the turn code does not know which engine it is on.
-import { query, tool, createSdkMcpServer } from '@anthropic-ai/claude-agent-sdk';
+import { createRequire } from 'node:module';
 import { dumpSdk } from './debug.mjs';
 import { FILE_TOOLS } from './filegate.mjs';
 import { fileTools } from './tools.mjs';
+
+// The SDK costs ~55 ms of evaluation, and most of the time a server starts without needing it yet: it is loaded on the
+// first run (or a little after start-up, when nothing else is waiting). sdkNow() is the same module read synchronously,
+// for the code that builds options and cannot wait (and for the tests) — it only runs once the module is there, or loads it.
+let loading = null, loaded = null;
+const loadSdk = () => (loading ||= import('@anthropic-ai/claude-agent-sdk').then((m) => (loaded = m), (e) => { loading = null; throw e; }));
+const sdkNow = () => loaded || (loaded = createRequire(import.meta.url)('@anthropic-ai/claude-agent-sdk'));
+setTimeout(() => loadSdk().catch(() => {}), 2000).unref();
 
 const FILE_NAMES = ['Read', 'Write', 'Edit', 'Glob', 'Grep'];
 
 const userMsg = (text) => ({ type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null, session_id: '' });
 const usageOf = (u) => (u ? { in: u.input_tokens || 0, out: u.output_tokens || 0, cacheRead: u.cache_read_input_tokens || 0, cacheWrite: u.cache_creation_input_tokens || 0 } : null);
 // a registry entry becomes an SDK tool; something that already is one (an add-on written against the SDK) passes through
-const sdkTool = (t) => (t.shape || !t.inputSchema ? tool(t.name, t.description, t.shape || {}, t.handler) : t);
+const sdkTool = (t) => (t.shape || !t.inputSchema ? sdkNow().tool(t.name, t.description, t.shape || {}, t.handler) : t);
 
 export const QUIET = { DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' };
 
@@ -31,7 +39,7 @@ function sdkOptions(s) {
   // served on the bot's tool server (mcp__bot__Read …) and reported back under their plain names.
   const files = (s.fileTools || s.builtins || []).filter((n) => FILE_NAMES.includes(n)); // a caller that asked for "Read" among the built-ins gets ours
   if (s.builtins) o.tools = s.builtins.filter((n) => !FILE_TOOLS[n]);
-  if (s.tools || files.length) { const name = s.toolServer || 'bot', all = [...(s.tools || []).map(sdkTool), ...(files.length ? fileTools(s, files).map(sdkTool) : [])]; o.mcpServers = all.length ? { [name]: createSdkMcpServer({ name, version: '1.0.0', tools: all, alwaysLoad: true }) } : {}; }
+  if (s.tools || files.length) { const name = s.toolServer || 'bot', all = [...(s.tools || []).map(sdkTool), ...(files.length ? fileTools(s, files).map(sdkTool) : [])]; o.mcpServers = all.length ? { [name]: sdkNow().createSdkMcpServer({ name, version: '1.0.0', tools: all, alwaysLoad: true }) } : {}; }
   // the SDK's own file tools are refused by name as well, whatever list of built-ins was asked for
   o.disallowedTools = [...new Set([...(s.disallowed || []), ...Object.keys(FILE_TOOLS)])];
   if (s.gate) { o.permissionMode = 'default'; o.canUseTool = async (name, input) => { const d = await s.gate(name, input); return d.behavior === 'allow' ? { behavior: 'allow', updatedInput: d.updatedInput ?? input } : { behavior: 'deny', message: d.message || 'This action is not allowed.' }; }; }
@@ -97,15 +105,16 @@ export function run(spec) {
     prompt = (async function* () { for (;;) { while (!queue.length && !ended) await new Promise((r) => (wake = r)); if (!queue.length) return; yield userMsg(queue.shift()); } })();
     push = (p) => { queue.push(p); wake?.(); }; end = () => { ended = true; wake?.(); };
   } else if (spec.promptStream) { const src = spec.promptStream; prompt = (async function* () { for await (const t of src) yield userMsg(t); })(); }
-  const options = sdkOptions(spec);
-  dumpSdk({ prompt, options });
-  const q = query({ prompt, options });
-  const events = (async function* () { for await (const m of q) yield* neutral(m); })();
+  // with the SDK in memory the run starts right here, as always; the very first run waits for the load (the handle is returned at once)
+  let q = null;
+  const begin = () => { const options = sdkOptions(spec); dumpSdk({ prompt, options }); q = loaded.query({ prompt, options }); return q; };
+  const ready = loaded ? (begin(), null) : loadSdk().then(begin); ready?.catch(() => {}); // a failed load is thrown to whoever uses the handle
+  const events = (async function* () { if (!q) await ready; for await (const m of q) yield* neutral(m); })();
   return {
     [Symbol.asyncIterator]: () => events, push, end,
-    interrupt: () => q.interrupt(),
+    interrupt: async () => { if (!q) await ready; return q.interrupt(); },
     // the connectors (MCP servers) attached to this run: [{ name, status, error, tools: [{ name, readOnly }] }]
-    connectors: async () => (await q.mcpServerStatus()).map((sv) => ({ name: sv.name, status: sv.status, error: sv.error, tools: (sv.tools || []).map((t) => ({ name: t.name, readOnly: !!t.annotations?.readOnly })) })),
+    connectors: async () => { if (!q) await ready; return (await q.mcpServerStatus()).map((sv) => ({ name: sv.name, status: sv.status, error: sv.error, tools: (sv.tools || []).map((t) => ({ name: t.name, readOnly: !!t.annotations?.readOnly })) })); },
   };
 }
 export const _test = { sdkOptions, neutral };

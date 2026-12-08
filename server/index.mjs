@@ -1,6 +1,8 @@
 // WitBox server. Listens on 127.0.0.1 only; exposed to the tailnet exclusively through `tailscale serve`.
 import './lock.mjs'; // first: the data folder is this server's before anything reads it
 import http from 'node:http';
+import zlib from 'node:zlib';
+import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import net from 'node:net';
 import fs from 'node:fs';
@@ -49,6 +51,32 @@ const NOVNC = [path.join(ROOT, 'vendor/novnc'), '/usr/share/novnc', '/usr/share/
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.apk': 'application/vnd.android.package-archive', '.exe': 'application/vnd.microsoft.portable-executable', '.pdf': 'application/pdf', '.txt': 'text/plain; charset=utf-8', '.md': 'text/plain; charset=utf-8', '.csv': 'text/csv; charset=utf-8', '.webmanifest': 'application/manifest+json', '.mp3': 'audio/mpeg', '.mp4': 'video/mp4', '.webm': 'video/webm', '.wav': 'audio/wav' };
 
 const json = (res, code, obj) => { const b = JSON.stringify(obj); res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(b); };
+// What a client says it can read, compressed (an Accept-Encoding header; q=0 means no).
+const accepts = (ae, enc) => new RegExp('(^|,)\\s*' + enc + '\\s*(;\\s*q=(1|0?\\.[1-9]\\d*)[^,]*)?\\s*(,|$)', 'i').test(String(ae || ''));
+// The app's own files, compressed once per version of the file and kept in memory (never a bot's file, never a part of a file).
+const TEXTY = new Set(['.html', '.js', '.mjs', '.css', '.json', '.svg', '.txt', '.map', '.webmanifest']);
+const packed = new Map(); let packedBytes = 0; // file|size|mtime|encoding -> Buffer (or a promise of it)
+function pack(file, st, enc) {
+  const key = file + '|' + st.size + '|' + st.mtimeMs + '|' + enc; let v = packed.get(key);
+  if (!v) {
+    v = fs.promises.readFile(file).then((buf) => new Promise((ok, no) => (enc === 'br' ? zlib.brotliCompress(buf, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 7, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: buf.length } }, (e, z) => (e ? no(e) : ok(z))) : zlib.gzip(buf, { level: 7 }, (e, z) => (e ? no(e) : ok(z))))))
+      .then((z) => { packed.set(key, z); packedBytes += z.length; if (packedBytes > 40e6) { packed.clear(); packedBytes = 0; } return z; }, (e) => { packed.delete(key); throw e; });
+    packed.set(key, v);
+  }
+  return Promise.resolve(v); // the cache holds the finished copy itself once it is made
+}
+// A page made per request (a dashboard widget: ~115 KB, most of it the same UI runtime every time): compressed, and the
+// last few results kept by content, since a dashboard asks for the same pages again and again.
+const packedPages = new Map();
+function packPage(text, enc) {
+  const key = crypto.createHash('sha1').update(text).digest('hex') + enc; let v = packedPages.get(key);
+  if (!v) {
+    v = new Promise((ok, no) => (enc === 'br' ? zlib.brotliCompress(text, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 5 } }, (e, z) => (e ? no(e) : ok(z))) : zlib.gzip(text, { level: 6 }, (e, z) => (e ? no(e) : ok(z)))));
+    v.catch(() => packedPages.delete(key));
+    packedPages.set(key, v); if (packedPages.size > 32) packedPages.delete(packedPages.keys().next().value);
+  }
+  return v;
+}
 // over the limit: the rest of the body is read and thrown away, so the client still gets its answer (413) instead of a broken connection
 const readBody = (req, limit = 200 * 1024 * 1024) => new Promise((resolve, reject) => { const chunks = []; let n = 0, over = false; req.on('data', (c) => { n += c.length; if (over) return; if (n > limit) { over = true; chunks.length = 0; reject(Object.assign(new Error('the request body is too large'), { status: 413 })); } else chunks.push(c); }); req.on('end', () => { if (!over) resolve(Buffer.concat(chunks)); }); req.on('error', reject); });
 // A JSON body: an object, of a sane size. Anything else is the client's mistake (400/413), said in plain words.
@@ -97,6 +125,10 @@ function sendFile(res, file, { download, req, untrusted = false, csp = null, pre
   const stream = (o = {}) => (fd != null ? fs.createReadStream(null, { fd, ...o }) : fs.createReadStream(file, o));
   const ext = path.extname(file).toLowerCase();
   const h = { 'content-type': MIME[ext] || 'application/octet-stream', 'content-length': st.size, 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' };
+  // The app's own files carry a validator: the browser still asks every time (no-cache: an update shows at once), and
+  // is answered "not changed" without the body when it already holds this version.
+  const own = !untrusted && !download && !!req;
+  if (own) { h.etag = `W/"${st.size.toString(36)}-${Math.round(st.mtimeMs).toString(36)}"`; h['last-modified'] = new Date(st.mtimeMs).toUTCString(); }
   if (untrusted) {
     h['cache-control'] = 'private, no-cache';
     if (INERT[ext]) { h['content-type'] = INERT[ext]; if (ext !== '.pdf') h['content-security-policy'] = SANDBOX_CSP; }
@@ -111,6 +143,17 @@ function sendFile(res, file, { download, req, untrusted = false, csp = null, pre
     if (start > end || start >= st.size) { if (fd != null) fs.closeSync(fd); res.writeHead(416, { 'content-range': `bytes */${st.size}` }); return res.end(); }
     h['content-length'] = end - start + 1; h['content-range'] = `bytes ${start}-${end}/${st.size}`;
     res.writeHead(206, h); return stream({ start, end }).pipe(res);
+  }
+  if (own) {
+    const csp = h['content-security-policy'];
+    if (String(req.headers['if-none-match'] || '').split(',').some((t) => t.trim() === h.etag)) { res.writeHead(304, { etag: h.etag, 'last-modified': h['last-modified'], 'cache-control': h['cache-control'], ...(csp ? { 'content-security-policy': csp } : {}), ...(TEXTY.has(ext) ? { vary: 'Accept-Encoding' } : {}) }); return res.end(); }
+    const enc = TEXTY.has(ext) && st.size > 1024 && st.size < 8e6 ? (accepts(req.headers['accept-encoding'], 'br') ? 'br' : accepts(req.headers['accept-encoding'], 'gzip') ? 'gzip' : '') : '';
+    if (TEXTY.has(ext)) h.vary = 'Accept-Encoding';
+    if (enc) {
+      delete h['accept-ranges'];
+      return void pack(file, st, enc).then((z) => { res.writeHead(200, { ...h, 'content-encoding': enc, 'content-length': z.length }); res.end(req.method === 'HEAD' ? undefined : z); },
+        () => { res.writeHead(200, h); if (req.method === 'HEAD') return res.end(); stream().pipe(res); });
+    }
   }
   res.writeHead(200, h);
   if (req?.method === 'HEAD') { if (fd != null) fs.closeSync(fd); return res.end(); }
@@ -641,8 +684,12 @@ async function api(req, res, url) {
       if (seg[3] === 'raw' && M === 'GET') {
         // the page may load from and talk to the widget's own sites only (dashboard.mjs widgetCsp); pictures also from this server
         const host = String(req.headers.host || ''), self = /^(?:[\w.-]+|\[[0-9a-f:.]+\])(?::\d{1,5})?$/i.test(host) ? `${req.socket?.encrypted || req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http'}://${host}/api/` : '';
-        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': dash.widgetCsp(w, self), 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' });
-        return res.end(dash.renderWidget(w.id, { theme: url.searchParams.get('theme'), accent: url.searchParams.get('acc'), lang: url.searchParams.get('lang') }));
+        const page = dash.renderWidget(w.id, { theme: url.searchParams.get('theme'), accent: url.searchParams.get('acc'), lang: url.searchParams.get('lang') });
+        const h = { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': dash.widgetCsp(w, self), 'x-content-type-options': 'nosniff', 'cache-control': 'no-store', vary: 'Accept-Encoding' };
+        const enc = accepts(req.headers['accept-encoding'], 'br') ? 'br' : accepts(req.headers['accept-encoding'], 'gzip') ? 'gzip' : '';
+        const z = enc ? await packPage(page, enc).catch(() => null) : null;
+        res.writeHead(200, z ? { ...h, 'content-encoding': enc, 'content-length': z.length } : h);
+        return res.end(z || page);
       }
       if (seg[3] === 'refresh' && M === 'POST') return json(res, 200, { ok: await dash.refreshWidget(w.id) });
       if (!seg[3] && M === 'PATCH') return json(res, 200, await dash.patchWidget(w.id, await readJson(req)));
@@ -752,10 +799,10 @@ const server = http.createServer(async (req, res) => {
     if (pathname.includes('\0')) return json(res, 400, { error: 'the address is not valid' });
     if (url.pathname.startsWith('/api/')) return await api(req, res, url);
     if (pathname.startsWith('/downloads/')) return sendFile(res, inside(DOWNLOADS, pathname.slice(11)), { download: true });
-    if (pathname.startsWith('/novnc/')) return sendFile(res, inside(NOVNC, pathname.slice(7)));
+    if (pathname.startsWith('/novnc/')) return sendFile(res, inside(NOVNC, pathname.slice(7)), { req });
     if (pathname.startsWith('/assets/')) return sendFile(res, inside(path.join(ROOT, 'assets'), pathname.slice(8)), { req });
     const f = inside(WEB, pathname === '/' ? 'index.html' : pathname.replace(/\/+$/, '') === '/setup' ? 'setup.html' : pathname.slice(1));
-    return sendFile(res, f, { csp: appCsp(req) });
+    return sendFile(res, f, { csp: appCsp(req), req });
   } catch (e) {
     // the client's mistake is a 4xx with its reason; a fault of ours is logged with its stack and answered without internals
     const status = e?.status || (e?.message === 'path outside workspace' ? 403 : e instanceof URIError ? 400 : e?.code === 'ENOENT' ? 404 : 500);

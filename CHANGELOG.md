@@ -2,6 +2,20 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.26.17](https://github.com/avitwil/WitBox/releases/tag/v1.26.17) — 8 December 2026
+
+**An app that loads faster, and stability fixes**
+
+- **The app loads faster:** the app's files are sent compressed, and a file that has not changed since the last visit is not downloaded again. The dashboard's widgets are sent compressed too.
+- **The page opens sooner:** the parts of the app are fetched together instead of one after another.
+- **Claude connectors:** a connector that is switched off for a bot no longer delays that bot's answers.
+- **The server starts faster.**
+- **Fix:** a chat file cut short in the middle of a line (a power cut, a full disk) no longer loses the next message.
+- **Fix:** after a crash and a restart of the computer, the server no longer refuses to start when another program got the old server's process number.
+- **Fix:** a settings file restored from its backup is saved back, so the notice about the restore appears once and not at every start. The backup itself is also refreshed after every change.
+- **Fix:** a routine that runs every few minutes keeps running after the computer's clock was set back.
+- **Fix:** an add-on that hangs while starting no longer keeps the server from starting. It is skipped, and the others load.
+
 ## [1.26.16](https://github.com/avitwil/WitBox/releases/tag/v1.26.16) — 8 December 2026
 
 **Model ratings from public leaderboards, and an SDK for add-ons**

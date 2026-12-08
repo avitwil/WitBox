@@ -12,6 +12,7 @@ import { seal, open } from './vault.mjs';
 import { check as checkAddon } from '../sdk/check.mjs';
 
 const loaded = new Map(); // id -> { def, dir, ctx }
+const INIT_S = Number(process.env.WITBOX_ADDON_INIT_S ?? 15);
 const rec = (id) => ((state.addons ||= {})[id] ||= { enabled: false, settings: {}, secrets: {} });
 const defaultsOf = (def) => Object.fromEntries((def.fields || []).filter((f) => f.type !== 'secret' && 'default' in f).map((f) => [f.key, f.default]));
 
@@ -48,7 +49,10 @@ export async function loadAddons() {
         if (base.startsWith(DATA)) for (const p of problems) console.log(`[addon ${def.id}] ${p.text}`);
         const a = { def, dir: path.dirname(file), ctx: makeCtx(def) };
         loaded.set(def.id, a);
-        await def.init?.(a.ctx);
+        // the server listens only after every add-on started: one whose init() never finishes is left out, not waited for
+        let timer; const limit = INIT_S * 1000;
+        try { await Promise.race([Promise.resolve().then(() => def.init?.(a.ctx)), new Promise((_, no) => { timer = setTimeout(() => no(Object.assign(new Error(`init() did not finish within ${INIT_S} s; the add-on is skipped`), { slow: true })), limit); })]); }
+        catch (e) { if (e.slow) loaded.delete(def.id); throw e; } finally { clearTimeout(timer); }
         console.log(`add-on loaded: ${def.id} ${def.version || ''}${a.ctx.enabled ? ' (on)' : ''}`);
       } catch (e) { console.error('add-on failed to load:', file, e.message); }
     }

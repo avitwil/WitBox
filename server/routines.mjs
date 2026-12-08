@@ -180,8 +180,13 @@ function local(now) {
 // the bot was busy, the server was down, or the hour does not exist that day (clocks going forward) — but no later
 // than CATCH_UP after it. When an hour comes twice (clocks going back) the day is already marked.
 const CATCH_UP = 180; // minutes
+// A last run in the future means the clock went back (it had been set ahead, and was put right): counted from that
+// moment the routine would never be due again. It is taken as "just ran": the next run comes one interval from now —
+// never a second run at once of something that did run a moment ago. A few minutes of drift are left alone.
+const AHEAD = 5 * 60000;
 export function due(r, now) {
   const t = r.trigger;
+  if (typeof r.lastRun === 'number' && r.lastRun - now > AHEAD) { r.lastRun = now; save(); }
   if (t.type === 'interval' || t.type === 'email') return !r.lastRun || now - r.lastRun >= t.minutes * 60000;
   if (t.type === 'daily') {
     const l = local(now), [h, m] = t.time.split(':').map(Number), target = h * 60 + m;

@@ -226,6 +226,19 @@ export function publicBot(b) {
 // ---- messages -------------------------------------------------------------
 const msgFile = (id) => path.join(botDir(id), 'messages.jsonl');
 const cache = new Map(); // botId -> array
+// Every line of a chat's file goes through appendLine. A line cut short (a full disk, a power cut) would swallow the
+// next one — both lost at the next start: after a failed write, or when the file does not end with a line break, the
+// next line starts afresh (a blank line is nothing to a reader). Synchronous, like every write of the file.
+const ended = new Set();      // chats whose file end was checked in this run
+const needBreak = new Set();  // chats whose next line must start on a line of its own
+const lastByte = (f) => { let fd; try { fd = fs.openSync(f, 'r'); const n = fs.fstatSync(fd).size; if (!n) return null; const b = Buffer.alloc(1); fs.readSync(fd, b, 0, 1, n - 1); return b[0]; } catch { return null; } finally { if (fd != null) try { fs.closeSync(fd); } catch {} } };
+function appendLine(botId, msg) {
+  const f = msgFile(botId);
+  if (!ended.has(botId)) { ended.add(botId); const b = lastByte(f); if (b != null && b !== 10) needBreak.add(botId); }
+  const line = (needBreak.has(botId) ? '\n' : '') + JSON.stringify(msg) + '\n';
+  try { fs.appendFileSync(f, line); } catch (e) { needBreak.add(botId); throw e; }
+  needBreak.delete(botId);
+}
 export function messages(botId) {
   if (!cache.has(botId)) {
     // one line per record: a damaged line costs that line, never the chat. Where lines were skipped the chat shows a
@@ -243,6 +256,8 @@ export function messages(botId) {
     if (badAt.length) m.set('damaged-end', { id: 'damaged-end', role: 'notice', ts: lastTs, status: 'done', blocks: [], meta: { damaged: badAt.length } });
     if (bad) { const c = persist.copyAside(f, 'damaged'); console.error(`chat of bot ${botId}: ${bad} damaged line(s) in messages.jsonl were skipped${c ? ' (the file as it was is kept as ' + c + ')' : ''}`); }
     cache.set(botId, [...m.values()]);
+    // a file that ends in the middle of a line gets its line break now, so the next message starts on a line of its own
+    if (!ended.has(botId)) { ended.add(botId); const b = lastByte(f); if (b != null && b !== 10) { try { fs.appendFileSync(f, '\n'); } catch { needBreak.add(botId); } } }
   }
   return cache.get(botId);
 }
@@ -250,19 +265,21 @@ export function addMessage(botId, msg) {
   msg.id ||= uid(12);
   msg.ts ||= Date.now();
   messages(botId).push(msg);
-  fs.appendFileSync(msgFile(botId), JSON.stringify(msg) + '\n');
+  appendLine(botId, msg);
   emit('message', { botId, message: msg });
   return msg;
 }
-export function updateMessage(botId, msg, { persist = false } = {}) {
-  emit('message', { botId, message: msg });
-  if (persist) fs.appendFileSync(msgFile(botId), JSON.stringify(msg) + '\n');
+/** quiet: saved only, no event (agent.mjs's checkpoints of a streaming answer). */
+export function updateMessage(botId, msg, { persist = false, quiet = false } = {}) {
+  if (!quiet) emit('message', { botId, message: msg });
+  if (persist) appendLine(botId, msg);
 }
 export function clearMessages(botId) {
   cache.set(botId, []);
   // the chat is emptied, but what was said stays findable by the bot's memory (history.jsonl is read by memory.mjs only)
   try { fs.appendFileSync(path.join(botDir(botId), 'history.jsonl'), fs.readFileSync(msgFile(botId), 'utf8').replace(/\n*$/, '\n')); } catch {}
   try { fs.unlinkSync(msgFile(botId)); } catch {}
+  ended.add(botId); needBreak.delete(botId); // the next message opens a new file
   emit('cleared', { botId });
 }
 

@@ -58,10 +58,19 @@ export function backups(file) {
   try { names = fs.readdirSync(dir).filter((n) => n === base + '.bak' || n.startsWith(base + '.bak-')); } catch {}
   return names.map((n) => { const p = path.join(dir, n); let t = 0; try { t = fs.statSync(p).mtimeMs; } catch {} return { p, t }; }).sort((a, b) => b.t - a.t).map((x) => x.p);
 }
+// A save inside the BAK_MIN window still reaches <file>.bak, later: otherwise a restore could miss changes made up to
+// BAK_MIN minutes before the damage (or forever, when nothing is saved again). The latest content waits in memory.
+const bakLater = new Map(); // file -> { data, timer }
+function bakSoon(file, data, wait) {
+  const p = bakLater.get(file); if (p) { p.data = data; return; }
+  const e = { data, timer: setTimeout(() => { bakLater.delete(file); if (closed) return; try { writeAtomic(bakName(file), e.data); } catch (err) { console.error('backup of ' + path.basename(file) + ' could not be written:', err.message); } }, Math.max(1000, wait)) };
+  e.timer.unref?.(); bakLater.set(file, e);
+}
 function keepCopies(file, data) {
   try {
     const b = bakName(file); let age = Infinity; try { age = Date.now() - fs.statSync(b).mtimeMs; } catch {}
-    if (age >= BAK_MIN * 60000) writeAtomic(b, data);
+    if (age >= BAK_MIN * 60000) { const p = bakLater.get(file); if (p) { clearTimeout(p.timer); bakLater.delete(file); } writeAtomic(b, data); }
+    else bakSoon(file, data, BAK_MIN * 60000 - age);
     const d = file + '.bak-' + today();
     if (!fs.existsSync(d)) {
       writeAtomic(d, data);
@@ -109,6 +118,9 @@ export function loadFile(file, { id, validate = () => true, parse = JSON.parse, 
     const r = tryRead(b, { parse, validate });
     if (r.err) { console.error(`[start-up]   backup ${path.basename(b)} is not usable either (${r.err})`); continue; }
     console.error(`[start-up] ${name}: loaded the backup ${path.basename(b)} (from ${new Date(fs.statSync(b).mtimeMs).toISOString()})`);
+    // the backup goes back in place of the damaged file (kept aside just above — never without that copy), so the next
+    // start reads the file itself instead of restoring, and telling the owner, all over again
+    if (copy) try { let mode = 0o600; try { mode = fs.statSync(file).mode & 0o777; } catch {} writeAtomic(file, r.text, { mode }); } catch (e) { console.error(`[start-up] ${name}: the backup could not be written back (${e.message}); it is loaded again at the next start`); }
     raise({ id, file: name, kind: 'restored', from: path.basename(b), fromAt: fs.statSync(b).mtimeMs, copy, error: main.err });
     return { value: r.v, status: 'restored' };
   }
@@ -146,29 +158,44 @@ let lockFile = null, closed = false; const guarded = new Set();
 /** Files that must not be written once this server has released the data folder. */
 export const guard = (...files) => { for (const f of files) guarded.add(path.resolve(f)); };
 export const isClosed = () => closed;
-const alive = (pid) => { try { process.kill(pid, 0); } catch (e) { if (e.code !== 'EPERM') return false; } try { return /node|witbox|index\.mjs/.test(fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8')); } catch { return true; } };
+// Which process holds the lock: its pid, and where the system says so, the boot it ran in and the moment it started —
+// a pid is reused (after a reboot almost surely, by any program), the pair (boot, start) is not. The file is
+// "pid\nboot\nstart\n": a release that knows only the pid still reads the first line as a number.
+const procStart = (pid) => { try { const s = fs.readFileSync(`/proc/${pid}/stat`, 'utf8'); return s.slice(s.lastIndexOf(')') + 2).split(' ')[19] || ''; } catch { return ''; } };
+const bootId = (() => { let b; return () => (b ??= (() => { try { return fs.readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim(); } catch { return ''; } })()); })();
+const lockText = () => `${process.pid}\n${bootId()}\n${procStart(process.pid)}\n`;
+const readLock = (f) => { const [p, boot = '', start = ''] = fs.readFileSync(f, 'utf8').split('\n').map((x) => x.trim()); return { pid: parseInt(p, 10) || 0, boot, start }; };
+const alive = (pid, rec = {}) => {
+  try { process.kill(pid, 0); } catch (e) { if (e.code !== 'EPERM') return false; }
+  // a lock that says who wrote it: the same pid in another boot, or started at another moment, is another program
+  if (rec.boot && bootId() && rec.boot !== bootId()) return false;
+  if (rec.start) { const s = procStart(pid); if (s) return s === rec.start; }
+  // a lock of an older release (the pid only), or a system without /proc: any node program counts as the old server
+  try { return /node|witbox|index\.mjs/.test(fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8')); } catch { return true; }
+};
 const nap = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 /**
  * Take the data folder for this process. Another live server holding it: wait for it to let go and exit (up to
  * WITBOX_LOCK_WAIT seconds, default 60), else exit with a message. A lock left by a process that died is taken over.
  */
 export function acquireLock(dir) {
-  const f = path.join(dir, 'server.lock'), wait = Number(process.env.WITBOX_LOCK_WAIT ?? 60) * 1000, t0 = Date.now(); let said = false, last = 0;
+  const f = path.join(dir, 'server.lock'), wait = Number(process.env.WITBOX_LOCK_WAIT ?? 60) * 1000, t0 = Date.now(); let said = false, last = 0, lastRec = {};
   for (;;) {
-    try { const fd = fs.openSync(f, 'wx', 0o600); fs.writeSync(fd, String(process.pid)); fs.fsyncSync(fd); fs.closeSync(fd); lockFile = f; break; } catch (e) { if (e.code !== 'EEXIST') throw e; }
-    let pid = 0; try { pid = parseInt(fs.readFileSync(f, 'utf8'), 10) || 0; } catch {}
+    try { const fd = fs.openSync(f, 'wx', 0o600); fs.writeSync(fd, lockText()); fs.fsyncSync(fd); fs.closeSync(fd); lockFile = f; break; } catch (e) { if (e.code !== 'EEXIST') throw e; }
+    let rec = { pid: 0 }; try { rec = readLock(f); } catch {}
+    const pid = rec.pid;
     if (pid === process.pid) { lockFile = f; break; }
-    if (!pid || !alive(pid)) { // a crashed server's lock (or one being written this instant: give it a moment)
+    if (!pid || !alive(pid, rec)) { // a crashed server's lock (or one being written this instant: give it a moment)
       if (!pid) { let age = 0; try { age = Date.now() - fs.statSync(f).mtimeMs; } catch { continue; } if (age < 2000) { nap(50); continue; } }
       console.error(`[start-up] taking over the data folder from a server that is gone (pid ${pid || '?'})`); try { fs.unlinkSync(f); } catch {} continue;
     }
-    last = pid;
+    last = pid; lastRec = rec;
     if (Date.now() - t0 > wait) { console.error(`[fatal] another WitBox server (pid ${pid}) is using the data folder ${dir}; stop it first (witbox stop)`); process.exit(3); }
     if (!said) { said = true; console.error(`[start-up] waiting for the WitBox server that uses this data folder (pid ${pid}) to stop and let go of it…`); }
     nap(100);
   }
   // the server that released the lock may still be closing its sockets: wait until it has exited
-  if (last) for (const t1 = Date.now(); alive(last) && Date.now() - t1 < 15000;) nap(50);
+  if (last) for (const t1 = Date.now(); alive(last, lastRec) && Date.now() - t1 < 15000;) nap(50);
   process.on('exit', () => releaseLock());
 }
 /** This process writes nothing more to the guarded files, and the next server may start. */

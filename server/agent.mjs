@@ -1207,7 +1207,7 @@ function closeMessage(msg, note) {
   msg.status = 'error'; msg.error = note; (msg.meta ||= {}).interrupted = 'restart';
   for (const b of msg.blocks || []) { if (b.type === 'tool' && b.status === 'running') b.status = 'stopped'; if (['approval', 'secret', 'login', 'takeover'].includes(b.type) && b.status === 'pending') b.status = 'cancelled'; }
 }
-const persistMessage = (botId, msg) => { try { fs.appendFileSync(path.join(botDir(botId), 'messages.jsonl'), JSON.stringify(msg) + '\n'); } catch {} };
+const persistMessage = (botId, msg) => { try { updateMessage(botId, msg, { persist: true, quiet: true }); } catch {} }; // through the store: one writer of the file (store.mjs appendLine)
 /**
  * Start-up: a turn that was running when the server stopped without warning (a crash, kill -9, power) left its
  * message "streaming" in the chat log. Each such message is closed as interrupted — its partial text kept, its tool
@@ -1304,7 +1304,9 @@ async function waitConnectors0(q, target, prov, abort, voice) {
       target.readOnly = new Set(st.flatMap((sv) => sv.tools.filter((t) => t.readOnly).map((t) => `mcp__${sv.name.replace(/[^a-zA-Z0-9_-]/g, '_')}__${t.name}`)));
       target.connectors = st.filter((sv) => sv.name !== 'bot').map((sv) => ({ name: sv.name, status: sv.status }));
       const cloud = st.filter((sv) => sv.name !== 'bot');
-      if (!st.some((sv) => sv.status === 'pending') && (cloud.length || Date.now() - t0 > 5000)) break;
+      // a connector this bot may not use is taken out of its context (buildOpts): it is not waited for either
+      const bot = target.bot, mine = (sv) => !bot || sv.name === 'bot' || connPerm(bot, sv.name.replace(/[^a-zA-Z0-9_-]/g, '_')).level !== 'none';
+      if (!st.some((sv) => sv.status === 'pending' && mine(sv)) && (cloud.length || Date.now() - t0 > 5000)) break;
       if (voice && Date.now() - t0 > 4000) break;
     } catch { break; }
     await new Promise((r) => setTimeout(r, 400));
