@@ -27,8 +27,8 @@
 </p>
 
 <p align="center">
-  <a href="https://witbox.avitwil.io"><img src="docs/screenshots/en/demo.gif" alt="WitBox demo: a live question to a bot, the bots' computers, the phone and the watch" width="820"></a><br>
-  <sub>▶ <a href="https://witbox.avitwil.io">Watch the full demo (1 minute) on the website</a></sub>
+  <a href="https://witbox.avitwil.io/img/promo-en.mp4"><img src="docs/screenshots/en/promo.gif" alt="WitBox in 75 seconds: a request from the watch, a bot with its own Linux desktop, a shared desktop, a visual answer on the phone and an approval card" width="820"></a><br>
+  <sub>▶ <a href="https://witbox.avitwil.io/img/promo-en.mp4">Watch WitBox in 75 seconds (video, with sound)</a> · <a href="https://witbox.avitwil.io">on the website</a></sub>
 </p>
 
 ## What is WitBox?
