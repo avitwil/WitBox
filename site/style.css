@@ -233,6 +233,7 @@ html.intro-done .stage .ring,html.intro-done .stage .halo,html.intro-done .stage
 .ostabs{display:flex;gap:10px;flex-wrap:wrap}
 .ostab{display:flex;align-items:center;gap:10px;border:1px solid var(--line2);background:var(--bg2);color:var(--tx2);border-radius:14px;padding:12px 22px;font:700 16px "Heebo",sans-serif;cursor:pointer;transition:border-color .15s,color .15s,background .15s}
 .ostab .brand-ic{width:18px;height:18px}
+.brand-ic.tux{width:auto!important;object-fit:contain}
 .ostab:hover{color:var(--tx);border-color:var(--acc)}
 .ostab.on{color:var(--tx);border-color:var(--acc);background:#e07a521c}
 .ostab:focus-visible,.more summary:focus-visible{outline:2px solid var(--acc2);outline-offset:2px}
