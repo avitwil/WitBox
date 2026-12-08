@@ -8,7 +8,7 @@ import { DATA, state, save, emit, uid } from '../store.mjs';
 import { seal, open } from '../vault.mjs';
 import * as P from '../persist.mjs';
 import { CATALOG, provider as catalogOf, publicCatalog, readListed, knownCtx, knownPrice, priceClass, prettyName, sees, effortOf, isLocalUrl } from './registry.mjs';
-import { ProviderError, classify, explain, noteSecret } from '../engine/errors.mjs';
+import { ProviderError, classify, explain, noteSecret, mask } from '../engine/errors.mjs';
 import { adapter } from '../engine/cli/index.mjs';
 import { installed as cliInstalled, older } from '../engine/cli/common.mjs';
 import * as ratings from '../model-ratings.mjs';
@@ -111,6 +111,27 @@ export async function subscriptions() {
 }
 export const publicState = (claude, subs = {}) => ({ catalog: publicCatalog().map((p) => (subs[p.id] ? { ...p, subscription: subs[p.id] } : p)), connections: db.connections.map(pubConn), claude, aux: auxView(), fallback: db.fallback.filter((id) => known(id)) });
 /** The enabled models of every connection, as rows of the flat model list of GET /api/state. */
+// The quota of every signed-in subscription, as its vendor's own program reports it (the adapter's quota()): asked at
+// most once in five minutes per connection (each question starts that program), all of them side by side. A
+// connection that is not signed in is left out; one that is signed in but did not answer says so.
+const quotaCache = new Map(); // connection id -> { t, v }
+export async function quotas(force = false) {
+  const subs = db.connections.filter((c) => c.kind === 'subscription' && c.status === 'ok' && typeof adapter(c.cli)?.quota === 'function');
+  for (const id of quotaCache.keys()) if (!subs.some((c) => c.id === id)) quotaCache.delete(id);
+  return Promise.all(subs.map(async (c) => {
+    const hit = quotaCache.get(c.id); if (hit && !force && Date.now() - hit.t < (hit.v.error ? 60000 : 5 * 60000)) return hit.v; // a failure is asked again sooner
+    const ad = adapter(c.cli), base = { id: c.id, label: c.label, provider: c.provider, vendor: ad.vendor, app: ad.name };
+    let v;
+    try {
+      const q = await Promise.race([ad.quota(), new Promise((_, no) => setTimeout(() => no(new Error('no answer in time')), 45000).unref?.())]);
+      const num = (x) => (typeof x === 'number' && Number.isFinite(x) ? Math.max(0, Math.min(100, x)) : 0);
+      const groups = [...new Set((q.windows || []).map((w) => String(w.group || '')))]; // each group's windows together, the shortest first
+      v = { ...base, plan: String(q.plan || '').slice(0, 40), windows: (q.windows || []).slice(0, 12).sort((x, y) => groups.indexOf(String(x.group || '')) - groups.indexOf(String(y.group || '')) || (Number(x.minutes) || 1e9) - (Number(y.minutes) || 1e9)).map((w) => ({ group: String(w.group || '').slice(0, 60), minutes: Number(w.minutes) || 0, period: String(w.period || '').slice(0, 20), used: num(w.used), resetsAt: Number(w.resetsAt) || null })), ...(q.extraCents ? { extraCents: Number(q.extraCents) || 0 } : {}), fetched: Date.now() };
+    } catch (e) { v = { ...base, error: mask(String(e.message || e)).slice(0, 200), fetched: Date.now() }; }
+    quotaCache.set(c.id, { t: Date.now(), v });
+    return v;
+  }));
+}
 export const publicModels = () => db.connections.flatMap((c) => c.models.filter((m) => m.enabled).map((m) => ({ id: modelId(c, m), name: m.name, ...(m.desc ? { desc: m.desc } : {}), tier: priceClass(m.price, c.kind === 'local' || isLocalUrl(c.baseUrl)), provider: c.label, engine: c.kind === 'subscription' ? 'cli' : 'generic', toolTier: toolTier(m), ...whyFields(m), ctx: m.ctx || null, connectors: false, ...(c.kind === 'subscription' ? subNote(c) : { note: c.label, noteEn: c.label }) })));
 // a model that runs through a vendor's program says so, with what it lacks, wherever models are listed
 const subNote = (c) => { const ad = adapter(c.cli), nu = ad?.caps.usage ? '' : ' · בלי ספירת טוקנים', nuE = ad?.caps.usage ? '' : ' · no token counts'; return { note: `${c.label} · דרך ${ad?.name || c.cli} · במנוי, בלי מחיר לשימוש · בלי קונקטורים של Claude${nu}`, noteEn: `${c.label} · through ${ad?.name || c.cli} · on the subscription, no per-use price · no Claude connectors${nuE}`, limits: { cost: false, usage: !!ad?.caps.usage, connectors: false, webSearch: false } }; };

@@ -52,6 +52,14 @@ export default {
     let j = {}; try { j = JSON.parse(r.out.slice(r.out.indexOf('{'))); } catch {}
     return { signedIn: !!j.isAuthenticated, email: j.email || j.user?.email || '', plan: j.subscriptionTier || j.plan || '' };
   },
+  // The plan's usage limit, as `grok usage` prints it: one window (weekly or monthly), and what was spent beyond the plan.
+  async quota() {
+    const w = await installed(this), home = homeOf(this.id), r = await exec(this, w.path, ['usage', '--json'], { home, timeout: 40000 });
+    let j = null; try { j = JSON.parse(r.out.slice(r.out.indexOf('{'))); } catch {}
+    if (!j || j.status !== 'ok' || typeof j.usedPercent !== 'number') throw new Error(String(j?.message || j?.status || r.err || r.out || 'no answer').trim().slice(0, 200));
+    const t = j.resetsAt ? Date.parse(j.resetsAt) : NaN, extra = Number(j.payAsYouGo?.usedCents) || 0;
+    return { plan: String(j.plan || ''), windows: [{ period: String(j.period || ''), used: j.usedPercent, resetsAt: Number.isFinite(t) ? t : null }], ...(extra ? { extraCents: extra } : {}) };
+  },
   async listModels() { const p = await acpProbe(this); return p.signedIn && p.models.length ? p.models.map((m) => ({ ...m, name: m.id === 'default' ? 'Grok Build (Auto)' : m.name })) : null; },
   // prints a sign-in link on cursor.com (no separate code in 2.0.9) and waits until the browser side is done
   async login() { const w = await installed(this), home = homeOf(this.id); this.prepare({ home }); return commandLogin(launch(this, w.path, ['login', '--device-auth'], { home })); },

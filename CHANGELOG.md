@@ -2,6 +2,15 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.26.18](https://github.com/avitwil/WitBox/releases/tag/v1.26.18) — 8 December 2026
+
+**Quota meters for every connected subscription**
+
+- **Quotas of every subscription:** Settings → Usage now shows a quota meter for every connected subscription: Claude, ChatGPT, Grok and Antigravity. For each account you see the plan, how much of each window (5 hours, weekly or monthly) is used, and when it resets.
+- **Only what is connected:** an account that is not connected is not shown.
+- **Where the numbers come from:** the server asks the provider's own program (Codex, Grok Build, Antigravity), in the same closed environment it always runs in. The sign-in never leaves it.
+- **Refresh:** quotas are read at most once in five minutes, and a Refresh button reads them at once.
+
 ## [1.26.17](https://github.com/avitwil/WitBox/releases/tag/v1.26.17) — 8 December 2026
 
 **An app that loads faster, and stability fixes**

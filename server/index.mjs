@@ -219,10 +219,18 @@ function rawModels(conn, legacy) {
     ...providers.publicModels(),
   ];
 }
+// What the Usage screen shows: the quota of every account that is signed in — the Claude subscription (its fields at the
+// top level, as always; claude: false when this server has no claude.ai sign-in) and the other subscriptions
+// (subscriptions: providers/store.mjs quotas). An account that is not connected is simply not there.
+async function usage(force = false) {
+  const [c, subscriptions] = await Promise.all([claudeUsage().catch((e) => ({ error: String(e.message || e) })), providers.quotas(force).catch((e) => { console.error('quotas', e.message); return []; })]);
+  return { ...(c || {}), claude: !!c, subscriptions };
+}
 let usageCache = { t: 0, v: null };
-async function usage() {
+async function claudeUsage() {
   if (Date.now() - usageCache.t < 60000 && usageCache.v) return usageCache.v;
-  const cred = JSON.parse(fs.readFileSync(path.join(os.homedir(), '.claude/.credentials.json'), 'utf8')).claudeAiOauth;
+  let cred = null; try { cred = JSON.parse(fs.readFileSync(path.join(os.homedir(), '.claude/.credentials.json'), 'utf8')).claudeAiOauth; } catch {}
+  if (!cred?.accessToken) return null; // no claude.ai sign-in on this server
   const r = await fetch('https://api.anthropic.com/api/oauth/usage', { headers: { authorization: 'Bearer ' + cred.accessToken, 'anthropic-beta': 'oauth-2025-04-20' } });
   if (!r.ok) throw new Error('usage HTTP ' + r.status);
   const j = await r.json();
@@ -320,7 +328,7 @@ async function api(req, res, url) {
     res.writeHead(200, { 'content-type': ct, 'content-length': r.body.length, 'x-content-type-options': 'nosniff', 'content-security-policy': SANDBOX_CSP, 'cache-control': 'private, max-age=86400', 'content-disposition': 'inline' });
     return res.end(r.body);
   }
-  if (p === '/usage' && M === 'GET') { try { return json(res, 200, await usage()); } catch (e) { return json(res, 200, { error: String(e.message) }); } }
+  if (p === '/usage' && M === 'GET') { try { return json(res, 200, await usage(url.searchParams.get('refresh') === '1')); } catch (e) { return json(res, 200, { error: String(e.message), subscriptions: [] }); } }
 
   if (p === '/tts' && M === 'POST') { // local neural Hebrew voice for voice chat (tts/server.py)
     const b = await readJson(req); const text = String(b.text || '').slice(0, 1200);

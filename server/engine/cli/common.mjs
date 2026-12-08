@@ -28,7 +28,7 @@ export function launch(ad, cmd, args, o = {}) {
   return { cmd: w.cmd, args: w.args, opts: { cwd: w.cwd, env: e }, sandboxed: w.sandboxed };
 }
 /** Run a short command of the agent to its end. → { code, out, err } */
-export function exec(ad, cmd, args, o = {}) { const l = launch(ad, cmd, args, o); return run(l.cmd, l.args, l.opts); }
+export function exec(ad, cmd, args, o = {}) { const l = launch(ad, cmd, args, o); return run(l.cmd, l.args, o.timeout ? { ...l.opts, timeout: o.timeout } : l.opts); }
 const vcache = new Map();
 /** { path, version } of the installed program, or null. The version is asked once per file (path + mtime). */
 export async function installed(ad) {

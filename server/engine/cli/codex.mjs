@@ -162,4 +162,10 @@ export default {
     return { url: r.s.verificationUrl, code: r.s.userCode, expiresAt: Date.now() + 15 * 60000, done: Promise.race([out, rpc.exited.then(() => ({ ok: false, error: 'the sign-in process ended' }))]), cancel: () => { rpc.request('account/login/cancel', { loginId: r.s.loginId }, 3000).catch(() => {}).finally(() => rpc.kill()); } };
   },
   async logout() { await ask(this, (rpc) => rpc.request('account/logout', undefined, 15000)); },
+  // The account's limits, as Codex itself reports them (what its own /status shows): a 5-hour window and a weekly one.
+  async quota() {
+    const r = await ask(this, (rpc) => rpc.request('account/rateLimits/read', undefined, 30000)), l = r?.rateLimits || {};
+    const win = (w) => (w && typeof w.usedPercent === 'number' ? { minutes: Number(w.windowDurationMins) || 0, used: w.usedPercent, resetsAt: w.resetsAt ? Number(w.resetsAt) * 1000 : null } : null);
+    return { plan: String(l.planType || ''), windows: [win(l.primary), win(l.secondary)].filter(Boolean) };
+  },
 };

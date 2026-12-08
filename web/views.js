@@ -418,7 +418,7 @@ export function devicesPage() {
 
 // ---------------------------------------------------------------- settings
 export function settingsPage(arg) {
-  const usageBox = h('div', { class: 'card' }, T('טוען מכסות…', 'Loading usage…'));
+  const usageBox = h('div', {}, h('div', { class: 'card' }, T('טוען מכסות…', 'Loading usage…')));
   const routBox = h('div', {}, h('div', { class: 'muted small' }, T('טוען…', 'Loading…')));
   const kfmt = (n) => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1000 ? Math.round(n / 1000) + 'K' : String(n || 0);
   const drawRoutines = () => api('/routines/stats').then(({ routines }) => {
@@ -432,13 +432,25 @@ export function settingsPage(arg) {
         h('div', { class: 'tiny', style: { marginTop: '6px' } }, T(`7 ימים: ${w.runs} ריצות · ${w.skipped_by_code} נחסכו בקוד · ${w.reports} דיווחים · ${kfmt(w.tokens)} טוקנים · ${kfmt(w.tokens_per_run)} לריצה`, `7 days: ${w.runs} runs · ${w.skipped_by_code} saved by code · ${w.reports} reports · ${kfmt(w.tokens)} tokens · ${kfmt(w.tokens_per_run)} per run`) + (trend === null ? '' : ' · ' + (trend <= 0 ? '↓' : '↑') + Math.abs(trend) + '% ' + T('מול השבוע הקודם', 'vs previous week'))));
     }));
   }).catch(() => routBox.replaceChildren(h('p', { class: 'muted small' }, T('לא ניתן לטעון.', 'Could not load.'))));
-  api('/usage').then((u) => {
-    if (u.error) return usageBox.replaceChildren(h('div', { class: 'muted' }, T('לא ניתן לקרוא מכסות: ', 'Cannot read usage: ') + u.error));
-    const row = (label, x) => x ? h('div', { style: { margin: '10px 0' } }, h('div', { class: 'row small' }, h('b', { class: 'grow' }, label), h('span', {}, Math.round(x.utilization ?? x.percent ?? 0) + '%'), x.resets_at ? h('span', { class: 'tiny' }, T('מתאפס ', 'resets ') + new Date(x.resets_at).toLocaleString(S.lang === 'he' ? 'he-IL' : 'en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' })) : null), h('div', { class: 'bar', style: { marginTop: '5px' } }, h('i', { style: { width: Math.min(100, x.utilization ?? x.percent ?? 0) + '%', background: (x.utilization ?? 0) > 85 ? 'var(--bad)' : (x.utilization ?? 0) > 60 ? 'var(--warn)' : 'var(--acc)' } }))) : null;
-    usageBox.replaceChildren(h('div', { class: 'row' }, h('b', { class: 'grow' }, T('מנוי Claude: ', 'Claude plan: ') + String(u.plan || '').toUpperCase()), h('span', { class: 'pill' }, (u.tier || '').replace('default_claude_', '').replace(/_/g, ' '))),
+  // The quotas of the accounts that are signed in: the Claude subscription and every other subscription (ChatGPT, Grok…),
+  // each in a card of its own. An account that is not connected is not shown.
+  const drawUsage = (force) => api('/usage' + (force ? '?refresh=1' : '')).then((u) => {
+    const row = (label, x) => x ? h('div', { style: { margin: '10px 0' } }, h('div', { class: 'row small' }, h('b', { class: 'grow', dir: 'auto' }, label), h('span', {}, Math.round(x.utilization ?? x.percent ?? 0) + '%'), x.resets_at ? h('span', { class: 'tiny' }, T('מתאפס ', 'resets ') + new Date(x.resets_at).toLocaleString(S.lang === 'he' ? 'he-IL' : 'en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' })) : null), h('div', { class: 'bar', style: { marginTop: '5px' } }, h('i', { style: { width: Math.min(100, x.utilization ?? x.percent ?? 0) + '%', background: (x.utilization ?? 0) > 85 ? 'var(--bad)' : (x.utilization ?? 0) > 60 ? 'var(--warn)' : 'var(--acc)' } }))) : null;
+    const cards = [];
+    if (u.claude !== false) cards.push(h('div', { class: 'card' }, ...(u.error ? [h('b', {}, T('מנוי Claude', 'Claude plan')), h('div', { class: 'muted small', style: { marginTop: '6px' } }, T('לא ניתן לקרוא מכסות: ', 'Cannot read usage: ') + u.error)] : [
+      h('div', { class: 'row' }, h('b', { class: 'grow' }, T('מנוי Claude: ', 'Claude plan: ') + String(u.plan || '').toUpperCase()), h('span', { class: 'pill' }, (u.tier || '').replace('default_claude_', '').replace(/_/g, ' '))),
       row(T('חלון 5 שעות', '5-hour window'), u.five_hour), row(T('שבועי — כל המודלים', 'Weekly — all models'), u.seven_day), row(T('שבועי — Opus', 'Weekly — Opus'), u.seven_day_opus), row(T('שבועי — Sonnet', 'Weekly — Sonnet'), u.seven_day_sonnet),
-      u.extra_usage?.is_enabled ? h('div', { class: 'tiny' }, T('שימוש נוסף בתשלום פעיל', 'Extra usage enabled')) : h('div', { class: 'tiny' }, T('שימוש נוסף בתשלום: כבוי', 'Extra paid usage: off')));
-  });
+      u.extra_usage?.is_enabled ? h('div', { class: 'tiny' }, T('שימוש נוסף בתשלום פעיל', 'Extra usage enabled')) : h('div', { class: 'tiny' }, T('שימוש נוסף בתשלום: כבוי', 'Extra paid usage: off'))])));
+    const span = (w) => (w.minutes === 300 ? T('חלון 5 שעות', '5-hour window') : w.minutes === 10080 || w.period === 'weekly' ? T('שבועי', 'Weekly') : w.period === 'monthly' ? T('חודשי', 'Monthly') : w.minutes ? T(`חלון של ${Math.round(w.minutes / 60)} שעות`, `${Math.round(w.minutes / 60)}-hour window`) : T('מכסה', 'Limit'));
+    for (const q of u.subscriptions || []) cards.push(h('div', { class: 'card', style: { marginTop: '10px' } },
+      h('div', { class: 'row' }, h('b', { class: 'grow' }, q.label + (q.plan ? ': ' + q.plan.toUpperCase() : '')), h('span', { class: 'pill' }, q.app || q.vendor || '')),
+      ...(q.error ? [h('div', { class: 'muted small', style: { marginTop: '6px' } }, T('לא ניתן לקרוא מכסות: ', 'Cannot read usage: ') + q.error)]
+        : [...q.windows.map((w) => row((w.group ? w.group + ' — ' : '') + span(w), { utilization: w.used, resets_at: w.resetsAt })), q.extraCents ? h('div', { class: 'tiny' }, T('שימוש נוסף בתשלום: ', 'Extra paid usage: ') + '$' + (q.extraCents / 100).toFixed(2)) : null])));
+    if (!cards.length) cards.push(h('div', { class: 'card muted' }, T('אין חשבון מנוי מחובר.', 'No subscription account is connected.')));
+    else cards.push(h('div', { class: 'row', style: { marginTop: '8px' } }, h('span', { class: 'grow' }), h('button', { class: 'btn sm', onclick: (e) => { e.target.disabled = true; drawUsage(true); } }, T('רענון', 'Refresh'))));
+    usageBox.replaceChildren(...cards);
+  }).catch(() => usageBox.replaceChildren(h('div', { class: 'card muted' }, T('לא ניתן לטעון.', 'Could not load.'))));
+  drawUsage(false);
   const saveS = async (p) => { Object.assign(S.settings, p); await patch('/settings', p); };
   const autoBox = h('div');
   const drawAuto = () => autoBox.replaceChildren(...botModelGroups().filter(([, ms]) => ms.some((m) => !m.id.startsWith('addon:'))).flatMap(([g, ms]) => [h('div', { class: 'mpgroup' }, g), ...ms.filter((m) => !m.id.startsWith('addon:')).map((m) => h('div', { class: 'mprow' }, h('div', { class: 'grow' }, m.name + (m.note ? ' — ' + m.note : '')), m.toolTier !== 'full' ? tierPill(m.toolTier, m.tierWhy, m.ctx) : null,

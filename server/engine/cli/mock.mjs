@@ -20,6 +20,7 @@ export default {
   ours: (tc, server) => String(tc.title || '').startsWith(`mcp_${server}_`),
   usage: (r) => (r?.usage ? { in: r.usage.inputTokens || 0, out: r.usage.outputTokens || 0, cacheRead: 0, cacheWrite: 0 } : null),
   curated: [{ id: 'mock-1', name: 'Mock One' }],
+  async quota() { return { plan: 'Mock Pro', windows: [{ minutes: 300, used: 12.4, resetsAt: Date.now() + 3600e3 }, { minutes: 10080, used: 91, resetsAt: Date.now() + 5 * 86400e3 }] }; },
   async status() { const p = await acpProbe(this, { ms: 15000 }); return { signedIn: p.signedIn, email: p.signedIn ? 'owner@example.test' : '', plan: p.signedIn ? 'Mock Pro' : '' }; },
   async listModels() { const p = await acpProbe(this, { ms: 15000 }); return p.signedIn && p.models.length ? p.models : null; },
   async login() { const home = homeOf(this.id); return commandLogin(launch(this, process.execPath, [script(), 'login'], { home }), { needsCode: process.env.MOCK_ACP_LOGIN === 'paste', expiresMs: Number(process.env.MOCK_ACP_EXPIRES) || 15 * 60000 }); },

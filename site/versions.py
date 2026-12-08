@@ -1,6 +1,15 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.26.18', date='2026-12-08', he_title='מדי מכסות לכל המנויים המחוברים', en_title='Quota meters for every connected subscription',
+         he=['<b>מכסות של כל המנויים:</b> במסך הגדרות › שימוש מופיע עכשיו מד מכסה לכל מנוי מחובר: Claude, ChatGPT, Grok ו-Antigravity. לכל חשבון רואים את התוכנית, כמה נוצל מכל חלון (5 שעות, שבועי או חודשי) ומתי הוא מתאפס.',
+             '<b>רק מה שמחובר:</b> חשבון שלא מחובר לא מוצג.',
+             '<b>מאיפה המספרים:</b> השרת שואל את התוכנה של הספק עצמו (Codex, Grok Build, Antigravity), באותה סביבה סגורה שבה היא רצה תמיד. פרטי ההתחברות לא יוצאים ממנה.',
+             '<b>רענון:</b> המכסות נקראות לכל היותר פעם בחמש דקות, וכפתור רענון קורא אותן מיד.'],
+         en=['<b>Quotas of every subscription:</b> Settings → Usage now shows a quota meter for every connected subscription: Claude, ChatGPT, Grok and Antigravity. For each account you see the plan, how much of each window (5 hours, weekly or monthly) is used, and when it resets.',
+             '<b>Only what is connected:</b> an account that is not connected is not shown.',
+             '<b>Where the numbers come from:</b> the server asks the provider\'s own program (Codex, Grok Build, Antigravity), in the same closed environment it always runs in. The sign-in never leaves it.',
+             '<b>Refresh:</b> quotas are read at most once in five minutes, and a Refresh button reads them at once.']),
     dict(v='1.26.17', date='2026-12-08', he_title='אפליקציה שנטענת מהר יותר, ותיקוני יציבות', en_title='An app that loads faster, and stability fixes',
          he=['<b>האפליקציה נטענת מהר יותר:</b> קבצי האפליקציה נשלחים דחוסים, וקובץ שלא השתנה מאז הביקור הקודם לא יורד שוב. גם הווידג׳טים בדשבורד נשלחים דחוסים.',
              '<b>פתיחה מהירה יותר של הדף:</b> חלקי האפליקציה נטענים יחד ולא אחד אחרי השני.',

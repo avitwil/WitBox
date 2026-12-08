@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { installed, homeOf, launch } from './common.mjs';
+import { installed, homeOf, launch, exec } from './common.mjs';
 import { commandLogin } from './login.mjs';
 import { acpProbe } from '../acp.mjs';
 import { start as startRpc } from './rpc.mjs';
@@ -50,6 +50,22 @@ export default {
   errorOf: (t) => (/not eligible for Antigravity|INELIGIBLE_ACCOUNT|service has been disabled in this account/i.test(t) ? 'plan' : /QUOTA_EXHAUSTED|Quota exhausted|quota reached|RATE_LIMIT|MODEL_RATE_LIMITED/i.test(t) ? 'rate' : /MODEL_CAPACITY_EXHAUSTED/i.test(t) ? 'down' : /Authentication required|not logged into Antigravity/i.test(t) ? 'login' : null),
   curated: [{ id: 'gemini-4-hydrogen', name: 'Gemini 4 Hydrogen' }, { id: 'gemini-4-neon', name: 'Gemini 4 Neon' }, { id: 'gemini-4-carbon', name: 'Gemini 4 Carbon' }, { id: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash' }],
   async status() { const p = await acpProbe(this); return { signedIn: p.signedIn, email: '', plan: '' }; },
+  // The account's quota, as `agy usage` prints it: per group of models, what is LEFT of the 5-hour and the weekly limit
+  // (lines of "group <tab> limit name <tab> NN% <tab> reset time"). A reset time of zero means the limit is untouched.
+  async quota() {
+    const w = await installed(this), home = homeOf(this.id), r = await exec(this, w.path, ['usage', '--json'], { home, timeout: 40000 });
+    let j = null; try { j = JSON.parse(r.out.slice(r.out.indexOf('{'))); } catch {}
+    if (!j || j.status !== 'SUCCESS' || typeof j.response !== 'string') throw new Error(String(j?.error || j?.response || j?.status || r.err || r.out || 'no answer').trim().slice(0, 200));
+    const windows = [];
+    for (const line of j.response.split('\n')) {
+      const [group, name, pct, at] = line.split('\t').map((x) => (x || '').trim()), m = /^(\d+(?:\.\d+)?)%$/.exec(pct || '');
+      if (!group || !m) continue;
+      const t = Date.parse(at), left = /remaining/i.test(name);
+      windows.push({ group, minutes: /five.hour|5.hour/i.test(name) ? 300 : /week/i.test(name) ? 10080 : 0, name, used: left ? 100 - Number(m[1]) : Number(m[1]), resetsAt: Number.isFinite(t) && t > 86400000 ? t : null });
+    }
+    if (!windows.length) throw new Error('the quota answer was not understood');
+    return { plan: '', windows };
+  },
   // the slugs the agent offers, folded to their families (the thinking level is chosen per turn)
   async listModels() { const p = await acpProbe(this); if (!p.signedIn || !p.models.length) return null; const fam = new Map(); for (const m of p.models) { const id = m.id.replace(/-(low|medium|high|xhigh|max)$/, ''); if (!fam.has(id)) fam.set(id, { id, name: String(m.name || id).replace(/\s*\((low|medium|high|xhigh|max)\)$/i, '') }); } return [...fam.values()]; },
   // prints a Google sign-in link; the page then shows an authorization code that is pasted back (no device code)
