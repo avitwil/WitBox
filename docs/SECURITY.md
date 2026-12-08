@@ -278,9 +278,7 @@ Off until you switch it on in Settings → My computer. Then:
   as the raw data, and nothing that is not shown is sent. It holds a description of the problem, cleaned lines from
   the server's log, the WitBox version, OS, architecture, Node version, how it is installed, the kind of provider and
   model involved and how often it happened; for a problem you describe, also your conversation with the bug-report
-  bot. It never holds chat history, the Brain, files, names, e-mail addresses, IP addresses, host names, keys or
-  tokens: they are removed automatically twice, on your server and again on the receiving side. Automatic cleaning
-  cannot be guaranteed perfect, which is why you review every report. It travels only over HTTPS (certificate
+  bot. Chat history, the Brain (memory) and files are not attached to a report. Names, e-mail addresses, IP addresses, host names, keys and tokens are filtered out automatically twice, on your server and again on the receiving side, but the filter can miss some, which is why you review every report before it is sent. It travels only over HTTPS (certificate
   checked, no redirect followed) to witbox.avitwil.io, which files it as a **public** issue at
   github.com/avitwil/WitBox; there it stays under GitHub's terms, and the app cannot recall it — to have one removed,
   comment on it or open an issue. No account, installation id or address is attached to a report, and the receiving

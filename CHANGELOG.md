@@ -2,6 +2,13 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.26.20](https://github.com/avitwil/WitBox/releases/tag/v1.26.20) — 8 December 2026
+
+**Bug reports: more exact wording of what is sent and what the model receives**
+
+- **What is attached and what is filtered:** the screen, the terms and the docs now separate what is not attached to a report (chat history, memory and files) from what is filtered automatically (names, e-mail addresses, IP addresses, keys), and say plainly that the filter can miss some.
+- **What the model receives:** an explanation was added of what is sent to the model that writes the report, and when: the log lines after filtering, the environment details and what you wrote to the bug-report bot, before you approve publication.
+
 ## [1.26.19](https://github.com/avitwil/WitBox/releases/tag/v1.26.19) — 8 December 2026
 
 **Bug reports: a bot writes the report, and you approve it before it is sent**

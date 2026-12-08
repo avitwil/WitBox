@@ -728,10 +728,7 @@ The short version; the full description, with what each protection does not cove
   (tokens). Nothing is sent until you have seen the exact report that will be sent — field by field, or as the raw
   data — and approved it. A report holds a description of the problem, cleaned lines from the server's log, the WitBox
   version, OS, architecture, Node version, how it is installed, the kind of provider and model involved and how often
-  it happened; for a problem you describe, also your conversation with the bug-report bot. It never holds chat
-  history, the Brain, files, names, e-mail addresses, IP addresses, host names, keys or tokens: they are removed
-  automatically twice, on your server and again on the receiving side. Automatic cleaning cannot be guaranteed
-  perfect, which is why you review every report. It is sent over HTTPS to witbox.avitwil.io and published as a
+  it happened; for a problem you describe, also your conversation with the bug-report bot. Chat history, the Brain (memory) and files are not attached to a report. Names, e-mail addresses, IP addresses, host names, keys and tokens are filtered out automatically twice, on your server and again on the receiving side, but the filter can miss some, which is why you review every report before it is sent. It is sent over HTTPS to witbox.avitwil.io and published as a
   **public** issue at [github.com/avitwil/WitBox](https://github.com/avitwil/WitBox/issues), where it stays under
   GitHub's terms; the app cannot recall it (to have one removed, comment on it or open an issue). No account,
   installation id or address is attached, and the receiving side keeps no addresses — only a salted hash that
