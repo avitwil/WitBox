@@ -548,6 +548,24 @@ irm https://witbox.avitwil.io/install.ps1 | iex
 מריצים את המתקין כמשתמש רגיל. כל מה שדורש הרשאות root (חבילות מערכת, השירות) מרוכז בשלב אחד בהתחלה, כך
 שהסיסמה מתבקשת פעם אחת. הרצה נוספת על התקנה קיימת משדרגת אותה ושומרת על המידע ועל הבחירות שלכם.
 
+**4. ‏Docker (למשל על VPS).** קונטיינר אחד מכיל את השרת, את החיבור שלו ל-Tailscale ואת המחשבים של הבוטים.
+מורידים את [`packaging/docker/docker-compose.yml`](packaging/docker/docker-compose.yml) (גם ב-<span dir="ltr">[witbox.avitwil.io/docker-compose.yml](https://witbox.avitwil.io/docker-compose.yml)</span>),
+בוחרים קוד הגדרה חד־פעמי ומפעילים:
+
+<div dir="ltr">
+
+```bash
+SETUP_CODE='choose-a-long-code' docker compose up -d
+```
+
+</div>
+
+אחר כך פותחים את <span dir="ltr">`http://<server address>:8080`</span> ומזינים את הקוד. הדף מחבר את השרת לחשבון ה-Tailscale
+שלכם (קיים, או חדש בחינם), מדריך להפעיל MagicDNS ו-HTTPS ובודק שהם עובדים, נותן את הכתובת הפרטית של WitBox ונסגר
+לתמיד: מאותו רגע אין לשרת שום פורט פתוח לאינטרנט. בלי הקוד הדף לא מציג כלום, ו-5 קודים שגויים נועלים אותו. כדי
+להריץ בתוכו את המחשבים של הבוטים, הקונטיינר צריך כמה הרשאות מעבר לברירת המחדל (<span dir="ltr">`SYS_ADMIN`, `SYS_PTRACE`, `/dev/net/tun`</span>);
+הוא אינו privileged ולא מקבל את ה-socket של Docker של המארח. עוד: [docs/INSTALL.he.md](docs/INSTALL.he.md#docker).
+
 **שתי הבחירות בהתקנת שרת** (על כל אחת נשאלים, עם המלצה לפי בדיקה של המחשב):
 
 | | |

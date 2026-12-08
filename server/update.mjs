@@ -35,6 +35,7 @@ export const newer = (a, b) => { const x = nums(a), y = nums(b); for (let i = 0;
 
 // Why this copy cannot replace itself, or null when it can.
 function blocked() {
+  if (process.env.WITBOX_IN_DOCKER === '1') return 'docker'; // a Docker install is updated by pulling the new image (docker compose)
   if (fs.existsSync(path.join(ROOT, '.git'))) return 'dev'; // a development checkout is updated by its owner, never overwritten
   try { fs.accessSync(ROOT, fs.constants.W_OK); fs.accessSync(path.join(ROOT, 'server'), fs.constants.W_OK); } catch { return 'readonly'; }
   return null;

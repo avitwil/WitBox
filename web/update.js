@@ -59,7 +59,7 @@ function progress(title) {
   };
   return dlg;
 }
-const WHY = () => ({ dev: T('זה עותק פיתוח של השרת; הוא מתעדכן ידנית.', 'This server is a development copy; it is updated by hand.'), readonly: T('לשרת אין הרשאת כתיבה לתיקיית ההתקנה. הרץ במחשב השרת: witbox update', 'The server cannot write to its install folder. On the server machine run: witbox update') });
+const WHY = () => ({ dev: T('זה עותק פיתוח של השרת; הוא מתעדכן ידנית.', 'This server is a development copy; it is updated by hand.'), readonly: T('לשרת אין הרשאת כתיבה לתיקיית ההתקנה. הרץ במחשב השרת: witbox update', 'The server cannot write to its install folder. On the server machine run: witbox update'), docker: T('זו התקנת Docker: מעדכנים אותה מבחוץ: קובץ docker-compose.yml של הגרסה החדשה ו-docker compose up -d --build (או Redeploy בלוח הבקרה).', 'This is a Docker install: update it from outside: the new version\'s docker-compose.yml and docker compose up -d --build (or Redeploy in the control panel).') });
 
 export async function updateNow({ only } = {}) {
   if (U.busy) return; const p = pending();

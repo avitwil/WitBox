@@ -6,7 +6,7 @@ or both, on Linux and on Windows, with a graphical setup or from a terminal.
 
 [עברית](INSTALL.he.md)
 
-## 1. The three routes
+## 1. The routes
 
 ### Graphical
 Download the WitBox app from the [latest release](https://github.com/avitwil/WitBox/releases/latest) and open it:
@@ -83,6 +83,51 @@ So an install on a machine without internet access does not work. Codex CLI (for
 downloaded and kept current by the server itself, from the npm registry, after checking its checksum. Grok Build and
 Antigravity are **not** installed by WitBox: when you connect such a subscription, the Providers screen shows the
 vendor's own install command and you run it yourself.
+
+### Docker
+
+For a server that runs Docker, for example a VPS. One container holds the WitBox server, its own Tailscale
+connection (the built-in network) and the bots' computers, which run as containers inside it. Nothing of the bots
+shows in the host's `docker ps`, and `docker compose down -v` removes all of it.
+
+1. Download [`packaging/docker/docker-compose.yml`](../packaging/docker/docker-compose.yml) (the site has the same file:
+   <https://witbox.avitwil.io/docker-compose.yml>).
+2. Choose a **setup code**: at least 10 characters, not a password you use anywhere else. It is used once.
+3. Start it. In a terminal: `SETUP_CODE='choose-a-long-code' docker compose up -d`. In a Docker control panel: paste
+   the file and set `SETUP_CODE` among its environment variables.
+4. Open `http://<server address>:8080` and enter the code. The page then:
+   - connects the server to your Tailscale account: sign in to an existing one, or create a new free one (on the first
+     sign-in Tailscale creates the account and its network). WitBox never sees the password;
+   - shows which account the server joined (with "this is not my account" to start over);
+   - guides you through turning on MagicDNS and HTTPS on the Tailscale DNS page, and checks by itself until the
+     server's certificate is ready;
+   - reminds you to install Tailscale on your phone and computer with the same account;
+   - gives you WitBox's address (`https://witbox.<your tailnet>.ts.net`), and when you press Done it closes for good.
+
+**How the page is protected.** Whoever signs the server in first decides which network it joins, and the first
+account on that network becomes WitBox's owner, so the page shows nothing before the code. Every wrong code waits two
+seconds, only one is checked at a time, and after 5 wrong codes the page locks; it opens again only with a new
+`SETUP_CODE` and a restart. After Done (or 30 minutes after the server is fully reachable on your network) nothing
+listens on port 8080 any more, and the page never opens again on this data, whatever the settings say. If your
+provider has a firewall, open port 8080 for the connect step only and close it afterwards.
+
+**Without the page.** Put a Tailscale auth key in `TS_AUTHKEY`: the server joins your network by itself. Or read the
+sign-in link in the container's log (`docker logs witbox`), or run `docker exec witbox witbox net`.
+
+**Privileges.** To run the bots' computers inside it (each in its own user namespace, with its own memory limit and
+Chrome's sandbox on), the container needs `SYS_ADMIN`, `SYS_PTRACE`, `/dev/net/tun`, `systempaths=unconfined` and
+`apparmor=unconfined`. It is not `privileged` and does not get the host's Docker socket. The ids inside the bots'
+containers map to unused ids (100000 and up), never to a user of the host. Note that this is a different trust model
+from a regular Linux install, where the server runs as your own user with rootless podman: in the container, podman
+runs as the container's root.
+
+**First start.** The image installs the release's signed package (the same checks as `install.sh`; a file that does
+not check out stops the build). The bots' computer image is then built inside the container, in the background,
+about 10 minutes; Settings → Computer shows when it is ready.
+
+**Updating.** Take the new version's `docker-compose.yml` and run `docker compose up -d --build` (or Redeploy in the
+control panel). The app's own "update" button does not apply to a Docker install. **Removing:** `docker compose down -v`
+removes the container, the bots' computers and all data.
 
 ## 2. The Linux installer
 

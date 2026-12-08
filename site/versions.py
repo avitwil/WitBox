@@ -1,6 +1,15 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.26.21', date='2026-12-08', he_title='התקנה ב-Docker, עם דף חיבור חד־פעמי ל-Tailscale', en_title='A Docker install, with a one-time connect page for Tailscale',
+         he=['<b>התקנה חדשה ב-Docker:</b> קובץ docker-compose.yml אחד מקים את WitBox על כל שרת עם Docker, למשל VPS. קונטיינר אחד מכיל את השרת, את החיבור שלו ל-Tailscale ואת המחשבים של הבוטים, שרצים בתוכו עם ה-sandbox של Chrome. הקובץ נמצא באתר (עמוד ההורדה) וב-GitHub.',
+             '<b>דף חיבור חד־פעמי:</b> אחרי ההפעלה פותחים את <code>http://&lt;כתובת השרת&gt;:8080</code> ומזינים קוד הגדרה שבחרתם. הדף מחבר את השרת לחשבון Tailscale קיים או לחשבון חדש, מדריך להפעיל MagicDNS ו-HTTPS ובודק שהם עובדים, מזכיר להתקין Tailscale במכשירים שלכם, נותן את הכתובת של WitBox ונסגר לתמיד. מאותו רגע אין לשרת שום פורט פתוח לאינטרנט.',
+             '<b>מוגן בקוד:</b> בלי הקוד הדף לא מציג כלום, ואחרי 5 קודים שגויים הוא ננעל.',
+             '<b>רק מהגרסה החתומה:</b> התמונה מתקינה את החבילה החתומה של הגרסה, באותן בדיקות כמו המתקין, וקובץ שלא עובר את הבדיקה עוצר את הבנייה.'],
+         en=['<b>A new Docker install:</b> one docker-compose.yml file sets WitBox up on any server with Docker, for example a VPS. One container holds the server, its Tailscale connection and the bots\' computers, which run inside it with Chrome\'s sandbox on. The file is on the site (the download page) and on GitHub.',
+             '<b>A one-time connect page:</b> after the start, open <code>http://&lt;server address&gt;:8080</code> and enter a setup code you chose. The page connects the server to an existing Tailscale account or a new one, guides you through turning on MagicDNS and HTTPS and checks that they work, reminds you to install Tailscale on your devices, gives you WitBox\'s address, and closes for good. From then on the server has no port open to the internet.',
+             '<b>Protected by the code:</b> without the code the page shows nothing, and after 5 wrong codes it locks.',
+             '<b>Only from the signed release:</b> the image installs the release\'s signed package, with the same checks as the installer, and a file that does not check out stops the build.']),
     dict(v='1.26.20', date='2026-12-08', he_title='דיווח באגים: ניסוח מדויק יותר של מה נשלח ומה המודל מקבל', en_title='Bug reports: more exact wording of what is sent and what the model receives',
          he=['<b>מה מצורף ומה מסונן:</b> המסך, תנאי השימוש והמסמכים מפרידים עכשיו בין מה שלא מצורף לדיווח (היסטוריית השיחות, הזיכרון וקבצים) לבין מה שמסונן אוטומטית (שמות, כתובות מייל, כתובות IP, מפתחות), ואומרים במפורש שהסינון עלול לפספס.',
              '<b>מה המודל מקבל:</b> נוסף הסבר מה נשלח למודל שכותב את הדיווח ומתי: שורות היומן אחרי הסינון, נתוני הסביבה ומה שכתבתם לבוט הדיווח, לפני שאישרתם את הפרסום.',

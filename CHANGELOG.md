@@ -2,6 +2,15 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.26.21](https://github.com/avitwil/WitBox/releases/tag/v1.26.21) — 8 December 2026
+
+**A Docker install, with a one-time connect page for Tailscale**
+
+- **A new Docker install:** one docker-compose.yml file sets WitBox up on any server with Docker, for example a VPS. One container holds the server, its Tailscale connection and the bots' computers, which run inside it with Chrome's sandbox on. The file is on the site (the download page) and on GitHub.
+- **A one-time connect page:** after the start, open <code>http://&lt;server address&gt;:8080</code> and enter a setup code you chose. The page connects the server to an existing Tailscale account or a new one, guides you through turning on MagicDNS and HTTPS and checks that they work, reminds you to install Tailscale on your devices, gives you WitBox's address, and closes for good. From then on the server has no port open to the internet.
+- **Protected by the code:** without the code the page shows nothing, and after 5 wrong codes it locks.
+- **Only from the signed release:** the image installs the release's signed package, with the same checks as the installer, and a file that does not check out stops the build.
+
 ## [1.26.20](https://github.com/avitwil/WitBox/releases/tag/v1.26.20) — 8 December 2026
 
 **Bug reports: more exact wording of what is sent and what the model receives**

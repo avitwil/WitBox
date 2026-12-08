@@ -218,7 +218,7 @@ export function health({ force = false } = {}) {
       const r = await pm(['run', '--rm', '-i', '--network', 'pasta', '--security-opt', 'seccomp=' + SECCOMP, '--userns=keep-id:uid=1000,gid=1000', '--entrypoint', 'bash', IMAGE, '-s'], { timeout: 90000, input: HEALTH_SH });
       if (!r.stdout.includes('HEALTH-DONE')) return done(['A bot\'s computer could not be started for the health check: ' + (r.stderr || '').trim().slice(-200)], false);
       const problems = r.stdout.split('\n').filter((l) => l.startsWith('P:')).map((l) => l.slice(2).trim());
-      if (!info.rootless) problems.push('podman runs as root here; the bots\' computers are meant to run with rootless podman');
+      if (!info.rootless && process.env.WITBOX_IN_DOCKER !== '1') problems.push('podman runs as root here; the bots\' computers are meant to run with rootless podman'); // in the Docker install root podman is the design: the bots' ids are mapped away from the server's
       return done(problems, true);
     } catch (e) { return done(['The health check of the bots\' computers failed: ' + e.message], false); }
     finally { hRun = null; }

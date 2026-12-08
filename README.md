@@ -562,6 +562,22 @@ Run the installer as your normal user. Everything that needs root (system packag
 the start, so the password is asked for once. Running it again over an existing install upgrades it and keeps your
 data and your choices.
 
+**4. Docker (for example on a VPS).** One container holds the server, its own Tailscale connection and the bots'
+computers. Download [`packaging/docker/docker-compose.yml`](packaging/docker/docker-compose.yml) (also at
+[witbox.avitwil.io/docker-compose.yml](https://witbox.avitwil.io/docker-compose.yml)), choose a one-time setup code and
+start it:
+
+```bash
+SETUP_CODE='choose-a-long-code' docker compose up -d
+```
+
+Then open `http://<server address>:8080` and enter the code. The page connects the server to your Tailscale account
+(an existing one, or a new free one), guides you through MagicDNS and HTTPS and checks that they work, gives you
+WitBox's private address, and closes for good: from then on the server has no port open to the internet. Without the
+code the page shows nothing, and 5 wrong codes lock it. The container needs a few privileges beyond the default
+(`SYS_ADMIN`, `SYS_PTRACE`, `/dev/net/tun`) to run the bots' computers inside it; it is not privileged and does not get
+the host's Docker socket. More: [docs/INSTALL.md](docs/INSTALL.md#docker).
+
 **The two choices of a server install** (each is asked, with a recommendation from a check of your machine):
 
 | | |

@@ -1,0 +1,12 @@
+#!/bin/bash
+# The server's "podman" in the WitBox container: the root podman service, with vmc.mjs's rootless-only
+# --userns=keep-id:uid=1000,gid=1000 written out — "bot" (1000) = the server's user (witbox, 1000); the container's root
+# and every other id = ids of the box that nobody uses (SUBUID_BASE, 100000 on a real host; lab: 1001).
+B="${SUBUID_BASE:-100000}"; a=()
+for x in "$@"; do
+  if [ "$x" = "--userns=keep-id:uid=1000,gid=1000" ]; then
+    for f in --uidmap --gidmap; do a+=($f 0:$B:1000 $f 1000:1000:1 $f 1001:$((B+1000)):${SUBUID_REST:-64535}); done
+  else a+=("$x"); fi
+done
+[ "$1" = unshare ] && { shift; exec "$@"; } # no "podman unshare" over the API (only the owner's shared-folder gates use it)
+exec env CONTAINER_HOST=unix:///run/podman/podman.sock /usr/bin/podman --remote "${a[@]}"

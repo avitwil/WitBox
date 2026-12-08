@@ -34,6 +34,7 @@ import * as update from './update.mjs';
 import * as claudeauth from './claudeauth.mjs';
 import * as providers from './providers/store.mjs';
 import * as netw from './net.mjs';
+import * as firstconnect from './firstconnect.mjs';
 import * as setup from './setup.mjs';
 import * as persist from './persist.mjs';
 import * as mypc from './mypc.mjs';
@@ -974,6 +975,7 @@ server.listen(SOCK, () => {
   // NET_MODE=builtin: our own tailnet node in front of the socket (nothing starts in the default mode). On a first
   // run the identity let in is the user the node was signed in as — and nobody else.
   netw.start({ ownerSeen: (login) => { if (!state.settings.allowedLogins?.length) { state.settings.allowedLogins = [login]; save(); console.log('access granted to the tailnet owner: ' + login); } } });
+  firstconnect.start(); // a one-click (Docker) install: the one-time page that connects the server to the owner's tailnet
 });
 // The port answers as the owner to anything on this machine's loopback, so it opens only when asked for twice: PORT and WITBOX_DEV=1.
 if (process.env.PORT && process.env.WITBOX_DEV !== '1') console.error('PORT is set, but the development port is opened only together with WITBOX_DEV=1 (it answers as the owner to every local program). Not opened.');
