@@ -1079,7 +1079,7 @@ async function quickClassify(text) {
 }
 
 export async function chooseModel(bot, text, ctx = {}) {
-  let model = bot.model, effort = bot.effort, why = 'manual';
+  let model = bot.model, effort = bot.effort, why = 'manual', alternates = [];
   const needAutoModel = bot.modelMode === 'auto', needAutoEffort = bot.effortMode === 'auto';
   if (ctx.voice && !needAutoModel) return { model, effort: 'low', why: 'voice' };
   if (!needAutoModel && !needAutoEffort) return { model, effort, why };
@@ -1093,12 +1093,16 @@ export async function chooseModel(bot, text, ctx = {}) {
   if (needAutoModel) {
     // The model that suits the request, out of every account's models (model-skills.mjs): strong enough for how hard it
     // is, and the best at this kind of work. A request for the user's connected accounts stays with a model that reaches them.
-    const hit = mskills.pick(pool, { kind: cls.kind, complexity: cls.complexity, needConnectors: cls.accounts && claudeConnectorNames(bot).length > 0, meta: modelMeta });
-    model = hit?.id || pool[pool.length - 1];
+    const order = mskills.ranked(pool, { kind: cls.kind, complexity: cls.complexity, needConnectors: cls.accounts && claudeConnectorNames(bot).length > 0, meta: modelMeta });
+    model = order[0] || pool[pool.length - 1];
+    // when the chosen model fails (an empty answer, a used-up quota, an outage), the next best ones for this request are
+    // tried: first one of another account, which does not share the failure, then the next of any account
+    const rest = order.filter((m) => m !== model), other = rest.find((m) => providerOf(m)?.id !== providerOf(model)?.id);
+    alternates = [...new Set([other, ...rest].filter(Boolean))].slice(0, 2);
     why = `auto · ${cls.kind} · complexity ${cls.complexity}`;
   }
   if (needAutoEffort) effort = cls.effort;
-  return { model, effort, why };
+  return { model, effort, why, alternates };
 }
 
 // ---------------------------------------------------------------- builder: the strong model that writes tools, skills and memory
@@ -1566,7 +1570,7 @@ async function runTurn(bot, text, ctx) {
     };
     // The bot's own fallback model, then the owner's global chain: tried when the model fails with a rate limit, a
     // used-up quota or an outage (also in the middle of a turn: it then continues it). A warm voice session stays on its model.
-    const chain = warmS ? [choice.model] : [...new Set([choice.model, ...(bot.fallbackModel ? [bot.fallbackModel] : []), ...providers.fallbackChain()])];
+    const chain = warmS ? [choice.model] : [...new Set([choice.model, ...(bot.fallbackModel ? [bot.fallbackModel] : []), ...(choice.alternates || []), ...providers.fallbackChain()])];
     const ran = await tryChain(chain, async (m, i) => { try { return await attempt(m, i); } catch (e) { lastFail = e; throw e; } }, { produced: () => abort.signal.aborted || !!running.get(bot.id)?.interrupted }); // after a tool ran the next model continues the turn (see attempt)
     let result = ran.result;
     if (ran.tried.length) msg.meta.failed = ran.tried.map((t) => ({ model: t.model, kind: t.kind }));

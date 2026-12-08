@@ -35,7 +35,15 @@ export default {
     return () => { try { fs.unlinkSync(f); } catch {} };
   },
   authMethods: () => [], // a stored Google sign-in needs no method; "oauth-personal" would start a new one and wait
-  ours: (tc, server) => String(tc.name || tc.title || '').replace(/^Run /, '').startsWith(`mcp_${server}_`),
+  // our tool by its own name (mcp_bot_x), or through agy's generic call_mcp_tool (it routes a tool there that it has not
+  // loaded, e.g. in a resumed conversation): the server must be ours and the tool one we offer. Its built-in tools never are.
+  ours(tc, server, tools = []) {
+    if (String(tc.name || tc.title || '').replace(/^Run /, '').startsWith(`mcp_${server}_`)) return true;
+    const ri = tc.rawInput || {}, srv = ri.ServerName ?? ri.serverName ?? ri.server_name, tool = ri.ToolName ?? ri.toolName ?? ri.tool_name;
+    if (srv != null || tool != null) return srv === server && tools.includes(tool);
+    const m = /^(?:Run )?(?:mcp\()?([A-Za-z0-9_-]+)\/([A-Za-z0-9_-]+)\)?$/.exec(String(tc.title || tc.name || '').trim()); // "bot/team", "mcp(bot/team)"
+    return !!m && m[1] === server && tools.includes(m[2]);
+  },
   async select(rpc, sid, c, r) {
     // a model slug carries its thinking level (gemini-4-hydrogen-high); a bare family name takes the level of the turn
     let { model } = c.t; const ids = (r?.models?.availableModels || []).map((m) => m.modelId), lv = { xhigh: ['xhigh', 'high'], max: ['xhigh', 'high'], high: ['high'], medium: ['medium'], low: ['low'] }[c.spec.effort] || [];

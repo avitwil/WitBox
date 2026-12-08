@@ -1,7 +1,7 @@
 // Automatic choice by what each model is good at (server/model-skills.mjs).  Run: node tests/model-skills.test.mjs
 import os from 'node:os'; import path from 'node:path'; import fs from 'node:fs';
 process.env.WITBOX_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-skills-'));
-const { rate, pick, versionOf, bare, KINDS } = await import('../server/model-skills.mjs');
+const { rate, pick, ranked, versionOf, bare, KINDS } = await import('../server/model-skills.mjs');
 const { state } = await import('../server/store.mjs');
 let pass = 0, fail = 0; const failed = [];
 function test(name, fn) { try { fn(); pass++; console.log('  ✓ ' + name); } catch (e) { fail++; failed.push(name); console.log('  ✗ ' + name + '\n      ' + e.message); } }
@@ -53,4 +53,5 @@ await (async () => { R._test.reset(); const r = await R.fetchWeb({ fetcher: fake
   test('once a week: nothing is fetched again before a week has passed', async () => { asked = []; eq(await R.weekly({ fetcher: fake }), null); eq(asked.length, 0); });
   R._test.reset();
 })();
+await test('ranked: the first is the choice of pick(), then the rest of the pool, each once', () => { for (const [k, c] of [['code', 3], ['chat', 1], ['writing', 2]]) { const r = ranked([...POOL, POOL[0]], { kind: k, complexity: c, meta }); eq(r[0], choose(k, c)); eq(r.length, new Set(POOL).size); eq(new Set(r).size, r.length); } });
 console.log(`\n${fail ? 'FAILED' : 'ALL PASS'} — ${pass}/${pass + fail}` + (fail ? '\n  ' + failed.join('\n  ') : '')); process.exit(fail ? 1 : 0);

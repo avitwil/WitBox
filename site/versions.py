@@ -1,6 +1,11 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.26.22', date='2026-12-08', he_title='תיקון באג', en_title='Bug fix',
+         he=['<b>תיקון באג:</b> בוט שעובד עם Antigravity CLI יכול שוב להשתמש בכל הכלים שלו, ולא נעצר בלי תשובה.',
+             '<b>תיקון באג:</b> במצב מודל אוטומטי, כשהמודל שנבחר נכשל, הבוט מנסה את המודל הבא שמתאים לבקשה.'],
+         en=['<b>Bug fix:</b> a bot that works with the Antigravity CLI can use all of its tools again, and no longer stops without an answer.',
+             '<b>Bug fix:</b> in automatic model mode, when the chosen model fails, the bot tries the next model that suits the request.']),
     dict(v='1.26.21', date='2026-12-08', he_title='התקנה ב-Docker, עם דף חיבור חד־פעמי ל-Tailscale', en_title='A Docker install, with a one-time connect page for Tailscale',
          he=['<b>התקנה חדשה ב-Docker:</b> קובץ docker-compose.yml אחד מקים את WitBox על כל שרת עם Docker, למשל VPS. קונטיינר אחד מכיל את השרת, את החיבור שלו ל-Tailscale ואת המחשבים של הבוטים, שרצים בתוכו עם ה-sandbox של Chrome. הקובץ נמצא באתר (עמוד ההורדה) וב-GitHub.',
              '<b>דף חיבור חד־פעמי:</b> אחרי ההפעלה פותחים את <code>http://&lt;כתובת השרת&gt;:8080</code> ומזינים קוד הגדרה שבחרתם. הדף מחבר את השרת לחשבון Tailscale קיים או לחשבון חדש, מדריך להפעיל MagicDNS ו-HTTPS ובודק שהם עובדים, מזכיר להתקין Tailscale במכשירים שלכם, נותן את הכתובת של WitBox ונסגר לתמיד. מאותו רגע אין לשרת שום פורט פתוח לאינטרנט.',

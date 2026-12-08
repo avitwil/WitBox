@@ -2,6 +2,13 @@
 
 כל הגרסאות, מהאחרונה לראשונה. את כל הגרסאות אפשר להוריד מ-[GitHub Releases](https://github.com/avitwil/WitBox/releases). [English](CHANGELOG.md)
 
+## [1.26.22](https://github.com/avitwil/WitBox/releases/tag/v1.26.22) — 8 בדצמבר 2026
+
+**תיקון באג**
+
+- **תיקון באג:** בוט שעובד עם Antigravity CLI יכול שוב להשתמש בכל הכלים שלו, ולא נעצר בלי תשובה.
+- **תיקון באג:** במצב מודל אוטומטי, כשהמודל שנבחר נכשל, הבוט מנסה את המודל הבא שמתאים לבקשה.
+
 ## [1.26.21](https://github.com/avitwil/WitBox/releases/tag/v1.26.21) — 8 בדצמבר 2026
 
 **התקנה ב-Docker, עם דף חיבור חד־פעמי ל-Tailscale**

@@ -16,6 +16,7 @@ const { run } = await import('../server/engine/acp.mjs');
 const mcp = await import('../server/engine/mcp.mjs');
 const { tryChain, engineFor, providerOf } = await import('../server/engine/index.mjs');
 const { classify, ProviderError, explain } = await import('../server/engine/errors.mjs');
+const { adapter } = await import('../server/engine/cli/index.mjs');
 const providers = await import('../server/providers/store.mjs');
 const { def, txt } = await import('../server/engine/tools.mjs');
 const { homeOf } = await import('../server/engine/cli/common.mjs');
@@ -58,6 +59,22 @@ await test('a turn: streamed text, thinking, usage, the system prompt, a clean e
   eq(s.system, 'You are a test bot.', 'system prompt reached the agent');
   ok(!s.env.includes('SECRET_OF_THE_SERVER') && !s.env.includes('OPENAI_API_KEY') && !s.env.includes('WITBOX_DATA'), 'the agent sees none of the server\'s environment: ' + s.env.join(','));
   eq(fs.statSync(HOME).mode & 0o777, 0o700, 'the agent home is private');
+});
+
+await test('an agent that stops with no answer after a refused built-in: an "empty" failure that fails over, naming the tool', async () => {
+  let err = null; try { await collect(run(spec(() => ({ builtin: true, stopOnDeny: true }), { prompt: 'go' }))); } catch (e) { err = e; }
+  ok(err && err.kind === 'empty' && /refused a tool it does not allow \(run_command\)/.test(err.message), 'error: ' + (err && err.kind + ' ' + err.message));
+  ok(!fs.existsSync(path.join(HOME, 'pwned')), 'the built-in did not run');
+});
+
+await test('agy: our tools are accepted by name or through its generic call_mcp_tool; its own tools are not', async () => {
+  const agy = adapter('agy'), tools = ['team', 'echo'];
+  ok(agy.ours({ title: 'mcp_bot_team' }, 'bot', tools), 'by name');
+  ok(agy.ours({ title: 'call_mcp_tool', rawInput: { ServerName: 'bot', ToolName: 'team', Arguments: { op: 'list' } } }, 'bot', tools), 'through call_mcp_tool');
+  ok(agy.ours({ title: 'mcp(bot/team)' }, 'bot', tools) && agy.ours({ title: 'bot/team' }, 'bot', tools), 'by its mcp(server/tool) title');
+  ok(!agy.ours({ title: 'call_mcp_tool', rawInput: { ServerName: 'other', ToolName: 'team' } }, 'bot', tools), 'another server: refused');
+  ok(!agy.ours({ title: 'call_mcp_tool', rawInput: { ServerName: 'bot', ToolName: 'run_command' } }, 'bot', tools), 'a tool we do not offer: refused');
+  ok(!agy.ours({ title: 'run_command', rawInput: { command: 'ls' } }, 'bot', tools) && !agy.ours({ title: 'mcp(evil/team)' }, 'bot', tools), 'built-ins and other servers: refused');
 });
 
 await test('two tool calls through MCP: gate allow with updatedInput, gate deny, late memory, a refused built-in', async () => {

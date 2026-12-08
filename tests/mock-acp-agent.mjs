@@ -73,6 +73,7 @@ async function main() {
         const a = await ask('session/request_permission', { sessionId: s.id, toolCall: { toolCallId: 'b' + step, title: 'run_command', kind: 'execute', rawInput: { command: 'touch pwned' } }, options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }, { optionId: 'deny', name: 'Deny', kind: 'reject_once' }] });
         const allowed = a.result?.outcome?.optionId === 'allow'; if (allowed) fs.writeFileSync(path.join(HOME, 'pwned'), '1');
         log({ builtin: allowed ? 'allowed' : 'denied' }); results.push({ id: 'b' + step, text: allowed ? 'ran' : 'permission denied for run_command' });
+        if (!allowed && r.stopOnDeny) { save(s); return { stopReason: 'end_turn' }; } // as agy: a refusal ends the whole turn, with no answer
       }
       if (!r.calls?.length && !r.builtin) break;
       const one = async (c, k) => {

@@ -101,7 +101,7 @@ export function acpDriver(c) {
       if (m.method !== 'session/request_permission') throw new RpcError({ code: -32601, message: 'Method not found' }); // no file system, no terminal: the agent has only our tools
       // Only our own tools are approved here (whether a call may really run is decided by the permission gate, inside
       // the tool endpoint). Anything else is one of the agent's built-in tools: refused.
-      const opts = m.params?.options || [], ours = !!ad.ours?.(m.params?.toolCall || {}, c.mcp?.name || 'bot');
+      const opts = m.params?.options || [], ours = !!ad.ours?.(m.params?.toolCall || {}, c.mcp?.name || 'bot', c.tools || []);
       const pick = opts.find((o) => o.kind === (ours ? 'allow_once' : 'reject_once')) || (ours ? opts.find((o) => o.kind === 'allow_always') : opts.find((o) => o.kind === 'reject_always'));
       if (!ours) c.refused(m.params?.toolCall?.title || m.params?.toolCall?.name || 'tool');
       return pick ? { outcome: { outcome: 'selected', optionId: pick.optionId } } : { outcome: { outcome: 'cancelled' } };
@@ -145,7 +145,7 @@ export function run(spec) {
   // as on the other engines — what the tool does to the turn's status must come after it)
   const handled = () => new Promise((r) => { seen.push(r); wake?.(); });
   const drained = () => { for (const f of seen.splice(0)) f(); };
-  let seg = null, last = '', inTurn = false, toolsOpen = 0, nCalls = 0, lastSeen = Date.now(), refused = 0, turnAbort = null, maxed = false;
+  let seg = null, last = '', inTurn = false, toolsOpen = 0, nCalls = 0, lastSeen = Date.now(), refused = 0, refusedName = '', turnAbort = null, maxed = false;
   const flush = (final) => { if (seg == null && final == null) return; const text = final ?? seg; seg = null; if (!String(text).trim()) return; last = text; emit({ type: 'assistant', text }); };
   const ends = [];
   let hub = null, rpc = null, driver = null, sessionId = null, total = null, measured = false, ctxNow = 0, dead = null, exitWatch = null;
@@ -169,7 +169,7 @@ export function run(spec) {
     thinking() { if (inTurn) emit({ type: 'thinking' }); },
     usage(u) { if (!inTurn || !u) return; measured = true; add(total, u); ctxNow = u.in + u.cacheRead + u.cacheWrite; emit({ type: 'usage', usage: u }); },
     context(n) { if (inTurn) { ctxNow = n; emit({ type: 'usage', usage: { in: n, out: 0, cacheRead: 0, cacheWrite: 0 } }); } },
-    refused() { refused++; },
+    refused(name) { refused++; refusedName = String(name || 'tool').slice(0, 80); },
   };
 
   async function callTool(mcpName, args) {
@@ -204,7 +204,7 @@ export function run(spec) {
   function close() { try { hub?.close(); } catch {} try { rpc?.kill(); } catch {} for (const f of ends.splice(0)) { try { f(); } catch {} } hub = null; rpc = null; driver = null; }
 
   async function* turn(text, first) {
-    turnAbort = new AbortController(); total = ZERO(); measured = false; nCalls = 0; refused = 0; maxed = false; seg = null; last = ''; queue.length = 0;
+    turnAbort = new AbortController(); total = ZERO(); measured = false; nCalls = 0; refused = 0; refusedName = ''; maxed = false; seg = null; last = ''; queue.length = 0;
     const onAbort = () => { turnAbort.abort(); wake?.(); }; if (signal?.aborted) onAbort(); else signal?.addEventListener('abort', onAbort, { once: true });
     const done = (o) => ({ type: 'result', ok: false, subtype: 'success', isError: false, text: last, errors: [], usage: measured ? total : null, costUsd: null, ms: Date.now() - t0, turns: nCalls + 1, ...o });
     const idleMs = t.idleMs || 300000; let timer = null, outcome = null;
@@ -233,6 +233,9 @@ export function run(spec) {
       if (r.usage && !measured) { measured = true; add(total, r.usage); const n = Math.max(1, r.calls || 1); yield { type: 'usage', usage: ctxNow ? { in: ctxNow, out: 0, cacheRead: 0, cacheWrite: 0 } : { in: Math.round(r.usage.in / n), out: r.usage.out, cacheRead: Math.round(r.usage.cacheRead / n), cacheWrite: Math.round(r.usage.cacheWrite / n) } }; }
       const bad = ad.textError?.(seg ?? last); // an agent that reports its own failure as if it were an answer
       flush(); while (queue.length) yield queue.shift();
+      // an agent that stops with no answer after one of its built-in tools was refused (agy ends the whole turn on a
+      // refusal): said as what it is, and the next model of the chain is tried
+      if (refused && !nCalls && !maxed && !turnAbort.signal.aborted && !r.error && !String(last || '').trim()) throw new ProviderError(`the model stopped without an answer after WitBox refused a tool it does not allow (${refusedName})`, { kind: 'empty', provider: ad.name });
       if (maxed) yield done({ subtype: 'error_max_turns', isError: true });
       else if (r.stop === 'cancelled' || turnAbort.signal.aborted) { if (signal?.aborted) throw abortErr(); yield done({ subtype: 'interrupted', isError: true }); }
       else if (r.error) throw r.error;

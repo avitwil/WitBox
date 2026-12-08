@@ -2,6 +2,13 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.26.22](https://github.com/avitwil/WitBox/releases/tag/v1.26.22) — 8 December 2026
+
+**Bug fix**
+
+- **Bug fix:** a bot that works with the Antigravity CLI can use all of its tools again, and no longer stops without an answer.
+- **Bug fix:** in automatic model mode, when the chosen model fails, the bot tries the next model that suits the request.
+
 ## [1.26.21](https://github.com/avitwil/WitBox/releases/tag/v1.26.21) — 8 December 2026
 
 **A Docker install, with a one-time connect page for Tailscale**

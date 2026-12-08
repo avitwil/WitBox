@@ -68,6 +68,13 @@ export function rate(id, desc = '', withSource = false) {
  * the best at this kind of work, a stronger model than needed counting for less; between equals the less costly
  * one, then the newer one.
  */
+// the pool in the order pick() would choose from it: the first is pick()'s choice, the rest are the next best for the same request
+export function ranked(pool, opts = {}) {
+  const out = []; let rest = [...new Set(pool)];
+  while (rest.length) { const h = pick(rest, opts); if (!h) break; out.push(h.id); rest = rest.filter((x) => x !== h.id); }
+  return out;
+}
+
 export function pick(pool, { kind = '', complexity = 2, needConnectors = false, meta = () => ({}) } = {}) {
   let rows = pool.map((id, i) => ({ id, i, ...meta(id), r: rate(id, meta(id)?.desc), v: versionOf(id) }));
   if (!rows.length) return null;
