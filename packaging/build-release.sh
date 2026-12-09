@@ -28,7 +28,7 @@ for f in $APPS; do [ -f "downloads/$f" ] || { echo "missing downloads/$f — bui
 if [ -n "${WITBOX_SKIP_WININST:-}" ] && [ -f downloads/WitBox-Setup.exe ]; then echo "keeping the existing downloads/WitBox-Setup.exe"
 else apps/windows-installer/build.sh >/dev/null; fi
 tar -cf - --exclude=node_modules --exclude='*.qcow2' --exclude='*.img' --exclude='*.iso' --exclude='*.sock' --exclude='*.log' --exclude='*.ppm' \
-    server web addons sdk connectors assets vm bin docs tts/server.py VERSION LICENSE README.md README.he.md CHANGELOG.md CHANGELOG.he.md install.sh | tar -xf - -C "$STAGE/witbox"
+    server web addons sdk connectors assets vm bin docs tts/server.py tts/blue_server.py VERSION LICENSE README.md README.he.md CHANGELOG.md CHANGELOG.he.md install.sh | tar -xf - -C "$STAGE/witbox"
 for f in $APPS WitBox-Setup.exe; do cp "downloads/$f" "$STAGE/witbox/downloads/"; done
 mkdir -p "$STAGE/witbox/runtime"; install -m 755 downloads/witbox-net-linux-x86_64 "$STAGE/witbox/runtime/witbox-net" # the server's own copy (NET_MODE=builtin)
 tar -C "$STAGE" --owner=0 --group=0 --numeric-owner -czf "$DIST/witbox-linux-x86_64.tar.gz" witbox

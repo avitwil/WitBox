@@ -2,6 +2,16 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.26.24](https://github.com/avitwil/WitBox/releases/tag/v1.26.24) — 9 December 2026
+
+**A new voice chat: a bar over the chat, 16 voices in Hebrew and English**
+
+- **Hands-free voice chat:** the conversation opens as a small bar over the chat, and the chat stays visible. The bot listens, answers aloud and listens again, with nothing to press. On the bar: end the call, mute the microphone, the transcript and the settings. Tapping the orb cuts the bot off.
+- **16 local voices:** 15 new voices, male and female, that speak Hebrew and English, beside the existing Hebrew voice. All of it runs on your own server. Choose a voice in the conversation's settings, with a sample of each, and a speed. The voices are installed with <code>--voice</code>; on an existing install, run the installer again with <code>--voice</code>.
+- **Hebrew and English in one conversation:** a sentence that mixes the two languages is read in one flow by the same voice, and the language setting has "Auto-detect", which finds the language you spoke.
+- **Transcript:** every voice conversation is written to a log of its own on the server, and the transcript button shows the current one. What you say is written under the bar as you speak.
+- **Faster listening on the server:** in the computer app and in browsers without speech recognition, what you said is written down several times faster.
+
 ## [1.26.23](https://github.com/avitwil/WitBox/releases/tag/v1.26.23) — 9 December 2026
 
 **Automatic mode moves between subscriptions when a quota runs out**

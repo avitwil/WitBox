@@ -8,7 +8,7 @@
 name: witbox
 services:
   witbox:
-    image: ghcr.io/avitwil/witbox:1.26.23
+    image: ghcr.io/avitwil/witbox:1.26.24
     container_name: witbox
     init: true
     restart: unless-stopped

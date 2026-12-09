@@ -71,7 +71,7 @@ irm https://witbox.avitwil.io/install.ps1 | iex
 | noVNC (הצפייה החיה בשולחנות העבודה של הבוטים) | github.com/novnc | כשחסר |
 | Codex CLI (למנוי ChatGPT) | registry.npmjs.org (נבדק מול ה-SHA-512 שהמאגר מפרסם) | על ידי השרת, לא המתקין, כשמחובר מנוי ChatGPT |
 | המתקין של Tailscale | tailscale.com | רק עם <span dir="ltr">`--net system`</span>, כש-Tailscale לא מותקן |
-| `uv` ומודלי הקול העברי | astral.sh,‏ huggingface.co | רק עם הקול המקומי (<span dir="ltr">`--voice`</span>; ברירת המחדל כשהשפה עברית) |
+| `uv` ומודלי הקול (הקול העברי, ו-15 קולות בעברית ובאנגלית) | astral.sh,‏ PyPI,‏ huggingface.co | רק עם הקולות המקומיים (<span dir="ltr">`--voice`</span>; ברירת המחדל כשהשפה עברית) |
 | whisper.cpp (קוד מקור) ומודל הדיבור שלו | github.com,‏ huggingface.co | רק עם <span dir="ltr">`--stt`</span> |
 | המחשב של הבוטים: תמונת Ubuntu והתוכנות שבה | cloud-images.ubuntu.com (מכונה וירטואלית) או docker.io (קונטיינרים), ואחר כך מאגרי החבילות של Ubuntu והאתרים של התוכנות עצמן (Chrome מ-Google, ערכת האייקונים מ-GitHub) | כשבונים את המחשב (סעיף 4) |
 
@@ -148,7 +148,7 @@ Chrome פעיל), הקונטיינר צריך <span dir="ltr">`SYS_ADMIN`, `SYS_
 | <span dir="ltr">`--vm-ram GB`, `--vm-cpus N`</span> | זיכרון וליבות למכונה הווירטואלית המשותפת (ברירת מחדל: חצי ממה שיש במחשב, 4–16GB ו-2–6 ליבות). |
 | <span dir="ltr">`--lang he\|en`, `--name NAME`</span> | שפת הממשק, ואיך הבוטים קוראים לכם. |
 | <span dir="ltr">`--skip-claude`</span> | לא להציע התחברות ל-Claude בזמן ההתקנה. |
-| <span dir="ltr">`--voice` / `--no-voice`, `--stt`</span> | הקול העברי המקומי (כ-700MB); זיהוי דיבור בצד השרת. |
+| <span dir="ltr">`--voice` / `--no-voice`, `--stt`</span> | הקולות המקומיים לשיחת קול, בעברית ובאנגלית (כ-2.2GB); זיהוי דיבור בצד השרת. כדי להוסיף את הקולות להתקנה קיימת מריצים שוב את המתקין עם <span dir="ltr">`--voice`</span>. |
 | <span dir="ltr">`--bug-reports` / `--no-bug-reports`</span> | לאפשר דיווח באגים או לא (נכתב ל-<span dir="ltr">`data/config.env`</span> כ-<span dir="ltr">`WITBOX_BUG_REPORTS=1`</span> או `0`). התקנה חדשה עם טרמינל שואלת (ברירת מחדל: לא); בלי טרמינל לא נשאל כלום, והדיווח כבוי עד שמפעילים אותו בהגדרות › דיווח באגים. דיווח נשלח רק אחרי שקראתם ואישרתם אותו. |
 | <span dir="ltr">`--yes`</span> | לא לשאול כלום, לקחת את ברירות המחדל המומלצות, לא לחכות להתחברויות. |
 | <span dir="ltr">`--net-wait SEC`</span> | כמה זמן לחכות להתחברות לרשת (ברירת מחדל 900; 0 עם `--yes`). |

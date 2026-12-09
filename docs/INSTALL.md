@@ -66,7 +66,7 @@ server install fetches:
 | The server's Node modules (`npm ci`) | the npm registry | always; the package does not carry `node_modules` |
 | noVNC (the live view of the bots' desktops) | github.com/novnc | when missing |
 | The Tailscale installer | tailscale.com | only with `--net system`, when Tailscale is not installed |
-| `uv` and the Hebrew voice models | astral.sh, huggingface.co | only with the local voice (`--voice`; the default when the language is Hebrew) |
+| `uv` and the voice models (the Hebrew voice, and 15 Hebrew and English voices) | astral.sh, PyPI, huggingface.co | only with the local voices (`--voice`; the default when the language is Hebrew) |
 | whisper.cpp (source) and its speech model | github.com, huggingface.co | only with `--stt` |
 | Codex CLI (for a ChatGPT subscription) | registry.npmjs.org (checked against the SHA-512 the registry lists) | by the server, not the installer, when a ChatGPT subscription is connected |
 | The bots' computer: an Ubuntu image and the programs in it | cloud-images.ubuntu.com (virtual machine) or docker.io (containers), then Ubuntu's package repositories and the programs' own sites (Chrome from Google, the icon theme from GitHub) | when the computer is built (section 4) |
@@ -147,7 +147,7 @@ Run it as your normal user, never as root: the bots run under your account.
 | `--vm-ram GB`, `--vm-cpus N` | Memory and CPU cores for the shared virtual machine (default: half of the machine's, 4–16 GB and 2–6 cores). |
 | `--lang he\|en`, `--name NAME` | Interface language, and how the bots call you. |
 | `--skip-claude` | Do not offer the Claude sign-in during the install. |
-| `--voice` / `--no-voice`, `--stt` | The local Hebrew voice (about 700 MB); server-side speech recognition. |
+| `--voice` / `--no-voice`, `--stt` | The local voices for voice chat, Hebrew and English (about 2.2 GB); server-side speech recognition. Run the installer again with `--voice` to add the voices to an existing install. |
 | `--bug-reports` / `--no-bug-reports` | Allow bug reports or not (written to `data/config.env` as `WITBOX_BUG_REPORTS=1` or `0`). A new install with a terminal asks (default: no); without a terminal nothing is asked and they stay off until switched on in Settings → Bug reports. A report is only ever sent after you read and approve it. |
 | `--yes` | Ask nothing, take the recommended defaults, do not wait for sign-ins. |
 | `--net-wait SEC` | How long to wait for the network sign-in (default 900; 0 with `--yes`). |

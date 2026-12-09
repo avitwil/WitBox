@@ -109,7 +109,7 @@ Put a bot on a schedule, or let an email wake it. A coded pre-check keeps routin
 
 ### The model you choose
 
-A subscription you already have, an API key or a local model, per bot or picked automatically.
+A subscription you already have, an API key or a local model, per bot or picked automatically. With several subscriptions, when one runs out of quota the work moves to the next.
 
 <img src="docs/screenshots/en/models.jpg" alt="The model you choose" width="100%">
 
@@ -330,7 +330,7 @@ dataset through Hugging Face's dataset server); a new model's speed is measured 
 appears switched on; a model its provider removed is forgotten; a model the leaderboards do not list keeps an estimate
 from its family and its provider's description. Settings → Models shows where each number came from, and a number you
 set yourself wins. Claude models take part as ticked under "Models allowed in auto mode"; the "Every account" switch
-there adds the models of every other account (switch it off to use only the ticked ones). A request that needs mail, a
+there adds the models of every other account (switch it off to use only the ticked ones). **When a subscription's quota runs out**, automatic mode moves by itself to the next subscription that suits the task, also in the middle of a task, and the chat says which quota ran out, when it resets and who took over. A subscription whose 5-hour quota ran out is used again once it resets; one whose weekly quota ran out gets no work until the week resets; where a subscription has a separate quota per group of models, the other group keeps working. A request that needs mail, a
 calendar or another connected account stays with a model that reaches it. The first-run wizard offers Auto only when a
 Claude subscription is signed in.
 
@@ -449,7 +449,7 @@ Google, for example) and the bot keeps working in that account.
 <details>
 <summary><b>And also</b></summary>
 
-- **Voice chat** that answers like a phone call (with a natural, fully local Hebrew voice as an option).
+- **Voice chat**, hands-free: a small bar over the chat listens, answers aloud and listens again; a microphone mute, a transcript of the conversation, and settings for the voice, the speed and the language. With the local voices installed (`--voice`), 16 male and female voices speak Hebrew and English, also mixed in one sentence, all on your own server.
 - **Connectors** — three kinds. **WitBox connectors** (Settings → Add-ons: GitHub, Notion, Slack, Telegram, Todoist, Trello, Linear, Jira, Home Assistant): one sign-in, an access token pasted once and kept encrypted on the server, serves every bot on any model; each connector's card sets per bot: no access / read / read and write, asking before a write or not. The connectors of your Claude account (Gmail, Calendar, Drive and whatever else is connected at claude.ai) reach bots that run on a Claude model, when Claude is connected with a regular claude.ai sign-in. Connectors the bots build themselves (above, including Google Workspace, where each bot signs in on its own computer) work with every provider.
 - **Permissions you control** — per connector: no access / read only / read, write and delete; per device: always / ask me / never; plus plain-language rules. One approval card per task, in plain words (who sent the email and its subject — never ids or raw data).
 - **Vault** — saved logins are encrypted on your server and typed for the bot, only into the site they were saved for; WitBox never sends a password to the model.
@@ -637,7 +637,7 @@ activity panel sit side by side. Every feature with screenshots, and the downloa
 [witbox.avitwil.io/mobile.html](https://witbox.avitwil.io/mobile.html).
 
 - **Chat with every bot**, with answers drawn as tables, charts, forms and buttons, and approval cards.
-- **Voice chat** that answers like a phone call.
+- **Voice chat**, hands-free, with a choice of voices.
 - **The dashboard**, and **home-screen widgets**: the dashboard widget, the talk widget and widgets a bot builds.
 - **Routines** and **notifications** from your own server.
 - **The bots' computers and "My computer"**, with touch gestures and a key bar.
@@ -796,7 +796,7 @@ that can browse, send messages, change files and operate accounts you connect. *
 use it, for what your bots do, and for complying with the terms of the services you connect (including those of your
 model providers and Tailscale's).** See the [full terms of use](https://witbox.avitwil.io/terms.html) and the [MIT licence](LICENSE).
 
-The optional Hebrew voice uses the Phonikud and Piper "shaul" models, which are licensed for non-commercial use.
+The optional Hebrew voice "Shaul" uses the Phonikud and Piper models, which are licensed for non-commercial use. The other optional voices are [BlueTTS](https://github.com/maxmelichov/BlueTTS) (MIT; its voices are derived from LibriTTS-R speakers, CC BY 4.0; its vocoder is under the BigScience OpenRAIL-M licence).
 
 ## Created by
 

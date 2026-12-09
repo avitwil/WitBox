@@ -1,6 +1,17 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.26.24', date='2026-12-09', he_title='שיחת קול חדשה: סרגל מעל הצ׳אט, 16 קולות בעברית ובאנגלית', en_title='A new voice chat: a bar over the chat, 16 voices in Hebrew and English',
+         he=['<b>שיחת קול בלי ידיים:</b> השיחה נפתחת כסרגל קטן מעל הצ׳אט, והצ׳אט נשאר גלוי. הבוט מקשיב, עונה בקול ומקשיב שוב, בלי ללחוץ על דבר. בסרגל: ניתוק, השתקת מיקרופון, תמלול והגדרות. לחיצה על העיגול קוטעת את הבוט.',
+             '<b>16 קולות מקומיים:</b> 15 קולות חדשים, גבריים ונשיים, שמדברים עברית ואנגלית, לצד הקול העברי הקיים. הכול רץ בשרת שלכם. בוחרים קול בהגדרות של השיחה, עם דוגמת שמע לכל קול, וגם מהירות. הקולות מותקנים עם <code>--voice</code>; בהתקנה קיימת מריצים שוב את המתקין עם <code>--voice</code>.',
+             '<b>עברית ואנגלית באותה שיחה:</b> משפט שמערבב את שתי השפות נקרא ברצף באותו קול, ובהגדרות השפה יש "זיהוי אוטומטי" שמזהה באיזו שפה דיברתם.',
+             '<b>תמלול:</b> כל שיחת קול נרשמת ביומן משלה בשרת, וכפתור התמלול מציג את השיחה הנוכחית. מה שאתם אומרים נכתב מתחת לסרגל בזמן אמת.',
+             '<b>הקשבה מהירה יותר בשרת:</b> באפליקציית המחשב ובדפדפנים בלי זיהוי דיבור, התמלול של מה שאמרתם מהיר פי כמה.'],
+         en=['<b>Hands-free voice chat:</b> the conversation opens as a small bar over the chat, and the chat stays visible. The bot listens, answers aloud and listens again, with nothing to press. On the bar: end the call, mute the microphone, the transcript and the settings. Tapping the orb cuts the bot off.',
+             '<b>16 local voices:</b> 15 new voices, male and female, that speak Hebrew and English, beside the existing Hebrew voice. All of it runs on your own server. Choose a voice in the conversation\'s settings, with a sample of each, and a speed. The voices are installed with <code>--voice</code>; on an existing install, run the installer again with <code>--voice</code>.',
+             '<b>Hebrew and English in one conversation:</b> a sentence that mixes the two languages is read in one flow by the same voice, and the language setting has "Auto-detect", which finds the language you spoke.',
+             '<b>Transcript:</b> every voice conversation is written to a log of its own on the server, and the transcript button shows the current one. What you say is written under the bar as you speak.',
+             '<b>Faster listening on the server:</b> in the computer app and in browsers without speech recognition, what you said is written down several times faster.']),
     dict(v='1.26.23', date='2026-12-09', he_title='מצב אוטומטי שעובר בין מנויים כשהמכסה נגמרת', en_title='Automatic mode moves between subscriptions when a quota runs out',
          he=['<b>מעבר אוטומטי בין מנויים:</b> במצב מודל אוטומטי, כשהמכסה של מנוי נגמרת, הבוט עובר לבד למנוי הבא שמתאים למשימה, והעבודה נמשכת. גם באמצע משימה.',
              '<b>מכסת 5 שעות ומכסה שבועית:</b> מנוי שנגמרה לו המכסה של 5 שעות חוזר לשימוש כשהיא מתאפסת. מנוי שנגמרה לו המכסה השבועית לא מקבל עבודה עד שהשבוע מתאפס.',
