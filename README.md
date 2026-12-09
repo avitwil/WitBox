@@ -28,8 +28,8 @@
 </p>
 
 <p align="center">
-  <a href="https://witbox.avitwil.io/img/promo-en.mp4"><img src="docs/screenshots/en/promo.gif" alt="WitBox in 75 seconds: a request from the watch, a bot with its own Linux desktop, a shared desktop, a visual answer on the phone and an approval card" width="820"></a><br>
-  <sub>▶ <a href="https://witbox.avitwil.io/img/promo-en.mp4">Watch WitBox in 75 seconds (video, with sound)</a> · <a href="https://witbox.avitwil.io">on the website</a> · <a href="https://www.youtube.com/@witboxapp">more videos on YouTube</a></sub>
+  <a href="https://witbox.avitwil.io/img/promo-en.mp4"><img src="docs/screenshots/en/promo.gif" alt="WitBox in under a minute: a request from the watch, a bot with its own Linux desktop, a shared desktop, a visual answer on the phone and an approval card" width="820"></a><br>
+  <sub>▶ <a href="https://witbox.avitwil.io/img/promo-en.mp4">Watch WitBox in under a minute (video, with sound)</a> · <a href="https://witbox.avitwil.io">on the website</a> · <a href="https://www.youtube.com/@witboxapp">more videos on YouTube</a></sub>
 </p>
 
 ## What is WitBox?
