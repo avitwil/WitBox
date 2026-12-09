@@ -551,14 +551,27 @@ button.srow.bugrep{cursor:pointer;color:inherit} button.srow.bugrep:hover .bugsu
 /* a report is written for the public tracker, usually in English: each paragraph takes the direction of its own text */
 .bugmd{direction:ltr;text-align:left} .bugmd p,.bugmd h4,.bugmd h5,.bugmd li,.bugmd blockquote{unicode-bidi:plaintext;text-align:start} .bugmd ol,.bugmd ul{padding-inline-start:1.5em}
 
-/* voice chat: the voice picker (the server's voices, each with a sample) */
-.voicepick{width:min(640px,92vw);max-height:46vh;overflow:auto;background:#141416f2;border:1px solid var(--line);border-radius:16px;padding:12px 14px;text-align:start}
-.voicepick .vtitle{font-size:12.5px;color:var(--tx2);margin:8px 2px 6px}
-.voicepick .vgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px}
-.vcard{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:12px;padding:6px 8px;background:#1b1b1e}
+/* voice chat: a small bar over the chat (it stays on top of the chat window), a caption under it, and a panel that
+   opens beneath for the settings or the transcript */
+.voice.vbar{position:fixed;inset:auto;top:calc(var(--sat, 0px) + 10px);left:50%;transform:translateX(-50%);width:min(520px,94vw);z-index:60;display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:6px;padding:0;background:none;direction:ltr;pointer-events:none}
+.vbar>*{pointer-events:auto}
+.vpill{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:999px;background:#1c1c1ff5;border:1px solid var(--line);box-shadow:0 12px 40px #000a}
+.vbar .vb{flex:none;width:44px;height:44px;border-radius:50%;border:0;background:#2a2a2e;color:var(--tx);display:grid;place-items:center;cursor:pointer}
+.vbar .vb svg{width:20px;height:20px} .vbar .vb:hover{background:#34343a} .vbar .vb.on{background:#3d3d44;outline:1px solid var(--acc)}
+.vbar .vb.hang{background:#d93a3a;color:#fff} .vbar .vb.hang:hover{background:#e04b4b} .vbar .vb.off{background:#5a2a2a;color:#ffb4b4}
+.vbar .vname{flex:1;min-width:0;text-align:center;font-size:13px;color:var(--tx2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vbar .orb{flex:none;width:44px;height:44px;box-shadow:0 0 22px #d9775766;border:0;cursor:pointer}
+.vbar .vcap{align-self:center;max-width:100%;background:#141416e8;border:1px solid var(--line);border-radius:14px;padding:6px 12px;font-size:14px;line-height:1.45;text-align:center;max-height:4.4em;overflow:hidden}
+.vbar .vcap:empty{display:none} .vbar .vcap.dim{color:var(--tx2);font-size:12.5px}
+.vpanel{background:#1c1c1ff8;border:1px solid var(--line);border-radius:20px;padding:12px 14px;max-height:min(60vh,520px);overflow:auto;box-shadow:0 14px 50px #000a}
+.vpanel .vtitle{font-size:12.5px;color:var(--tx2);margin:10px 2px 6px}
+.vpanel .vrow{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:14px}
+.vpanel select{background:#26262a;color:var(--tx);border:1px solid var(--line);border-radius:10px;padding:6px 10px}
+.vseg{display:flex;background:#26262a;border-radius:999px;padding:3px;gap:2px} .vseg button{border:0;background:none;color:var(--tx2);border-radius:999px;padding:5px 11px;font-size:12.5px;cursor:pointer} .vseg button.on{background:var(--acc);color:#fff}
+.vpanel .vgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.vcard{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:14px;padding:8px 10px;background:#232326}
 .vcard.on{border-color:var(--acc);background:#d9775722}
-.vcard .vname{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:1px;background:none;border:0;color:inherit;cursor:pointer;text-align:start;padding:2px}
-.vcard .vplay{flex:none;border:1px solid var(--line);background:#26262a;color:inherit;border-radius:999px;padding:4px 9px;font-size:12px;cursor:pointer}
-.vcard .vplay:hover{border-color:var(--acc)}
-.voice.mini .voicepick{position:fixed;left:16px;bottom:330px;width:min(420px,92vw)}
-.voice .orb{flex:none}
+.vcard .vpick{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:1px;background:none;border:0;color:inherit;cursor:pointer;text-align:start;padding:2px}
+.vcard .vplay{flex:none;width:30px;height:30px;border-radius:50%;border:0;background:#34343a;color:inherit;display:grid;place-items:center;font-size:11px;cursor:pointer} .vcard .vplay svg{width:13px;height:13px} .vcard .vplay:hover{background:var(--acc);color:#fff}
+.vline{display:flex;gap:8px;padding:5px 2px;font-size:14px;line-height:1.5;border-bottom:1px solid #ffffff0d} .vline .who{flex:none;min-width:52px;color:var(--tx2);font-size:12.5px;padding-top:2px} .vline.user .who{color:var(--acc2,var(--acc))}
+@media (max-width:480px){.vbar .vb,.vbar .orb{width:40px;height:40px}.vpill{gap:6px;padding:7px 8px}}

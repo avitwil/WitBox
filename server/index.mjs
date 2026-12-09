@@ -322,7 +322,7 @@ async function api(req, res, url) {
   }
   if (p === '/usage' && M === 'GET') { try { return json(res, 200, await usage(url.searchParams.get('refresh') === '1')); } catch (e) { return json(res, 200, { error: String(e.message), subscriptions: [] }); } }
 
-  if (p === '/tts/voices' && M === 'GET') return json(res, 200, { voices: ttsVoices(), current: state.settings.ttsVoice || 'piper:shaul' });
+  if (p === '/tts/voices' && M === 'GET') return json(res, 200, { voices: ttsVoices(), current: state.settings.ttsVoice || defaultVoice() });
   if (p === '/tts' && M === 'POST') { // local neural Hebrew voice for voice chat (tts/server.py)
     const b = await readJson(req); const text = String(b.text || '').slice(0, 1200);
     if (!text.trim()) return json(res, 400, { error: 'empty' });
@@ -338,7 +338,7 @@ async function api(req, res, url) {
   if (p === '/stt' && M === 'POST') { // server-side speech-to-text (whisper.cpp) for clients without a speech API
     const audio = await readBody(req, 30 * 1024 * 1024);
     const av = addons.voice();
-    if (av?.stt) try { return json(res, 200, { text: await av.stt(audio, (url.searchParams.get('lang') || 'he').slice(0, 2)) }); } catch (e) { console.error('add-on stt', e.message); }
+    if (av?.stt) try { const ql = url.searchParams.get('lang') || 'he'; return json(res, 200, { text: await av.stt(audio, ql === 'auto' ? 'auto' : ql.slice(0, 2)) }); } catch (e) { console.error('add-on stt', e.message); }
     const mdir = path.join(DATA, 'models'); let model = null; try { const f = fs.readdirSync(mdir).filter((x) => /^ggml-.*\.bin$/.test(x)).sort()[0]; if (f) model = path.join(mdir, f); } catch {}
     if (!model) return json(res, 200, { error: 'speech model not installed' });
     const id = uid(8), src = path.join(os.tmpdir(), `cb-stt-${id}.bin`), wav = path.join(os.tmpdir(), `cb-stt-${id}.wav`);
@@ -346,7 +346,7 @@ async function api(req, res, url) {
     try {
       const f = await vm.run('ffmpeg', ['-y', '-loglevel', 'error', '-i', src, '-ar', '16000', '-ac', '1', wav], { timeout: 30000 });
       if (f.code !== 0) return json(res, 200, { error: 'audio decode failed' });
-      const lang = (url.searchParams.get('lang') || 'he').slice(0, 2);
+      const ql = url.searchParams.get('lang') || 'he', lang = ql === 'auto' ? 'auto' : ql.slice(0, 2); // auto: whisper finds the language of what was said
       const w = await vm.run('whisper-cli', ['-m', model, '-l', lang, '-nt', '-np', '-t', String(Math.max(2, Math.min(8, os.cpus().length))), '-f', wav], { timeout: 120000 });
       return json(res, 200, { text: (w.stdout || '').replace(/\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim() });
     } finally { fs.rmSync(src, { force: true }); fs.rmSync(wav, { force: true }); }
@@ -536,7 +536,11 @@ async function api(req, res, url) {
       return json(res, 200, { ok: true });
     }
     if (sub === 'messages' && M === 'DELETE') { agent.stopBot(bot.id); clearMessages(bot.id); bot.sessionId = null; save(); return json(res, 200, { ok: true }); }
-    if (sub === 'voice' && M === 'POST') { const b = await readJson(req); if (b.action === 'end') agent.closeWarm(bot.id); else agent.openWarm(bot).catch((e) => console.error('voice warm-up failed', e.message)); return json(res, 200, { ok: true }); }
+    // the transcript of a voice conversation: a log of its own beside the chat (voice-log.jsonl in the bot's folder)
+    if (sub === 'voice' && seg[3] === 'log' && M === 'GET') { let out = []; try { out = fs.readFileSync(path.join(botDir(bot.id), 'voice-log.jsonl'), 'utf8').split('\n').filter(Boolean).slice(-500).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); } catch {} return json(res, 200, { lines: out }); }
+    if (sub === 'voice' && M === 'POST') { const b = await readJson(req);
+      if (b.action === 'log') { const text = String(b.text || '').slice(0, 4000).trim(); if (text) fs.appendFileSync(path.join(botDir(bot.id), 'voice-log.jsonl'), JSON.stringify({ ts: Date.now(), session: String(b.session || '').replace(/[^a-z0-9]/gi, '').slice(0, 20), role: b.role === 'user' ? 'user' : 'bot', text }) + '\n', { mode: 0o600 }); return json(res, 200, { ok: true }); }
+      if (b.action === 'end') agent.closeWarm(bot.id); else agent.openWarm(bot).catch((e) => console.error('voice warm-up failed', e.message)); return json(res, 200, { ok: true }); }
     if (sub === 'stop' && M === 'POST') { agent.stopBot(bot.id); return json(res, 200, { ok: true }); }
     // the owner's answer on the card "the bot's browser still holds the password you typed": release | keep
     if (sub === 'hold' && M === 'POST') { const b = await readJson(req); return json(res, 200, await agent.holdAction(bot, V.oneOf(['release', 'keep'])(b.action, 'action'))); }
@@ -854,9 +858,10 @@ function ttsVoices() {
   const row = (engine, n, langs) => { const i = VOICE_INFO[n] || [n[0].toUpperCase() + n.slice(1), n, '']; return { id: engine + ':' + n, name: i[0], nameHe: i[1], gender: i[2], engine, langs }; };
   return [...(TTS.piper.proc ? ls(path.join(ROOT, 'tts/models'), '.onnx').map((n) => row('piper', n, ['he'])) : []), ...(TTS.blue.proc ? ls(path.join(ROOT, 'tts/models/blue/bundle/voices'), '.json').map((n) => row('blue', n, ['he', 'en'])) : [])];
 }
+const defaultVoice = () => (TTS.blue.proc && fs.existsSync(path.join(ROOT, 'tts/models/blue/bundle/voices/ethan.json')) ? 'blue:ethan' : 'piper:shaul'); // Eitan where the Blue voices are installed
 function ttsRequest(body) {
   // the voice asked for, else the one chosen in the settings; a worker that is not up leaves the turn to Piper's Shaul
-  let [engine, voice] = String(body.voice || state.settings.ttsVoice || 'piper:shaul').split(':');
+  let [engine, voice] = String(body.voice || state.settings.ttsVoice || defaultVoice()).split(':');
   if (!TTS[engine]?.ready || !voice) { engine = 'piper'; voice = 'shaul'; }
   const w = TTS[engine];
   return new Promise((resolve, reject) => {

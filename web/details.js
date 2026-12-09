@@ -55,7 +55,7 @@ function activity(bot, body) {
     h('h4', {}, T('שיחת קול', 'Voice chat')),
     h('div', { class: 'dcard' },
       h('div', { class: 'row' }, h('span', { class: 'grow' }, T('קול', 'Voice')), sel(vo.voices, S.settings.voiceName || '', setting('voiceName')), sel([['0.85', '0.85x'], ['1', '1.0x'], ['1.15', '1.15x'], ['1.3', '1.3x'], ['1.5', '1.5x']], S.settings.voiceRate || '1', setting('voiceRate'))),
-      h('div', { class: 'row', style: { marginTop: '8px' } }, h('span', { class: 'grow' }, T('שפה', 'Language')), sel([['he-IL', 'עברית'], ['en-US', 'English'], ['ar-IL', 'العربية'], ['ru-RU', 'Русский'], ['fr-FR', 'Français'], ['es-ES', 'Español']], S.settings.voiceLang || 'he-IL', async (v) => { await setting('voiceLang')(v); draw(bot); })),
+      h('div', { class: 'row', style: { marginTop: '8px' } }, h('span', { class: 'grow' }, T('שפה', 'Language')), sel([['auto', T('זיהוי אוטומטי', 'Auto-detect')], ['he-IL', 'עברית'], ['en-US', 'English'], ['ar-IL', 'العربية'], ['ru-RU', 'Русский'], ['fr-FR', 'Français'], ['es-ES', 'Español']], S.settings.voiceLang || 'he-IL', async (v) => { await setting('voiceLang')(v); draw(bot); })),
       h('button', { class: 'btn primary', style: { width: '100%', marginTop: '12px' }, onclick: () => voiceMode(bot) }, icon('wave'), T('התחל שיחה', 'Start talking'))));
 }
 
