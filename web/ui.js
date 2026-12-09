@@ -192,6 +192,9 @@ export const SHAPES = [
 ];
 const hashOf = (s) => { let x = 7; for (const c of String(s || '')) x = (x * 31 + c.charCodeAt(0)) >>> 0; return x; };
 export const shapeOf = (bot) => { const i = SHAPES.findIndex((q) => q[0] === bot.shape); return i >= 0 ? i : hashOf(bot.id || bot.name) % SHAPES.length; };
+// a colour moved toward white (t > 0) or toward black (t < 0); a colour that is not #rrggbb stays as it is
+const tone = (hex, t) => { const m = /^#?([0-9a-f]{6})$/i.exec(hex || ''); if (!m) return esc(hex || '#d97757'); const n = parseInt(m[1], 16), to = t > 0 ? 255 : 0, k = Math.abs(t); return '#' + [n >> 16, (n >> 8) & 255, n & 255].map((c) => Math.round(c + (to - c) * k).toString(16).padStart(2, '0')).join(''); };
+let faceN = 0;
 const darkColor = (hex) => { const m = /^#?([0-9a-f]{6})$/i.exec(hex || ''); if (!m) return false; const n = parseInt(m[1], 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255 < 0.3; };
 export const statusText = (s) => ({ thinking: T('חושב…', 'Thinking…'), writing: T('כותב…', 'Writing…'), working: T('עובד…', 'Working…'), computer: T('משתמש במחשב…', 'Using the computer…'), device: T('שולט במכשיר…', 'Controlling a device…'), waiting: T('ממתין לך', 'Waiting for you'), provider: T('ממתין לספק המודל…', 'Waiting for the model provider…') }[s] || '');
 // One construction for every bot: a shape and two leaning eyes. At rest it only blinks and lets its gaze drift;
@@ -200,9 +203,17 @@ export function avatar(bot, cls = '', status) {
   const color = bot.color || '#d97757', hsh = hashOf(bot.id || bot.name), eye = darkColor(color) ? '#fff' : '#17171a';
   const [rx, ry] = [[5, -5], [0, -3], [-4, -4], [4, -1], [0, -6]][hsh % 5]; // each bot rests its gaze somewhere else
   const st = status === 'waiting' ? 'wait' : status === 'thinking' ? 'think' : status ? 'work' : bot._doneAt && Date.now() - bot._doneAt < 2600 && status !== undefined ? 'done' : '';
+  const gid = 'fa' + (++faceN).toString(36), d = SHAPES[shapeOf(bot)][1];
   const a = h('div', { class: 'avatar face ' + cls + (st ? ' ' + st : ''), title: status ? statusText(status) : null, style: { '--d': -(hsh % 50) / 10 + 's', '--now': -(Date.now() % 600000) / 1000 + 's' }, html:
-    `<svg viewBox="-7 -7 114 114" aria-hidden="true"><circle class="forbit" cx="50" cy="50" r="52" fill="none" stroke="${esc(color)}" stroke-width="5" stroke-linecap="round" stroke-dasharray="78 249"/>` +
-    `<g class="fbody"><path d="${SHAPES[shapeOf(bot)][1]}" fill="${esc(color)}"/><g class="fgaze" style="transform:translate(${rx}px,${ry}px)" data-rx="${rx}" data-ry="${ry}"><g class="feyes" fill="${eye}" stroke="${eye}">` +
+    // a solid body: lit from the upper left (a light tint there, the bot's colour, a darker shade at the lower right),
+    // a soft highlight, a shade along the bottom, and a shadow on the ground under it. Gradients only, no filters.
+    `<svg viewBox="-7 -7 114 114" aria-hidden="true"><defs>` +
+    `<radialGradient id="${gid}b" cx="34%" cy="26%" r="82%"><stop offset="0" stop-color="${tone(color, 0.38)}"/><stop offset=".45" stop-color="${esc(color)}"/><stop offset="1" stop-color="${tone(color, -0.42)}"/></radialGradient>` +
+    `<radialGradient id="${gid}h" cx="33%" cy="22%" r="36%"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>` +
+    `<linearGradient id="${gid}s" x1="0" y1="0" x2="0" y2="1"><stop offset=".55" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".3"/></linearGradient>` +
+    `<radialGradient id="${gid}g"><stop offset="0" stop-color="#000" stop-opacity=".5"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient></defs>` +
+    `<ellipse class="fshadow" cx="50" cy="99" rx="34" ry="6.5" fill="url(#${gid}g)"/>` +
+    `<g class="fbody"><path d="${d}" fill="url(#${gid}b)"/><path d="${d}" fill="url(#${gid}s)"/><path d="${d}" fill="url(#${gid}h)"/><g class="fgaze" style="transform:translate(${rx}px,${ry}px)" data-rx="${rx}" data-ry="${ry}"><g class="feyes" fill="${eye}" stroke="${eye}">` +
     `<g class="fpair"><g transform="rotate(-20 39 46)"><rect class="feye" x="35" y="36.5" width="8" height="19" rx="4" stroke="none"/></g><g transform="rotate(-20 60 46)"><rect class="feye" x="55" y="34" width="10" height="24" rx="5" stroke="none"/></g></g>` +
     `<g class="fhappy" fill="none" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"><path d="M32 51q7-11 14 0"/><path d="M54 51q7-11 14 0"/></g>` +
     `<g class="fbang" stroke="none"><path d="M45.5 27h9l-1.8 30h-5.4z"/><circle cx="50" cy="67" r="5.2"/></g></g></g></g></svg>` });
