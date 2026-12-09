@@ -3,10 +3,13 @@ package net.witbox.wear;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.LinearGradient;
 import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.RadialGradient;
 import android.graphics.RectF;
+import android.graphics.Shader;
 
 import androidx.core.graphics.PathParser;
 
@@ -57,9 +60,23 @@ final class Faces {
             body = PathParser.createPathFromPathData(bot.optString("path"));
         } catch (Throwable ignored) {
         }
-        p.setColor(color(bot.optString("color"), 0xFFD97757));
-        if (body != null) c.drawPath(body, p);
-        else c.drawCircle(50, 50, 44, p);
+        // A solid body, as in the web app: lit from the upper left (a light tint there, the bot's colour, a
+        // darker shade at the lower right), a soft highlight, a shade along the bottom, and a shadow on the
+        // ground under it. The face is drawn a little smaller, from the top, to leave room for that shadow.
+        int base = color(bot.optString("color"), 0xFFD97757);
+        p.setShader(new RadialGradient(50, 97, 34, new int[] {0x80000000, 0x00000000}, null, Shader.TileMode.CLAMP));
+        c.save();
+        c.scale(1f, 0.19f, 50, 97);
+        c.drawCircle(50, 97, 34, p);
+        c.restore();
+        c.scale(0.94f, 0.94f, 50, 0);
+        p.setShader(new RadialGradient(36, 28, 76, new int[] {tone(base, 0.38f), base, tone(base, -0.42f)}, new float[] {0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
+        drawBody(c, body, p);
+        p.setShader(new LinearGradient(0, 6, 0, 94, new int[] {0x00000000, 0x00000000, 0x4D000000}, new float[] {0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
+        drawBody(c, body, p);
+        p.setShader(new RadialGradient(35, 25, 32, new int[] {0x8CFFFFFF, 0x00FFFFFF}, null, Shader.TileMode.CLAMP));
+        drawBody(c, body, p);
+        p.setShader(null);
 
         JSONArray g = bot.optJSONArray("gaze");
         float gx = g == null ? 0 : (float) g.optDouble(0, 0), gy = g == null ? 0 : (float) g.optDouble(1, 0);
@@ -77,6 +94,19 @@ final class Faces {
             c.drawCircle(cx, cy, r, p);
         }
         return bmp;
+    }
+
+    private static void drawBody(Canvas c, Path body, Paint p) {
+        if (body != null) c.drawPath(body, p);
+        else c.drawCircle(50, 50, 44, p);
+    }
+
+    /** The colour moved toward white (t > 0) or toward black (t < 0). */
+    private static int tone(int col, float t) {
+        int to = t > 0 ? 255 : 0;
+        float k = Math.abs(t);
+        int r = Math.round(Color.red(col) + (to - Color.red(col)) * k), g = Math.round(Color.green(col) + (to - Color.green(col)) * k), b = Math.round(Color.blue(col) + (to - Color.blue(col)) * k);
+        return Color.argb(255, r, g, b);
     }
 
     private static void eye(Canvas c, Paint p, float x, float y, float w, float h, float px, float py) {

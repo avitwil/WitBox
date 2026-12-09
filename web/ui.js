@@ -195,6 +195,19 @@ export const shapeOf = (bot) => { const i = SHAPES.findIndex((q) => q[0] === bot
 // a colour moved toward white (t > 0) or toward black (t < 0); a colour that is not #rrggbb stays as it is
 const tone = (hex, t) => { const m = /^#?([0-9a-f]{6})$/i.exec(hex || ''); if (!m) return esc(hex || '#d97757'); const n = parseInt(m[1], 16), to = t > 0 ? 255 : 0, k = Math.abs(t); return '#' + [n >> 16, (n >> 8) & 255, n & 255].map((c) => Math.round(c + (to - c) * k).toString(16).padStart(2, '0')).join(''); };
 let faceN = 0;
+const workKind = new Map(); // bot id -> 0 typing | 1 hammer | 2 wrench, while it works
+// The hands of a working bot (in the bot's own colour, lit like the body) and the tool they hold.
+function workHands(gid, wv) {
+  const hand = (cls, cx, cy) => `<g class="${cls}"><circle cx="${cx}" cy="${cy}" r="9.5" fill="url(#${gid}b)"/><circle cx="${cx}" cy="${cy}" r="9.5" fill="url(#${gid}h)"/></g>`;
+  const metal = `<linearGradient id="${gid}m" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#eef1f5"/><stop offset=".5" stop-color="#aab0ba"/><stop offset="1" stop-color="#6d727c"/></linearGradient><linearGradient id="${gid}w" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#d79a55"/><stop offset="1" stop-color="#8f5a24"/></linearGradient>`;
+  if (wv === 1) return `<defs>${metal}</defs><g class="fhands">${hand('fhandl', 24, 88)}` +
+    `<g class="fswing"><rect x="74.5" y="50" width="7" height="34" rx="3.5" fill="url(#${gid}w)"/><rect x="64" y="40" width="28" height="14" rx="4" fill="url(#${gid}m)"/><rect x="64" y="40" width="28" height="4.5" rx="2.2" fill="#fff" opacity=".35"/>${hand('', 78, 80)}</g>` +
+    `<g class="fspark" stroke="#ffd166" stroke-width="3" stroke-linecap="round" fill="none"><path d="M108 66l5 -6M112 76h7M108 87l5 5"/></g></g>`;
+  if (wv === 2) return `<defs>${metal}</defs><g class="fhands">${hand('fhandl', 24, 88)}` +
+    `<path d="M97 80l6.5 3.7v7.6l-6.5 3.7-6.5-3.7v-7.6z" fill="url(#${gid}m)"/><circle cx="97" cy="87.5" r="2.6" fill="#4b4f57"/>` +
+    `<g class="fturn"><path d="M60 82.5h27a9 9 0 1 1 0 10H60a5 5 0 0 1 0-10z" fill="url(#${gid}m)"/><circle cx="97" cy="87.5" r="5.2" fill="#2b2d33"/>${hand('', 64, 87.5)}</g></g>`;
+  return `<g class="fhands">${hand('ftapl', 27, 90)}${hand('ftapr', 73, 90)}<g class="fkeys" fill="#fff"><circle cx="20" cy="104" r="1.8"/><circle cx="34" cy="105" r="1.8"/><circle cx="66" cy="105" r="1.8"/><circle cx="80" cy="104" r="1.8"/></g></g>`;
+}
 const darkColor = (hex) => { const m = /^#?([0-9a-f]{6})$/i.exec(hex || ''); if (!m) return false; const n = parseInt(m[1], 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255 < 0.3; };
 export const statusText = (s) => ({ thinking: T('חושב…', 'Thinking…'), writing: T('כותב…', 'Writing…'), working: T('עובד…', 'Working…'), computer: T('משתמש במחשב…', 'Using the computer…'), device: T('שולט במכשיר…', 'Controlling a device…'), waiting: T('ממתין לך', 'Waiting for you'), provider: T('ממתין לספק המודל…', 'Waiting for the model provider…') }[s] || '');
 // One construction for every bot: a shape and two leaning eyes. At rest it only blinks and lets its gaze drift;
@@ -204,7 +217,10 @@ export function avatar(bot, cls = '', status) {
   const [rx, ry] = [[5, -5], [0, -3], [-4, -4], [4, -1], [0, -6]][hsh % 5]; // each bot rests its gaze somewhere else
   const st = status === 'waiting' ? 'wait' : status === 'thinking' ? 'think' : status ? 'work' : bot._doneAt && Date.now() - bot._doneAt < 2600 && status !== undefined ? 'done' : '';
   const gid = 'fa' + (++faceN).toString(36), d = SHAPES[shapeOf(bot)][1];
-  const a = h('div', { class: 'avatar face ' + cls + (st ? ' ' + st : ''), title: status ? statusText(status) : null, style: { '--d': -(hsh % 50) / 10 + 's', '--now': -(Date.now() % 600000) / 1000 + 's' }, html:
+  // what a working bot does with its hands is picked once per stretch of work: typing in the air, hammering, or turning a wrench
+  const key = bot.id || bot.name; let wv = 0;
+  if (st === 'work') { if (!workKind.has(key)) workKind.set(key, Math.floor(Math.random() * 3)); wv = workKind.get(key); } else if (status !== undefined) workKind.delete(key);
+  const a = h('div', { class: 'avatar face ' + cls + (st ? ' ' + st + (st === 'work' ? ' wv' + wv : '') : ''), title: status ? statusText(status) : null, style: { '--d': -(hsh % 50) / 10 + 's', '--now': -(Date.now() % 600000) / 1000 + 's' }, html:
     // a solid body: lit from the upper left (a light tint there, the bot's colour, a darker shade at the lower right),
     // a soft highlight, a shade along the bottom, and a shadow on the ground under it. Gradients only, no filters.
     `<svg viewBox="-7 -7 114 114" aria-hidden="true"><defs>` +
@@ -216,7 +232,8 @@ export function avatar(bot, cls = '', status) {
     `<g class="fbody"><path d="${d}" fill="url(#${gid}b)"/><path d="${d}" fill="url(#${gid}s)"/><path d="${d}" fill="url(#${gid}h)"/><g class="fgaze" style="transform:translate(${rx}px,${ry}px)" data-rx="${rx}" data-ry="${ry}"><g class="feyes" fill="${eye}" stroke="${eye}">` +
     `<g class="fpair"><g transform="rotate(-20 39 46)"><rect class="feye" x="35" y="36.5" width="8" height="19" rx="4" stroke="none"/></g><g transform="rotate(-20 60 46)"><rect class="feye" x="55" y="34" width="10" height="24" rx="5" stroke="none"/></g></g>` +
     `<g class="fhappy" fill="none" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"><path d="M32 51q7-11 14 0"/><path d="M54 51q7-11 14 0"/></g>` +
-    `<g class="fbang" stroke="none"><path d="M45.5 27h9l-1.8 30h-5.4z"/><circle cx="50" cy="67" r="5.2"/></g></g></g></g></svg>` });
+    `<g class="fbang" stroke="none"><path d="M45.5 27h9l-1.8 30h-5.4z"/><circle cx="50" cy="67" r="5.2"/></g></g></g></g>` +
+    (st === 'work' ? workHands(gid, wv) : '') + `</svg>` });
   if (status !== undefined) a.append(h('i', { class: 'dot ' + (status === 'waiting' ? 'wait' : status ? 'busy' : 'idle') }));
   return a;
 }
