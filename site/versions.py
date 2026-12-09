@@ -1,11 +1,9 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
-    dict(v='1.26.25', date='2026-12-09', he_title='אייקונים תלת-ממדיים לבוטים, עם ידיים שעובדות', en_title='3D icons for the bots, with hands that work',
-         he=['<b>מראה תלת-ממדי:</b> האייקונים של הבוטים נשארו באותן צורות, ועכשיו יש להם נפח: אור מלמעלה, הצללה בתחתית, ברק רך וצל על הקרקע. כך גם בווידג׳טים של הטלפון ובשעון.',
-             '<b>בוט שעובד, עובד עם הידיים:</b> במקום העיגול שהסתובב סביבו, לבוט שעובד יוצאות שתי ידיים קטנות. בכל פעם נבחרת אחת משלוש: הקלדה באוויר, מכות פטיש או סיבוב מפתח ברגים.'],
-         en=['<b>A 3D look:</b> the bots\' icons keep their shapes and now have volume: light from above, shade along the bottom, a soft highlight and a shadow on the ground. The same on the phone\'s widgets and on the watch.',
-             '<b>A working bot works with its hands:</b> instead of the ring that circled it, a bot that is working gets two small hands. Each time one of three is picked: typing in the air, hammering, or turning a wrench.']),
+    dict(v='1.26.25', date='2026-12-09', he_title='שינויים גרפיים בממשק', en_title='Visual changes to the interface',
+         he=['<b>אווטרים חדשים לבוטים:</b> מראה מעודכן לאווטרים של הבוטים, בממשק, בווידג׳טים של הטלפון ובשעון.'],
+         en=['<b>New avatars for the bots:</b> an updated look for the bots\' avatars, in the interface, on the phone\'s widgets and on the watch.']),
     dict(v='1.26.24', date='2026-12-09', he_title='שיחת קול חדשה: סרגל מעל הצ׳אט, 16 קולות בעברית ובאנגלית', en_title='A new voice chat: a bar over the chat, 16 voices in Hebrew and English',
          he=['<b>שיחת קול בלי ידיים:</b> השיחה נפתחת כסרגל קטן מעל הצ׳אט, והצ׳אט נשאר גלוי. הבוט מקשיב, עונה בקול ומקשיב שוב, בלי ללחוץ על דבר. בסרגל: ניתוק, השתקת מיקרופון, תמלול והגדרות. לחיצה על העיגול קוטעת את הבוט.',
              '<b>16 קולות מקומיים:</b> 15 קולות חדשים, גבריים ונשיים, שמדברים עברית ואנגלית, לצד הקול העברי הקיים. הכול רץ בשרת שלכם. בוחרים קול בהגדרות של השיחה, עם דוגמת שמע לכל קול, וגם מהירות. הקולות מותקנים עם <code>--voice</code>; בהתקנה קיימת מריצים שוב את המתקין עם <code>--voice</code>.',

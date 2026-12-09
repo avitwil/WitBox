@@ -4,10 +4,9 @@ Every version, newest first. All versions can be downloaded from [GitHub Release
 
 ## [1.26.25](https://github.com/avitwil/WitBox/releases/tag/v1.26.25) — 9 December 2026
 
-**3D icons for the bots, with hands that work**
+**Visual changes to the interface**
 
-- **A 3D look:** the bots' icons keep their shapes and now have volume: light from above, shade along the bottom, a soft highlight and a shadow on the ground. The same on the phone's widgets and on the watch.
-- **A working bot works with its hands:** instead of the ring that circled it, a bot that is working gets two small hands. Each time one of three is picked: typing in the air, hammering, or turning a wrench.
+- **New avatars for the bots:** an updated look for the bots' avatars, in the interface, on the phone's widgets and on the watch.
 
 ## [1.26.24](https://github.com/avitwil/WitBox/releases/tag/v1.26.24) — 9 December 2026
 
