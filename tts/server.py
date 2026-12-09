@@ -11,14 +11,19 @@ import soundfile as sf
 HERE = os.path.dirname(os.path.abspath(__file__))
 SOCK = sys.argv[1]
 phonikud = Phonikud(os.path.join(HERE, 'models/phonikud-1.0.int8.onnx'))
-piper = Piper(os.path.join(HERE, 'models/shaul.onnx'), os.path.join(HERE, 'models/model.config.json'))
+MODELS = os.path.join(HERE, 'models'); CONFIG = os.path.join(MODELS, 'model.config.json')
+voices = {}  # name -> Piper, loaded when first asked for (every *.onnx beside the diacritics model is a voice)
+def voice(name):
+    name = name if re.fullmatch(r'[a-z0-9_-]{1,40}', name or '') and os.path.exists(os.path.join(MODELS, name + '.onnx')) else 'shaul'
+    if name not in voices: voices[name] = Piper(os.path.join(MODELS, name + '.onnx'), CONFIG)
+    return voices[name]
 lock = threading.Lock()
 
-def synth(text, rate):
+def synth(text, rate, name='shaul'):
     text = re.sub(r'\s+', ' ', text).strip()[:1200]
     with lock:
         phonemes = phonemize(phonikud.add_diacritics(text))
-        samples, sr = piper.create(phonemes, is_phonemes=True, length_scale=1.0 / max(0.6, min(2.0, rate)))
+        samples, sr = voice(name).create(phonemes, is_phonemes=True, length_scale=1.0 / max(0.6, min(2.0, rate)))
     buf = io.BytesIO(); sf.write(buf, samples, sr, format='WAV', subtype='PCM_16')
     return buf.getvalue()
 
@@ -28,7 +33,7 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         try:
             body = json.loads(self.rfile.read(int(self.headers.get('content-length', 0))) or b'{}')
-            wav = synth(str(body.get('text', '')), float(body.get('rate') or 1))
+            wav = synth(str(body.get('text', '')), float(body.get('rate') or 1), str(body.get('voice') or 'shaul'))
             self.send_response(200); self.send_header('content-type', 'audio/wav'); self.send_header('content-length', str(len(wav))); self.end_headers(); self.wfile.write(wav)
         except Exception as e:
             msg = str(e).encode(); self.send_response(500); self.send_header('content-length', str(len(msg))); self.end_headers(); self.wfile.write(msg)

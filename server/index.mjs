@@ -239,7 +239,7 @@ const SETTINGS_SPEC = {
   // the owner's own ratings of models: { [modelId]: { level?: 1-4, code?: 1-5, … } }; an empty object for a model takes it back to the built-in rating
   modelSkills: (v, k) => { if (!v || typeof v !== 'object' || Array.isArray(v)) throw bad(k + ' must be an object'); const out = {}; for (const [id, r] of Object.entries(v).slice(0, 300)) { if (typeof id !== 'string' || id.length > 200 || !r || typeof r !== 'object') continue; const one = {}; for (const f of ['level', ...mskills.KINDS]) if (r[f] != null) { const n = Math.round(Number(r[f])); if (n >= 1 && n <= (f === 'level' ? 4 : 5)) one[f] = n; } if (Object.keys(one).length) out[id] = one; } return out; },
   autoModels: V.list(V.str(200), 60), localModels: V.list(V.obj({ id: V.str(80), name: V.str(120), baseUrl: V.str(500), model: V.str(200), apiKey: V.str(500), hasKey: V.bool() }), 30),
-  language: V.oneOf(['he', 'en']), userName: V.str(80, { line: true }), voiceLang: V.str(20), voiceRate: V.num(0.25, 4), voiceName: V.nullable(V.str(120)), mainBotId: V.nullable(V.str(40)), builderModel: V.nullable(V.str(200)),
+  language: V.oneOf(['he', 'en']), userName: V.str(80, { line: true }), voiceLang: V.str(20), voiceRate: V.num(0.25, 4), voiceName: V.nullable(V.str(120)), ttsVoice: V.str(60), mainBotId: V.nullable(V.str(40)), builderModel: V.nullable(V.str(200)),
   groups: V.list(V.str(60, { line: true }), 60), timezone: V.all(V.str(80), zone), approvalMode: V.oneOf(['auto', 'normal', 'strict']), askRules: V.list(V.str(600), 60), allowRules: V.list(V.str(600), 60),
   devView: V.bool(), updateCheck: V.bool(), legacyTranslate: V.bool(),
 };
@@ -322,13 +322,14 @@ async function api(req, res, url) {
   }
   if (p === '/usage' && M === 'GET') { try { return json(res, 200, await usage(url.searchParams.get('refresh') === '1')); } catch (e) { return json(res, 200, { error: String(e.message), subscriptions: [] }); } }
 
+  if (p === '/tts/voices' && M === 'GET') return json(res, 200, { voices: ttsVoices(), current: state.settings.ttsVoice || 'piper:shaul' });
   if (p === '/tts' && M === 'POST') { // local neural Hebrew voice for voice chat (tts/server.py)
     const b = await readJson(req); const text = String(b.text || '').slice(0, 1200);
     if (!text.trim()) return json(res, 400, { error: 'empty' });
     const av = addons.voice(); // an add-on that took over speech for voice chat; on failure the local voice answers
     if (av?.tts) try { const a = await av.tts(text); res.writeHead(200, { 'content-type': a.type, 'content-length': a.buf.length, 'cache-control': 'no-store' }); return res.end(a.buf); } catch (e) { console.error('add-on tts', e.message); }
     try {
-      let wav = await ttsRequest({ text, rate: Number(b.rate) || 1 }), type = 'audio/wav';
+      let wav = await ttsRequest({ text, rate: Number(b.rate) || 1, voice: typeof b.voice === 'string' ? b.voice.slice(0, 60) : '' }), type = 'audio/wav';
       if (b.compact) try { wav = await compactAudio(wav); type = 'audio/ogg'; } catch (e) { console.error('tts compact', e.message); } // a watch gets it over Bluetooth: a twentieth of the size
       res.writeHead(200, { 'content-type': type, 'content-length': wav.length, 'cache-control': 'no-store' }); return res.end(wav);
     }
@@ -830,29 +831,45 @@ const server = http.createServer(async (req, res) => {
 });
 
 // --- WebSockets --------------------------------------------------------------
-// ---- local TTS worker (python, kept loaded; restarted if it dies)
-const TTS_SOCK = path.join(DATA, 'tts.sock'); let ttsProc = null, ttsReady = false;
-function startTts() {
-  const py = path.join(ROOT, 'tts/src/.venv/bin/python'), script = path.join(ROOT, 'tts/server.py');
-  if (!fs.existsSync(py) || !fs.existsSync(script)) return;
-  ttsReady = false;
-  ttsProc = spawn(py, [script, TTS_SOCK], { stdio: ['ignore', 'pipe', 'pipe'] });
-  ttsProc.stdout.on('data', (d) => { if (String(d).includes('tts ready')) { ttsReady = true; console.log('TTS worker ready'); } });
-  ttsProc.stderr.on('data', (d) => { const t = String(d).trim(); if (t && !/Warning/i.test(t)) console.error('tts:', t.slice(0, 300)); });
-  ttsProc.on('exit', () => { ttsReady = false; ttsProc = null; setTimeout(startTts, 5000); });
+// ---- local TTS workers (python, kept loaded; restarted if they die): Piper (Hebrew) and, where it is installed,
+// BlueTTS (Hebrew and English, more voices). A voice id names its worker: "piper:shaul", "blue:noa".
+const TTS = {
+  piper: { sock: path.join(DATA, 'tts.sock'), py: path.join(ROOT, 'tts/src/.venv/bin/python'), args: [path.join(ROOT, 'tts/server.py')], proc: null, ready: false },
+  blue: { sock: path.join(DATA, 'tts-blue.sock'), py: path.join(ROOT, 'tts/models/blue/.venv/bin/python'), args: [path.join(ROOT, 'tts/blue_server.py')], tail: [path.join(ROOT, 'tts/models/blue/bundle')], proc: null, ready: false },
+};
+function startTts(name = 'piper') {
+  const w = TTS[name];
+  if (!fs.existsSync(w.py) || !fs.existsSync(w.args[0]) || (w.tail && !fs.existsSync(w.tail[0]))) return;
+  w.ready = false;
+  w.proc = spawn(w.py, [...w.args, w.sock, ...(w.tail || [])], { stdio: ['ignore', 'pipe', 'pipe'] });
+  w.proc.stdout.on('data', (d) => { if (String(d).includes('tts ready')) { w.ready = true; console.log(name === 'piper' ? 'TTS worker ready' : `TTS worker ready (${name})`); } });
+  w.proc.stderr.on('data', (d) => { const t = String(d).trim(); if (t && !/Warning/i.test(t)) console.error(`tts${name === 'piper' ? '' : ' ' + name}:`, t.slice(0, 300)); });
+  w.proc.on('exit', () => { w.ready = false; w.proc = null; setTimeout(() => startTts(name), 5000); });
+}
+// The voices that are installed here: [{ id, name, nameHe, gender: m | f | '', engine, langs }].
+const VOICE_INFO = { shaul: ['Shaul', 'שאול', 'm'], michael: ['Michael', 'מיכאל', 'm'], noa: ['Noa', 'נועה', 'f'], maya: ['Maya', 'מאיה', 'f'], lily: ['Lily', 'לילי', 'f'], tamar: ['Tamar', 'תמר', 'f'], shira: ['Shira', 'שירה', 'f'], yael: ['Yael', 'יעל', 'f'], emma: ['Emma', 'אמה', 'f'], sara: ['Sara', 'שרה', 'f'],
+  adam: ['Adam', 'אדם', 'm'], daniel: ['Daniel', 'דניאל', 'm'], david: ['David', 'דוד', 'm'], jonathan: ['Jonathan', 'יונתן', 'm'], ethan: ['Ethan', 'איתן', 'm'], ariel: ['Ariel', 'אריאל', 'm'] };
+function ttsVoices() {
+  const ls = (dir, ext) => { try { return fs.readdirSync(dir).filter((f) => f.endsWith(ext) && /^[a-z0-9_-]{1,40}$/.test(f.slice(0, -ext.length))).map((f) => f.slice(0, -ext.length)).sort(); } catch { return []; } };
+  const row = (engine, n, langs) => { const i = VOICE_INFO[n] || [n[0].toUpperCase() + n.slice(1), n, '']; return { id: engine + ':' + n, name: i[0], nameHe: i[1], gender: i[2], engine, langs }; };
+  return [...(TTS.piper.proc ? ls(path.join(ROOT, 'tts/models'), '.onnx').map((n) => row('piper', n, ['he'])) : []), ...(TTS.blue.proc ? ls(path.join(ROOT, 'tts/models/blue/bundle/voices'), '.json').map((n) => row('blue', n, ['he', 'en'])) : [])];
 }
 function ttsRequest(body) {
+  // the voice asked for, else the one chosen in the settings; a worker that is not up leaves the turn to Piper's Shaul
+  let [engine, voice] = String(body.voice || state.settings.ttsVoice || 'piper:shaul').split(':');
+  if (!TTS[engine]?.ready || !voice) { engine = 'piper'; voice = 'shaul'; }
+  const w = TTS[engine];
   return new Promise((resolve, reject) => {
-    if (!ttsReady) return reject(new Error('starting'));
-    const data = Buffer.from(JSON.stringify(body));
-    const r = http.request({ socketPath: TTS_SOCK, method: 'POST', path: '/', headers: { 'content-type': 'application/json', 'content-length': data.length }, timeout: 30000 }, (resp) => {
+    if (!w.ready) return reject(new Error('starting'));
+    const data = Buffer.from(JSON.stringify({ text: body.text, rate: body.rate, voice }));
+    const r = http.request({ socketPath: w.sock, method: 'POST', path: '/', headers: { 'content-type': 'application/json', 'content-length': data.length }, timeout: 30000 }, (resp) => {
       const chunks = []; resp.on('data', (c) => chunks.push(c)); resp.on('end', () => (resp.statusCode === 200 ? resolve(Buffer.concat(chunks)) : reject(new Error(Buffer.concat(chunks).toString().slice(0, 200)))));
     });
     r.on('error', reject); r.on('timeout', () => r.destroy(new Error('timeout'))); r.end(data);
   });
 }
-startTts();
-process.on('exit', () => { try { ttsProc?.kill(); } catch {} });
+startTts('piper'); startTts('blue');
+process.on('exit', () => { for (const w of Object.values(TTS)) try { w.proc?.kill(); } catch {} });
 
 const wss = new WebSocketServer({ noServer: true, perMessageDeflate: false });
 const vncViewers = new Map(); // botId -> open desktop viewers

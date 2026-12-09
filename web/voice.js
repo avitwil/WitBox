@@ -1,6 +1,6 @@
 // Voice: dictation into the composer and a hands-free voice conversation with a bot.
 // Uses the native app bridge (Android SpeechRecognizer/TTS) when present, else the browser Web Speech API.
-import { S, T, h, icon, post, toast, native } from './ui.js';
+import { S, T, h, icon, post, patch, api, toast, native } from './ui.js';
 
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 const useNativeSpeech = () => native.available && native.platform === 'android';
@@ -55,13 +55,18 @@ export function voiceOptions() {
 const cleanSpeech = (t) => t.replace(/```[\s\S]*?(```|$)/g, ' ').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/https?:\/\/\S+/g, ' ').replace(/[#*_`>|~]/g, '').replace(/\p{Extended_Pictographic}/gu, '').replace(/\s+/g, ' ').trim();
 const rate = () => Number(S.settings.voiceRate) || 1;
 // The natural voice is synthesised on the server (local neural model) and played through Web Audio.
-const neural = () => !S.settings.voiceName && lang().toLowerCase().startsWith('he') && neuralOk;
+// The server's voices (GET /tts/voices): Piper speaks Hebrew only, the others Hebrew and English.
+let serverVoices = null;
+export async function loadVoices() { try { const r = await api('/tts/voices'); serverVoices = r.voices || []; if (!S.settings.ttsVoice) S.settings.ttsVoice = r.current; } catch { serverVoices ||= []; } return serverVoices; }
+const curVoice = () => (serverVoices || []).find((v) => v.id === (S.settings.ttsVoice || 'piper:shaul'));
+const bothLangs = () => !!curVoice()?.langs?.includes('en');
+const neural = () => !S.settings.voiceName && neuralOk && (bothLangs() || lang().toLowerCase().startsWith('he'));
 let neuralOk = true, actx = null, playing = null, speakGen = 0;
 export function unlockAudio() { try { actx ||= new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume(); } catch {} }
 // Starts synthesis right away and returns a promise of the decoded audio (null → use the device voice instead).
 function prepare(text) {
   const clean = cleanSpeech(text).slice(0, 1200);
-  if (!clean || !neural() || !actx || !/[֐-׿]/.test(clean)) return Promise.resolve(null);
+  if (!clean || !neural() || !actx || !(bothLangs() || /[֐-׿]/.test(clean))) return Promise.resolve(null);
   return fetch('/api/tts', { method: 'POST', headers: { 'X-CB': '1', 'content-type': 'application/json' }, body: JSON.stringify({ text: clean, rate: rate() }) })
     .then((r) => { if (!r.ok) throw new Error('tts ' + r.status); return r.arrayBuffer(); }).then((buf) => actx.decodeAudioData(buf)).catch(() => null);
 }
@@ -92,6 +97,33 @@ export function voiceMode(bot, { compact = false } = {}) {
   const root = h('div', { class: 'voice' + (compact ? ' mini' : '') }, h('b', { style: { fontSize: '19px' } }, bot.name), orb, said, cap, hint,
     h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => tap() }, icon('mic'), T('דבר / קטע', 'Talk / interrupt')), h('button', { class: 'btn danger', onclick: close }, icon('x'), T('סיום', 'End'))));
   document.body.append(root); unlockAudio();
+  // the voice picker: every voice that is installed on the server, with a sample of each
+  const gear = h('button', { class: 'btn voicegear', title: T('קול', 'Voice'), onclick: () => { panel.style.display = panel.style.display === 'none' ? '' : 'none'; if (panel.style.display !== 'none') drawVoices(); } }, icon('gear'), T('קול', 'Voice'));
+  const panel = h('div', { class: 'voicepick', style: { display: 'none' } });
+  root.querySelector('.row').prepend(gear); root.append(panel);
+  let sample = null;
+  const SAMPLE = { he: 'שלום, אני העוזר שלך. ככה אני נשמע כשאנחנו מדברים, ואפשר לשאול אותי כל דבר.', en: 'Hi, I am your assistant. This is how I sound when we talk, and you can ask me anything.' };
+  async function playSample(v, lg) {
+    try { sample?.stop(); } catch {} sample = null; unlockAudio();
+    try { const r = await fetch('/api/tts', { method: 'POST', headers: { 'X-CB': '1', 'content-type': 'application/json' }, body: JSON.stringify({ text: SAMPLE[lg], rate: rate(), voice: v.id }) }); if (!r.ok) throw new Error('tts ' + r.status);
+      const buf = await actx.decodeAudioData(await r.arrayBuffer()); const src = actx.createBufferSource(); src.buffer = buf; src.connect(actx.destination); sample = src; src.start(); } catch (e) { toast(T('הקול לא זמין כרגע: ', 'This voice is not available now: ') + e.message); }
+  }
+  async function drawVoices() {
+    const vs = await loadVoices(); panel.replaceChildren();
+    if (!vs.length) return panel.append(h('div', { class: 'tiny' }, T('אין קולות מותקנים על השרת', 'No voices are installed on the server')));
+    const pick = async (v) => { S.settings.ttsVoice = v.id; S.settings.voiceName = null; try { await patch('/settings', { ttsVoice: v.id, voiceName: null }); } catch (e) { toast(e.message); } drawVoices(); };
+    const card = (v) => h('div', { class: 'vcard' + (v.id === (S.settings.ttsVoice || 'piper:shaul') && !S.settings.voiceName ? ' on' : '') },
+      h('button', { class: 'vname', onclick: () => pick(v) }, h('b', {}, S.lang === 'he' ? v.nameHe : v.name), h('span', { class: 'tiny' }, (v.engine === 'piper' ? 'Piper' : 'Blue') + ' · ' + (v.langs.includes('en') ? T('עברית ואנגלית', 'Hebrew and English') : T('עברית', 'Hebrew')))),
+      h('button', { class: 'vplay', title: T('השמעה בעברית', 'Play in Hebrew'), onclick: () => playSample(v, 'he') }, '▶ ', T('עב', 'He')),
+      v.langs.includes('en') ? h('button', { class: 'vplay', title: T('השמעה באנגלית', 'Play in English'), onclick: () => playSample(v, 'en') }, '▶ En') : null);
+    for (const [g, title] of [['f', T('קולות נשיים', 'Female voices')], ['m', T('קולות גבריים', 'Male voices')], ['', T('קולות נוספים', 'More voices')]]) {
+      const list = vs.filter((v) => (v.gender || '') === g); if (!list.length) continue;
+      panel.append(h('div', { class: 'vtitle' }, title), h('div', { class: 'vgrid' }, ...list.map(card)));
+    }
+    panel.append(h('div', { class: 'row', style: { marginTop: '10px', justifyContent: 'center' } }, h('span', { class: 'tiny' }, T('מהירות', 'Speed')),
+      ...[0.85, 1, 1.15, 1.3].map((r) => h('button', { class: 'btn' + (rate() === r ? ' primary' : ''), onclick: async () => { S.settings.voiceRate = r; try { await patch('/settings', { voiceRate: r }); } catch {} drawVoices(); } }, r + 'x'))));
+  }
+  loadVoices();
   post(`/bots/${bot.id}/voice`, { action: 'start' }).catch(() => {}); // warm the bot up while the user starts talking
   const set = (s) => { state = s; orb.className = 'orb ' + ({ listen: 'listen', speak: 'speak', think: 'think' }[s] || ''); hint.textContent = ({ listen: T('מקשיב…', 'Listening…'), think: T('רגע…', 'One moment…'), speak: T('לחץ כדי לקטוע', 'Tap to interrupt'), idle: T('לחץ כדי לדבר', 'Tap to talk') })[s]; };
   let cancelSpeak = null;
@@ -140,7 +172,7 @@ export function voiceMode(bot, { compact = false } = {}) {
     pump();
   };
   window.addEventListener('cb-stream', onStream);
-  function close() { open = false; interrupt(); if (active) stopDictation(); window.removeEventListener('cb-stream', onStream); root.remove(); post(`/bots/${bot.id}/voice`, { action: 'end' }).catch(() => {}); }
+  function close() { open = false; try { sample?.stop(); } catch {} interrupt(); if (active) stopDictation(); window.removeEventListener('cb-stream', onStream); root.remove(); post(`/bots/${bot.id}/voice`, { action: 'end' }).catch(() => {}); }
   if (!speechSupported()) { cap.textContent = T('זיהוי דיבור לא נתמך כאן. באנדרואיד השתמש באפליקציית WitBox; במחשב — Chrome או Edge.', 'Speech recognition is not supported here.'); set('idle'); }
   else startListen();
 }
