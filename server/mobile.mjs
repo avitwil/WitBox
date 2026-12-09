@@ -17,6 +17,18 @@ const SHAPES = [
 ];
 const hashOf = (s) => { let x = 7; for (const c of String(s || '')) x = (x * 31 + c.charCodeAt(0)) >>> 0; return x; };
 const dark = (hex) => { const m = /^#?([0-9a-f]{6})$/i.exec(hex || ''); if (!m) return false; const n = parseInt(m[1], 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255 < 0.3; };
+const tone = (hex, t) => { const n = parseInt(hex.slice(1), 16), to = t > 0 ? 255 : 0, k = Math.abs(t); return '#' + [n >> 16, (n >> 8) & 255, n & 255].map((c) => Math.round(c + (to - c) * k).toString(16).padStart(2, '0')).join(''); };
+/** The bot's face as a still SVG picture, shaded as in the web app (web/ui.js avatar()): for places that cannot run the app's own drawing, such as the chat sidebar on the bot's desktop. */
+export function faceSvg(bot) {
+  const f = face(bot), [gx, gy] = f.gaze;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-7 -7 114 114"><defs>` +
+    `<radialGradient id="b" cx="34%" cy="26%" r="82%"><stop offset="0" stop-color="${tone(f.color, 0.38)}"/><stop offset=".45" stop-color="${f.color}"/><stop offset="1" stop-color="${tone(f.color, -0.42)}"/></radialGradient>` +
+    `<radialGradient id="h" cx="33%" cy="22%" r="36%"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>` +
+    `<linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset=".55" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".3"/></linearGradient>` +
+    `<radialGradient id="g"><stop offset="0" stop-color="#000" stop-opacity=".5"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient></defs>` +
+    `<ellipse cx="50" cy="99" rx="34" ry="6.5" fill="url(#g)"/><path d="${f.path}" fill="url(#b)"/><path d="${f.path}" fill="url(#s)"/><path d="${f.path}" fill="url(#h)"/>` +
+    `<g transform="translate(${gx} ${gy})" fill="${f.eye}"><rect x="35" y="36.5" width="8" height="19" rx="4" transform="rotate(-20 39 46)"/><rect x="55" y="34" width="10" height="24" rx="5" transform="rotate(-20 60 46)"/></g></svg>`;
+}
 function face(bot) {
   const i = SHAPES.findIndex((q) => q[0] === bot.shape), h = hashOf(bot.id || bot.name);
   const color = /^#[0-9a-f]{6}$/i.test(bot.color || '') ? bot.color : '#d97757';

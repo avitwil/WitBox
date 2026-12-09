@@ -1,6 +1,11 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.26.26', date='2026-12-09', he_title='תיקון באג ושינוי גרפי קטן', en_title='A bug fix and a small visual change',
+         he=['<b>תיקון באג:</b> במחשב של בוט שרץ כקונטיינר, האייקונים של שולחן העבודה מוצגים שוב בגודל הנכון. בהתקנה קיימת בונים מחדש את המחשב של הבוטים כדי לקבל את התיקון.',
+             '<b>שינוי גרפי:</b> סרגל הצ׳אט שבתוך שולחן העבודה של הבוט מציג את האווטר של הבוט.'],
+         en=['<b>Bug fix:</b> on a bot\'s computer that runs as a container, the desktop\'s icons are shown at the right size again. On an existing install, rebuild the bots\' computer to get the fix.',
+             '<b>Visual change:</b> the chat sidebar inside the bot\'s desktop shows the bot\'s avatar.']),
     dict(v='1.26.25', date='2026-12-09', he_title='שינויים גרפיים בממשק', en_title='Visual changes to the interface',
          he=['<b>אווטרים חדשים לבוטים:</b> מראה מעודכן לאווטרים של הבוטים, בממשק, בווידג׳טים של הטלפון ובשעון.'],
          en=['<b>New avatars for the bots:</b> an updated look for the bots\' avatars, in the interface, on the phone\'s widgets and on the watch.']),

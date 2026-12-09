@@ -8,7 +8,7 @@ server): this bot's own conversation, nothing else. It cannot approve anything: 
 import ctypes, fcntl, json, os, re, sys, threading, time, urllib.request
 import gi
 gi.require_version('Gtk', '3.0'); gi.require_version('Gdk', '3.0')
-from gi.repository import Gtk, Gdk, GLib, Pango
+from gi.repository import Gtk, Gdk, GdkPixbuf, GLib, Pango
 
 CFG = os.path.expanduser('~/.config/witbox-chat.json')
 MODEF = os.path.expanduser('~/.config/witbox-desktop.theme')
@@ -185,8 +185,10 @@ class Sidebar:
         tb.pack_start(self.name, False, False, 0); tb.pack_start(self.status, False, False, 0)
         self.stopb = Gtk.Button(label=self.T['stop']); self.stopb.set_no_show_all(True); self.stopb.set_valign(Gtk.Align.CENTER); self.stopb.get_style_context().add_class('wb-stop'); self.stopb.connect('clicked', lambda *_: self.bg(lambda: call(self.c, '/desk/stop', {})))
         closeb = Gtk.Button(label='✕'); closeb.set_valign(Gtk.Align.CENTER); closeb.get_style_context().add_class('wb-icon'); closeb.set_tooltip_text(self.T['close']); closeb.connect('clicked', lambda *_: self.toggle(False))
-        self.avatar = Gtk.Label(label=''); self.avatar.get_style_context().add_class('wb-avatar'); self.avatar.set_valign(Gtk.Align.CENTER)
+        self.avatar = Gtk.Label(label=''); self.avatar.set_no_show_all(True); self.avatar.show(); self.avatar.get_style_context().add_class('wb-avatar'); self.avatar.set_valign(Gtk.Align.CENTER)
         self.avprov = Gtk.CssProvider(); self.avatar.get_style_context().add_provider(self.avprov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
+        self.face = Gtk.Image(); self.face.set_valign(Gtk.Align.CENTER); self.face.set_no_show_all(True); self.facesvg = None
+        head.pack_start(self.face, False, False, 0)
         head.pack_start(self.avatar, False, False, 0); head.pack_start(tb, True, True, 0); head.pack_end(closeb, False, False, 0); head.pack_end(self.stopb, False, False, 0)
         root.pack_start(head, False, False, 0)
         self.scroll = Gtk.ScrolledWindow(); self.scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
@@ -282,6 +284,21 @@ class Sidebar:
         nm = bot.get('name') or (self.c or {}).get('name') or ''
         self.name.set_text(nm); self.status.set_text(T.get(st, T['working']) if st else T['idle'])
         self.avatar.set_text((bot.get('emoji') or nm[:1] or '•'))
+        # the bot's own face, as the server draws it (an SVG picture); without it, or where SVG cannot be read, the letter on the bot's colour
+        svg = bot.get('face') or ''
+        if svg != self.facesvg:
+            self.facesvg = svg; ok = False
+            if svg:
+                try:
+                    sc = max(1, self.win.get_scale_factor()); px = int(40 * max(1.0, (Gdk.Screen.get_default().get_resolution() or 96) / 96.0)) * sc  # the face follows the desktop's text scale, like the rest of the sidebar
+                    ld = GdkPixbuf.PixbufLoader.new_with_type('svg'); ld.set_size(px, px); ld.write(svg.encode()); ld.close()
+                    pb = ld.get_pixbuf()
+                    if pb is not None:
+                        if sc > 1: self.face.set_from_surface(Gdk.cairo_surface_create_from_pixbuf(pb, sc, None))
+                        else: self.face.set_from_pixbuf(pb)
+                        ok = True
+                except Exception: ok = False
+            self.face.set_visible(ok); self.avatar.set_visible(not ok)
         col = bot.get('color') or '#d97757'
         if re.fullmatch(r'#[0-9a-fA-F]{6}', col) and col != getattr(self, 'avcol', None): self.avcol = col; self.avprov.load_from_data(('.wb-avatar { background: %s; }' % col).encode())
         self.entry.set_placeholder_text(T['ph'] + (bot.get('name') or '') + '…')

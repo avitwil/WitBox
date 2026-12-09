@@ -19,9 +19,9 @@ services:
   witbox:
     build:
       # this folder of the WitBox repository at the release's tag; the image installs that release's signed package
-      context: https://github.com/avitwil/WitBox.git#v1.26.25:packaging/docker
-      args: { WITBOX_VERSION: "1.26.25" }
-    image: witbox:1.26.25
+      context: https://github.com/avitwil/WitBox.git#v1.26.26:packaging/docker
+      args: { WITBOX_VERSION: "1.26.26" }
+    image: witbox:1.26.26
     container_name: witbox
     init: true                         # reaps the exited helpers of the bots' containers
     restart: unless-stopped

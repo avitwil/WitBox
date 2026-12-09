@@ -2,6 +2,13 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.26.26](https://github.com/avitwil/WitBox/releases/tag/v1.26.26) — 9 December 2026
+
+**A bug fix and a small visual change**
+
+- **Bug fix:** on a bot's computer that runs as a container, the desktop's icons are shown at the right size again. On an existing install, rebuild the bots' computer to get the fix.
+- **Visual change:** the chat sidebar inside the bot's desktop shows the bot's avatar.
+
 ## [1.26.25](https://github.com/avitwil/WitBox/releases/tag/v1.26.25) — 9 December 2026
 
 **Visual changes to the interface**

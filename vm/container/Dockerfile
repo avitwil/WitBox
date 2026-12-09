@@ -8,7 +8,7 @@ ARG EXTRAS=""
 ENV DEBIAN_FRONTEND=noninteractive LANG=en_US.UTF-8
 RUN apt-get update -q && apt-get install -y -q --no-install-recommends \
       xfce4 xfce4-terminal xfce4-taskmanager xfce4-whiskermenu-plugin xfce4-xkb-plugin mousepad ristretto thunar-archive-plugin xarchiver \
-      dbus-x11 x11-xserver-utils x11-utils xdg-utils xdg-user-dirs desktop-file-utils adwaita-icon-theme-full greybird-gtk-theme elementary-xfce-icon-theme arc-theme \
+      dbus-x11 x11-xserver-utils x11-utils xdg-utils xdg-user-dirs desktop-file-utils adwaita-icon-theme-full librsvg2-common greybird-gtk-theme elementary-xfce-icon-theme arc-theme \
       fonts-inter fonts-noto-core fonts-noto-color-emoji fonts-liberation fonts-dejavu culmus hunspell-he locales tzdata \
       python3 python3-gi gir1.2-gtk-3.0 python3-pip python3-venv git curl wget unzip zip jq nodejs npm \
       xvfb x11vnc tigervnc-standalone-server x11-xserver-utils xdotool xclip imagemagick sudo ca-certificates procps psmisc iproute2 less nano file bzip2 xz-utils $EXTRAS \
