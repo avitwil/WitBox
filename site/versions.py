@@ -1,6 +1,11 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.26.25', date='2026-12-09', he_title='אייקונים תלת-ממדיים לבוטים', en_title='3D icons for the bots',
+         he=['<b>מראה תלת-ממדי:</b> האייקונים של הבוטים נשארו באותן צורות, ועכשיו יש להם נפח: אור מלמעלה, הצללה בתחתית, ברק רך וצל על הקרקע.',
+             '<b>תנועה בזמן עבודה:</b> בוט שעובד קופץ מצד לצד במקום העיגול שהסתובב סביבו, והצל שלו זז איתו.'],
+         en=['<b>A 3D look:</b> the bots\' icons keep their shapes and now have volume: light from above, shade along the bottom, a soft highlight and a shadow on the ground.',
+             '<b>Movement while working:</b> a bot that is working hops from side to side instead of the ring that circled it, and its shadow moves with it.']),
     dict(v='1.26.24', date='2026-12-09', he_title='שיחת קול חדשה: סרגל מעל הצ׳אט, 16 קולות בעברית ובאנגלית', en_title='A new voice chat: a bar over the chat, 16 voices in Hebrew and English',
          he=['<b>שיחת קול בלי ידיים:</b> השיחה נפתחת כסרגל קטן מעל הצ׳אט, והצ׳אט נשאר גלוי. הבוט מקשיב, עונה בקול ומקשיב שוב, בלי ללחוץ על דבר. בסרגל: ניתוק, השתקת מיקרופון, תמלול והגדרות. לחיצה על העיגול קוטעת את הבוט.',
              '<b>16 קולות מקומיים:</b> 15 קולות חדשים, גבריים ונשיים, שמדברים עברית ואנגלית, לצד הקול העברי הקיים. הכול רץ בשרת שלכם. בוחרים קול בהגדרות של השיחה, עם דוגמת שמע לכל קול, וגם מהירות. הקולות מותקנים עם <code>--voice</code>; בהתקנה קיימת מריצים שוב את המתקין עם <code>--voice</code>.',

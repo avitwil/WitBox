@@ -7,7 +7,7 @@
 # match it. Anything that does not check out stops the build. Build context: this folder (packaging/docker).
 ARG BASE=docker.io/library/debian:trixie
 FROM ${BASE}
-ARG WITBOX_VERSION=1.26.24
+ARG WITBOX_VERSION=1.26.25
 ARG RELEASE_BASE=https://github.com/avitwil/WitBox/releases/download/v${WITBOX_VERSION}
 ARG NODE_MAJOR=24
 ARG NOVNC_VERSION=1.6.0
