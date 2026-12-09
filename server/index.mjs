@@ -33,6 +33,7 @@ import * as desk from './desk.mjs';
 import * as update from './update.mjs';
 import * as claudeauth from './claudeauth.mjs';
 import * as providers from './providers/store.mjs';
+import * as limits from './limits.mjs';
 import * as netw from './net.mjs';
 import * as firstconnect from './firstconnect.mjs';
 import * as setup from './setup.mjs';
@@ -228,18 +229,7 @@ async function usage(force = false) {
   const [c, subscriptions] = await Promise.all([claudeUsage().catch((e) => ({ error: String(e.message || e) })), providers.quotas(force).catch((e) => { console.error('quotas', e.message); return []; })]);
   return { ...(c || {}), claude: !!c, subscriptions };
 }
-let usageCache = { t: 0, v: null };
-async function claudeUsage() {
-  if (Date.now() - usageCache.t < 60000 && usageCache.v) return usageCache.v;
-  let cred = null; try { cred = JSON.parse(fs.readFileSync(path.join(os.homedir(), '.claude/.credentials.json'), 'utf8')).claudeAiOauth; } catch {}
-  if (!cred?.accessToken) return null; // no claude.ai sign-in on this server
-  const r = await fetch('https://api.anthropic.com/api/oauth/usage', { headers: { authorization: 'Bearer ' + cred.accessToken, 'anthropic-beta': 'oauth-2025-04-20' } });
-  if (!r.ok) throw new Error('usage HTTP ' + r.status);
-  const j = await r.json();
-  const v = { plan: cred.subscriptionType, tier: cred.rateLimitTier, five_hour: j.five_hour, seven_day: j.seven_day, seven_day_opus: j.seven_day_opus, seven_day_sonnet: j.seven_day_sonnet, extra_usage: j.extra_usage, limits: j.limits, fetched: Date.now() };
-  usageCache = { t: Date.now(), v };
-  return v;
-}
+const claudeUsage = limits.claudeUsage; // the Claude sign-in's own report (limits.mjs also steers automatic mode by it)
 
 // ---- what a client may set, and in which shape (validate.mjs) ----------------------------------------------------------
 const knownModel = (id) => typeof id === 'string' && allModels().some((m) => m.id === id);

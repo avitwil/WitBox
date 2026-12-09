@@ -2,6 +2,15 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.26.23](https://github.com/avitwil/WitBox/releases/tag/v1.26.23) — 9 December 2026
+
+**Automatic mode moves between subscriptions when a quota runs out**
+
+- **Automatic move between subscriptions:** in automatic model mode, when a subscription's quota runs out, the bot moves by itself to the next subscription that suits the task, and the work goes on. Also in the middle of a task.
+- **5-hour and weekly quotas:** a subscription whose 5-hour quota ran out is used again once it resets. A subscription whose weekly quota ran out gets no work until the week resets.
+- **Separate quotas inside one subscription:** where a subscription has a quota per group of models (for example Google Antigravity: Gemini models and other models), when one group runs out the bot carries on with the other models of the same subscription.
+- **A note in the chat:** when the subscription changes, the chat says which quota ran out, when it resets and which subscription took over. For example: "The 5-hour quota of your Claude subscription ran out. Moving to your ChatGPT subscription".
+
 ## [1.26.22](https://github.com/avitwil/WitBox/releases/tag/v1.26.22) — 8 December 2026
 
 **Bug fix**

@@ -9,10 +9,11 @@ import { def, txt, errOut, slim, CORE_BUILTINS } from './engine/tools.mjs';
 import { untrusted, UNTRUSTED_RULE } from './engine/untrusted.mjs';
 import * as egress from './egress.mjs';
 import { FILE_TOOLS, toolPaths, openChecked, writeCheckedFrom } from './engine/filegate.mjs';
-import { ProviderError, explain, mask as maskKeys } from './engine/errors.mjs';
+import { ProviderError, explain, classify, mask as maskKeys } from './engine/errors.mjs';
 import * as providers from './providers/store.mjs';
 import { auxRun, auxModel, autoPool, tierOf, builderModel, modelMeta } from './engine/aux.mjs';
 import * as mskills from './model-skills.mjs';
+import * as limits from './limits.mjs';
 import os from 'node:os';
 import * as memory from './memory.mjs';
 import { state, save, emit, bus, uid, createBot, botDir, shareDir, realOf, botFile, getBot, addMessage, updateMessage, messages, MODELS, SHARED_DIR, SKILLS_DIR, BRAIN, memFile, journal, DATA, inside, tz } from './store.mjs';
@@ -1079,11 +1080,13 @@ async function quickClassify(text) {
 }
 
 export async function chooseModel(bot, text, ctx = {}) {
-  let model = bot.model, effort = bot.effort, why = 'manual', alternates = [];
+  let model = bot.model, effort = bot.effort, why = 'manual', alternates = [], skipped = null;
   const needAutoModel = bot.modelMode === 'auto', needAutoEffort = bot.effortMode === 'auto';
   if (ctx.voice && !needAutoModel) return { model, effort: 'low', why: 'voice' };
   if (!needAutoModel && !needAutoEffort) return { model, effort, why };
-  const pool = autoPool();
+  // Accounts whose quota is used up (limits.mjs) are left out until it resets; when every account is out, all are tried.
+  const all = autoPool(), open = needAutoModel ? all.filter((m) => !limits.blockOf(m)) : all, pool = open.length ? open : all;
+  if (needAutoModel) limits.kick();
   if (!pool.length) return { model: bot.model, effort: needAutoEffort ? 'medium' : effort, why: 'no auto models configured' };
   if (ctx.voice) return { model: needAutoModel ? pool[0] : model, effort: 'low', why: 'voice · fastest' }; // speed matters most in a spoken conversation
   let cls = { complexity: 2, effort: 'medium', kind: 'chat', accounts: false };
@@ -1093,16 +1096,19 @@ export async function chooseModel(bot, text, ctx = {}) {
   if (needAutoModel) {
     // The model that suits the request, out of every account's models (model-skills.mjs): strong enough for how hard it
     // is, and the best at this kind of work. A request for the user's connected accounts stays with a model that reaches them.
-    const order = mskills.ranked(pool, { kind: cls.kind, complexity: cls.complexity, needConnectors: cls.accounts && claudeConnectorNames(bot).length > 0, meta: modelMeta });
+    const opts = { kind: cls.kind, complexity: cls.complexity, needConnectors: cls.accounts && claudeConnectorNames(bot).length > 0, meta: modelMeta };
+    const order = mskills.ranked(pool, opts);
     model = order[0] || pool[pool.length - 1];
     // when the chosen model fails (an empty answer, a used-up quota, an outage), the next best ones for this request are
     // tried: first one of another account, which does not share the failure, then the next of any account
     const rest = order.filter((m) => m !== model), other = rest.find((m) => providerOf(m)?.id !== providerOf(model)?.id);
     alternates = [...new Set([other, ...rest].filter(Boolean))].slice(0, 2);
+    // the model this request would have had, were its account's quota not used up: the chat says so (once per limit)
+    if (pool !== all && open.length) { const top = mskills.pick(all, opts)?.id, b = top && top !== model ? limits.blockOf(top) : null; if (b) skipped = { model: top, block: b }; }
     why = `auto · ${cls.kind} · complexity ${cls.complexity}`;
   }
   if (needAutoEffort) effort = cls.effort;
-  return { model, effort, why, alternates };
+  return { model, effort, why, alternates, skipped };
 }
 
 // ---------------------------------------------------------------- builder: the strong model that writes tools, skills and memory
@@ -1413,6 +1419,7 @@ async function runTurn(bot, text, ctx) {
     else { if (warm.has(bot.id)) { closeWarm(bot.id); await new Promise((r) => setTimeout(r, 400)); } }
     const choice = warmS ? warmS.choice : ctx.model ? { model: ctx.model, effort: ctx.effort || 'low', why: 'routine' } : await chooseModel(bot, text, ctx);
     msg.meta.model = choice.model; msg.meta.effort = choice.effort; msg.meta.why = choice.why;
+    if (choice.skipped && limits.firstTime(bot.id, choice.skipped.block)) msg.meta.quota = [limits.note(choice.skipped.block, choice.model)];
     // a bot without a model (its connection was removed and nothing of the same kind was left) says so at once
     if (!choice.model) throw new Error(state.settings.language === 'en' ? `${bot.name} has no model${bot.noModel?.connection ? ': the connection "' + bot.noModel.connection + '" that provided it was removed' : ''}. Choose a model in the bot's settings.` : `ל${bot.name} אין מודל${bot.noModel?.connection ? ': החיבור "' + bot.noModel.connection + '" שסיפק אותו הוסר' : ''}. בוחרים מודל בהגדרות הבוט.`);
     const isolated = source === 'routine';
@@ -1571,7 +1578,14 @@ async function runTurn(bot, text, ctx) {
     // The bot's own fallback model, then the owner's global chain: tried when the model fails with a rate limit, a
     // used-up quota or an outage (also in the middle of a turn: it then continues it). A warm voice session stays on its model.
     const chain = warmS ? [choice.model] : [...new Set([choice.model, ...(bot.fallbackModel ? [bot.fallbackModel] : []), ...(choice.alternates || []), ...providers.fallbackChain()])];
-    const ran = await tryChain(chain, async (m, i) => { try { return await attempt(m, i); } catch (e) { lastFail = e; throw e; } }, { produced: () => abort.signal.aborted || !!running.get(bot.id)?.interrupted }); // after a tool ran the next model continues the turn (see attempt)
+    // A model that fails on its account's quota: the account rests until the quota resets (limits.mjs), and when the next
+    // model takes the turn the chat says which quota ran out and who carries on.
+    let outOf = null;
+    const quotaFail = async (m, x) => { const k = x instanceof Error ? classify(x) : x && (x.isError || x.subtype !== 'success') && !['interrupted', 'error_max_turns'].includes(x.subtype) ? classify([x.text, ...(x.errors || [])].join(' ')) : null; if (k === 'rate_limit' && !abort.signal.aborted) { try { outOf = await limits.hit(m); } catch {} } };
+    const ran = await tryChain(chain, async (m, i) => {
+      if (outOf) { const b = outOf; outOf = null; limits.firstTime(bot.id, b); msg.meta.quota = [...(msg.meta.quota || []), limits.note(b, m)].slice(-4); updateMessage(bot.id, msg); }
+      try { const r = await attempt(m, i); await quotaFail(m, r); return r; } catch (e) { lastFail = e; await quotaFail(m, e); throw e; }
+    }, { produced: () => abort.signal.aborted || !!running.get(bot.id)?.interrupted }); // after a tool ran the next model continues the turn (see attempt)
     let result = ran.result;
     if (ran.tried.length) msg.meta.failed = ran.tried.map((t) => ({ model: t.model, kind: t.kind }));
     if (result && running.get(bot.id)?.interrupted) { msg.status = 'stopped'; result = null; }

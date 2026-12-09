@@ -22,7 +22,7 @@ export class ProviderError extends Error {
 const RX = [
   ['context_overflow', /context.{0,20}(length|window|limit)|maximum context|too many tokens|prompt is too long|input is too long|exceeds? the (model'?s )?(max|context)|reduce the length|request too large for/i],
   ['billing', /insufficient.{0,12}(quota|credit|balance|funds)|billing|payment required|out of credits?|exceeded your current quota|credit balance is too low/i],
-  ['rate_limit', /rate.?limit|too many requests|quota|usage limit|limit reached|resource.?exhausted|throttl/i],
+  ['rate_limit', /rate.?limit|too many requests|quota|usage limit|limit reached|hit your .{0,20}limit|resource.?exhausted|throttl/i],
   ['overloaded', /overloaded|over capacity|capacity|temporarily unavailable|service unavailable|try again later/i],
   ['auth', /invalid.{0,12}(api.?key|x-api-key|token|credential)|incorrect api key|unauthori[sz]ed|authentication|permission.?denied|forbidden|not logged in|please run \/login/i],
   ['model_not_found', /model.{0,40}(not found|does not exist|not exist|unknown|not available|not supported)|no such model|invalid model/i],

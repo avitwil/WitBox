@@ -1,6 +1,15 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.26.23', date='2026-12-09', he_title='מצב אוטומטי שעובר בין מנויים כשהמכסה נגמרת', en_title='Automatic mode moves between subscriptions when a quota runs out',
+         he=['<b>מעבר אוטומטי בין מנויים:</b> במצב מודל אוטומטי, כשהמכסה של מנוי נגמרת, הבוט עובר לבד למנוי הבא שמתאים למשימה, והעבודה נמשכת. גם באמצע משימה.',
+             '<b>מכסת 5 שעות ומכסה שבועית:</b> מנוי שנגמרה לו המכסה של 5 שעות חוזר לשימוש כשהיא מתאפסת. מנוי שנגמרה לו המכסה השבועית לא מקבל עבודה עד שהשבוע מתאפס.',
+             '<b>מכסות נפרדות באותו מנוי:</b> במנוי שיש בו מכסה נפרדת לכל קבוצת מודלים (למשל Google Antigravity: מודלים של Gemini ומודלים אחרים), כשקבוצה אחת נגמרת הבוט ממשיך עם המודלים האחרים של אותו מנוי.',
+             '<b>הודעה בצ׳אט:</b> כשמנוי מתחלף הצ׳אט אומר איזו מכסה נגמרה, מתי היא מתאפסת ולאיזה מנוי עברנו. למשל: "נגמרה המכסה של 5 שעות במנוי Claude שלך. עובר למנוי ChatGPT".'],
+         en=['<b>Automatic move between subscriptions:</b> in automatic model mode, when a subscription\'s quota runs out, the bot moves by itself to the next subscription that suits the task, and the work goes on. Also in the middle of a task.',
+             '<b>5-hour and weekly quotas:</b> a subscription whose 5-hour quota ran out is used again once it resets. A subscription whose weekly quota ran out gets no work until the week resets.',
+             '<b>Separate quotas inside one subscription:</b> where a subscription has a quota per group of models (for example Google Antigravity: Gemini models and other models), when one group runs out the bot carries on with the other models of the same subscription.',
+             '<b>A note in the chat:</b> when the subscription changes, the chat says which quota ran out, when it resets and which subscription took over. For example: "The 5-hour quota of your Claude subscription ran out. Moving to your ChatGPT subscription".']),
     dict(v='1.26.22', date='2026-12-08', he_title='תיקון באג', en_title='Bug fix',
          he=['<b>תיקון באג:</b> בוט שעובד עם Antigravity CLI יכול שוב להשתמש בכל הכלים שלו, ולא נעצר בלי תשובה.',
              '<b>תיקון באג:</b> במצב מודל אוטומטי, כשהמודל שנבחר נכשל, הבוט מנסה את המודל הבא שמתאים לבקשה.'],

@@ -299,6 +299,7 @@ try {
     shape(r);
     check('the fallback model answered', /answered by mock-1/.test(textOf(r.msg)), textOf(r.msg));
     check('the message records both models', r.msg.meta.model === CHEAP && r.msg.meta.fallbackFrom === mini && r.msg.meta.failed?.[0]?.kind === 'rate_limit', r.msg.meta);
+    check('the chat is told which account ran out and who carries on', r.msg.meta.quota?.length === 1 && ['short', 'hours', 'week'].includes(r.msg.meta.quota[0].kind) && r.msg.meta.quota[0].toModel === CHEAP && !!r.msg.meta.quota[0].label, r.msg.meta.quota);
     await api('PATCH', `/bots/${C.id}`, { model: CHEAP, fallbackModel: null });
     check('fallbackModel can be cleared', !('fallbackModel' in (await botState(C.id))));
   });

@@ -382,6 +382,22 @@ const brokenEl = (what) => h('div', { class: 'tiny brokenblk', role: 'note', sty
 function safeMsgEl(m, openKeys) {
   try { return msgEl(m, openKeys); } catch (err) { console.warn('message not drawn', m?.id, err); return h('div', { class: 'msg ' + (m?.role === 'user' ? 'user' : 'bot'), 'data-id': typeof m?.id === 'string' ? m.id : '' }, brokenEl('msg')); }
 }
+// A used-up quota, and who carries on (server/limits.mjs): "the 5-hour quota of your Claude subscription ran out
+// (resets at 18:40). Moving to your ChatGPT subscription."
+function quotaText(q) {
+  const he = S.lang === 'he', acct = (label, sub) => (he ? (sub ? 'מנוי ' : 'חשבון ') + label : label + (sub ? ' subscription' : ' account'));
+  const d = new Date(Number(q.until) || 0), soon = d.getTime() - Date.now() < 20 * 3600e3, loc = he ? 'he-IL' : 'en-GB';
+  const when = !q.until ? '' : soon ? d.toLocaleTimeString(loc, { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString(loc, { weekday: 'long' }) + ' ' + d.toLocaleTimeString(loc, { hour: '2-digit', minute: '2-digit' });
+  const hrs = Number(q.hours) || 0, grp = q.group ? (he ? ` של ${q.group}` : ` for ${q.group}`) : '';
+  const what = q.kind === 'short'
+    ? (he ? `${acct(q.label, q.sub)}${q.group ? ' (' + q.group + ')' : ''} הגיע למגבלת השימוש שלו` : `Your ${acct(q.label, q.sub)}${q.group ? ' (' + q.group + ')' : ''} reached its usage limit`)
+    : he ? `נגמרה ${q.kind === 'week' ? 'המכסה השבועית' : q.kind === 'month' ? 'המכסה החודשית' : hrs ? `המכסה של ${hrs} שעות` : 'המכסה'}${grp} ב${acct(q.label, q.sub)} שלך`
+      : `The ${q.kind === 'week' ? 'weekly' : q.kind === 'month' ? 'monthly' : hrs ? hrs + '-hour' : ''} quota${grp} of your ${acct(q.label, q.sub)} ran out`.replace('The  quota', 'The quota');
+  const reset = when && q.kind !== 'short' ? (he ? ` (מתאפסת ${soon ? 'ב-' : 'ב'}${when})` : ` (resets ${soon ? 'at' : 'on'} ${when})`) : '';
+  const name = q.toModel ? Prov.modelName(q.toModel) : '';
+  const next = q.same ? (he ? `ממשיך עם ${name} באותו מנוי.` : `Carrying on with ${name} on the same subscription.`) : q.to ? (he ? `עובר ל${acct(q.to, q.toSub)}.` : `Moving to your ${acct(q.to, q.toSub)}.`) : '';
+  return `${what}${reset}. ${next}`.trim();
+}
 function msgEl(m, openKeys = []) {
   const bot = botById(route.id);
   const el = h('div', { class: 'msg ' + (m.role === 'user' ? 'user' : 'bot'), 'data-id': m.id });
@@ -398,6 +414,7 @@ function msgEl(m, openKeys = []) {
     if (!prev || m.ts - prev.ts > 20 * 60000) { const d = new Date(m.ts), today = d.toDateString() === new Date().toDateString(); el.append(h('div', { class: 'tsep' }, (today ? T('היום', 'Today') : d.toLocaleDateString(S.lang === 'he' ? 'he-IL' : 'en-GB', { day: 'numeric', month: 'short' })) + ' ' + d.toLocaleTimeString(S.lang === 'he' ? 'he-IL' : 'en-GB', { hour: '2-digit', minute: '2-digit' }))); } }
   if (m.from) { const fb = S.bots.find((q) => q.name === m.from); el.append(h('div', { class: 'from' }, T('הודעה מאת', 'Message from'), fb ? avatar(fb) : null, h('b', { dir: 'auto' }, m.from))); }
   if (m.meta?.routine) el.append(h('div', { class: 'from' }, '⚡ ' + T('שגרה', 'Routine') + ': ' + m.meta.routine));
+  for (const q of Array.isArray(m.meta?.quota) ? m.meta.quota.slice(0, 4) : []) { try { el.append(h('div', { class: 'cutchip quotachip', role: 'status' }, icon('refresh', 14), h('span', { dir: 'auto' }, quotaText(q)))); } catch {} }
   let group = null;
   const blocks = Array.isArray(m.blocks) ? m.blocks : [];
   // a turn cut off by a server restart: the server marks the message (status "interrupted", or meta.interrupted); nothing in it is still waiting for an answer

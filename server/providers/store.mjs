@@ -115,11 +115,11 @@ export const publicState = (claude, subs = {}) => ({ catalog: publicCatalog().ma
 // most once in five minutes per connection (each question starts that program), all of them side by side. A
 // connection that is not signed in is left out; one that is signed in but did not answer says so.
 const quotaCache = new Map(); // connection id -> { t, v }
-export async function quotas(force = false) {
+export async function quotas(force = false, only = null) { // only: that connection alone is asked afresh
   const subs = db.connections.filter((c) => c.kind === 'subscription' && c.status === 'ok' && typeof adapter(c.cli)?.quota === 'function');
   for (const id of quotaCache.keys()) if (!subs.some((c) => c.id === id)) quotaCache.delete(id);
   return Promise.all(subs.map(async (c) => {
-    const hit = quotaCache.get(c.id); if (hit && !force && Date.now() - hit.t < (hit.v.error ? 60000 : 5 * 60000)) return hit.v; // a failure is asked again sooner
+    const hit = quotaCache.get(c.id); if (hit && !(force && (!only || only === c.id)) && Date.now() - hit.t < (hit.v.error ? 60000 : 5 * 60000)) return hit.v; // a failure is asked again sooner
     const ad = adapter(c.cli), base = { id: c.id, label: c.label, provider: c.provider, vendor: ad.vendor, app: ad.name };
     let v;
     try {

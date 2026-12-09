@@ -475,6 +475,7 @@ a.dcard:hover,button.dcard:hover{border-color:var(--line2);background:var(--bg3)
 a.ilink{color:var(--acc2);cursor:pointer;text-decoration:underline;text-underline-offset:2px} a.ilink:focus-visible,.imgbtn:focus-visible,.cutchip:focus-visible{outline:2px solid var(--acc);outline-offset:2px;border-radius:6px}
 .imgbtn{display:block;padding:0;border:0;background:none;cursor:zoom-in;max-width:100%;text-align:start}
 .cutchip{display:inline-flex;align-items:center;gap:6px;align-self:flex-start;background:#e5b45418;border:1px solid #e5b45455;color:var(--warn);border-radius:999px;padding:4px 11px;font-size:12.5px;margin:2px 4px}
+.quotachip{border-radius:12px;align-items:flex-start;line-height:1.45;max-width:100%} .quotachip svg{flex:none;margin-top:2px}
 .cutchip svg{width:14px;height:14px} :root[data-theme=light] .cutchip{color:#8a5a00}
 .emptyans{background:var(--bg2);border:1px dashed var(--line2);border-radius:16px;padding:10px 14px;max-width:520px;font-size:14px} .emptyans b{font-weight:600} .emptyans .tiny{margin-top:2px}
 .fileimg{display:grid;place-items:center} .fileimg img{max-width:100%;max-height:100%;border-radius:10px}
