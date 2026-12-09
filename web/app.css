@@ -561,3 +561,4 @@ button.srow.bugrep{cursor:pointer;color:inherit} button.srow.bugrep:hover .bugsu
 .vcard .vplay{flex:none;border:1px solid var(--line);background:#26262a;color:inherit;border-radius:999px;padding:4px 9px;font-size:12px;cursor:pointer}
 .vcard .vplay:hover{border-color:var(--acc)}
 .voice.mini .voicepick{position:fixed;left:16px;bottom:330px;width:min(420px,92vw)}
+.voice .orb{flex:none}
