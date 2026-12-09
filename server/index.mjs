@@ -346,8 +346,17 @@ async function api(req, res, url) {
     try {
       const f = await vm.run('ffmpeg', ['-y', '-loglevel', 'error', '-i', src, '-ar', '16000', '-ac', '1', wav], { timeout: 30000 });
       if (f.code !== 0) return json(res, 200, { error: 'audio decode failed' });
-      const ql = url.searchParams.get('lang') || 'he', lang = ql === 'auto' ? 'auto' : ql.slice(0, 2); // auto: whisper finds the language of what was said
-      const w = await vm.run('whisper-cli', ['-m', model, '-l', lang, '-nt', '-np', '-t', String(Math.max(2, Math.min(8, os.cpus().length))), '-f', wav], { timeout: 120000 });
+      // Whisper works on a 30-second window whatever the clip's length; a short clip gets a window of its own length
+      // (-ac), which is several times faster. "auto": a small model (models/langid-*.bin) names the language first,
+      // because the detection needs the whole window; without it the main model detects, slowly.
+      const ql = url.searchParams.get('lang') || 'he', threads = String(Math.max(2, Math.min(12, os.cpus().length)));
+      let lang = ql === 'auto' ? 'auto' : ql.slice(0, 2), secs = 30; try { secs = (fs.statSync(wav).size - 44) / 32000; } catch {}
+      const ac = Math.ceil(secs * 50) + 72;
+      if (lang === 'auto') {
+        let det = null; try { const f = fs.readdirSync(mdir).filter((x) => /^langid-.*\.bin$/.test(x)).sort()[0]; if (f) det = path.join(mdir, f); } catch {}
+        if (det) { const d = await vm.run('whisper-cli', ['-m', det, '-dl', '-t', threads, '-f', wav], { timeout: 60000 }); const m = /auto-detected language: ([a-z]{2,3})/.exec((d.stderr || '') + (d.stdout || '')); lang = m && ['he', 'en'].includes(m[1]) ? m[1] : state.settings.language === 'en' ? 'en' : 'he'; }
+      }
+      const w = await vm.run('whisper-cli', ['-m', model, '-l', lang, ...(lang !== 'auto' && ac < 1400 ? ['-ac', String(Math.max(256, ac))] : []), '-nt', '-np', '-t', threads, '-f', wav], { timeout: 120000 });
       return json(res, 200, { text: (w.stdout || '').replace(/\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim() });
     } finally { fs.rmSync(src, { force: true }); fs.rmSync(wav, { force: true }); }
   }
