@@ -1,0 +1,4 @@
+# Settings for witbox-stats.service. Installed once to /etc/default/witbox-stats and never overwritten after that.
+# The nginx access logs to read, in the "combined" format; a glob, plain and .gz files both work.
+# If this server also hosts other websites in the same log, give the WitBox site its own access_log and point this there.
+WITBOX_STATS_LOGS=/var/log/nginx/access.log*

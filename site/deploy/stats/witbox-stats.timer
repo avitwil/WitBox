@@ -1,0 +1,12 @@
+# Rebuilds the WitBox statistics page once a day, shortly after the nightly log rotation, and soon after boot if a
+# run was missed. Installed by site/deploy/deploy.sh --stats to /etc/systemd/system/witbox-stats.timer
+[Unit]
+Description=Daily WitBox site and download statistics
+
+[Timer]
+OnCalendar=*-*-* 01:20:00 UTC
+RandomizedDelaySec=10min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
