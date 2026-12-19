@@ -39,6 +39,7 @@ import * as firstconnect from './firstconnect.mjs';
 import * as setup from './setup.mjs';
 import * as persist from './persist.mjs';
 import * as mypc from './mypc.mjs';
+import * as live from './live.mjs';
 import * as stream from './stream.mjs';
 import * as bugs from './bugs.mjs'; // before the add-ons load: an add-on that fails to load is an incident
 import { inRecovery, STATE_PATH, validState } from './store.mjs';
@@ -197,6 +198,7 @@ async function fullState() {
     dashboard: dash.publicState(),
     vm: await vm.vmStatus(),
     adminDesktop: pubDesk(vm.desktopInfo('admin')),
+    live: live.pub(), // WitBox Live: the computers that run the tool and what each is doing
     mypc: mypc.pub(), // "My computer": the owner's own desktop ({enabled:false} until it is switched on)
     server: { host: os.hostname(), version: VERSION, faults: safe.faults }, // faults: { count, last: { where, message, at } } — internal errors the server recovered from since it started
     update: update.status(),
@@ -785,6 +787,17 @@ async function api(req, res, url) {
   }
   if (p === '/vm/bots' && M === 'GET') return json(res, 200, { bots: await vm.pcList() });
   // ---- "My computer": the owner's own desktop inside the bots' computer (mypc.mjs)
+  if (seg[0] === 'live') { // WitBox Live: "Control my computer" (live.mjs)
+    try {
+      if (!seg[1] && M === 'GET') return json(res, 200, live.list(req));
+      if (seg[1] === 'start' && M === 'POST') return json(res, 200, live.start(await readJson(req), req));
+      if (seg[1] === 'stop' && M === 'POST') return json(res, 200, live.stop(await readJson(req)));
+      if (seg[1] === 'voice' && M === 'POST') return json(res, 200, live.voice(await readJson(req), req));
+      if (seg[1] === 'heard' && M === 'POST') return json(res, 200, live.heard(await readJson(req), req));
+      if (seg[1] === 'desk-say' && M === 'POST') return json(res, 200, live.deskSay(await readJson(req)));
+      if (seg[1] === 'tool' && M === 'GET') return live.sendTool(req, res, url.searchParams.get('os'), url.searchParams.get('part'), url.searchParams.get('at')) || json(res, 404, { error: 'not on this server' });
+    } catch (e) { return json(res, e.status || 400, { error: String(e.message || e) }); }
+  }
   if (seg[0] === 'mypc') {
     try {
       if (!seg[1] && M === 'GET') return json(res, 200, mypc.pub());
@@ -904,6 +917,7 @@ server.on('upgrade', (req, socket, head) => {
       ws.on('close', () => { uiClients.delete(ws); clearInterval(t); }); ws.on('error', () => {});
     } else if (p === '/ws/notify') devices.attachNotify(ws, url.searchParams, req.headers);
     else if (p === '/ws/device') devices.attachDevice(ws, url.searchParams, req.headers);
+    else if (p === '/ws/live') live.attach(ws, url.searchParams, req); // the tool on the owner's own computer (live.mjs)
     else if (p === '/ws/vnc/mypc') { // the owner's own desktop: no take-over or shared control, only presence (leaving without a choice = sleep)
       const target = mypc.vncTarget(); if (!target) return ws.close();
       const release = mypc.viewerJoin();

@@ -19,6 +19,10 @@ vm/*.ppm
 downloads/
 dist/
 apps/desktop/target/
+live/core/target/
+live/win-setup/target/
+live/spike/
+live/test/audio/
 apps/android/.gradle/
 apps/android/build/
 apps/android/app/build/

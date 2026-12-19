@@ -222,6 +222,29 @@ server's graphics card with your desktop only and streams it as H.264 video.
 </details>
 
 <details>
+<summary><b>WitBox Live — the bot works on your own computer</b></summary>
+
+Every bot's chat has a **Control my computer** button. Press it and confirm, and the bot works on the computer you are
+sitting at: it opens programs, clicks, types and fills forms while you watch. A small bar at the top of the screen shows
+what it is doing and takes the next task.
+
+- **Talk or type** — say the task or type it in the bar. Speech is recognised by WitBox's own dictation when WitBox is
+  open on that computer, and by a local recogniser otherwise.
+- **The screen stays on your computer** — the tool reads the screen there, into a text map (the system's accessibility
+  information, with local text recognition as the fallback). Only that text goes to the model. No picture or video of
+  your screen is stored or sent.
+- **You stay in charge** — nothing starts until you confirm, every time. The ✕ on the bar, the Stop button, or moving
+  the mouse stops the bot at once.
+- **Any model you connected** — a fast one is chosen by default; the bar's settings change it.
+- **Voice control in shared control** — while you share control of a bot's own computer, the **Voice control** button
+  lets you say what the bot should do there. "Stop" stops it.
+
+The tool, WitBox Live, runs on Windows and on Linux (X11). The first press of the button offers the download, and the
+tool connects only to your own server. Its source is in [`live/`](live/).
+
+</details>
+
+<details>
 <summary><b>Continuous learning — the Brain</b></summary>
 
 WitBox learns you over time: after conversations, a learning loop files what it found out —

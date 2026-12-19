@@ -1,5 +1,6 @@
 // Side panel: the bot's live Windows desktop (watch / take over / teach) and artifacts.
 import { S, T, h, icon, ibtn, api, post, toast, mdEl, esc, modal, fmtSize, dirOf } from './ui.js';
+import { deskVoice } from './live.js';
 import { voiceMode } from './voice.js';
 
 const $app = document.getElementById('app'), $panel = document.getElementById('panel');
@@ -122,6 +123,7 @@ export async function openComputer(botId, { takeover = false } = {}) {
     else btns.push(...(botId === 'admin' ? [] : [h('button', { class: 'btn primary sm', title: T('העכבר והמקלדת שלך פועלים על שולחן העבודה בזמן שהבוט ממשיך לעבוד', 'Your mouse and keyboard work on the desktop while the bot keeps working'), onclick: () => act('share') }, icon('hand'), T('שליטה משותפת', 'Shared control'))]), h('button', { class: 'btn sm' + (botId === 'admin' ? ' primary' : ''), title: T('הבוט ימתין עד שתחזיר לו את השליטה', 'The bot waits until you hand control back'), onclick: () => act('takeover') }, botId === 'admin' ? icon('hand') : null, T('השתלט', 'Take over')));
     if (botId !== 'admin' && !d.teaching) btns.unshift(h('button', { class: 'btn sm', title: T('שיחה קולית עם הבוט בזמן העבודה', 'Talk to the bot while working'), onclick: () => voiceMode(bot) }, icon('mic'), T('דבר', 'Talk')));
     if (!d.teaching && botId !== 'admin') btns.push(h('button', { class: 'btn sm', onclick: () => act('teach_start') }, icon('rec'), T('למד משימה', 'Teach a task')));
+    if (d.shared && botId !== 'admin' && !d.teaching) btns.unshift(...deskVoice(botId)); // voice control of the bot's computer (live.js)
     bar.replaceChildren(live, h('span', { style: { flex: 1 } }), ...btns);
   };
   redraw();

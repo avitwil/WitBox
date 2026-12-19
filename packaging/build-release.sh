@@ -12,7 +12,9 @@
 #   winget/…                     the winget manifest of this version, ready to submit (not a release asset)
 #   SHA256SUMS                   of every file above; the installers check their downloads against it
 #   SHA256SUMS.sig               the publisher's signature of SHA256SUMS (see below)
-# Build the apps first: apps/android/build.sh, apps/desktop/build.sh, net/build.sh
+#   witbox-live-linux-x86_64  WitBox-Live-Setup.exe   WitBox Live, the tool behind "Control my computer" (live/build.sh);
+#                                the server hands them out from its own downloads/
+# Build the apps first: apps/android/build.sh, apps/desktop/build.sh, net/build.sh, live/build.sh
 # WITBOX_SKIP_WININST=1 keeps the WitBox-Setup.exe that is already in downloads/ instead of building it again.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"; cd "$ROOT"
@@ -20,8 +22,8 @@ VER="$(cat VERSION)"; DIST="${WITBOX_DIST:-$ROOT/dist}"; STAGE="$(mktemp -d)"; t
 # the Docker install builds from this version's tag and signed package: both files must name it
 grep -q "#v$VER:packaging/docker" packaging/docker/docker-compose.yml && grep -q "WITBOX_VERSION: \"$VER\"" packaging/docker/docker-compose.yml && grep -q "^ARG WITBOX_VERSION=$VER\$" packaging/docker/Dockerfile && grep -q "ghcr.io/avitwil/witbox:$VER" packaging/docker/hostinger/docker-compose.yml && grep -q "ghcr.io/avitwil/witbox:$VER" docker-compose.yml || { echo "packaging/docker: set the version to $VER in docker-compose.yml (context tag, WITBOX_VERSION, image) and in the Dockerfile" >&2; exit 1; }
 rm -rf "$DIST"; mkdir -p "$DIST" "$STAGE/witbox/downloads"
-APPS="WitBox.apk WitBox-full.apk WitBox-wear.apk WitBox-windows-x64.exe witbox-linux-x86_64 witbox-net-linux-x86_64 witbox-net-windows-x64.exe"
-for f in $APPS; do [ -f "downloads/$f" ] || { echo "missing downloads/$f — build the apps first (apps/android/build.sh, apps/desktop/build.sh, net/build.sh)" >&2; exit 1; }; done
+APPS="WitBox.apk WitBox-full.apk WitBox-wear.apk WitBox-windows-x64.exe witbox-linux-x86_64 witbox-net-linux-x86_64 witbox-net-windows-x64.exe witbox-live-linux-x86_64 WitBox-Live-Setup.exe"
+for f in $APPS; do [ -f "downloads/$f" ] || { echo "missing downloads/$f — build the apps first (apps/android/build.sh, apps/desktop/build.sh, net/build.sh, live/build.sh)" >&2; exit 1; }; done
 
 # WitBox-Setup.exe: the app and its built-in connection (it carries no server files any more: the app's own Setup
 # window installs a server). Built before the tarball, which serves it from the server's /downloads too.

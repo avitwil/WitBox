@@ -1490,7 +1490,8 @@ async function runTurn(bot, text, ctx) {
         // is filled from the newest message back, and keeps the user's last request whole: one long answer can no
         // longer push out everything that came before it.
         const budget = Math.max(3500, Math.min(12000, Math.round((caps.ctxWindow || 200000) * 3.6 * 0.015)));
-        const hist = messages(bot.id).filter((m) => m.id !== msg.id && m.id !== userMsg?.id).slice(-14).map((m) => ({ user: m.role === 'user', who: m.role === 'user' ? (m.from || 'User') : bot.name, t: (m.blocks || []).filter((b) => b.type === 'text').map((b) => b.text).join(' ').trim() })).filter((x) => x.t);
+        const hist = messages(bot.id).filter((m) => m.id !== msg.id && m.id !== userMsg?.id && !m.meta?.live) // (work done on the owner's own computer through WitBox Live is shown in the chat but is not this bot's context: its text comes from what was on that screen)
+         .slice(-14).map((m) => ({ user: m.role === 'user', who: m.role === 'user' ? (m.from || 'User') : bot.name, t: (m.blocks || []).filter((b) => b.type === 'text').map((b) => b.text).join(' ').trim() })).filter((x) => x.t);
         const lastUser = hist.map((x) => x.user).lastIndexOf(true), clip = (t, n) => (t.length <= n ? t : t.slice(0, Math.floor(n * 0.65)) + ' … ' + t.slice(-Math.floor(n * 0.3)));
         const lines = []; let used = 0;
         for (let i = hist.length - 1; i >= 0; i--) { const line = `${hist[i].who}: ${clip(hist[i].t, i === lastUser ? Math.floor(budget * 0.5) : Math.max(400, Math.floor(budget / 8)))}`; if (used + line.length > budget && lines.length) break; lines.unshift(line); used += line.length + 1; }

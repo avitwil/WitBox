@@ -76,7 +76,7 @@ Server choices (each is asked, with a recommendation from a check of this machin
   --lang he|en       interface language (default: asked; Hebrew if the system locale is Hebrew)
   --name NAME        how the bots should call you
   --skip-claude      do not offer the Claude sign-in now (providers are connected in the setup wizard afterwards)
-  --voice | --no-voice     the natural Hebrew voice for voice chat (default when the language is Hebrew; ~700 MB)
+  --voice | --no-voice     the local voices for voice chat, Hebrew and English (default when the language is Hebrew; ~2.2 GB)
   --stt              build whisper.cpp for server-side speech recognition (~600 MB)
   --bug-reports | --no-bug-reports   allow (or not) bug reports with no personal information and no chat history.
                            Asked on a new install with a terminal (default: no); a report is only ever sent after you
@@ -612,6 +612,16 @@ if [ "$WITH_VOICE" = 1 ]; then
     dl https://huggingface.co/thewh1teagle/phonikud-tts-checkpoints/resolve/main/shaul.onnx shaul.onnx
     dl https://huggingface.co/thewh1teagle/phonikud-tts-checkpoints/resolve/main/model.config.json model.config.json
     [ -s "$DIR/tts/models/shaul.onnx" ] && [ -x "$DIR/tts/src/.venv/bin/python" ] && ok "natural Hebrew voice installed (Phonikud + Piper, runs locally; non-commercial licence)" || warn "the Hebrew voice is incomplete; voice chat falls back to the device voice"
+    # More voices, Hebrew and English, male and female (BlueTTS, MIT; runs locally on the CPU). Fixed versions; the
+    # model bundle at a fixed revision. Only what speaking needs is fetched (about 1.5 GB).
+    BLUE="$DIR/tts/models/blue"; BLUE_URL="https://huggingface.co/notmax123/BlueV3-onnx/resolve/e9fbcd90b01e0f265c176ce00533bb14fc329944"
+    mkdir -p "$BLUE/bundle/onnx" "$BLUE/bundle/voices" "$BLUE/bundle/frontend/renikud" "$BLUE/bundle/frontend/polyg2p_data"
+    ( cd "$BLUE" && "$UV" venv -q --allow-existing --python 3.12 .venv && "$UV" pip install -q -p .venv "blue-onnx==3.1.0" "renikud-plus==0.6.0" "polyg2p==0.1.0" "onnxruntime==1.29.0" "soundfile>=0.13.1" ) || warn "could not create the environment of the extra voices"
+    bdl() { [ -s "$BLUE/bundle/$1" ] || curl -fL --retry 3 --progress-bar -o "$BLUE/bundle/$1" "$BLUE_URL/$1" || warn "download failed: $1"; }
+    for f in LICENSES.md LICENSE.OpenRAIL-M onnx/duration_predictor_style.onnx onnx/stats.npz onnx/text_encoder.onnx onnx/tts.json onnx/uncond.npz onnx/vector_estimator.int8.onnx onnx/vocab.json onnx/vocoder.onnx \
+             frontend/renikud/model.onnx frontend/renikud/LICENSE frontend/polyg2p_data/en.lex frontend/polyg2p_data/en.g2p frontend/polyg2p_data/en-large.g2p frontend/polyg2p_data/LICENSE frontend/polyg2p_data/NOTICE; do bdl "$f"; done
+    for v in adam ariel daniel david emma ethan jonathan lily maya michael noa sara shira tamar yael; do bdl "voices/$v.json"; done
+    [ -s "$BLUE/bundle/onnx/vocoder.onnx" ] && [ -s "$BLUE/bundle/frontend/renikud/model.onnx" ] && [ -x "$BLUE/.venv/bin/python" ] && ok "15 more voices installed, Hebrew and English (BlueTTS, runs locally)" || warn "the extra voices are incomplete; voice chat uses the Hebrew voice above"
   fi
 fi
 if [ "$WITH_STT" = 1 ]; then
@@ -620,6 +630,8 @@ if [ "$WITH_STT" = 1 ]; then
     ( git clone -q --depth 1 https://github.com/ggml-org/whisper.cpp "$TMP/whisper" && cmake -S "$TMP/whisper" -B "$TMP/whisper/build" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF >/dev/null && cmake --build "$TMP/whisper/build" -j"$CORES" --target whisper-cli >/dev/null && mkdir -p "$HOME/.local/bin" && install -m 755 "$TMP/whisper/build/bin/whisper-cli" "$HOME/.local/bin/whisper-cli" ) || warn "building whisper.cpp failed"
   fi
   mkdir -p "$DIR/data/models"; [ -s "$DIR/data/models/ggml-large-v3-turbo-q5_0.bin" ] || curl -fL --retry 3 --progress-bar -o "$DIR/data/models/ggml-large-v3-turbo-q5_0.bin" https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin || warn "speech model download failed"
+  # a small model that only names the language of what was said ("auto" in voice chat): the big one then transcribes
+  [ -s "$DIR/data/models/langid-base.bin" ] || curl -fL --retry 3 --progress-bar -o "$DIR/data/models/langid-base.bin" https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin || warn "language model download failed"
   { have whisper-cli || [ -x "$HOME/.local/bin/whisper-cli" ]; } && ok "server-side speech recognition installed"
 fi
 if [ "$WITH_VOICE" = 1 ] || [ "$WITH_STT" = 1 ]; then send done; else ok "skipped — voice chat uses the device's own voice"; send skipped; fi

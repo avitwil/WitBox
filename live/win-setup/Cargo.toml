@@ -1,0 +1,9 @@
+[package]
+name = "witbox-live-setup"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "WitBox Live for Windows in one file: puts the tool and the library it needs in the user's own folder and starts it."
+
+[profile.release]
+opt-level = "s"

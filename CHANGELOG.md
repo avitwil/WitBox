@@ -2,6 +2,19 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.27.0](https://github.com/avitwil/WitBox/releases/tag/v1.27.0) — 19 December 2026
+
+**WitBox Live: the bot works on your own computer**
+
+- **A "Control my computer" button on every bot:** the bot works on your computer only after you confirm, every time.
+- **Talk or type:** say the task or type it in the bar at the top of the screen. Speech is recognised by WitBox's own dictation when WitBox is open on that computer, and by a local recogniser otherwise.
+- **The screen stays with you:** the tool reads the screen on the computer itself. The model gets only a text description of what is shown.
+- **Stops at once:** the ✕ on the bar, the Stop button or moving the mouse stops the bot immediately.
+- **Any model you connected:** a fast one is chosen by default, and the bar's settings change it.
+- **Voice control in shared control:** while you share control of a bot's own computer, the "Voice control" button lets you say what the bot should do there.
+- **Windows and Linux:** the WitBox Live tool is downloaded from your own server on the first press of the button and connects only to it. On Linux it is for an X11 desktop.
+- **Bug fix:** the Linux installer on the website is the same as the release's again, including the extra local voices.
+
 ## [1.26.26](https://github.com/avitwil/WitBox/releases/tag/v1.26.26) — 9 December 2026
 
 **A bug fix and a small visual change**

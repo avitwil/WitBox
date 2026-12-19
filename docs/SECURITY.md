@@ -252,6 +252,36 @@ Off until you switch it on in Settings → My computer. Then:
   machine — one more way in, which is why the mode is off by default. On containers the card's render device is
   given to your container only.
 
+### Your real computer ("Control my computer", WitBox Live)
+
+Nothing of this runs until you install the tool on a computer and press **Control my computer** in a bot's chat. Then:
+
+- **Every session needs your confirmation.** The server starts a session only for a press that was confirmed in the
+  app, and the tool acts only inside a session. Closing the bar (✕), the Stop button or moving the mouse ends the
+  bot's actions at once; no click or key goes out after that.
+- **The screen is read on your computer.** The tool turns it into a text map there (accessibility information, local
+  text recognition as the fallback) and only that text goes to the server and on to the model you chose. There is no
+  way to send a picture or a video of the screen through this channel, and nothing of the screen is stored.
+- **The tool talks only to your server**, over the same connection as the apps: the address it was downloaded from,
+  with the same sign-in check as every other request. It accepts no instructions from anywhere else.
+- **What the bot can do there is what you can do.** It works with your mouse and keyboard, in your session, with your
+  rights. A window that runs as administrator is not operated unless the tool does too. Give it tasks the way you
+  would hand your keyboard to someone, and stay at the computer while it works.
+- **What is on the screen can mislead the model.** The model reads the text of the window in front of it, and a page
+  or a message written to deceive it could steer what it does next. The tool limits this: the model is told to ask
+  you before it sends a message, deletes for good, pays or changes a security setting (an instruction to the model,
+  not a lock), the tool never types into a field the system marks as a password, it removes card numbers
+  from what it sends, it carries out at most six actions per answer and twenty rounds per task, and Stop, ✕ or a
+  move of the mouse ends everything. These are limits, not a guarantee: keep an eye on the screen while it works,
+  and do not leave it working on pages you do not trust.
+- **The tool keeps its own log on your computer** (`live.log` in its settings folder): the steps it took, including
+  text it typed and what it heard. It stays on that computer.
+- **A record is kept on the server** (`data/live/sessions.jsonl`): who started a session, on which computer, each
+  task and its result. Never the screen's text.
+- **Speech**: with WitBox open on the same computer, the page's dictation hears you (the browser's recogniser, as in
+  the rest of WitBox) and sends the text; otherwise the tool recognises speech locally. The sound does not pass
+  through the server.
+
 ## 7. What leaves the server
 
 - A bot's conversation, with whatever it read while working, goes to the provider of the model that bot runs on, and

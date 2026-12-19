@@ -1,0 +1,73 @@
+<!doctype html><html lang="he" dir="rtl"><meta charset="utf-8">
+<style>
+  html,body{margin:0;background:transparent;font:14px/1.35 system-ui,"Segoe UI","Noto Sans Hebrew",sans-serif;color:#f3f3f4;overflow:hidden;user-select:none}
+  #pill{box-sizing:border-box;margin:6px;background:#111113;border:1px solid #2c2c31;border-radius:22px;padding:10px 16px;display:flex;flex-direction:column;gap:8px}
+  #row{display:flex;align-items:center;gap:10px;min-height:24px}
+  #dot{flex:none;width:10px;height:10px;border-radius:50%;background:#6b6b73}
+  .idle #dot{background:#3fb37f}.thinking #dot,.ask #dot{background:#e0a93b}.acting #dot{background:#4c8dff}.listening #dot{background:#b56bff}.error #dot{background:#e5484d}
+  .thinking #dot,.acting #dot,.listening #dot{animation:p 1s ease-in-out infinite}@keyframes p{50%{opacity:.35}}
+  #text{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #sub{color:#9a9aa3;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:16px}
+  button,select{font:inherit;border:0;border-radius:12px;padding:4px 12px;cursor:pointer;color:#fff;background:#2c2c31}
+  .ic{flex:none;padding:4px 9px}#mic.on{background:#b56bff}
+  #stop{background:#e5484d;display:none}.thinking #stop,.acting #stop,.ask #stop{display:block}
+  #yes{background:#3fb37f}#yn{display:none;gap:8px}.ask #yn{display:flex}
+  #in{flex:1;font:inherit;color:inherit;background:#1b1b1f;border:1px solid #2c2c31;border-radius:12px;padding:5px 10px;outline:none}
+  #form{display:flex;gap:8px}.thinking #form,.acting #form,.ask #form,.connecting #form,.listening #form,.notice #form{display:none}
+  .notice #dot{background:#3fb37f}.notice #text,.error #text{white-space:normal}.notice #mic{display:none}
+  #sub:empty{display:none}#who:empty{display:none}#who{flex:none;color:#e9a184}
+  #set{display:none;flex-direction:column;gap:8px;border-top:1px solid #2c2c31;padding-top:10px}
+  #set.open{display:flex}#set label{display:flex;align-items:center;gap:10px}#set span{flex:none;width:76px;color:#9a9aa3}#set select{flex:1;min-width:0;border-radius:10px;padding:5px 8px;color:#16161a;background:#e9e9ec}
+  html[lang=en] #set span{width:112px}
+  #save{background:#4c8dff}#btns{display:flex;gap:8px;justify-content:space-between}
+</style>
+<div id="pill" class="connecting">
+  <div id="row"><span id="dot"></span><b id="who"></b><span id="text">מתחבר למודל…</span><span id="yn"><button id="yes" data-i18n="yes">כן</button><button id="no" data-i18n="no">לא</button></span><button id="stop" data-i18n="stop">עצור</button>
+    <button id="mic" class="ic" title="מיקרופון" data-i18n-title="mic">🎤</button><button id="gear" class="ic" title="הגדרות" data-i18n-title="gear">⚙</button><button id="x" class="ic" title="סיים והחזר לי את השליטה" data-i18n-title="x">✕</button></div>
+  <div id="sub"></div>
+  <form id="form"><input id="in" placeholder="מה לעשות במחשב?" data-i18n-ph="in" autocomplete="off"><button data-i18n="send">שלח</button></form>
+  <div id="set">
+    <label><span data-i18n="mic">מיקרופון</span><select id="s-mic"></select></label>
+    <label><span data-i18n="speech">שפת דיבור</span><select id="s-lang"><option value="he">עברית</option><option value="en">English</option><option value="auto" data-i18n="auto">זיהוי אוטומטי</option></select></label>
+    <label><span data-i18n="model">מודל</span><select id="s-model"></select></label>
+    <div id="btns"><button id="save" data-i18n="save">שמור</button><button id="quit" title="הכלי נסגר לגמרי. כדי לשלוט שוב במחשב מפעילים אותו מחדש." data-i18n="quit" data-i18n-title="quitT">סגור את הכלי</button></div>
+  </div>
+</div>
+<script>
+  const $ = (i) => document.getElementById(i), send = (o) => window.ipc.postMessage(JSON.stringify(o));
+  const fit = () => send({ t: 'size', h: Math.ceil($('pill').getBoundingClientRect().height) + 12 });
+  const fill = (sel, list, cur, first) => { sel.innerHTML = ''; for (const o of [...(first ? [first] : []), ...list]) { const e = document.createElement('option'); e.value = o.id; e.textContent = o.name; sel.appendChild(e); } sel.value = cur; if (sel.value !== cur && cur) { const e = document.createElement('option'); e.value = cur; e.textContent = cur; sel.appendChild(e); sel.value = cur; } };
+  // the island's own texts in the UI language (main.rs sends island.lang('he'|'en'))
+  const T = {
+    he: { start: 'מתחבר למודל…', yes: 'כן', no: 'לא', stop: 'עצור', mic: 'מיקרופון', gear: 'הגדרות', x: 'סיים והחזר לי את השליטה', in: 'מה לעשות במחשב?', send: 'שלח', speech: 'שפת דיבור', auto: 'זיהוי אוטומטי', model: 'מודל', save: 'שמור', quit: 'סגור את הכלי', quitT: 'הכלי נסגר לגמרי. כדי לשלוט שוב במחשב מפעילים אותו מחדש.', def: 'ברירת המחדל של המערכת' },
+    en: { start: 'Connecting to the model…', yes: 'Yes', no: 'No', stop: 'Stop', mic: 'Microphone', gear: 'Settings', x: 'Finish and give me back control', in: 'What should I do on the computer?', send: 'Send', speech: 'Speech language', auto: 'Detect automatically', model: 'Model', save: 'Save', quit: 'Close the tool', quitT: 'The tool closes completely. To control the computer again, start it again.', def: 'System default' },
+  };
+  const L = () => T[document.documentElement.lang === 'en' ? 'en' : 'he'];
+  window.island = {
+    lang(l) {
+      const en = l === 'en', d = document.documentElement; d.lang = en ? 'en' : 'he'; d.dir = en ? 'ltr' : 'rtl';
+      const t = L();
+      for (const e of document.querySelectorAll('[data-i18n]')) e.textContent = t[e.dataset.i18n];
+      for (const e of document.querySelectorAll('[data-i18n-title]')) e.title = t[e.dataset.i18nTitle];
+      for (const e of document.querySelectorAll('[data-i18n-ph]')) e.placeholder = t[e.dataset.i18nPh];
+      if ([T.he.start, T.en.start].includes($('text').textContent)) $('text').textContent = t.start;
+      const o = $('s-mic').querySelector('option[value=""]'); if (o) o.textContent = t.def;
+      fit();
+    },
+    set(s) { $('pill').className = s.state; $('text').textContent = s.text || ''; $('sub').textContent = s.sub || ''; if (s.state === 'idle' && !$('set').classList.contains('open')) $('in').focus(); fit(); },
+    who(name) { $('who').textContent = name || ''; },
+    mic(on) { $('mic').classList.toggle('on', !!on); },
+    settings(d) { fill($('s-mic'), d.mics, d.cur.mic, { id: '', name: L().def }); fill($('s-model'), d.models, d.cur.model); $('s-lang').value = d.cur.lang; $('set').classList.add('open'); fit(); },
+  };
+  $('form').onsubmit = (e) => { e.preventDefault(); const v = $('in').value.trim(); if (v) { send({ t: 'task', text: v }); $('in').value = ''; } };
+  $('stop').onclick = () => send({ t: 'stop' });
+  $('yes').onclick = () => send({ t: 'answer', yes: true });
+  $('no').onclick = () => send({ t: 'answer', yes: false });
+  $('x').onclick = () => send({ t: 'close' });
+  $('mic').onclick = () => send({ t: 'mic', on: !$('mic').classList.contains('on') });
+  $('gear').onclick = () => { if ($('set').classList.contains('open')) { $('set').classList.remove('open'); fit(); } else send({ t: 'open' }); };
+  $('quit').onclick = () => send({ t: 'quit' });
+  $('save').onclick = () => { send({ t: 'settings', mic: $('s-mic').value, lang: $('s-lang').value, model: $('s-model').value }); $('set').classList.remove('open'); fit(); };
+  island.lang(document.documentElement.lang);
+  send({ t: 'loaded' });
+</script>

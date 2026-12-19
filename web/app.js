@@ -7,6 +7,7 @@ import * as Dash from './dashboard.js';
 import * as Upd from './update.js';
 import * as Prov from './providers.js';
 import * as MyPc from './mypc.js';
+import { liveBtn, liveSync } from './live.js';
 import { startDictation, stopDictation, voiceMode, dictating } from './voice.js';
 
 const $app = document.getElementById('app'), $side = document.getElementById('sidebar'), $main = document.getElementById('main');
@@ -98,6 +99,7 @@ function onEvent(e) {
     case 'bots': case 'routines': case 'settings': case 'devices': case 'inbox': case 'dashboard': softRefresh(); break;
     case 'bugs': window.dispatchEvent(new CustomEvent('cb-bugs', { detail: e })); break; // bug reports changed (web/bugs.js redraws its tab)
     case 'brain': case 'skills': if (route.name === 'brain') V.brainChanged?.(); break;
+    case 'live': S.live = e.live; liveSync(); if (route.name === 'bot') renderChatHead(); break; // WitBox Live: a computer connected, started or stopped
     case 'mypc': S.mypc = e.mypc; MyPc.onMypcEvent(); renderSidebarSoon(); if (route.name === 'dashboard') Dash.update(); break;
   }
 }
@@ -252,6 +254,7 @@ function chatHead(b) {
     h('div', { class: 'hside' }, ibtn('back', T('חזרה', 'Back'), () => go('#/'), 'back')),
     h('button', { class: 'pillbot', title: [b.title, modelLabel(b)].filter(Boolean).join(' · '), onclick: () => { toggleDetails(); renderChatHead(); } }, avatar(b, '', b.status || null), h('b', { dir: 'auto' }, b.name), S.settings.mainBotId === b.id ? h('span', { class: 'mainstar', title: T('בוט ראשי', 'Main bot') }, '★') : null, h('span', { class: 'pchev' + (detailsShown() ? ' open' : '') }, icon('chev'))),
     h('div', { class: 'hside end' },
+      liveBtn(b), // "Control my computer" (live.js)
       ibtn('monitor', T('המחשב של הבוט', "Bot's computer"), () => openComputer(b.id), panelState.kind === 'computer' ? 'on' : ''),
       ibtn('gear', T('הגדרות הבוט', 'Bot settings'), () => V.botSettings(b))));
 }

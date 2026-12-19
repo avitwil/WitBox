@@ -455,7 +455,10 @@ def _ver(i, x):
     lis = lambda items: '<ul>' + ''.join(f'<li>{b}</li>' for b in items) + '</ul>'
     about = t(x['about'][0], x['about'][1], 'p').replace('<p ', '<p class="about" ') if x.get('about') else ''
     figs = ''.join(f'<figure class="vshot"><div class="frame"><img data-shot="{n}" src="img/{LANG}/{n}.webp" alt="{html.escape(en)}" loading="lazy" width="{w}" height="{h}"></div><figcaption>{t(he, en)}</figcaption></figure>' for n, w, h, he, en in x.get('show', []))
-    tag = (f' <span class="tag">{t("הגרסה הנוכחית", "Current version")}</span>' if i == 0 else '') + (f' <span class="tag new">{t("פיצ׳ר חדש", "New feature")}</span>' if x.get('show') else '')
+    if x.get('video'):
+        n, w, h, he, en = x['video']
+        figs = f'<figure class="vshot"><div class="frame"><video controls playsinline preload="metadata" poster="img/{n}-{LANG}.jpg" width="{w}" height="{h}" style="display:block;width:100%;height:auto"><source src="img/{n}-{LANG}.mp4" type="video/mp4"></video></div><figcaption>{t(he, en)}</figcaption></figure>' + figs
+    tag = (f' <span class="tag">{t("הגרסה הנוכחית", "Current version")}</span>' if i == 0 else '') + (f' <span class="tag new">{t("פיצ׳ר חדש", "New feature")}</span>' if x.get('show') or x.get('video') else '')
     body = t(lis(x["he"]), lis(x["en"]), "div")
     return f'<article class="ver reveal" id="v{x["v"]}"><h2>{x["v"]}{tag}</h2><div class="when">{t(_date(x["date"], True), _date(x["date"], False))}</div><h3>{t(x["he_title"], x["en_title"])}</h3>{about}{figs + body if about else body + figs}</article>'
 whatsnew = f"""
