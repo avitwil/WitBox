@@ -1,17 +1,18 @@
 //! Voice, all of it local: the microphone (PipeWire on Linux, the system's wave input on Windows: `mic`), a simple
 //! voice-activity detector, and whisper.cpp for the text. A small model gives the words while the person is still talking; the large model gives the final sentence.
-//! Audio is kept in memory only and goes to local processes on the loopback interface.
+//! Audio is kept in memory only and goes to our own child processes: through a private unix socket on Linux, on the
+//! loopback interface on Windows. Nobody else can stand in for the engine or reach it: each one is reached under a path
+//! that is a secret of this run (whisper-server's `--request-path` covers every route, `/load` too, so a web page or
+//! another user cannot kill it or make it load a file), and every connection is checked to end at the very process
+//! this program started before a byte of audio goes out.
 use serde_json::Value;
 use std::io::{Read, Write};
-use std::net::TcpStream;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::time::{Duration, Instant};
 
 pub const RATE: usize = 16000;
 const FRAME: usize = 320; // 20 ms
-const PORT_FAST: u16 = 18801;
-const PORT_FINAL: u16 = 18802;
 
 /// `Note`: a word about the voice itself while it gets ready ("" = ready and listening).
 pub enum Heard { Start, Partial(String), Final(String, u64, f32), Error(String), Note(String) }
@@ -19,25 +20,63 @@ pub enum Cmd { Listen { mic: String, lang: String }, Mute, Quit }
 
 pub use crate::mic::{microphones, tied};
 
-struct Stt { fast: Option<Child>, fin: Option<Child> }
-impl Stt {
-    fn spawn(model: &str, port: u16, threads: &str) -> Option<Child> {
+/// A connection to an engine, already checked to end at our own child.
+pub trait Conn: Read + Write {}
+impl<T: Read + Write> Conn for T {}
+
+/// 128 bits from the system's random source, as hex.
+pub fn secret() -> Option<String> { let mut b = [0u8; 16]; getrandom::getrandom(&mut b).ok()?; Some(b.iter().map(|x| format!("{x:02x}")).collect()) }
+
+/// Where one engine listens: a unix socket in our private folder (Linux) or a port picked for this run (Windows),
+/// the secret path in front of every route, and the process that must be at the other end.
+#[derive(Clone)]
+struct Spot { sock: Option<String>, port: u16, path: String, pid: u32 }
+impl Spot { fn dial(&self) -> Result<Box<dyn Conn + Send>, String> { crate::mic::dial(self.sock.as_deref(), self.port, self.pid) } }
+
+/// One local speech engine: our own child.
+struct Engine { child: Child, at: Spot }
+impl Engine {
+    fn spawn(model: &str, name: &str, threads: &str) -> Option<Self> {
+        let path = format!("/{}", secret()?);
+        let sock = crate::mic::socket(name);
+        // a port no one else holds right now; if another process takes it before the engine binds, the engine exits
+        // and `ready` says so, and if anything else answers there, `dial` refuses it
+        let port = if sock.is_some() { 1 } else { std::net::TcpListener::bind(("127.0.0.1", 0)).ok()?.local_addr().ok()?.port() };
         let mut c = Command::new(crate::mic::engine());
-        c.args(["-m", model, "-t", threads, "--host", "127.0.0.1", "--port", &port.to_string(), "-nt"]).stdout(Stdio::null()).stderr(Stdio::null());
-        let ch = tied(&mut c).spawn().ok()?;
-        crate::mic::adopt(&ch);
-        Some(ch)
+        c.args(["-m", model, "-t", threads, "--host", sock.as_deref().unwrap_or("127.0.0.1"), "--port", &port.to_string(), "--request-path", &path, "-nt"])
+            // no folder of static files: nothing at all is served outside the secret path
+            .args(["--public", &format!("wbl-none{path}")]).stdout(Stdio::null()).stderr(Stdio::null());
+        let child = tied(&mut c).spawn().ok()?;
+        crate::mic::adopt(&child);
+        let pid = child.id();
+        Some(Self { child, at: Spot { sock, port, path, pid } })
     }
-    fn start(models: &Models) -> Self {
-        Self { fast: models.fast.as_deref().and_then(|m| Self::spawn(m, PORT_FAST, "4")), fin: Self::spawn(&models.fin, PORT_FINAL, &models.threads) }
-    }
-    fn ready(port: u16, max: Duration) -> bool {
+    fn alive(&mut self) -> bool { matches!(self.child.try_wait(), Ok(None)) }
+    /// Up only when our own child is still running and answers on our secret path; something else that merely accepts
+    /// a connection there is not our engine.
+    fn ready(&mut self, max: Duration) -> bool {
         let t = Instant::now();
-        while t.elapsed() < max { if TcpStream::connect(("127.0.0.1", port)).is_ok() { return true; } std::thread::sleep(Duration::from_millis(150)); }
+        while t.elapsed() < max {
+            if !self.alive() { return false; }
+            if let Ok(mut s) = self.at.dial() {
+                let req = format!("GET {}/health HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n", self.at.path);
+                let mut out = Vec::new();
+                if s.write_all(req.as_bytes()).is_ok() { let _ = s.read_to_end(&mut out); }
+                if out.starts_with(b"HTTP/1.1 200") { return true; }
+            }
+            std::thread::sleep(Duration::from_millis(150));
+        }
         false
     }
 }
-impl Drop for Stt { fn drop(&mut self) { for c in [&mut self.fast, &mut self.fin].into_iter().flatten() { let _ = c.kill(); let _ = c.wait(); } } }
+impl Drop for Engine { fn drop(&mut self) { let _ = self.child.kill(); let _ = self.child.wait(); crate::mic::unsocket(self.at.sock.as_deref()); } }
+
+struct Stt { fast: Option<Engine>, fin: Option<Engine> }
+impl Stt {
+    fn start(models: &Models) -> Self {
+        Self { fast: models.fast.as_deref().and_then(|m| Engine::spawn(m, "fast", "4")), fin: Engine::spawn(&models.fin, "final", &models.threads) }
+    }
+}
 
 #[derive(Clone)]
 /// `source`: the owner's WitBox server, where a computer that does not have the models yet gets them (Windows).
@@ -55,7 +94,7 @@ fn wav(pcm: &[i16]) -> Vec<u8> {
 }
 
 /// One transcription on a local whisper server. `ctx` shortens the model's audio window for short clips.
-fn transcribe(port: u16, pcm: &[i16], lang: &str, ctx: Option<usize>) -> Result<String, String> {
+fn transcribe(at: &Spot, pcm: &[i16], lang: &str, ctx: Option<usize>) -> Result<String, String> {
     const B: &str = "wbliveboundary7d1";
     let mut body = Vec::new();
     let mut field = |name: &str, value: &str| body.extend_from_slice(format!("--{B}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n").as_bytes());
@@ -63,9 +102,8 @@ fn transcribe(port: u16, pcm: &[i16], lang: &str, ctx: Option<usize>) -> Result<
     if let Some(c) = ctx { field("audio_ctx", &c.to_string()); }
     body.extend_from_slice(format!("--{B}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.wav\"\r\nContent-Type: audio/wav\r\n\r\n").as_bytes());
     body.extend_from_slice(&wav(pcm)); body.extend_from_slice(format!("\r\n--{B}--\r\n").as_bytes());
-    let mut s = TcpStream::connect(("127.0.0.1", port)).map_err(|e| format!("the speech engine is not running: {e}"))?;
-    let _ = s.set_read_timeout(Some(Duration::from_secs(60)));
-    s.write_all(format!("POST /inference HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: multipart/form-data; boundary={B}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).as_bytes()).map_err(|e| e.to_string())?;
+    let mut s = at.dial().map_err(|e| format!("the speech engine is not running: {e}"))?;
+    s.write_all(format!("POST {}/inference HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: multipart/form-data; boundary={B}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", at.path, body.len()).as_bytes()).map_err(|e| e.to_string())?;
     s.write_all(&body).map_err(|e| e.to_string())?;
     let mut out = Vec::new(); let _ = s.read_to_end(&mut out);
     let text = String::from_utf8_lossy(&out);
@@ -139,16 +177,21 @@ fn run(models: Models, test_audio: Option<String>, rx: Receiver<Cmd>, heard: Sen
     loop {
         // muted: wait for the order to listen
         let (mic, lang) = match rx.recv() { Ok(Cmd::Listen { mic, lang }) => (mic, lang), Ok(Cmd::Mute) => continue, _ => return };
+        // an engine that went away (killed, crashed) is not ours any more: it is closed and started afresh
+        if stt.as_mut().is_some_and(|s| !s.fin.as_mut().is_some_and(Engine::alive)) { stt = None; }
         if stt.is_none() {
             // a computer that does not have the speech models yet gets them now, once
             if let Err(e) = crate::mic::prepare(&models, &|t: &str| { let _ = heard.send(Heard::Note(t.to_string())); }) { let _ = heard.send(Heard::Error(e)); continue; }
             let _ = heard.send(Heard::Note(crate::tr("מפעיל את מנוע הדיבור המקומי…", "Starting the local speech engine…").into()));
-            let s = Stt::start(&models);
-            if !Stt::ready(PORT_FINAL, Duration::from_secs(90)) { let _ = heard.send(Heard::Error(crate::tr("מנוע הדיבור המקומי לא עלה (whisper-server)", "The local speech engine did not start (whisper-server)").into())); continue; }
+            let mut s = Stt::start(&models);
+            if !s.fin.as_mut().is_some_and(|e| e.ready(Duration::from_secs(90))) { drop(s); let _ = heard.send(Heard::Error(crate::tr("מנוע הדיבור המקומי לא עלה (whisper-server)", "The local speech engine did not start (whisper-server)").into())); continue; }
             stt = Some(s);
             let _ = heard.send(Heard::Note(String::new()));
         }
-        let has_fast = models.fast.is_some() && Stt::ready(PORT_FAST, Duration::from_secs(20));
+        let Some(eng) = stt.as_mut() else { continue };
+        let fast = eng.fast.as_mut().filter(|_| models.fast.is_some()).and_then(|e| e.ready(Duration::from_secs(20)).then(|| e.at.clone()));
+        let fin = eng.fin.as_ref().map(|e| e.at.clone()).expect("checked above");
+        let has_fast = fast.is_some();
         let mut src = match test_audio.as_deref().map(Source::files).unwrap_or_else(|| Source::mic(&mic)) { Ok(s) => s, Err(e) => { let _ = heard.send(Heard::Error(e)); continue; } };
         let mut frame = [0i16; FRAME];
         let (mut floor, mut speech, mut quiet, mut talking) = (60.0f32, 0usize, 0usize, false);
@@ -176,8 +219,8 @@ fn run(models: Models, test_audio: Option<String>, rx: Receiver<Cmd>, heard: Sen
             while let Ok(t) = prx.try_recv() { partial_busy = false; if !t.is_empty() { let _ = heard.send(Heard::Partial(t)); } }
             if has_fast && !partial_busy && last_partial.elapsed() > Duration::from_millis(600) && utt.len() > RATE / 2 {
                 partial_busy = true; last_partial = Instant::now();
-                let (pcm, lang, ptx) = (utt.clone(), lang.clone(), ptx.clone());
-                std::thread::spawn(move || { let _ = ptx.send(transcribe(PORT_FAST, &pcm, &lang, None).unwrap_or_default()); });
+                let (pcm, lang, ptx, at) = (utt.clone(), lang.clone(), ptx.clone(), fast.clone().expect("has_fast"));
+                std::thread::spawn(move || { let _ = ptx.send(transcribe(&at, &pcm, &lang, None).unwrap_or_default()); });
             }
             let secs = utt.len() as f32 / RATE as f32;
             if quiet >= 30 || secs > 25.0 { // 600 ms of silence ends the sentence
@@ -185,14 +228,14 @@ fn run(models: Models, test_audio: Option<String>, rx: Receiver<Cmd>, heard: Sen
                 let voiced = secs - quiet as f32 * 0.02;
                 if voiced < 0.35 { let _ = heard.send(Heard::Final(String::new(), 0, secs)); continue; }
                 // the fast reading of the whole sentence first: a spoken "stop" must not wait for the large model
-                if has_fast { if let Ok(p) = transcribe(PORT_FAST, &utt, &lang, None) { if !p.is_empty() { let _ = heard.send(Heard::Partial(p)); } } }
+                if let Some(at) = &fast { if let Ok(p) = transcribe(at, &utt, &lang, None) { if !p.is_empty() { let _ = heard.send(Heard::Partial(p)); } } }
                 while prx.try_recv().is_ok() {}
                 let t = Instant::now();
                 // the audio window covers the clip with room to spare; a window that is too tight makes whisper repeat itself
                 // most of the closing silence is cut: whisper tends to fill silence with a repeat of the sentence
                 utt.truncate(utt.len().saturating_sub(quiet.saturating_sub(10) * FRAME));
                 let ctx = ((utt.len() as f32 / RATE as f32 * 50.0) as usize + 220).clamp(512, 1500);
-                match transcribe(PORT_FINAL, &utt, &lang, Some(ctx)) {
+                match transcribe(&fin, &utt, &lang, Some(ctx)) {
                     Ok(text) => { let _ = heard.send(Heard::Final(text, t.elapsed().as_millis() as u64, secs)); }
                     Err(e) => { let _ = heard.send(Heard::Error(e)); }
                 }

@@ -18,8 +18,8 @@ android {
         applicationId 'net.witbox.app'
         minSdk 26
         targetSdk 34
-        versionCode 63
-        versionName '1.27.0'
+        versionCode 64
+        versionName '1.27.1'
         // The built-in connection (net/mobile/build.sh -> netlib/jniLibs/<abi>/libwitboxnet.so, ~18 MB per ABI,
         // ~6.5 MB in the APK). Both ARM ABIs by default, so every phone that could install the app before still
         // can; -PwitboxAbis=arm64-v8a,x86_64 (or WITBOX_ABIS for build.sh) picks others, e.g. for the emulator.
@@ -79,7 +79,10 @@ android {
             signingConfig keystoreProps != null ? signingConfigs.release : signingConfigs.debug
         }
         debug {
-            signingConfig keystoreProps != null ? signingConfigs.release : signingConfigs.debug
+            // Never the release key: a debug build is debuggable (and the watch's carries test hooks), and with the
+            // release key it would pass every signature check (the app's and the watch's self-update, the install over
+            // the real app). Signed with the debug key it cannot replace or be mistaken for a release build.
+            signingConfig signingConfigs.debug
         }
     }
 

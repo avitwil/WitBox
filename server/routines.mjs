@@ -116,7 +116,7 @@ export async function runRoutine(r, extra = '') {
   r.lastRun = Date.now(); r.runs = (r.runs || 0) + 1; r.lastStatus = 'running'; save(); emit('routines');
   const t0 = Date.now();
   try {
-    let pre = '';
+    let pre = '', seen = '';
     if (r.check?.skill) {
       // coded pre-check: the bot's own program decides whether there is anything to do — no model, no tokens
       try {
@@ -147,10 +147,13 @@ export async function runRoutine(r, extra = '') {
           active.delete(r.id); save(); emit('routines');
           return;
         }
-        if (c.code === 0) { r.checkFails = 0; pre = `\n\nYour coded pre-check ("${c.slug}") ran and printed the following. This is the new data for this run: work from it and do not fetch the same thing again by hand.\n<pre_check_output>\n${c.stdout.slice(0, 20000)}\n</pre_check_output>`; }
+        // what the pre-check printed is what it fetched (the web, mail): outside content, enveloped, and the run is
+        // marked as having read it (egress.mjs), like a connector's answer or a webhook's payload (AT-04)
+        if (c.code === 0) { r.checkFails = 0; seen = c.stdout.slice(0, 20000); pre = `\n\nYour coded pre-check ("${c.slug}") ran and printed the following. This is the new data for this run: work from it and do not fetch the same thing again by hand.\n${untrusted('pre-check ' + c.slug + ' (output)', seen)}`; }
         else {
           r.checkFails = (r.checkFails || 0) + 1;
-          const err = `\n<stderr>\n${(c.stderr || c.stdout).slice(-3000)}\n</stderr>\n`;
+          seen = (c.stderr || c.stdout).slice(-3000);
+          const err = `\n${untrusted('pre-check ' + c.slug + ' (error output)', seen)}\n`;
           if (r.checkFails >= 3) { // it keeps failing: stop paying for repairs on every run; the routine goes back to plain runs until the bot attaches a working check again
             r.check = null; r.checkFails = 0;
             pre = `\n\nYour coded pre-check ("${c.slug}") failed three runs in a row and was removed from this routine.${err}Do the check by hand. Do NOT build or repair anything in this run; tell the user in one line that the automatic check stopped working and why.`;
@@ -160,7 +163,7 @@ export async function runRoutine(r, extra = '') {
     }
     const prompt = (r.trigger.type === 'email' ? EMAIL_PROMPT + (r.prompt ? '\n\nExtra instructions from the user:\n' + r.prompt : '') : r.prompt) + pre + (extra ? '\n\nTrigger payload:\n' + untrusted('payload sent to this routine\'s webhook', extra) : '');
     const model = auxModel('routine', { routine: r });
-    const res = await sendMessage(bot, prompt, { source: 'routine', routineName: r.name, trustedText: r.prompt || '', ...(extra ? { outside: String(extra) } : {}), journalText: r.trigger.type === 'email' ? 'New-mail check' : r.prompt, ...(r.trigger.type === 'email' ? { needsConnector: 'Gmail' } : {}), ...(model ? { model, effort: 'low' } : {}) });
+    const res = await sendMessage(bot, prompt, { source: 'routine', routineName: r.name, trustedText: r.prompt || '', ...(extra || seen ? { outside: [extra, seen].filter(Boolean).join('\n') } : {}), journalText: r.trigger.type === 'email' ? 'New-mail check' : r.prompt, ...(r.trigger.type === 'email' ? { needsConnector: 'Gmail' } : {}), ...(model ? { model, effort: 'low' } : {}) });
     const m = res.message || {};
     r.lastStatus = m.status === 'done' ? 'ok' : (m.status || 'error');
     r.lastResult = (m.status === 'error' && m.error ? m.error : res.text || '').slice(0, 300);

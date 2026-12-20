@@ -87,12 +87,16 @@ try {
     ok(r.status === 401 && r.j.left === 4 && Date.now() - t >= 1900, 'wrong: ' + r.status + ' ' + JSON.stringify(r.j) + ' ' + (Date.now() - t) + 'ms');
     ok(!r.text.includes('secret-link'), 'no link');
   });
-  await test('the right code: a session cookie, and the sign-in link', async () => {
+  await test('the right code: a session cookie; the sign-in link goes to the server log only, never to the page', async () => {
     jar = '';
     const r = await post('/api/unlock', { code: CODE });
-    ok(r.status === 200 && r.j.authUrl === LINK && r.j.state === 'needs-login', 'unlocked: ' + JSON.stringify(r.j));
+    ok(r.status === 200 && r.j.hasLink === true && r.j.state === 'needs-login', 'unlocked: ' + JSON.stringify(r.j));
+    ok(!('authUrl' in r.j) && !r.text.includes(LINK), 'the answer carries no link: ' + r.text);
     ok(/^wbc=/.test(jar) && /HttpOnly/.test(r.h['set-cookie'][0]) && /SameSite=Strict/.test(r.h['set-cookie'][0]), 'cookie: ' + r.h['set-cookie']);
-    const s = await req('GET', '/api/state'); ok(s.status === 200 && s.j.authUrl === LINK, 'state with the cookie');
+    const s = await req('GET', '/api/state'); ok(s.status === 200 && s.j.hasLink === true && !s.text.includes(LINK), 'state with the cookie, no link in it: ' + s.text);
+    const pg = await req('GET', '/'); ok(pg.status === 200 && !pg.text.includes(LINK) && /docker exec witbox witbox net/.test(pg.text), 'the page says where the link is, and does not hold it');
+    const js = /<script nonce="[^"]+">([\s\S]*?)<\/script>/.exec(pg.text)?.[1] || ''; ok(js.length > 2000, 'the page has its script'); new (await import('node:vm')).Script(js); // a syntax error here would leave the page blank
+    await sleep(2200); ok(log().includes('Tailscale sign-in link') && log().includes(LINK), 'the link is in the server log');
     const other = await req('GET', '/api/state', { cookie: false, headers: { cookie: 'wbc=' + 'A'.repeat(43) } }); ok(other.status === 401, 'a made-up cookie');
     ok(JSON.parse(fs.readFileSync(path.join(D1, 'connect.json'), 'utf8')).fails === 0, 'the count starts over after the right code');
   });
@@ -100,7 +104,7 @@ try {
     scenario({ state: 'running', backendState: 'Running', ownerLogin: 'owner@example.com', dnsName: 'witbox.tail0000.ts.net', magicDNS: false, certDomains: [], httpsReady: false });
     await sleep(2000);
     let s = (await req('GET', '/api/state')).j;
-    ok(s.state === 'running' && s.owner === 'owner@example.com' && !s.authUrl && !s.url && !s.magicDNS && !s.httpsOn, 'running, nothing on yet: ' + JSON.stringify(s));
+    ok(s.state === 'running' && s.owner === 'owner@example.com' && !s.hasLink && !s.url && !s.magicDNS && !s.httpsOn, 'running, nothing on yet: ' + JSON.stringify(s));
     ok((await post('/api/done', {})).status === 409, 'Done is refused before HTTPS works');
     scenario({ state: 'running', backendState: 'Running', ownerLogin: 'owner@example.com', dnsName: 'witbox.tail0000.ts.net', magicDNS: true, certDomains: ['witbox.tail0000.ts.net'], httpsReady: false });
     await sleep(1500); s = (await req('GET', '/api/state')).j;
@@ -112,7 +116,8 @@ try {
     const r = await post('/api/wrong-account', {});
     ok(r.status === 200, 'answered: ' + r.status);
     await sleep(1500);
-    const s = (await req('GET', '/api/state')).j; ok(s.state === 'needs-login' && s.authUrl === LINK + '-2', 'a new sign-in: ' + JSON.stringify(s));
+    const s = (await req('GET', '/api/state')).j; ok(s.state === 'needs-login' && s.hasLink === true && !('authUrl' in s), 'a new sign-in: ' + JSON.stringify(s));
+    await sleep(2200); ok(log().includes(LINK + '-2'), 'the new link is in the server log');
     await sleep(1200); const st = JSON.parse(fs.readFileSync(path.join(D1, 'state.json'), 'utf8')); ok(!(st.settings?.allowedLogins || []).length, 'no owner yet: ' + JSON.stringify(st.settings?.allowedLogins));
   });
   await test('ready: the address, Done closes the page for good', async () => {
@@ -149,7 +154,7 @@ try {
     await boot(D2, { SETUP_CODE: CODE }); ok(await refused(), 'same code: still closed'); ok(/locked after too many wrong codes/.test(log()), 'the log says how to open it'); await halt();
     await boot(D2, { SETUP_CODE: CODE + '-new' }); jar = '';
     ok(!(await refused()), 'a new code: open'); await sleep(1500);
-    const r = await post('/api/unlock', { code: CODE + '-new' }); ok(r.status === 200 && r.j.authUrl === LINK, 'the new code works: ' + r.status);
+    const r = await post('/api/unlock', { code: CODE + '-new' }); ok(r.status === 200 && r.j.hasLink === true, 'the new code works: ' + r.status);
     await halt();
   });
   await test('the default network (system Tailscale) never opens the page', async () => {

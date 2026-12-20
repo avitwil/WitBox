@@ -570,6 +570,21 @@ public class MainActivity extends Activity {
         }
     }
 
+    /**
+     * Whether a path on the server ("/…", as pathOn returns it) is the app's own page — the web app or its setup
+     * wizard — and not one of the other pages the server serves (what the bots made: artifacts, widgets, files).
+     */
+    static boolean isShell(String path) {
+        if (path == null) return false;
+        int end = path.length();
+        for (char ch : new char[]{'?', '#'}) {
+            int i = path.indexOf(ch);
+            if (i >= 0 && i < end) end = i;
+        }
+        String p = path.substring(0, end);
+        return p.equals("/") || p.equals("/index.html") || p.equals("/setup") || p.equals("/setup/") || p.equals("/setup.html");
+    }
+
     /** The part of a URL after the server's address ("/…", with query and fragment), or null when it is elsewhere. */
     private String pathOn(String url, String base) {
         if (url == null || base == null || base.isEmpty() || !Prefs.sameOrigin(url, base)) return null;
@@ -659,10 +674,13 @@ public class MainActivity extends Activity {
         intent.removeExtra(EXTRA_URL); // do not replay on recreation
         String base = Prefs.serverUrl(this);
         if (base.isEmpty()) return null;
-        if (path.startsWith("/") && !path.startsWith("//")) return path;
+        // Any app may send this intent: only a route of the app's own page is opened (notifications and widgets
+        // send "/#/…"), never another page on the server (a bot's artifact or widget, under /api/…).
+        if (path.startsWith("/") && !path.startsWith("//")) return isShell(path) ? path : null;
         // Absolute URLs are only accepted for the configured server (or its loopback stand-in).
         String p = pathOn(path, base);
-        return p != null ? p : Net.builtin() ? pathOn(path, Net.origin(this)) : null;
+        if (p == null && Net.builtin()) p = pathOn(path, Net.origin(this));
+        return isShell(p) ? p : null;
     }
 
     /** @param path "/…" on the server, as deepLinkUrl returns it */
@@ -1480,6 +1498,13 @@ public class MainActivity extends Activity {
             Log.w(TAG, "bridge call from foreign origin ignored");
             return;
         }
+        // …and only the app's own page there: the server also serves pages the bots made (an artifact or a widget,
+        // under /api/…), which can become the top page ("Open in tab", or a link into the app from another app) and
+        // would otherwise be handed the key below.
+        if (!isShell(pathOn(webView.getUrl(), Net.origin(this)))) {
+            Log.w(TAG, "bridge call from a page other than the app's ignored");
+            return;
+        }
         final Object id;
         final String cmd;
         final JSONObject args;
@@ -1506,12 +1531,11 @@ public class MainActivity extends Activity {
                 bridgeKey = android.util.Base64.encodeToString(b, android.util.Base64.URL_SAFE | android.util.Base64.NO_WRAP | android.util.Base64.NO_PADDING);
             }
             eval("window.cbNative&&window.cbNative.key&&window.cbNative.key(" + JSONObject.quote(bridgeKey) + ");");
+            bridgeKeyInUse = true;   // enforced from here: a page that asks for the key sends it with every command after
             replyOk(id);
             return;
         }
-        // (enforced from the first command that carries the key: that is the proof the page received it)
-        if (bridgeKey != null && bridgeKey.equals(key)) bridgeKeyInUse = true;
-        else if (bridgeKeyInUse) {
+        if (bridgeKeyInUse && (bridgeKey == null || !bridgeKey.equals(key))) {
             Log.w(TAG, "bridge call without the page's key ignored");
             return;
         }
@@ -1646,7 +1670,7 @@ public class MainActivity extends Activity {
                     if ("board".equals(kind) && !args.optString("widgetId").isEmpty()) {
                         Intent cb = new Intent(this, BoardWidget.class).setAction(Widgets.ACTION_PINNED)
                                 .setData(android.net.Uri.parse("witbox://pin/" + android.net.Uri.encode(args.optString("widgetId"))))
-                                .putExtra(Widgets.EXTRA_BOT, args.optString("widgetId"));
+                                .putExtra(Widgets.EXTRA_BOT, args.optString("widgetId")).putExtra(Widgets.EXTRA_TOKEN, Widgets.token(this));
                         done = android.app.PendingIntent.getBroadcast(this, 0, cb, android.app.PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? android.app.PendingIntent.FLAG_MUTABLE : 0));
                     }
                     if (wm.requestPinAppWidget(new android.content.ComponentName(this, cls), null, done)) replyOk(id);

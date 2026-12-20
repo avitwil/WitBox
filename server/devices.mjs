@@ -1,6 +1,6 @@
 // Native clients: notification sockets + device-control sockets (see docs/CLIENT_CONTRACT.md)
 import crypto from 'node:crypto';
-import { state, save, emit, uid } from './store.mjs';
+import { state, save, emit, uid, plainKey } from './store.mjs';
 
 const notifySockets = new Map(); // deviceId -> Set<ws>
 const deviceSockets = new Map(); // deviceId -> ws
@@ -13,16 +13,22 @@ const pending = new Map();       // rid -> {resolve, reject, timer}
 // the key with the device.
 const keyHash = (k) => crypto.createHash('sha256').update(k).digest('hex');
 const keyOf = (headers) => { const k = headers?.['x-witbox-device-key']; return typeof k === 'string' && /^[A-Za-z0-9_-]{32,128}$/.test(k) ? k : ''; };
+// A device id is what the apps make (a UUID): letters, digits and a few signs. Anything else — "__proto__" above all,
+// which as a key of state.devices is Object.prototype itself — is refused. A name and a platform are shown and logged:
+// no control characters (a line break would forge a line of the server log), and of a sane length.
+const validId = (id) => typeof id === 'string' && /^[A-Za-z0-9._:-]{1,80}$/.test(id) && plainKey(id);
+const label = (s, n) => String(s || '').replace(/\p{C}/gu, '').trim().slice(0, n);
 function touchDevice(q, headers) {
-  const id = q.get('deviceId'); if (!id) return null;
+  const id = q.get('deviceId'); if (!validId(id)) return null;
   const key = keyOf(headers), known = Object.hasOwn(state.devices, id) ? state.devices[id] : null;
   if (known?.key && (!key || !crypto.timingSafeEqual(Buffer.from(keyHash(key)), Buffer.from(String(known.key).padEnd(64).slice(0, 64))))) {
-    console.error(`[devices] a socket for "${known.name || id}" without that device's key was refused`);
+    console.error(`[devices] a socket for ${JSON.stringify(label(known.name, 80) || id)} without that device's key was refused`);
     return null;
   }
-  const d = (state.devices[id] ||= { id, firstSeen: Date.now() });
+  if (!known) state.devices[id] = { id, firstSeen: Date.now() };
+  const d = state.devices[id];
   if (!d.key && key) d.key = keyHash(key);
-  d.name = q.get('name') || d.name || id; d.platform = q.get('platform') || d.platform || 'unknown'; d.lastSeen = Date.now();
+  d.name = label(q.get('name'), 80) || d.name || id; d.platform = label(q.get('platform'), 24).replace(/[^\w.-]/g, '') || d.platform || 'unknown'; d.lastSeen = Date.now();
   save();
   return d;
 }
@@ -60,7 +66,7 @@ export function attachDevice(ws, q, headers) {
 export function listDevices() {
   return Object.values(state.devices).map(({ key, ...d }) => ({ ...d, online: deviceSockets.has(d.id), notify: (notifySockets.get(d.id)?.size || 0) > 0 }));
 }
-export function forgetDevice(id) { delete state.devices[id]; save(); emit('devices'); }
+export function forgetDevice(id) { if (!validId(id) || !Object.hasOwn(state.devices, id)) return; delete state.devices[id]; save(); emit('devices'); }
 
 export function deviceRequest(deviceId, bot, action, timeoutMs = 100000) {
   const ws = deviceSockets.get(deviceId);

@@ -47,8 +47,9 @@ REPO="${WITBOX_REPO:-avitwil/WitBox}"
 PKG_NAME="witbox-linux-x86_64.tar.gz"; APP_NAME="witbox-linux-x86_64"
 NODE_MAJOR=24
 NOVNC_VERSION=1.6.0
+WHISPER_VER=v1.9.6   # whisper.cpp release tag; the same one live/win-setup/whisper.sh builds for the Windows tool
 DIR=""; APP_DIR=""; LANG_UI=""; USER_NAME=""; VM_RAM=""; VM_CPU=""; MODE=""; NET_OPT=""; PC_OPT=""; SERVICE=""; NET_WAIT=""
-PC_BUILD=1; WITH_VOICE=""; BUG_REPORTS=""; WITH_STT=0; ASSUME_YES=0; DEPS_ONLY=0; DO_UNINSTALL=0; SKIP_CLAUDE=0; PROGRESS=0; ROOT_DONE=0; AUTOSTART=""
+PC_BUILD=1; WITH_VOICE=""; BUG_REPORTS=""; WITH_STT=0; ASSUME_YES=0; DEPS_ONLY=0; DO_UNINSTALL=0; SKIP_CLAUDE=0; PROGRESS=0; ROOT_DONE=0; AUTOSTART=""; ALLOW_DOWNGRADE=0; PRINT_ROOT_ARGS=0
 
 usage() { cat <<'USAGE'
 WitBox installer
@@ -91,6 +92,8 @@ How
   --progress-json    machine-readable progress for a graphical caller (see the top of this file)
   --root-steps …     run only the root block (as root); --root-done: the caller has already run it
   --deps-only        only run the root block (system packages and so on), then stop
+  --allow-downgrade  install a release that is OLDER than the one installed (refused otherwise)
+  --print-root-args  print the arguments the root block would get, and stop (for a caller that runs the root block itself)
   --uninstall        remove WitBox (with --app-only: only the app). Data is kept unless you confirm deleting it
   -h, --help
 USAGE
@@ -105,7 +108,7 @@ while [ $# -gt 0 ]; do case "$1" in
   --voice) WITH_VOICE=1; shift;; --no-voice) WITH_VOICE=0; shift;; --bug-reports) BUG_REPORTS=1; shift;; --no-bug-reports) BUG_REPORTS=0; shift;; --stt) WITH_STT=1; shift;; --skip-claude) SKIP_CLAUDE=1; shift;;
   --yes|-y) ASSUME_YES=1; shift;; --net-wait) NET_WAIT="$2"; shift 2;; --service) SERVICE="$2"; shift 2;; --no-service) SERVICE=none; shift;;
   --progress-json) PROGRESS=1; shift;; --root-done) ROOT_DONE=1; shift;; --root-steps) shift; ROOT_ARGS=("$@"); MODE=root; break;;
-  --deps-only) DEPS_ONLY=1; shift;; --uninstall) DO_UNINSTALL=1; shift;;
+  --deps-only) DEPS_ONLY=1; shift;; --allow-downgrade) ALLOW_DOWNGRADE=1; shift;; --print-root-args) PRINT_ROOT_ARGS=1; shift;; --uninstall) DO_UNINSTALL=1; shift;;
   -h|--help) usage; exit 0;; *) echo "unknown option: $1" >&2; usage; exit 2;;
 esac; done
 case "$NET_OPT" in ""|builtin|system) ;; *) echo "--net takes builtin or system" >&2; exit 2;; esac
@@ -140,18 +143,18 @@ root_steps() {
   [ -n "$PM" ] || { echo "no supported package manager found (apt, dnf, pacman or zypper)" >&2; return 1; }
   case "$PM" in
     apt-get) BASE="ca-certificates curl tar xz-utils openssl socat openssh-client ffmpeg procps python3 bubblewrap"
-             VMP="xorriso qemu-system-x86 qemu-utils xvfb x11vnc xdotool xclip imagemagick"; CTP="podman passt uidmap slirp4netns"
+             VMP="xorriso qemu-system-x86 qemu-utils xvfb x11vnc xdotool xclip imagemagick"; CTP="podman passt uidmap slirp4netns nftables"
              inst() { env DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends "$@"; }; apt-get update -q >/dev/null 2>&1 || say "apt-get update failed; continuing";;
     dnf)     BASE="ca-certificates curl tar xz openssl socat openssh-clients procps-ng python3 bubblewrap"
-             VMP="xorriso qemu-kvm qemu-img xorg-x11-server-Xvfb x11vnc xdotool xclip ImageMagick freerdp"; CTP="podman passt shadow-utils"
+             VMP="xorriso qemu-kvm qemu-img xorg-x11-server-Xvfb x11vnc xdotool xclip ImageMagick freerdp"; CTP="podman passt shadow-utils nftables"
              inst() { dnf install -y -q "$@"; };;
     pacman)  BASE="ca-certificates curl tar xz openssl socat openssh ffmpeg procps-ng python bubblewrap"
-             VMP="libisoburn qemu-base xorg-server-xvfb x11vnc xdotool xclip imagemagick freerdp"; CTP="podman passt"
+             VMP="libisoburn qemu-base xorg-server-xvfb x11vnc xdotool xclip imagemagick freerdp"; CTP="podman passt nftables"
              # no "pacman -Sy" up front: refreshing the package lists without upgrading leaves Arch half-updated. The lists are
              # refreshed only when a package cannot be found with the ones the system has
              inst() { pacman -S --noconfirm --needed "$@" || { pacman -Sy --noconfirm >/dev/null 2>&1; pacman -S --noconfirm --needed "$@"; }; };;
     zypper)  BASE="ca-certificates curl tar xz openssl socat openssh-clients ffmpeg procps python3 bubblewrap"
-             VMP="xorriso qemu-x86 qemu-tools xorg-x11-server-Xvfb x11vnc xdotool xclip ImageMagick freerdp"; CTP="podman passt"
+             VMP="xorriso qemu-x86 qemu-tools xorg-x11-server-Xvfb x11vnc xdotool xclip ImageMagick freerdp"; CTP="podman passt nftables"
              inst() { zypper --non-interactive install --no-recommends "$@"; };;
   esac
   local PKGS="$BASE"; [ "$RPC" = vm ] && PKGS="$PKGS $VMP"; [ "$RPC" = containers ] && PKGS="$PKGS $CTP"
@@ -491,6 +494,7 @@ emit "{\"type\":\"plan\",\"steps\":[$PLAN]}"
 printf '\n  %s: server → %s%s · network: %s · the bots'"'"' computer: %s%s\n' "$([ "$UPGRADE" = 1 ] && echo Upgrade || echo Install)" "$DIR" "$([ "$MODE" = all ] && echo ", app → $APP_DIR")" "$NET" "$PC" "$([ "$PC_KEEP" = 1 ] && echo ' (as it is)')"
 
 # ---------------------------------------------------------------- 1. system packages and permissions (the one root step)
+if [ "$PRINT_ROOT_ARGS" = 1 ]; then printf 'ROOT-ARGS: user=%s dir=%s net=%s pc=%s service=%s stt=%s\n' "$RUN_USER" "$DIR" "$NET" "$PC" "$SERVICE" "$WITH_STT"; exit 0; fi
 sbegin packages "System packages and permissions (the only step that needs root)"
 run_root "user=$RUN_USER" "dir=$DIR" "net=$NET" "pc=$PC" "service=$SERVICE" "stt=$WITH_STT" || die "the root steps failed (see above)"
 MISSING=""; NEED="curl tar xz openssl socat ssh ssh-keygen ffmpeg"
@@ -537,6 +541,15 @@ else
   fetch_release "$PKG_NAME" "$PKG" || die "download failed. Put $PKG_NAME next to install.sh and run again."
 fi
 [ "$UPGRADE" = 1 ] && ok "existing installation found — upgrading, your data is kept"
+# A release older than the one installed is refused unless --allow-downgrade is given: the signature covers the list of
+# checksums, not a version, so whoever can make an old signed release the "latest" could otherwise roll an install back
+# to a version without later fixes.
+NEW_VER=""; if [ -n "$PKG" ]; then NEW_VER="$(tar -xzOf "$PKG" witbox/VERSION 2>/dev/null | head -n1 | tr -d '[:space:]' || true)"; else NEW_VER="$(head -n1 "$SRC_DIR/VERSION" | tr -d '[:space:]')"; fi
+OLD_VER="$(head -n1 "$DIR/VERSION" 2>/dev/null | tr -d '[:space:]' || true)"
+if [ -n "$OLD_VER" ] && [ -n "$NEW_VER" ] && [[ "$OLD_VER" =~ ^[0-9]+(\.[0-9]+)*$ ]] && [[ "$NEW_VER" =~ ^[0-9]+(\.[0-9]+)*$ ]] && [ "$NEW_VER" != "$OLD_VER" ] && [ "$(printf '%s\n%s\n' "$NEW_VER" "$OLD_VER" | sort -V | head -n1)" = "$NEW_VER" ]; then
+  if [ "$ALLOW_DOWNGRADE" = 1 ]; then warn "installing WitBox $NEW_VER over the newer $OLD_VER (--allow-downgrade)"
+  else die "this release is WitBox $NEW_VER, older than the installed $OLD_VER. Nothing was changed. If you really want the older one, run again with --allow-downgrade."; fi
+fi
 FRESH=0; [ -f "$DIR/data/state.json" ] || [ -f "$DIR/data/setup.json" ] || FRESH=1
 # stop the running server before its files change (the sudoers rule of the root step allows exactly this)
 srv_ctl() { sudo -n systemctl "$1" witbox 2>/dev/null || { [ -n "$ASK_FD" ] && sudo systemctl "$1" witbox; }; }
@@ -553,14 +566,24 @@ ok "WitBox $(cat "$DIR/VERSION") unpacked"; send done "WitBox $(cat "$DIR/VERSIO
 # ---------------------------------------------------------------- 4. Node.js + server modules + noVNC
 sbegin runtime "Node.js runtime and server modules"
 NODE="$DIR/runtime/node/bin/node"
-if [ ! -x "$NODE" ] || [ "$("$NODE" -p 'process.versions.node.split(".")[0]')" != "$NODE_MAJOR" ]; then
-  base="${WITBOX_NODE_MIRROR:-https://nodejs.org/dist}/latest-v${NODE_MAJOR}.x"
-  sums="$(curl -fsSL --retry 3 "$base/SHASUMS256.txt")" || die "could not reach nodejs.org to download Node.js $NODE_MAJOR"
-  file="$(printf '%s\n' "$sums" | awk '/linux-x64\.tar\.xz$/ {print $2}')"; sum="$(printf '%s\n' "$sums" | awk '/linux-x64\.tar\.xz$/ {print $1}')"
+# The private runtime follows the newest patch release of NODE_MAJOR (security fixes land there): it is replaced when it is
+# missing, of another major, or older than the build nodejs.org lists as the latest of this major. A runtime that cannot
+# be compared (no network) is kept.
+NODE_HAVE=""; [ -x "$NODE" ] && NODE_HAVE="$("$NODE" -p 'process.versions.node' 2>/dev/null || true)"
+base="${WITBOX_NODE_MIRROR:-https://nodejs.org/dist}/latest-v${NODE_MAJOR}.x"
+sums="$(curl -fsSL --retry 3 "$base/SHASUMS256.txt" 2>/dev/null || true)"
+file="$(printf '%s\n' "$sums" | awk '/linux-x64\.tar\.xz$/ {print $2}')"; sum="$(printf '%s\n' "$sums" | awk '/linux-x64\.tar\.xz$/ {print $1}')"
+NODE_WANT="$(printf '%s' "$file" | sed -n 's/^node-v\([0-9][0-9.]*\)-linux-x64\.tar\.xz$/\1/p')"
+NEED_NODE=0
+if [ -z "$NODE_HAVE" ] || [ "${NODE_HAVE%%.*}" != "$NODE_MAJOR" ]; then NEED_NODE=1
+elif [ -n "$NODE_WANT" ] && [ "$NODE_WANT" != "$NODE_HAVE" ] && [ "$(printf '%s\n%s\n' "$NODE_HAVE" "$NODE_WANT" | sort -V | tail -n1)" = "$NODE_WANT" ]; then NEED_NODE=1; info "Node.js $NODE_HAVE → $NODE_WANT (the newest $NODE_MAJOR.x)"; fi
+if [ "$NEED_NODE" = 1 ]; then
+  [ -n "$sums" ] || die "could not reach nodejs.org to download Node.js $NODE_MAJOR"
   [ -n "$file" ] || die "could not find a Node.js $NODE_MAJOR build to download"
   curl -fL --retry 3 --progress-bar -o "$TMP/node.tar.xz" "$base/$file" || die "the Node.js download failed"
   echo "$sum  $TMP/node.tar.xz" | sha256sum -c - >/dev/null || die "Node.js download is corrupted (checksum mismatch)"
-  rm -rf "$DIR/runtime/node"; mkdir -p "$DIR/runtime/node"; tar -xJf "$TMP/node.tar.xz" -C "$DIR/runtime/node" --strip-components=1
+  rm -rf "$DIR/runtime/node.new"; mkdir -p "$DIR/runtime/node.new"; tar -xJf "$TMP/node.tar.xz" -C "$DIR/runtime/node.new" --strip-components=1 || die "could not unpack Node.js"
+  rm -rf "$DIR/runtime/node"; mv "$DIR/runtime/node.new" "$DIR/runtime/node"
 fi
 ok "Node.js $("$NODE" --version) (private copy in $DIR/runtime/node)"
 export PATH="$DIR/runtime/node/bin:$PATH"
@@ -602,21 +625,30 @@ else ok "skipped — later: the setup wizard, or witbox setup model"; send skipp
 # ---------------------------------------------------------------- 7. optional voice + speech models
 sbegin voice "Voice (optional)"
 if [ "$WITH_VOICE" = 1 ]; then
-  if ! have uv && [ ! -x "$HOME/.local/bin/uv" ]; then curl -LsSf https://astral.sh/uv/install.sh | env UV_NO_MODIFY_PATH=1 sh >/dev/null 2>&1 || warn "could not install uv"; fi
+  # uv: a fixed release from GitHub, checked against a SHA-256 written here (no installer script piped into a shell)
+  if ! have uv && [ ! -x "$HOME/.local/bin/uv" ]; then
+    UV_VER=0.14.0; UV_SUM=5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9
+    { curl -fsSL --retry 3 -o "$TMP/uv.tgz" "https://github.com/astral-sh/uv/releases/download/$UV_VER/uv-x86_64-unknown-linux-gnu.tar.gz" \
+      && echo "$UV_SUM  $TMP/uv.tgz" | sha256sum -c - >/dev/null \
+      && mkdir -p "$TMP/uv" "$HOME/.local/bin" && tar -xzf "$TMP/uv.tgz" -C "$TMP/uv" --strip-components=1 \
+      && install -m 755 "$TMP/uv/uv" "$HOME/.local/bin/uv"; } 2>/dev/null || warn "could not install uv (the download failed or did not match its checksum)"
+  fi
   UV="$(command -v uv || echo "$HOME/.local/bin/uv")"
   if [ -x "$UV" ]; then
     mkdir -p "$DIR/tts/models" "$DIR/tts/src"
-    ( cd "$DIR/tts/src" && "$UV" venv -q --allow-existing --python 3.12 .venv && "$UV" pip install -q -p .venv "phonikud==0.4.1" "phonikud-onnx==1.0.6" "piper-onnx==1.0.6" "soundfile>=0.13.1" ) || warn "could not create the voice environment"
-    dl() { [ -s "$DIR/tts/models/$2" ] || curl -fL --retry 3 --progress-bar -o "$DIR/tts/models/$2" "$1" || warn "download failed: $2"; }
-    dl https://huggingface.co/thewh1teagle/phonikud-onnx/resolve/main/phonikud-1.0.int8.onnx phonikud-1.0.int8.onnx
-    dl https://huggingface.co/thewh1teagle/phonikud-tts-checkpoints/resolve/main/shaul.onnx shaul.onnx
-    dl https://huggingface.co/thewh1teagle/phonikud-tts-checkpoints/resolve/main/model.config.json model.config.json
+    ( cd "$DIR/tts/src" && "$UV" venv -q --allow-existing --python 3.12 .venv && "$UV" pip install -q -U -p .venv "phonikud==0.4.1" "phonikud-onnx==1.0.6" "piper-onnx==1.0.6" "soundfile>=0.13.1" ) || warn "could not create the voice environment"
+    # dl URL FILE [SHA256]: a file that is already there is kept; a download whose SHA-256 differs is deleted and not used
+    dl() { [ -s "$DIR/tts/models/$2" ] && return 0; curl -fL --retry 3 --progress-bar -o "$DIR/tts/models/$2" "$1" || { warn "download failed: $2"; return 0; }
+      if [ -n "${3:-}" ] && [ "$(sha256sum "$DIR/tts/models/$2" | awk '{print $1}')" != "$3" ]; then rm -f "$DIR/tts/models/$2"; warn "$2 does not match its checksum: not used"; fi; }
+    dl https://huggingface.co/thewh1teagle/phonikud-onnx/resolve/b806189fe1fc0085b1012b7560ffb5e8ecfd72a2/phonikud-1.0.int8.onnx phonikud-1.0.int8.onnx 113afb58d3140502aa1e7691cdc6b240b56cf97e5852fc870e1a7fb5a400dd62
+    dl https://huggingface.co/thewh1teagle/phonikud-tts-checkpoints/resolve/ff64ba389a3833c49a85c58fc51a7060a6984b87/shaul.onnx shaul.onnx 7bcbd364b0bc357df8ef6c7c873e48f22897df16ec6c9d8f9d7ef792f6ae03c9
+    dl https://huggingface.co/thewh1teagle/phonikud-tts-checkpoints/resolve/ff64ba389a3833c49a85c58fc51a7060a6984b87/model.config.json model.config.json
     [ -s "$DIR/tts/models/shaul.onnx" ] && [ -x "$DIR/tts/src/.venv/bin/python" ] && ok "natural Hebrew voice installed (Phonikud + Piper, runs locally; non-commercial licence)" || warn "the Hebrew voice is incomplete; voice chat falls back to the device voice"
     # More voices, Hebrew and English, male and female (BlueTTS, MIT; runs locally on the CPU). Fixed versions; the
     # model bundle at a fixed revision. Only what speaking needs is fetched (about 1.5 GB).
     BLUE="$DIR/tts/models/blue"; BLUE_URL="https://huggingface.co/notmax123/BlueV3-onnx/resolve/e9fbcd90b01e0f265c176ce00533bb14fc329944"
     mkdir -p "$BLUE/bundle/onnx" "$BLUE/bundle/voices" "$BLUE/bundle/frontend/renikud" "$BLUE/bundle/frontend/polyg2p_data"
-    ( cd "$BLUE" && "$UV" venv -q --allow-existing --python 3.12 .venv && "$UV" pip install -q -p .venv "blue-onnx==3.1.0" "renikud-plus==0.6.0" "polyg2p==0.1.0" "onnxruntime==1.29.0" "soundfile>=0.13.1" ) || warn "could not create the environment of the extra voices"
+    ( cd "$BLUE" && "$UV" venv -q --allow-existing --python 3.12 .venv && "$UV" pip install -q -U -p .venv "blue-onnx==3.1.0" "renikud-plus==0.6.0" "polyg2p==0.1.0" "onnxruntime==1.29.0" "soundfile>=0.13.1" ) || warn "could not create the environment of the extra voices"
     bdl() { [ -s "$BLUE/bundle/$1" ] || curl -fL --retry 3 --progress-bar -o "$BLUE/bundle/$1" "$BLUE_URL/$1" || warn "download failed: $1"; }
     for f in LICENSES.md LICENSE.OpenRAIL-M onnx/duration_predictor_style.onnx onnx/stats.npz onnx/text_encoder.onnx onnx/tts.json onnx/uncond.npz onnx/vector_estimator.int8.onnx onnx/vocab.json onnx/vocoder.onnx \
              frontend/renikud/model.onnx frontend/renikud/LICENSE frontend/polyg2p_data/en.lex frontend/polyg2p_data/en.g2p frontend/polyg2p_data/en-large.g2p frontend/polyg2p_data/LICENSE frontend/polyg2p_data/NOTICE; do bdl "$f"; done
@@ -627,11 +659,18 @@ fi
 if [ "$WITH_STT" = 1 ]; then
   if ! have whisper-cli && [ ! -x "$HOME/.local/bin/whisper-cli" ]; then
     info "building whisper.cpp (a few minutes)"
-    ( git clone -q --depth 1 https://github.com/ggml-org/whisper.cpp "$TMP/whisper" && cmake -S "$TMP/whisper" -B "$TMP/whisper/build" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF >/dev/null && cmake --build "$TMP/whisper/build" -j"$CORES" --target whisper-cli >/dev/null && mkdir -p "$HOME/.local/bin" && install -m 755 "$TMP/whisper/build/bin/whisper-cli" "$HOME/.local/bin/whisper-cli" ) || warn "building whisper.cpp failed"
+    ( git clone -q --depth 1 --branch "$WHISPER_VER" https://github.com/ggml-org/whisper.cpp "$TMP/whisper" && cmake -S "$TMP/whisper" -B "$TMP/whisper/build" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF >/dev/null && cmake --build "$TMP/whisper/build" -j"$CORES" --target whisper-cli >/dev/null && mkdir -p "$HOME/.local/bin" && install -m 755 "$TMP/whisper/build/bin/whisper-cli" "$HOME/.local/bin/whisper-cli" ) || warn "building whisper.cpp failed"
   fi
-  mkdir -p "$DIR/data/models"; [ -s "$DIR/data/models/ggml-large-v3-turbo-q5_0.bin" ] || curl -fL --retry 3 --progress-bar -o "$DIR/data/models/ggml-large-v3-turbo-q5_0.bin" https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin || warn "speech model download failed"
+  # the models are parsed by whisper.cpp (here and, handed on by the server, on the owner's Windows PC): each one is
+  # fetched at a fixed revision of the model repository and checked against its SHA-256
+  mkdir -p "$DIR/data/models"; WREV=5359861c739e955e79d9a303bcbc70fb988958b1
+  wdl() { # wdl FILE-IN-REPO DEST SHA256 LABEL
+    [ -s "$DIR/data/models/$2" ] && return 0
+    curl -fL --retry 3 --progress-bar -o "$DIR/data/models/$2" "https://huggingface.co/ggerganov/whisper.cpp/resolve/$WREV/$1" || { warn "$4 download failed"; return 0; }
+    [ "$(sha256sum "$DIR/data/models/$2" | awk '{print $1}')" = "$3" ] || { rm -f "$DIR/data/models/$2"; warn "$4 does not match its checksum: not used"; }; }
+  wdl ggml-large-v3-turbo-q5_0.bin ggml-large-v3-turbo-q5_0.bin 394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2 "speech model"
   # a small model that only names the language of what was said ("auto" in voice chat): the big one then transcribes
-  [ -s "$DIR/data/models/langid-base.bin" ] || curl -fL --retry 3 --progress-bar -o "$DIR/data/models/langid-base.bin" https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin || warn "language model download failed"
+  wdl ggml-base.bin langid-base.bin 60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe "language model"
   { have whisper-cli || [ -x "$HOME/.local/bin/whisper-cli" ]; } && ok "server-side speech recognition installed"
 fi
 if [ "$WITH_VOICE" = 1 ] || [ "$WITH_STT" = 1 ]; then send done; else ok "skipped — voice chat uses the device's own voice"; send skipped; fi
@@ -740,7 +779,8 @@ fi
 SUMMARY
 cat <<SUMMARY
 
-  Manage:  witbox status | setup | start | stop | restart | logs | url | net | login | build-vm | update | uninstall
+  Manage:  witbox status | setup | start | stop | restart | logs | url | net | login | allow | build-vm | update | uninstall
+  A browser or the app ON THIS MACHINE is approved once: it shows a code, and  witbox allow <code>  approves it.
   WitBox is not reachable from the internet — only from devices signed in to your tailnet as you.
 SUMMARY
 emit "{\"type\":\"done\",\"url\":\"$(jesc "$URL")\",\"setupUrl\":\"$(jesc "$SETUP_URL")\"}"

@@ -57,7 +57,7 @@ function widgetMenu(w, x, y) {
 async function save(w, body) { try { await patch('/dashboard/widgets/' + w.id, body); } catch (e) { toast(e.message); } }
 
 function makeCard(w) {
-  const frame = h('iframe', { class: 'wframe', title: w.title, loading: 'lazy', src: frameUrl(w) });
+  const frame = h('iframe', { class: 'wframe', title: w.title, loading: 'lazy', sandbox: 'allow-scripts allow-forms allow-modals', src: frameUrl(w), onpointerover: (e) => { underPointer = e.currentTarget; } }); // the same sandbox as the page's own policy (dashboard.mjs widgetCsp), so it holds even if a proxy drops that header
   const title = h('b', { dir: 'auto' }), time = h('small', {}), face = h('span', { class: 'wface' });
   const more = h('button', { class: 'wmore', title: T('עוד', 'More'), onclick: (e) => { const r = e.currentTarget.getBoundingClientRect(); const cur = S.dashboard.widgets.find((x) => x.id === w.id); if (cur) widgetMenu(cur, r.left, r.bottom + 4); } }, icon('dots'));
   const card = h('article', { class: 'wcard', 'data-id': w.id }, h('div', { class: 'whead' }, face, title, time, more), frame);
@@ -143,13 +143,26 @@ export function update() {
 }
 
 // A widget may hand work to its bot: cb.ask("...") inside the iframe. Honoured only for the widget the user is interacting with.
+// And its links: a widget's frame may not open windows (a window could go anywhere with the widget's data in its address),
+// so a link pressed in it comes here (cb.open). One of the widget's own sites (the ones approved for it) opens in a new
+// tab as any link does; any other address is shown to the owner first.
 window.addEventListener('message', (e) => {
-  const d = e.data; if (!d || d.cb !== 'ask' || typeof d.prompt !== 'string' || !d.prompt.trim()) return;
+  const d = e.data; if (!d || !((d.cb === 'ask' && typeof d.prompt === 'string' && d.prompt.trim()) || (d.cb === 'open' && typeof d.url === 'string'))) return;
   const hit = [...cards.entries()].find(([, c]) => c.frame.contentWindow === e.source);
-  if (!hit || !root.isConnected || document.activeElement !== hit[1].frame) return;
+  // the user is interacting with that widget: it has the focus — or, for a link, a press just happened in it (a press in
+  // a frame also activates this page, and the pointer is over that frame; the focus may stay on the frame a dialog gave it back to)
+  if (!hit || !root.isConnected || (document.activeElement !== hit[1].frame && !(d.cb === 'open' && navigator.userActivation?.isActive && underPointer === hit[1].frame))) return;
   const w = S.dashboard.widgets.find((x) => x.id === hit[0]);
   if (Date.now() - lastAsk < 1500) return;      // one request per tap, not a stream of them
   lastAsk = Date.now();
+  if (d.cb === 'open') return openLink(w, d.url);
   sendTo(bot(w?.botId) || mainBot(), d.prompt.trim().slice(0, 4000), { via: 'widget' });
 });
-let lastAsk = 0;
+let lastAsk = 0, underPointer = null;
+async function openLink(w, url) {
+  let u; try { u = new URL(url.slice(0, 4000)); } catch { return; }
+  if (!['http:', 'https:', 'mailto:', 'tel:'].includes(u.protocol)) return;
+  const own = /^https?:$/.test(u.protocol) && Array.isArray(w?.hosts) && w.hosts.includes(u.hostname.toLowerCase());
+  if (!own && !(await confirmDlg(T(`הווידג׳ט "${w?.title || ''}" רוצה לפתוח כתובת שאינה מהאתרים שאושרו לו: ${u.href.slice(0, 300)} — לפתוח?`, `The widget "${w?.title || ''}" wants to open an address that is not one of its approved sites: ${u.href.slice(0, 300)} — open it?`), T('פתח', 'Open')))) return;
+  h('a', { href: u.href, target: '_blank', rel: 'noopener noreferrer' }).click();
+}

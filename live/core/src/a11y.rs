@@ -95,6 +95,7 @@ const MAX_WALK: usize = 2500;
 fn walk(o: P, path: &str, depth: usize, out: &mut Vec<Node>, walked: &mut usize) {
     if out.len() >= MAX_NODES || *walked >= MAX_WALK || depth > 40 { return; }
     *walked += 1;
+    let before = out.len();
     let role = take(unsafe { atspi_accessible_get_role_name(o, null_mut()) });
     let st = States::of(o);
     let shown = st.has(SHOWING) && st.has(VISIBLE);
@@ -112,13 +113,7 @@ fn walk(o: P, path: &str, depth: usize, out: &mut Vec<Node>, walked: &mut usize)
                 if editable || (!v.is_empty() && v != name) { value = Some(v); }
             }
         }
-        let mut rect = (0, 0, 0, 0);
-        let c = unsafe { atspi_accessible_get_component_iface(o) };
-        if !c.is_null() {
-            let r = unsafe { atspi_component_get_extents(c, 0, null_mut()) };
-            if !r.is_null() { unsafe { rect = ((*r).x, (*r).y, (*r).w, (*r).h); g_free(r as P); } }
-            unsafe { g_object_unref(c) };
-        }
+        let rect = extents(o);
         let text_only = matches!(role.as_str(), "paragraph" | "label" | "static" | "heading" | "text") && !editable;
         let keep = rect.2 > 0 && rect.3 > 0 && (!name.is_empty() || value.is_some() || !text_only) && !(text_only && name.is_empty() && value.as_deref().unwrap_or("").is_empty());
         if keep {
@@ -137,6 +132,27 @@ fn walk(o: P, path: &str, depth: usize, out: &mut Vec<Node>, walked: &mut usize)
         walk(c, &format!("{path}/{i}"), depth + 1, out, walked);
         unsafe { g_object_unref(c) };
     }
+    // a large area with nothing readable in it (a drawing surface, a picture, a map): the map says where it is, so
+    // it can be clicked and drawn in
+    if out.len() == before && depth > 0 && out.len() < MAX_NODES && blank(&role) {
+        let rect = extents(o);
+        if rect.2 >= 200 && rect.3 >= 150 {
+            let name = short(&take(unsafe { atspi_accessible_get_name(o, null_mut()) }), 120);
+            unsafe { g_object_ref(o) };
+            out.push(Node { key: format!("{path}|canvas"), role: "canvas".into(), name, value: None, rect, flags: Flags { focused: st.has(FOCUSED), ..Flags::default() }, obj: Some(Obj(o)) });
+        }
+    }
+}
+fn blank(role: &str) -> bool { matches!(role, "canvas" | "drawing area" | "image" | "panel" | "filler" | "scroll pane" | "viewport" | "layered pane" | "animation" | "unknown") }
+fn extents(o: P) -> (i32, i32, i32, i32) {
+    let mut rect = (0, 0, 0, 0);
+    let c = unsafe { atspi_accessible_get_component_iface(o) };
+    if !c.is_null() {
+        let r = unsafe { atspi_component_get_extents(c, 0, null_mut()) };
+        if !r.is_null() { unsafe { rect = ((*r).x, (*r).y, (*r).w, (*r).h); g_free(r as P); } }
+        unsafe { g_object_unref(c) };
+    }
+    rect
 }
 extern "C" { fn g_object_ref(o: P) -> P; }
 

@@ -3,6 +3,7 @@
 # success, a failing step, a sign-in pause, an older installer, no way to elevate, app only without an installer.
 # Asserts on the result the app writes and on the arguments the installer received; saves screenshots.
 #   tests/setup-e2e.sh <output dir>      BIN=path/to/witbox (default target/debug/witbox)
+#   XDISPLAY=<n> runs Xvfb on that display number instead of the first free one
 set -euo pipefail
 cd "$(dirname "$0")/.."
 OUT="${1:?output directory}"; mkdir -p "$OUT"; OUT="$(cd "$OUT" && pwd)"
@@ -31,9 +32,11 @@ done
 wait \$app
 INNER
   chmod +x "$d/inner.sh"
+  # a fixed display: the previous run's Xvfb may still be letting it go
+  if [ -n "${XDISPLAY:-}" ]; then for _ in $(seq 50); do [ -e "/tmp/.X$XDISPLAY-lock" ] || break; sleep 0.2; done; fi
   env WITBOX_CONFIG_DIR="$d/cfg" HOME="$d/home" XDG_DATA_HOME="$d/home/.local/share" FAKE_ARGS_OUT="$d/args" FAKE_DELAY="${FAKE_DELAY:-0.5}" \
       WEBKIT_DISABLE_COMPOSITING_MODE=1 LIBGL_ALWAYS_SOFTWARE=1 NO_AT_BRIDGE=1 "$@" \
-      xvfb-run -a -s "-screen 0 980x720x24" "$d/inner.sh" "$BIN" --setup --lang "$lang" \
+      xvfb-run $([ -n "${XDISPLAY:-}" ] && echo "-n $XDISPLAY" || echo -a) -s "-screen 0 980x720x24" "$d/inner.sh" "$BIN" --setup --lang "$lang" \
       --auto "{$auto,\"pause\":900,\"exit\":true,\"linger\":1500,\"result\":\"$d/result.json\"}" > "$d/app.log" 2>&1 || true
   R="$d/result.json"; D="$d"
 }
@@ -92,6 +95,10 @@ check "first step is the download, then the installer's own plan" '[ "$(field "$
 check "the release's signature was verified" 'grep -q "signature ok: SHA256SUMS" "$R"'
 check "both files were verified" 'grep -q "checksum ok: install.sh" "$R" && grep -q "checksum ok: witbox-linux-x86_64.tar.gz" "$R"'
 check "the downloaded installer ran with the contract arguments" 'grep -qx -- "--server-only" "$D/args" && grep -qx -- "--progress-json" "$D/args"'
+# a computer without openssl: the app checks the signature itself; when it cannot, nothing runs
+NOSSL="$W/nossl"; mkdir -p "$NOSSL"; for f in /usr/bin/* /bin/*; do n="${f##*/}"; [ "$n" = openssl ] || [ -e "$NOSSL/$n" ] || ln -s "$f" "$NOSSL/$n"; done
+run nossl en '"what":"server","dir":"/opt/witbox-test","net":"builtin","pc":"containers","voice":false' PATH="$NOSSL" WITBOX_INSTALL_SH="$W/missing" WITBOX_SETUP_ELEVATE="/usr/bin/env" WITBOX_RELEASE_BASE="http://127.0.0.1:$PORT/v" WITBOX_RELEASE_KEY="$W/pub.pem"
+check "without openssl: the app checked the signature and the setup went on" '[ "$(field "$R" phase)" = done ] && grep -q "checked by the app" "$R" && [ -e "$D/args" ]'
 echo "tampered" >> "$REL/v/witbox-linux-x86_64.tar.gz"
 run tampered en '"what":"server","dir":"/opt/witbox-test","net":"builtin","pc":"containers","voice":false' WITBOX_INSTALL_SH="$W/missing" WITBOX_SETUP_ELEVATE="/usr/bin/env" WITBOX_RELEASE_BASE="http://127.0.0.1:$PORT/v" WITBOX_RELEASE_KEY="$W/pub.pem"
 check "a package that does not match SHA256SUMS stops the setup" '[ "$(field "$R" phase)/$(field "$R" steps.0.state)" = failed/failed ] && field "$R" error | grep -q "checksum"'
@@ -106,6 +113,8 @@ check "a release signed by somebody else stops the setup" '[ "$(field "$R" phase
 rm -f "$REL/v/SHA256SUMS.sig"
 run unsigned en '"what":"server","dir":"/opt/witbox-test","net":"builtin","pc":"containers","voice":false' WITBOX_INSTALL_SH="$W/missing" WITBOX_SETUP_ELEVATE="/usr/bin/env" WITBOX_RELEASE_BASE="http://127.0.0.1:$PORT/v" WITBOX_RELEASE_KEY="$W/pub.pem"
 check "a release with no signature stops the setup" '[ "$(field "$R" phase)" = failed ] && field "$R" error | grep -q "not signed" && [ ! -e "$D/args" ]'
+run nossl-unsigned en '"what":"server","dir":"/opt/witbox-test","net":"builtin","pc":"containers","voice":false' PATH="$NOSSL" WITBOX_INSTALL_SH="$W/missing" WITBOX_SETUP_ELEVATE="/usr/bin/env" WITBOX_RELEASE_BASE="http://127.0.0.1:$PORT/v" WITBOX_RELEASE_KEY="$W/pub.pem"
+check "without openssl an unsigned release (whose checksums match) stops the setup" '[ "$(field "$R" phase)" = failed ] && field "$R" error | grep -q "openssl" && [ ! -e "$D/args" ]'
 kill "$HTTP" 2>/dev/null || true
 
 [ "$fail" = 0 ] && echo "SETUP E2E PASSED ($(ls "$OUT"/app-*.png 2>/dev/null | wc -l) screenshots in $OUT)" || { echo "SETUP E2E FAILED"; for f in "$W"/*/app.log; do echo "--- $f"; tail -15 "$f"; done; exit 1; }

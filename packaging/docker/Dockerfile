@@ -7,7 +7,7 @@
 # match it. Anything that does not check out stops the build. Build context: this folder (packaging/docker).
 ARG BASE=docker.io/library/debian:trixie
 FROM ${BASE}
-ARG WITBOX_VERSION=1.27.0
+ARG WITBOX_VERSION=1.27.1
 ARG RELEASE_BASE=https://github.com/avitwil/WitBox/releases/download/v${WITBOX_VERSION}
 ARG NODE_MAJOR=24
 ARG NOVNC_VERSION=1.6.0
@@ -17,7 +17,7 @@ LABEL org.opencontainers.image.source=https://github.com/avitwil/WitBox org.open
       org.opencontainers.image.description="WitBox server: one container, the bots' computers inside"
 # Debian trixie: podman 5 (as root it can use pasta, the bots' network, as WitBox's rootless podman does)
 RUN apt-get update -q && apt-get install -y -q --no-install-recommends \
-      podman passt uidmap crun catatonit fuse-overlayfs ca-certificates curl tar xz-utils openssl socat openssh-client \
+      podman passt uidmap crun catatonit fuse-overlayfs nftables ca-certificates curl tar xz-utils openssl socat openssh-client \
       ffmpeg procps psmisc python3 bubblewrap iproute2 jq \
  && apt-get clean && rm -rf /var/lib/apt/lists/*
 # Node.js, checked against its published SHA-256 list (as install.sh does)

@@ -96,7 +96,8 @@ shows in the host's `docker ps`, and `docker compose down -v` removes all of it.
 3. Start it. In a terminal: `SETUP_CODE='choose-a-long-code' docker compose up -d`. In a Docker control panel: paste
    the file and set `SETUP_CODE` among its environment variables.
 4. Open `http://<server address>:8080` and enter the code. The page then:
-   - connects the server to your Tailscale account: sign in to an existing one, or create a new free one (on the first
+   - tells you where to read the one-time Tailscale sign-in link: on the server itself (`docker exec witbox witbox net`,
+     or the container's log). Open the link and sign in to an existing account, or create a new free one (on the first
      sign-in Tailscale creates the account and its network). WitBox never sees the password;
    - shows which account the server joined (with "this is not my account" to start over);
    - guides you through turning on MagicDNS and HTTPS on the Tailscale DNS page, and checks by itself until the
@@ -105,14 +106,15 @@ shows in the host's `docker ps`, and `docker compose down -v` removes all of it.
    - gives you WitBox's address (`https://witbox.<your tailnet>.ts.net`), and when you press Done it closes for good.
 
 **How the page is protected.** Whoever signs the server in first decides which network it joins, and the first
-account on that network becomes WitBox's owner, so the page shows nothing before the code. Every wrong code waits two
+account on that network becomes WitBox's owner. The page travels over plain HTTP, so the sign-in link itself is never
+sent to it: it is written only to the container's log and shown by `witbox net`, which need access to the server. The
+page shows nothing before the code. Every wrong code waits two
 seconds, only one is checked at a time, and after 5 wrong codes the page locks; it opens again only with a new
 `SETUP_CODE` and a restart. After Done (or 30 minutes after the server is fully reachable on your network) nothing
 listens on port 8080 any more, and the page never opens again on this data, whatever the settings say. If your
 provider has a firewall, open port 8080 for the connect step only and close it afterwards.
 
-**Without the page.** Put a Tailscale auth key in `TS_AUTHKEY`: the server joins your network by itself. Or read the
-sign-in link in the container's log (`docker logs witbox`), or run `docker exec witbox witbox net`.
+**Without the page.** Put a Tailscale auth key in `TS_AUTHKEY`: the server joins your network by itself.
 
 **Privileges.** To run the bots' computers inside it (each in its own user namespace, with its own memory limit and
 Chrome's sandbox on), the container needs `SYS_ADMIN`, `SYS_PTRACE`, `/dev/net/tun`, `systempaths=unconfined` and

@@ -286,13 +286,14 @@ const safeHref = (u) => (/^(https?:\/\/|mailto:)/i.test(u) ? 'ext' : /^\/(?!\/)/
 function inline(s) {
   const codes = [], keep = [];
   const hold = (html) => { keep.push(html); return `\u0002${keep.length - 1}\u0002`; };
+  s = String(s).replace(/[\u0001\u0002]/g, ''); // the markers below are ours alone: one inside an attribute (a link's address) would be replaced with held HTML — so none comes from the text, and no address takes one in
   s = s.replace(/`([^`\n]+)`/g, (_, c) => { codes.push(c); return `\u0001${codes.length - 1}\u0001`; });
   s = esc(s)
     .replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (m, alt, u) => (/^(https?:\/\/|\/(?!\/)|data:image\/(png|jpe?g|gif|webp);)/i.test(u) ? hold(`<span class="ximg-slot" data-u="${u}" data-alt="${alt}"></span>`) : alt))
-    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, t, u) => { const k = safeHref(u); return k === 'ext' ? `<a href="${u}" target="_blank" rel="noopener noreferrer" dir="auto">${t}</a>` : k === 'int' ? `<a class="ilink" role="link" tabindex="0" data-href="${u}" dir="auto">${t}</a>` : /^([a-z][a-z0-9+.-]*:|\/\/)/i.test(u) ? t : m; })
-    .replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, a, b) => hold(`<span class="wl" data-note="${a}">`) + `${b || a}</span>`)
+    .replace(/\[([^\]]+)\]\(([^)\s\u0002]+)\)/g, (m, t, u) => { const k = safeHref(u); return k === 'ext' ? `<a href="${u}" target="_blank" rel="noopener noreferrer" dir="auto">${t}</a>` : k === 'int' ? `<a class="ilink" role="link" tabindex="0" data-href="${u}" dir="auto">${t}</a>` : /^([a-z][a-z0-9+.-]*:|\/\/)/i.test(u) ? t : m; })
+    .replace(/\[\[([^\]|\u0002]+)(?:\|([^\]]+))?\]\]/g, (_, a, b) => hold(`<span class="wl" data-note="${a}">`) + `${b || a}</span>`)
     .replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>').replace(/(^|[^*\w])\*([^*\n]+)\*(?!\w)/g, '$1<i>$2</i>').replace(/(^|[^_\w])_([^_\n]+)_(?!\w)/g, '$1<i>$2</i>').replace(/~~([^~\n]+)~~/g, '<s>$1</s>')
-    .replace(/(^|[\s(])(https?:\/\/[^\s<)]*[^\s<).,;:!?])/g, '$1<a href="$2" target="_blank" rel="noopener noreferrer" dir="ltr">$2</a>')
+    .replace(/(^|[\s(])(https?:\/\/[^\s<)\u0002]*[^\s<).,;:!?\u0002])/g, '$1<a href="$2" target="_blank" rel="noopener noreferrer" dir="ltr">$2</a>')
     .replace(TAG_RE, (m, pre, tag) => `${pre}<bdi>${tag}</bdi>`);
   return s.replace(/\u0002(\d+)\u0002/g, (_, i) => keep[i]).replace(/\u0001(\d+)\u0001/g, (_, i) => `<code>${esc(codes[i])}</code>`);
 }

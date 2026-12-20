@@ -1,0 +1,13 @@
+<!doctype html><meta charset="utf-8"><title>Draw test</title>
+<!-- A drawing surface for the drag test: a line appears only while the left button is held and the pointer moves. -->
+<style>body{margin:0;font:16px sans-serif}canvas{display:block;margin:10px;border:2px solid #888;background:#fff}</style>
+<button id="clear">Clear</button> <span id="count">strokes: 0</span>
+<canvas id="c" width="900" height="560" aria-label="drawing"></canvas>
+<script>
+const c = document.getElementById('c'), g = c.getContext('2d'); let down = false, n = 0; g.lineWidth = 4; g.strokeStyle = '#d00000';
+const at = (e) => { const r = c.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+c.onmousedown = (e) => { if (e.button) return; down = true; g.beginPath(); g.moveTo(...at(e)); };
+c.onmousemove = (e) => { if (!down) return; g.lineTo(...at(e)); g.stroke(); };
+window.onmouseup = () => { if (down) { down = false; document.getElementById('count').textContent = 'strokes: ' + ++n; } };
+document.getElementById('clear').onclick = () => g.clearRect(0, 0, c.width, c.height);
+</script>

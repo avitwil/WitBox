@@ -107,7 +107,9 @@ function history(bot, skipLast = 12) {
   const key = live.length + ':' + (live[live.length - 1]?.id || '') + ':' + ast;
   const c = histCache.get(bot.id);
   if (c && c.key === key) return c.docs;
-  const all = [...archived(bot.id), ...live.slice(0, Math.max(0, live.length - skipLast))].filter((m) => m.status !== 'streaming');
+  // work done through WitBox Live is left out, as from the bot's own recap: its text comes from what was on the owner's
+  // screen (the tool's log), not from the owner or the bot (AT-08)
+  const all = [...archived(bot.id), ...live.slice(0, Math.max(0, live.length - skipLast))].filter((m) => m.status !== 'streaming' && !m.meta?.live);
   const docs = [];
   for (let i = 0; i < all.length; i++) {
     const m = all[i];
@@ -214,7 +216,7 @@ export async function recall(bot, text, { source = 'chat', routine = '', session
   }
   let mine = question ? { items: loaded.get(bot.id)?.items || [] } : loaded.get(bot.id);
   if (!question && (!mine || mine.session !== session)) { mine = { session, items: [] }; loaded.set(bot.id, mine); }
-  const recent = question ? '' : messages(bot.id).filter((m) => m.status !== 'streaming').slice(-7, -1).map((m) => { const t = textOf(m); return t ? `${m.role === 'user' ? 'User' : bot.name}: ${t.slice(0, 350)}` : ''; }).filter(Boolean).join('\n');
+  const recent = question ? '' : messages(bot.id).filter((m) => m.status !== 'streaming' && !m.meta?.live).slice(-7, -1).map((m) => { const t = textOf(m); return t ? `${m.role === 'user' ? 'User' : bot.name}: ${t.slice(0, 350)}` : ''; }).filter(Boolean).join('\n');
   const probe = msg.slice(0, 1500) + (recent ? '\n' + recent.slice(-600) : '');
   const skip = ALWAYS(bot);
   const fromBrain = search(bot, probe, { scope: 'brain', limit: 7, skip }), fromHist = search(bot, msg.slice(0, 1500), { scope: 'history', limit: 4 });

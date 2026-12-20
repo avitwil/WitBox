@@ -45,5 +45,11 @@ ok('a call runs a declared command or nothing', () => {
   assert.equal(command(c, ['auth', 'status', '--json']).cmd.mode, 'read'); assert.equal(command(c, ['selftest']).cmd.name, 'selftest');
   assert.equal(command(c, ['--exec', 'rm']), null); assert.equal(command(c, ['order']), null); assert.equal(command(c, []), null);
 });
+ok('a command that sends, changes or deletes cannot be declared read (AT-03)', () => {
+  const M = (cmds) => checkManifest({ ...GOOD, commands: cmds });
+  for (const name of ['send', 'mark read', 'messages delete', 'draft create', 'reply', 'upload_file']) assert.throws(() => M([{ name, mode: 'read' }]), /must be "write"/, name);
+  for (const name of ['get post', 'list drafts', 'orders', 'search mail', 'show settings', 'inbox']) assert.equal(M([{ name, mode: 'read' }]).commands[0].mode, 'read', name);
+  assert.equal(M([{ name: 'send', mode: 'write' }]).commands[0].mode, 'write');
+});
 console.log(`\nALL PASS — ${n}/${n}`);
 process.exit(0);

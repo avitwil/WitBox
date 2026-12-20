@@ -53,6 +53,19 @@ working without a key until it shows one. "Forget" in the settings forgets the k
 phone only when the phone knows it: the watch that is already paired keeps working, and another watch is allowed once,
 on the phone.
 
+**From the server machine itself.** The tailnet front names the device a connection came from and signs it with that
+device's owner. A connection that starts on the server machine, to the server's own tailnet address, is therefore
+signed with your login whoever on that machine made it — also a program inside a bot's computer, whose traffic leaves
+through the server machine's network. Two walls stand there. The bots' computers have a firewall that refuses every
+address of the server. And the server serves such a request only when it carries a key you approved once: a browser
+on the server machine gets a page with a six-character code instead of the app, a program (the WitBox Live tool) shows
+its code in its own window. The desktop app needs one approval only: once its page is approved, the page approves the
+app's own two sockets with the code the server named for them. You approve by typing the code in Settings → Devices on another device, or by
+`witbox allow CODE` in a terminal on the server. The server keeps a digest of the key, never the key; the list of
+approvals is on the same screen and each can be taken back, which also closes its open connections. Requests on the
+server's own socket (the `witbox` command) are not asked: only the server's own user reaches it. Webhooks are not held
+here either; each has its own secret key. `WITBOX_LOCAL_GATE=off` in `data/config.env` switches the approval off.
+
 ## 2. What a bot can and cannot do
 
 - **No commands on the server.** A bot's shell, browser and programs run on the bot's own computer, as an
@@ -277,7 +290,11 @@ Nothing of this runs until you install the tool on a computer and press **Contro
 - **The tool keeps its own log on your computer** (`live.log` in its settings folder): the steps it took, including
   text it typed and what it heard. It stays on that computer.
 - **A record is kept on the server** (`data/live/sessions.jsonl`): who started a session, on which computer, each
-  task and its result. Never the screen's text.
+  task and its result as the model worded them (the screen's text itself is not recorded, but a result may quote
+  from it). Beside it, `data/live/tool.log` holds what the tool reported about itself (connection, errors).
+- **Keys the tool will not press, or asks you about first.** It never presses the combinations that lock the
+  computer or switch the user, and a combination that opens a launcher, a run box or a terminal needs your yes on
+  the bar. While a password field has the focus it refuses every key that would type a character or paste.
 - **Speech**: with WitBox open on the same computer, the page's dictation hears you (the browser's recogniser, as in
   the rest of WitBox) and sends the text; otherwise the tool recognises speech locally. The sound does not pass
   through the server.

@@ -2,7 +2,7 @@
 import { connector, need, num, clip } from '../../server/wbconnector.mjs';
 
 const issue = (i) => ({ number: i.number, title: i.title, state: i.state, by: i.user?.login, labels: (i.labels || []).map((l) => l.name), comments: i.comments, updated: i.updated_at, url: i.html_url, ...(i.pull_request ? { pull_request: true } : {}) });
-const repo = (a) => { const r = need(a, 'repo'); if (!/^[\w.-]+\/[\w.-]+$/.test(r)) throw new Error('"repo" is written owner/name'); return r; };
+const repo = (a) => { const r = need(a, 'repo'); if (!/^[\w.-]+\/[\w.-]+$/.test(r) || r.split('/').some((p) => p === '.' || p === '..')) throw new Error('"repo" is written owner/name'); return r; };
 
 export default connector({
   id: 'github', name: 'GitHub', nameEn: 'GitHub', icon: 'code',

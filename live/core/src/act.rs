@@ -46,6 +46,27 @@ impl Hands {
         self.move_to(x, y); Self::nap(12);
         for _ in 0..times.max(1) { self.fake(BTN_DOWN, 1, 0, 0); Self::nap(8); self.fake(BTN_UP, 1, 0, 0); Self::nap(40); }
     }
+    /// Press the left button at the first point, move through the others with the button held, release at the last.
+    /// The release always goes out, whatever stopped the move, so the button is never left held down.
+    pub fn drag(&mut self, pts: &[(i32, i32)]) -> Result<(), String> {
+        let Some(&(mut cx, mut cy)) = pts.first() else { return Ok(()) };
+        if crate::halted() { return Err("stopped by the user".into()); }
+        self.move_to(cx, cy); Self::nap(40);
+        self.fake(BTN_DOWN, 1, 0, 0); Self::nap(70);
+        let mut why = None;
+        'path: for &(x, y) in &pts[1..] {
+            if self.user_moved() { why = Some("stopped: the user moved the mouse"); break; }
+            // small steps: a drawing program joins the points it is told about, and a drop target wants to see the way
+            let n = ((x - cx).abs().max((y - cy).abs()) / 6).clamp(1, 80);
+            for k in 1..=n {
+                if crate::halted() { why = Some("stopped by the user"); break 'path; }
+                self.move_to(cx + (x - cx) * k / n, cy + (y - cy) * k / n); Self::nap(3);
+            }
+            (cx, cy) = (x, y); Self::nap(25); // rest on the corner, so the program sees it and does not cut it
+        }
+        Self::nap(50); self.fake(BTN_UP, 1, 0, 0); Self::nap(30);
+        match why { Some(w) => Err(w.into()), None => Ok(()) }
+    }
     pub fn scroll(&mut self, x: i32, y: i32, dy: i32) {
         self.move_to(x, y);
         for _ in 0..dy.unsigned_abs().min(20) { let b = if dy < 0 { 4 } else { 5 }; self.fake(BTN_DOWN, b, 0, 0); self.fake(BTN_UP, b, 0, 0); Self::nap(10); }

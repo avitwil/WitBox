@@ -847,6 +847,15 @@ fn drive(shared: &Arc<Shared>, c: &Choices) -> Result<(), String> {
             update(shared, |run| run.steps = vec![Step::new("fetch", "הורדת WitBox", "Downloading WitBox")]);
             cmd = Command::new("sh");
             cmd.arg(&boot).arg(&stage).arg(crate::sidecar::release_base()).arg("").arg("--").args(&args);
+            // The release's checksum list is checked here, so the script needs no openssl for it (without one it
+            // refuses). When this fails the script checks by itself and says why in its own words.
+            match verified_sums(&crate::sidecar::release_base(), &stage) {
+                Ok(()) => cmd.env("WITBOX_SUMS_VERIFIED", "1"),
+                Err(e) => {
+                    crate::log!("setup: {e}");
+                    cmd.env_remove("WITBOX_SUMS_VERIFIED")
+                }
+            };
         }
     }
     match &elevate {
@@ -856,6 +865,41 @@ fn drive(shared: &Arc<Shared>, c: &Choices) -> Result<(), String> {
     let code = run_child(shared, cmd, None, !legacy)?;
     update(shared, |run| run.finish(code));
     Ok(())
+}
+
+/// The publisher's key for Setup: `WITBOX_RELEASE_KEY` (a PEM file, another publisher: tests) or the built-in one,
+/// as `setup_bootstrap.sh` takes it.
+#[cfg(target_os = "linux")]
+fn setup_release_key() -> Option<Vec<u8>> {
+    match std::env::var_os("WITBOX_RELEASE_KEY").filter(|p| !p.is_empty() && Path::new(p).is_file()) {
+        Some(pem) => {
+            let pem = std::fs::read_to_string(pem).ok()?;
+            crate::release_key::point(&pem.lines().filter(|l| !l.starts_with("-----")).collect::<String>())
+        }
+        None => crate::release_key::point(crate::release_key::RELEASE_KEY),
+    }
+}
+
+/// Puts the release's `SHA256SUMS` into `stage` only when it carries the publisher's signature.
+#[cfg(target_os = "linux")]
+pub fn verified_sums(base: &str, stage: &Path) -> Result<(), String> {
+    let key = setup_release_key().ok_or("the release key is unreadable")?;
+    let base = base.trim_end_matches('/');
+    let (sums, sig, dest) = (stage.join("SHA256SUMS.app"), stage.join("SHA256SUMS.sig.app"), stage.join("SHA256SUMS"));
+    let _ = std::fs::remove_file(&dest);
+    let parse = |u: String| url::Url::parse(&u).map_err(|e| format!("bad release address {u}: {e}"));
+    let res = (|| {
+        crate::updater::download_follow(&parse(format!("{base}/SHA256SUMS"))?, &sums, 1024 * 1024, &mut |_| {})?;
+        crate::updater::download_follow(&parse(format!("{base}/SHA256SUMS.sig"))?, &sig, 4096, &mut |_| {})?;
+        let list = std::fs::read(&sums).map_err(|e| e.to_string())?;
+        if !crate::release_key::signed_with(&list, &std::fs::read_to_string(&sig).unwrap_or_default(), &key) {
+            return Err("the release's SHA256SUMS is not signed with the WitBox release key".to_string());
+        }
+        std::fs::write(&dest, list).map_err(|e| e.to_string())
+    })();
+    let _ = std::fs::remove_file(&sums);
+    let _ = std::fs::remove_file(&sig);
+    res
 }
 
 #[cfg(windows)]

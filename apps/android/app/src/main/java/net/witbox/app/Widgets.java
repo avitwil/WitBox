@@ -166,10 +166,38 @@ final class Widgets {
         return PendingIntent.getActivity(c, 0, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
+    static final String EXTRA_TOKEN = "t";
+
+    /**
+     * The widgets' receivers must be open to the system (it sends them their updates), so any app can send them the
+     * app's own actions too. The taps the app sets up carry this random value of this installation, which no other app
+     * knows; an action without it changes nothing (see fromUs).
+     */
+    static synchronized String token(Context c) {
+        String t = sp(c).getString("action_token", "");
+        if (t.isEmpty()) {
+            byte[] b = new byte[18];
+            new java.security.SecureRandom().nextBytes(b);
+            t = android.util.Base64.encodeToString(b, android.util.Base64.URL_SAFE | android.util.Base64.NO_WRAP | android.util.Base64.NO_PADDING);
+            sp(c).edit().putString("action_token", t).apply();
+        }
+        return t;
+    }
+
+    /** Whether an action came from a tap the app set up (it carries token). Else the widgets are drawn again: a widget
+     *  placed before an update still has taps without the value, and gets new ones. */
+    static boolean fromUs(Context c, Intent i) {
+        String t = i.getStringExtra(EXTRA_TOKEN);
+        if (t != null && java.security.MessageDigest.isEqual(t.getBytes(java.nio.charset.StandardCharsets.UTF_8), token(c).getBytes(java.nio.charset.StandardCharsets.UTF_8))) return true;
+        Log.w(TAG, "widget action without the app's value ignored");
+        updateAll(c, false);
+        return false;
+    }
+
     static PendingIntent broadcast(Context c, Class<?> to, String action, int widgetId, String arg) {
         Intent i = new Intent(c, to).setAction(action)
                 .setData(Uri.parse("witbox://w/" + widgetId + "/" + action + "/" + Uri.encode(arg == null ? "" : arg)))
-                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId).putExtra(EXTRA_BOT, arg);
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId).putExtra(EXTRA_BOT, arg).putExtra(EXTRA_TOKEN, token(c));
         return PendingIntent.getBroadcast(c, 0, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 

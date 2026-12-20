@@ -20,14 +20,18 @@ else
     elif command -v python3 >/dev/null 2>&1; then python3 -c 'import sys,urllib.request; urllib.request.urlretrieve(sys.argv[1], sys.argv[2])' "$BASE/$1" "$1"
     else echo "curl, wget or python3 is needed to download WitBox"; return 1; fi
   }
+  # WITBOX_SUMS_VERIFIED: the app (release_key.rs) has put the release's SHA256SUMS here after checking its signature
+  [ -n "${WITBOX_SUMS_VERIFIED:-}" ] && [ -f SHA256SUMS ] && SUMS_OK=1 || SUMS_OK=
   for f in SHA256SUMS install.sh "$PKG"; do
+    [ "$f" = SHA256SUMS ] && [ -n "$SUMS_OK" ] && continue
     echo "downloading $BASE/$f"
     get "$f" || fail "download of $f failed" "download failed - check the internet connection"
   done
   # The list of checksums has to be the publisher's: it is signed (ECDSA P-256; SHA256SUMS.sig is the signature, DER
   # in base64) with a key that is on neither GitHub nor the website. The same key is in release_key.rs, install.sh,
   # packaging/install.ps1 and server/release-key.mjs. WITBOX_RELEASE_KEY (a PEM file) names another publisher's key.
-  if command -v openssl >/dev/null 2>&1; then
+  if [ -n "$SUMS_OK" ]; then echo "signature ok: SHA256SUMS (checked by the app)"
+  elif command -v openssl >/dev/null 2>&1; then
     if [ -n "${WITBOX_RELEASE_KEY:-}" ] && [ -f "$WITBOX_RELEASE_KEY" ]; then cp "$WITBOX_RELEASE_KEY" release-key.pem
     else cat > release-key.pem <<'KEY'
 -----BEGIN PUBLIC KEY-----
@@ -41,7 +45,9 @@ KEY
       && openssl dgst -sha256 -verify release-key.pem -signature SHA256SUMS.sig.bin SHA256SUMS >/dev/null 2>&1 \
       || { rm -f install.sh "$PKG"; fail "SHA256SUMS is not signed with the WitBox release key" "the release is not signed by WitBox - nothing was installed"; }
     echo "signature ok: SHA256SUMS"
-  else echo "openssl is not installed: the release's signature is not checked, only its checksums"; fi
+  else # without the signature the checksums prove nothing: nothing unsigned is run
+    rm -f install.sh "$PKG"; fail "openssl is needed to check the release's signature (install it, e.g. sudo apt install openssl)" "openssl is not installed, so the release's signature cannot be checked - install openssl and try again"
+  fi
   for f in install.sh "$PKG"; do
     want="$(awk -v f="$f" '{ n=$2; sub(/^\*/, "", n); if (n == f) print $1 }' SHA256SUMS | head -n1)"
     got="$(sha256sum "$f" | cut -d' ' -f1)"

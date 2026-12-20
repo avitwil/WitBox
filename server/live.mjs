@@ -118,14 +118,14 @@ export function attach(ws, q, req) {
   agents.set(id, a); changed(); toolLog(a, `connected from ${a.ip || 'this server'}`);
   send(a, { t: 'hello', lang: state.settings.language === 'en' ? 'en' : 'he' });
   const t = setInterval(() => { try { ws.ping(); } catch {} }, 25000);
-  ws.on('message', (raw) => { if (raw.length > MAX_TEXT * 4) return; let m; try { m = JSON.parse(raw.toString()); } catch { return; } try { handle(a, m); } catch (e) { console.error('[live]', e.message); } });
+  ws.on('message', (raw) => { if (raw.length > MAX_TEXT * 4) return; let m; try { m = JSON.parse(raw.toString()); } catch { return; } if (!m || typeof m !== 'object' || Array.isArray(m)) return; try { handle(a, m); } catch (e) { console.error('[live]', e.message); } });
   ws.on('close', () => { clearInterval(t); if (agents.get(id) === a) { endSession(a, 'offline'); agents.delete(id); changed(); toolLog(a, 'disconnected'); } });
   ws.on('error', () => {});
 }
 
 function handle(a, m) {
   const s = a.session;
-  if (m.t === 'diag') { if (a.diags++ < 5000) toolLog(a, m.text); return; }
+  if (m.t === 'diag') { if (a.diags++ < 5000 && typeof m.text === 'string') toolLog(a, m.text); return; }
   if (m.t === 'end') return endSession(a, 'closed on the computer');
   if (!s) return; // nothing is carried for a computer the owner did not start
   if (m.t === 'voice') { a.voice = m.on === true ? { by: null, at: 0 } : null; toolLog(a, m.on === true ? 'voice: asks for WitBox\'s speech recognition' : 'voice: off'); return changed(); }
@@ -141,6 +141,45 @@ function handle(a, m) {
       addMessage(s.botId, { role: 'assistant', status: 'done', blocks: [{ type: 'text', text: result || T('בוצע.', 'Done.') }], meta: { live: true, source: 'live' } });
     }
   }
+}
+
+// ---- what goes down to the tool: only actions of the known kinds, in the shape the tool reads (live/core main.rs
+// parse/step), at most six, each field of its type and size (AT-05). The tool keeps its own limits (password fields,
+// wait ≤ 3 s, 20 rounds); this is a second layer, so a model answer can never carry anything else to the computer.
+// Anything around the JSON is dropped, as the tool drops it; a list stops at the first action that is not valid (the
+// ones after it were meant to follow it). Nothing valid: an empty text, which the tool answers with "not a JSON array".
+const MAX_ACTS = 6;
+const KEY_RE = /^(?:[A-Za-z0-9]+\+){0,4}(?:[A-Za-z][A-Za-z0-9]{0,15}|[^\s\p{C}+]|\+)$/u;
+const int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+const str = (v, max) => typeof v === 'string' && v.length <= max && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(v);
+function cleanAction(x) {
+  if (!x || typeof x !== 'object' || Array.isArray(x)) return null;
+  const k = x.do, id = x.id === undefined ? undefined : x.id;
+  if (id !== undefined && !int(id, 0, 1e6)) return null;
+  switch (k) {
+    case 'click': case 'dblclick': return id === undefined ? null : { do: k, id };
+    case 'type': return str(x.text, 20000) ? { do: k, ...(id !== undefined ? { id } : {}), text: x.text } : null;
+    case 'key': return typeof x.key === 'string' && x.key.length <= 40 && KEY_RE.test(x.key) ? { do: k, key: x.key } : null;
+    case 'scroll': return id !== undefined && (x.dy === undefined || int(x.dy, -1e6, 1e6)) ? { do: k, id, ...(x.dy !== undefined ? { dy: Math.max(-50, Math.min(50, x.dy)) } : {}) } : null;
+    case 'drag': { // 2 to 64 points in screen pixels; the tool itself keeps them inside the focused window
+      const p = x.path; if (!Array.isArray(p) || p.length < 2 || p.length > 64) return null;
+      const ok = (v) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 32767;
+      if (!p.every((q) => Array.isArray(q) && q.length === 2 && ok(q[0]) && ok(q[1]))) return null;
+      return { do: k, path: p.map((q) => [Math.round(q[0]), Math.round(q[1])]) };
+    }
+    case 'wait': return x.ms === undefined || int(x.ms, 0, 1e9) ? { do: k, ...(x.ms !== undefined ? { ms: Math.min(3000, x.ms) } : {}) } : null; // the tool waits 3 s at most anyway
+    case 'ask': case 'done': return x.say === undefined || str(x.say, 600) ? { do: k, ...(x.say !== undefined ? { say: x.say } : {}) } : null;
+    default: return null;
+  }
+}
+export function cleanReply(text) {
+  const t = String(text || '').trim();
+  let v;
+  for (const [o, c] of [['[', ']'], ['{', '}']]) { const i = t.indexOf(o), j = t.lastIndexOf(c); if (i >= 0 && j > i) { try { v = JSON.parse(t.slice(i, j + 1)); break; } catch {} } }
+  const list = Array.isArray(v) ? v : v && typeof v === 'object' ? [v] : [];
+  const out = [];
+  for (const x of list.slice(0, MAX_ACTS)) { const c = cleanAction(x); if (!c) break; out.push(c); }
+  return out.length ? JSON.stringify(out) : '';
 }
 
 function openModel(a, s, m) {
@@ -168,7 +207,7 @@ function openModel(a, s, m) {
         const failed = e.ok === false && !String(e.text || '').trim() ? String((e.errors || []).join('; ') || e.subtype || 'the model gave no answer').slice(0, 300) : null;
         if (warm) { warm = 0; send(a, failed ? { t: 'error', gen, text: failed } : { t: 'ready', gen, ms: Date.now() - t0, model: id }); continue; }
         if (failed) { s.waiting.shift(); send(a, { t: 'error', gen, text: failed }); continue; } // the step it answers is spent too: the next answer belongs to the next step
-        const w = s.waiting.shift(); if (w) send(a, { t: 'reply', gen, seq: w.seq, text: String(e.text || '').trim(), ms: Date.now() - w.at });
+        const w = s.waiting.shift(); if (w) send(a, { t: 'reply', gen, seq: w.seq, text: cleanReply(e.text), ms: Date.now() - w.at });
       }
       if (s.model === sess) send(a, { t: 'error', gen, text: 'the model session closed' });
     } catch (e) { if (s.model === sess) send(a, { t: 'error', gen, text: String(e?.message || e).slice(0, 300) }); }
@@ -226,7 +265,7 @@ export function start(b, req) {
   if (!a) throw bad(T('כלי השליטה לא פועל במחשב הזה', 'The control tool is not running on this computer'), 409);
   if (a.session) { send(a, { t: 'stop' }); endSession(a, 'restarted'); }
   const s = a.session = { sid: uid(12), botId: bot.id, since: Date.now(), model: null, gen: 0, waiting: [], tasks: 0 };
-  audit({ ev: 'start', sid: s.sid, botId: bot.id, bot: bot.name, computer: a.name, from: access.clientIp(req) || 'server' });
+  audit({ ev: 'start', sid: s.sid, botId: bot.id, bot: bot.name, computer: a.name, from: access.clientIp(req) || 'server', by: String(req?.headers?.['tailscale-user-login'] || '').replace(/[^\x20-\x7e]/g, '').slice(0, 120) || undefined });
   send(a, { t: 'start', sid: s.sid, bot: { id: bot.id, name: bot.name }, model: pickModel(''), models: models(), lang: state.settings.language === 'en' ? 'en' : 'he' });
   changed();
   return { ok: true, computer: a.name };

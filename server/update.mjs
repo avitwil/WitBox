@@ -19,6 +19,7 @@ const trusted = () => !KEYS.length || memo.signed === true; // were the checksum
 const PKG = 'witbox-linux-x86_64.tar.gz';
 const WORK = path.join(DATA, 'update');
 const MEMO = path.join(DATA, 'update.json');
+export const RELEASES = path.join(DATA, 'releases'); // <version>/SHA256SUMS[.sig]: the signed list of each release this server saw
 const DOWNLOADS = path.join(ROOT, 'downloads');
 const APP_FILES = ['WitBox.apk', 'WitBox-full.apk', 'WitBox-wear.apk', 'WitBox-windows-x64.exe', 'witbox-linux-x86_64',
   'witbox-net-linux-x86_64', 'witbox-net-windows-x64.exe']; // the last two: the desktop app's built-in connection, updated together with the app
@@ -92,14 +93,18 @@ export async function check({ quiet = false } = {}) {
     const tag = /\/releases\/tag\/([^/?#]+)/.exec(r.headers.get('location') || '')?.[1];
     if (!tag) throw new Error('GitHub ' + r.status);
     const latest = decodeURIComponent(tag).replace(/^v/, ''); const base = `https://github.com/${REPO}/releases/download/${tag}/`;
-    if (latest !== memo.latest || !memo.assets?.[PKG] || !trusted()) {
+    if (latest !== memo.latest || !memo.assets?.[PKG] || !trusted() || (KEYS.length && /^[\w.-]{1,40}$/.test(latest) && !fs.existsSync(path.join(RELEASES, latest, 'SHA256SUMS.sig')))) {
       const sums = await fetch(base + 'SHA256SUMS', { headers: ua, signal: AbortSignal.timeout(30000) }); if (!sums.ok) throw new Error('GitHub ' + sums.status + ' (checksums)');
       const list = Buffer.from(await sums.arrayBuffer());
       if (KEYS.length) { // the list of checksums has to be the publisher's: everything installed from this release is checked against it
         const sig = await fetch(base + 'SHA256SUMS.sig', { headers: ua, signal: AbortSignal.timeout(30000) });
         if (sig.status === 404) throw new Error('release ' + latest + ' is not signed, so it is not installed');
         if (!sig.ok) throw new Error('GitHub ' + sig.status + ' (signature)');
-        if (!signedBy(list, (await sig.text()).slice(0, 1000), KEYS)) throw new Error('release ' + latest + ' is not signed with the WitBox release key, so it is not installed');
+        const sigText = (await sig.text()).slice(0, 1000);
+        if (!signedBy(list, sigText, KEYS)) throw new Error('release ' + latest + ' is not signed with the WitBox release key, so it is not installed');
+        // kept for the client apps: the desktop app installs an update from this server only when a signed list names
+        // the file, and reads the list here first (index.mjs serves it at /downloads/SHA256SUMS[.sig] for the running version)
+        if (/^[\w.-]{1,40}$/.test(latest)) try { const d = path.join(RELEASES, latest); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'SHA256SUMS'), list); fs.writeFileSync(path.join(d, 'SHA256SUMS.sig'), sigText); } catch {}
       }
       memo.signed = KEYS.length > 0;
       memo.assets = Object.fromEntries(list.toString('utf8').split('\n').map((l) => l.trim().split(/\s+/)).filter((l) => /^[0-9a-f]{64}$/.test(l[0]) && l[1]).map((l) => [l[1].replace(/^\*/, ''), { url: base + l[1].replace(/^\*/, ''), sha256: l[0] }]));

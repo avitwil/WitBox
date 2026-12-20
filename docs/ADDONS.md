@@ -33,7 +33,7 @@ export default {
     { key: 'model', type: 'text', default: 'x', advanced: true, label: '…' },
   ],
 
-  async init(ctx) {},                      // once, at server start
+  async init(ctx) {},                      // once, when the add-on is first on (server start, or when it is switched on)
   async changed(ctx, patch) {},            // after the user changed something
   async status(ctx) { return { lines: [{ ok: true, label: 'Connection', text: 'connected' }] }; },
   actions: [{ name: 'test', label: 'בדיקה', labelEn: 'Test', run: async (ctx) => ({ title: '…', text: '…' /* url, code */ }) }],

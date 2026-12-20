@@ -79,6 +79,25 @@ pub fn setup(webview: &wry::WebView, shared: Arc<Shared>) {
         }
     });
 
+    // ...which leaves the main frame: a navigation of the top page that the page itself starts (script, not a
+    // click) to a foreign site would load inside the app, a window without an address bar. `load-changed` is about
+    // the main frame only; it reports the new address first when the load commits (at "started" it may still be the
+    // old one), so the foreign page is replaced there by the error page (Retry / Change server) — never loops.
+    let s = shared.clone();
+    wv.connect_load_changed(move |wv, event| {
+        if event != webkit2gtk::LoadEvent::Committed {
+            return;
+        }
+        let uri = wv.uri().map(|u| u.to_string()).unwrap_or_default();
+        // (load_html pages report an empty or about: address; other schemes are refused in decide-policy)
+        if matches!(decide(&s, &uri), NavDecision::External) {
+            crate::log!("webview: the top page went to {uri}, not this app's server; replaced by the error page");
+            wv.stop_loading();
+            let host = url::Url::parse(&uri).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_default();
+            s.send(UserEvent::LoadFailed(format!("The page tried to open another site ({host}) inside the app; it was stopped.")));
+        }
+    });
+
     let s = shared.clone();
     wv.connect_load_failed(move |_wv, _event, uri, error| {
         // cancellations, policy interruptions (downloads, external links) are not failures

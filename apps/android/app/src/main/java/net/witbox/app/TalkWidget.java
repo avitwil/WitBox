@@ -29,6 +29,7 @@ public class TalkWidget extends AppWidgetProvider {
     public void onReceive(Context c, Intent i) {
         String a = i.getAction();
         int id = i.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, 0);
+        if ((Widgets.ACTION_SELECT.equals(a) || Widgets.ACTION_PAGE.equals(a)) && !Widgets.fromUs(c, i)) return;   // another app's
         if (Widgets.ACTION_SELECT.equals(a)) {
             Widgets.sp(c).edit().putString("talk_bot", String.valueOf(i.getStringExtra(Widgets.EXTRA_BOT))).apply();
             Widgets.updateAll(c, false);

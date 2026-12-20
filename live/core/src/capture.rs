@@ -30,6 +30,7 @@ impl Capture {
         let id = unsafe { libc::shmget(libc::IPC_PRIVATE, size, libc::IPC_CREAT | 0o600) };
         if id < 0 { return Err("shmget failed".into()); }
         let ptr = unsafe { libc::shmat(id, std::ptr::null(), 0) } as *const u8;
+        if ptr as isize == -1 { unsafe { libc::shmctl(id, libc::IPC_RMID, std::ptr::null_mut()) }; return Err("shmat failed".into()); }
         let seg = conn.generate_id().map_err(|e| e.to_string())?;
         shm::attach(&conn, seg, id as u32, false).map_err(|e| e.to_string())?.check().map_err(|e| format!("MIT-SHM: {e}"))?;
         unsafe { libc::shmctl(id, libc::IPC_RMID, std::ptr::null_mut()) };

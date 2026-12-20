@@ -5,6 +5,7 @@
 // is refused, and its open sockets are closed. Requests from the server machine itself carry no such header and are
 // never refused here, so the owner can always undo a block from the server.
 import net from 'node:net';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { state, save, emit } from './store.mjs';
 import * as vm from './vm.mjs';
@@ -23,14 +24,20 @@ export function clientIp(req) {
   return net.isIP(ip) ? ip : '';
 }
 const blockedList = () => Array.isArray(state.settings.blockedDevices) ? state.settings.blockedDevices : [];
-export const blocked = (req) => { const ip = clientIp(req); return !!ip && blockedList().includes(ip); };
+// A device has two tailnet addresses (IPv4 and IPv6), and MagicDNS gives both: blocking one must block the other. In
+// system mode they come from `tailscale status`; the built-in node has no such list, so its proxy names all the addresses
+// of the device a request came from, in Tailscale-Node-Addrs (net/proxy.go, from WhoIs; the proxy drops every
+// Tailscale-* header a client sends, so only the proxy can set it). Trusted in the built-in mode only.
+const nodeAddrs = (req) => (netw.MODE !== 'builtin' ? [] : String(req.headers['tailscale-node-addrs'] || '').split(',').map((x) => x.trim().replace(/\/\d+$/, '')).filter((x) => net.isIP(x)).slice(0, 8));
+export const blocked = (req) => { const ip = clientIp(req); if (!ip) return false; const bl = blockedList(); return bl.includes(ip) || nodeAddrs(req).some((x) => bl.includes(x)); };
 
 /** Remembers that this device used WitBox (shown as "last used"); written to disk at most once a minute. */
 export function seen(req) {
   const ip = clientIp(req); if (!ip) return;
   const c = (state.clients ||= {}), ua = String(req.headers['user-agent'] || ''), app = /WitBox(?:App|Wear)\/([\w.+-]+) \((\w+)\)/.exec(ua);
   const fresh = !c[ip];
-  c[ip] = { last: Date.now(), app: app ? app[1] : c[ip]?.app || '', platform: app ? app[2] : c[ip]?.platform || '' };
+  const addrs = nodeAddrs(req).filter((x) => x !== ip), sib = addrs.length ? addrs : c[ip]?.addrs; // the device's other addresses (built-in mode)
+  c[ip] = { last: Date.now(), app: app ? app[1] : c[ip]?.app || '', platform: app ? app[2] : c[ip]?.platform || '', ...(sib?.length ? { addrs: sib } : {}) };
   if (fresh || Date.now() - lastSave > 60000) { lastSave = Date.now(); save(); }
 }
 export function track(ws, req) {
@@ -70,10 +77,96 @@ export async function setBlocked(ip, on) {
   const t = await tailnet(), self = t?.Self?.TailscaleIPs || [];
   if (on && self.includes(ip)) throw new Error('the server cannot be disconnected');
   const node = t ? [t.Self, ...Object.values(t.Peer || {})].find((n) => (n?.TailscaleIPs || []).includes(ip)) : null;
-  const ips = node ? node.TailscaleIPs : [ip];   // a device has an IPv4 and an IPv6 address: both go together
+  // a device has an IPv4 and an IPv6 address: both go together (built-in mode: the ones its proxy named, see nodeAddrs)
+  const ips = node ? node.TailscaleIPs : [ip, ...(Array.isArray(state.clients?.[ip]?.addrs) ? state.clients[ip].addrs.filter((x) => net.isIP(x)) : [])];
   const set = new Set(blockedList()); for (const x of ips) on ? set.add(x) : set.delete(x);
   state.settings.blockedDevices = [...set]; save();
   if (on) for (const x of ips) for (const ws of sockets.get(x) || []) { try { ws.close(4403, 'disconnected by the owner'); } catch {} }
   emit('settings');
   console.log(`[access] device ${ip} ${on ? 'disconnected' : 'allowed again'}`);
 }
+
+// ---- requests that come from the server machine itself, through the tailnet front -------------------------------
+// The front (`tailscale serve`, or the built-in node) names the tailnet device a connection came from and signs it
+// with that device's owner. A connection that starts on the server machine itself (to the server's own tailnet
+// address) is therefore signed with the owner's login, whoever on the machine made it: also a program inside a bot's
+// computer, whose traffic leaves through this machine's network (NAT). The bots' firewalls refuse those addresses;
+// this is the second wall, in the server: such a request is served only when it carries a key the owner approved
+// once. A browser gets its key as a cookie from the page that asks for the approval; a program (the WitBox Live tool)
+// sends its own in X-WitBox-Local. The owner approves by the code shown there, from another device (Settings →
+// Devices) or in a terminal on the server (`witbox allow CODE`, over the server's own socket). Nothing inside a bot's
+// computer can read the owner's browser profile or the server's socket, so it cannot get an approved key.
+// Requests on the server's own socket (no front) are not touched: only this machine's own user reaches it.
+const GATE_OFF = /^(off|0|false|no)$/i.test(String(process.env.WITBOX_LOCAL_GATE || ''));
+const EXTRA_SELF = String(process.env.WITBOX_SELF_ADDRS || '').split(',').map((x) => x.trim().toLowerCase()).filter((x) => net.isIP(x));
+let selfAt = 0, selfSet = new Set();
+const self = () => { if (Date.now() - selfAt > 60000) { selfAt = Date.now(); try { selfSet = new Set([...vm.serverAddrs(), ...EXTRA_SELF].map((x) => x.toLowerCase())); } catch {} } return selfSet; };
+export function fromThisMachine(req) {
+  if (GATE_OFF) return false;
+  const ip = clientIp(req).toLowerCase(); if (!ip) return false;
+  const s = self(); return s.has(ip) || nodeAddrs(req).some((x) => s.has(x.toLowerCase()));
+}
+const KEY_RE = /^[A-Za-z0-9_-]{32,64}$/;
+const hashOf = (key) => crypto.createHash('sha256').update('witbox-local:' + key).digest('hex');
+/** The key a request carries: { key, how } — a program's header, else the browser's cookie. */
+export function localKey(req) {
+  const hv = String(req.headers['x-witbox-local'] || '');
+  if (KEY_RE.test(hv)) return { key: hv, how: 'program' };
+  const m = /(?:^|;\s*)wb_local=([A-Za-z0-9_-]{32,64})(?:;|$)/.exec(String(req.headers.cookie || ''));
+  return m ? { key: m[1], how: 'browser' } : null;
+}
+const approvedList = () => (Array.isArray(state.localAccess) ? state.localAccess : (state.localAccess = []));
+const pending = new Map();           // hash -> { code, at, label, how }
+const PENDING_MS = 15 * 60000, PENDING_MAX = 24;
+const CODE_ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O, 1/I
+const newCode = () => { let c; do { c = Array.from(crypto.randomBytes(6), (b) => CODE_ABC[b % 32]).join(''); } while ([...pending.values()].some((p) => p.code === c)); return c; };
+const labelOf = (req, how) => {
+  const ua = String(req.headers['user-agent'] || '');
+  if (how === 'program') return String(req.url || '').startsWith('/ws/live') ? 'WitBox Live' : req.headers['x-witbox-device-key'] ? 'WitBox app' : (/^([\w-]{1,30})\//.exec(ua)?.[1] || 'program').slice(0, 40);
+  const b = /(Edg|OPR|Firefox|Chrome|Safari)\/[\d.]+/.exec(ua)?.[1]; const app = /WitBoxApp\//.test(ua);
+  return app ? 'WitBox app' : ({ Edg: 'Edge', OPR: 'Opera' })[b] || b || 'browser';
+};
+/** May this request be served? Always, unless it came from the server machine through the front without an approved key. */
+export function localOk(req) {
+  if (!fromThisMachine(req)) return true;
+  const k = localKey(req); if (!k) return false;
+  const row = approvedList().find((r) => r.h === hashOf(k.key)); if (!row) return false;
+  if (Date.now() - (row.last || 0) > 3600000) { row.last = Date.now(); save(); }
+  return true;
+}
+/** The code under which a key waits for the owner's approval (made on first sight, kept for 15 minutes). */
+export function localAsk(req, key, how) {
+  const h = hashOf(key), now = Date.now();
+  for (const [k, p] of pending) if (now - p.at > PENDING_MS) pending.delete(k);
+  let p = pending.get(h);
+  if (!p) {
+    while (pending.size >= PENDING_MAX) pending.delete(pending.keys().next().value); // the oldest goes
+    p = { code: newCode(), at: now, label: labelOf(req, how), how }; pending.set(h, p);
+    console.log(`[access] a ${how} on the server machine (${p.label}) asks for access; it shows an approval code`);
+    emit('local-access', { waiting: pending.size });
+  }
+  return p.code;
+}
+export const newLocalKey = () => crypto.randomBytes(32).toString('base64url');
+/** The owner typed the code shown on the server machine's screen. */
+export function localApprove(code) {
+  const c = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const hit = [...pending].find(([, p]) => p.code === c && Date.now() - p.at <= PENDING_MS);
+  if (!hit) throw new Error(state.settings.language === 'en' ? 'No request is waiting with this code. The code is shown on the server machine and is good for 15 minutes.' : 'אין בקשה שמחכה עם הקוד הזה. הקוד מוצג במכונת השרת ותקף ל‑15 דקות.');
+  const [h, p] = hit; pending.delete(h);
+  const list = approvedList(); if (!list.some((r) => r.h === h)) list.push({ h, at: Date.now(), last: Date.now(), label: p.label, how: p.how });
+  if (list.length > 50) list.splice(0, list.length - 50);
+  save(); emit('local-access', { waiting: pending.size });
+  console.log(`[access] approved: ${p.how} on the server machine (${p.label})`);
+  return { ok: true, label: p.label };
+}
+export const localList = () => ({ on: !GATE_OFF, waiting: [...pending.values()].filter((p) => Date.now() - p.at <= PENDING_MS).length, approved: approvedList().map((r) => ({ id: r.h.slice(0, 16), at: r.at, last: r.last || 0, label: r.label || '', how: r.how || 'browser' })) });
+export function localRevoke(id) {
+  const list = approvedList(), i = list.findIndex((r) => r.h.slice(0, 16) === String(id)); if (i < 0) return { ok: false };
+  const [r] = list.splice(i, 1); save(); console.log(`[access] taken back: ${r.how || 'browser'} on the server machine (${r.label || ''})`);
+  // its open sockets go too: they were opened under the key that is no longer good
+  for (const ip of self()) for (const ws of sockets.get(ip) || []) if (ws.wbLocal === r.h) { try { ws.close(4403, 'approval taken back'); } catch {} }
+  return { ok: true };
+}
+/** Marks a socket with the key it was opened under, so taking the approval back closes it. */
+export function localMark(ws, req) { const k = fromThisMachine(req) ? localKey(req) : null; if (k) ws.wbLocal = hashOf(k.key); }

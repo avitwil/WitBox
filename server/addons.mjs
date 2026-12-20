@@ -31,6 +31,14 @@ function makeCtx(def) {
   };
 }
 
+// the server listens only after every switched-on add-on started: one whose init() never finishes is left out, not waited for
+async function start(a) {
+  if (a.inited) return; a.inited = true;
+  let timer; const limit = INIT_S * 1000;
+  try { await Promise.race([Promise.resolve().then(() => a.def.init?.(a.ctx)), new Promise((_, no) => { timer = setTimeout(() => no(Object.assign(new Error(`init() did not finish within ${INIT_S} s; the add-on is skipped`), { slow: true })), limit); })]); }
+  catch (e) { if (e.slow) loaded.delete(a.def.id); throw e; } finally { clearTimeout(timer); }
+}
+
 export async function loadAddons() {
   for (const base of [path.join(ROOT, 'addons'), path.join(DATA, 'addons')]) {
     let names = []; try { names = fs.readdirSync(base); } catch {}
@@ -47,12 +55,11 @@ export async function loadAddons() {
         const problems = checkAddon(def), errors = problems.filter((p) => p.level === 'error');
         if (errors.length) { console.error(`add-on skipped (${file}): ` + errors.map((p) => p.text).join('; ')); bus.emit('incident', { where: 'add-on', text: `add-on skipped (${file}): ` + errors.map((p) => p.text).join('; ') }); continue; }
         if (base.startsWith(DATA)) for (const p of problems) console.log(`[addon ${def.id}] ${p.text}`);
-        const a = { def, dir: path.dirname(file), ctx: makeCtx(def) };
+        const a = { def, dir: path.dirname(file), ctx: makeCtx(def), inited: false };
         loaded.set(def.id, a);
-        // the server listens only after every add-on started: one whose init() never finishes is left out, not waited for
-        let timer; const limit = INIT_S * 1000;
-        try { await Promise.race([Promise.resolve().then(() => def.init?.(a.ctx)), new Promise((_, no) => { timer = setTimeout(() => no(Object.assign(new Error(`init() did not finish within ${INIT_S} s; the add-on is skipped`), { slow: true })), limit); })]); }
-        catch (e) { if (e.slow) loaded.delete(def.id); throw e; } finally { clearTimeout(timer); }
+        // init() runs for an add-on that is switched on (AT-10): one that is off is listed in the settings and does
+        // nothing until the owner switches it on (update() starts it then, once)
+        if (a.ctx.enabled) await start(a);
         console.log(`add-on loaded: ${def.id} ${def.version || ''}${a.ctx.enabled ? ' (on)' : ''}`);
       } catch (e) { console.error('add-on failed to load:', file, e.message); bus.emit('incident', { where: 'add-on', text: `add-on failed to load: ${file}: ${e.message}` }); }
     }
@@ -90,6 +97,7 @@ export async function update(id, body = {}) {
     if (v === '' || v == null) delete r.secrets[k]; else (r.secrets ||= {})[k] = seal(String(v).trim());
   }
   save();
+  if (r.enabled && !a.inited) try { await start(a); } catch (e) { console.error('add-on init()', id, e.message); bus.emit('incident', { where: 'add-on', text: `add-on ${id}: ${e.message}` }); }
   try { await a.def.changed?.(a.ctx, body); } catch (e) { console.error('add-on changed()', id, e.message); }
   emit('settings');
 }

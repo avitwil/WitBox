@@ -127,6 +127,7 @@ unsafe fn walk(c: &Ctx, el: &IUIAutomationElement, path: &str, depth: usize, out
     let password = flag(el.CachedIsPassword(), UIA_IsPasswordPropertyId);
     let focusable = flag(el.CachedIsKeyboardFocusable(), UIA_IsKeyboardFocusablePropertyId);
     let mut mine = None;
+    let before = out.len();
     if let Some((role, needs_name)) = role_of(ct, password, focusable).filter(|_| depth > 0 || ct != 50032) {
         let name = short(&if live { el.CurrentName() } else { el.CachedName() }.map(|b| b.to_string()).unwrap_or_default(), 120);
         let has_value = num(el, UIA_IsValuePatternAvailablePropertyId, live) == Some(1);
@@ -152,6 +153,17 @@ unsafe fn walk(c: &Ctx, el: &IUIAutomationElement, path: &str, depth: usize, out
         }
     }
     for (i, k) in children(c, el).iter().enumerate() { walk(c, k, &format!("{path}/{i}"), depth + 1, out, walked); }
+    // a large area with nothing readable in it (a drawing surface, a picture, a map): the map says where it is, so
+    // it can be clicked and drawn in. Pane, custom control, image, group.
+    if out.len() == before && depth > 0 && out.len() < MAX_NODES && matches!(ct, 50033 | 50025 | 50006 | 50026) {
+        let r = if live { el.CurrentBoundingRectangle() } else { el.CachedBoundingRectangle() }.unwrap_or_default();
+        let rect = (r.left, r.top, r.right - r.left, r.bottom - r.top);
+        if rect.2 >= 200 && rect.3 >= 150 {
+            let name = short(&if live { el.CurrentName() } else { el.CachedName() }.map(|b| b.to_string()).unwrap_or_default(), 120);
+            let key = match runtime_id(el) { Some(id) => format!("rt{id}|canvas"), None => format!("{path}|canvas") };
+            out.push(Node { key, role: "canvas".into(), name, value: None, rect, flags: Flags { focused: flag(el.CachedHasKeyboardFocus(), UIA_HasKeyboardFocusPropertyId), ..Flags::default() }, obj: Some(Obj(el.clone())) });
+        }
+    }
     // a text editor with nothing inside it (a plain editor's page): show the start of what is written there
     if let Some(i) = mine {
         if i + 1 == out.len() && out[i].value.is_none() && matches!(ct, 50004 | 50030) && !password && focusable {
@@ -231,7 +243,7 @@ unsafe fn read(c: &Ctx) -> Option<Window> {
             let el = if c.live.get() { c.uia.ElementFromHandle(*h) } else { c.uia.ElementFromHandleBuildCache(*h, &c.cache) };
             match el { Ok(el) => walk(c, &el, &format!("w{i}"), if i == 0 { 0 } else { 1 }, &mut nodes, &mut walked), Err(e) => if debug { eprintln!("element of window {:?}: {e}", h.0) } }
         }
-        if nodes.iter().filter(|n| n.role != "static").count() >= 3 || round == 2 { break; }
+        if nodes.iter().filter(|n| n.role != "static" && n.role != "canvas").count() >= 3 || round == 2 { break; }
         // the batch form gave nothing at all: ask property by property from now on
         if nodes.is_empty() && walked <= 1 && !c.live.get() { c.live.set(true); continue; }
         // a browser builds its tree only once somebody asks for it: ask again a moment later

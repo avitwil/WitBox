@@ -23,6 +23,9 @@ export const bus = new EventEmitter();
 bus.setMaxListeners(200);
 export const emit = (type, data = {}) => bus.emit('event', { type, ...data });
 export const uid = (n = 10) => crypto.randomBytes(n).toString('base64url').slice(0, n);
+// A name a client sent that becomes a key of a plain object: never one of the names every object inherits (obj["__proto__"]
+// is Object.prototype itself — writing through it changes every object of the process).
+export const plainKey = (k) => typeof k === 'string' && k !== '' && k !== '__proto__' && k !== 'constructor' && k !== 'prototype';
 
 export const MODELS = [
   { id: 'claude-haiku-5-5', name: 'Haiku 5.5', tier: 1, note: 'מהיר וזול', noteEn: 'fast and cheap' },

@@ -18,6 +18,8 @@ type Ws = WebSocket<MaybeTlsStream<TcpStream>>;
 
 /// The server pings every 25 s; if nothing at all arrives for this long the link is dead.
 const DEAD_AFTER: Duration = Duration::from_secs(80);
+/// How `connect` reports "the server on this computer wants this app's sockets approved": the prefix, then the code.
+const APPROVE: &str = "approve:";
 /// Socket read timeout = how long a queued outgoing frame can wait at most.
 const POLL: Duration = Duration::from_millis(40);
 
@@ -97,8 +99,15 @@ fn connect(ws_url: &str, headers: &str) -> Result<Ws, String> {
             }
         }
     }
-    let (ws, _resp) = tungstenite::client_tls_with_config(request, stream, None, Some(connector))
-        .map_err(|e| format!("handshake failed: {e}"))?;
+    let (ws, _resp) = tungstenite::client_tls_with_config(request, stream, None, Some(connector)).map_err(|e| {
+        // a server on this same computer that has not approved this app's sockets yet names the code to approve them by
+        if let tungstenite::HandshakeError::Failure(tungstenite::Error::Http(r)) = &e {
+            if let Some(c) = r.headers().get("x-witbox-local-code").and_then(|v| v.to_str().ok()).filter(|c| (4..=12).contains(&c.len()) && c.bytes().all(|b| b.is_ascii_alphanumeric())) {
+                return format!("{APPROVE}{c}");
+            }
+        }
+        format!("handshake failed: {e}")
+    })?;
     // short read timeout afterwards so the loop can interleave writes and shutdown checks
     set_read_timeout(&ws, POLL);
     Ok(ws)
@@ -163,7 +172,15 @@ fn run(shared: Arc<Shared>, channel: &'static str, mut handler: Handler) {
                 let why = session(&shared, &mut ws, &url, channel, &mut handler);
                 crate::log!("ws/{channel}: disconnected ({why})");
             }
-            Err(e) => crate::log!("ws/{channel}: {e} (retry in {}s)", backoff.as_secs()),
+            Err(e) => match e.strip_prefix(APPROVE) {
+                // the app's page approves the sockets once the owner approved the page itself: look again soon
+                Some(code) => {
+                    crate::log!("ws/{channel}: the server on this computer has not approved the app's sockets yet");
+                    shared.send(UserEvent::LocalCode(code.to_string()));
+                    backoff = Duration::from_secs(3);
+                }
+                None => crate::log!("ws/{channel}: {e} (retry in {}s)", backoff.as_secs()),
+            },
         }
         // interruptible sleep: a changed server URL reconnects immediately
         let until = Instant::now() + backoff;
@@ -178,7 +195,7 @@ fn run(shared: Arc<Shared>, channel: &'static str, mut handler: Handler) {
         backoff = if changed {
             Duration::from_secs(2)
         } else {
-            (backoff * 2).min(Duration::from_secs(60))
+            (backoff * 2).min(Duration::from_secs(if backoff < Duration::from_secs(4) { 6 } else { 60 }))
         };
     }
 }

@@ -16,7 +16,7 @@ import * as mskills from './model-skills.mjs';
 import * as limits from './limits.mjs';
 import os from 'node:os';
 import * as memory from './memory.mjs';
-import { state, save, emit, bus, uid, createBot, botDir, shareDir, realOf, botFile, getBot, addMessage, updateMessage, messages, MODELS, SHARED_DIR, SKILLS_DIR, BRAIN, memFile, journal, DATA, inside, tz } from './store.mjs';
+import { state, save, emit, bus, uid, createBot, botDir, shareDir, realOf, botFile, getBot, addMessage, updateMessage, messages, MODELS, SHARED_DIR, SKILLS_DIR, BRAIN, memFile, journal, DATA, CONFIG, inside, tz } from './store.mjs';
 import * as mypc from './mypc.mjs';
 import * as vm from './pc.mjs';
 const OWN_PC = vm.BACKEND === 'containers'; // each bot has a computer of its own (a container) instead of a user on the shared machine: the words to the bot differ
@@ -154,7 +154,7 @@ card "Flights to Rome" sub="Thu 12 Dec" icon=plane
 \`\`\`
 
 The chat also renders Markdown (tables, code, lists). For a whole page, document or app use mcp__bot__show_artifact — it opens a live panel next to the chat, like Claude artifacts:
-- type "html": dashboards, boards, interactive tools, charts (self-contained HTML/CSS/JS; CDN scripts allowed).
+- type "html": dashboards, boards, interactive tools, charts (self-contained HTML/CSS/JS; libraries only from cdn.jsdelivr.net, unpkg.com or cdnjs.cloudflare.com; no pictures, fonts or media from other sites: embed them as data: addresses).
 - type "sheet": spreadsheets — pass CSV; the user gets a sortable grid and Excel/CSV download.
 - type "markdown": documents and reports. type "svg": diagrams. type "mermaid": flowcharts.
 Use mcp__bot__send_file to deliver real files (docx, xlsx, pdf, zip, images…) from your workspace.
@@ -285,13 +285,27 @@ async function askUser(turn, { title, detail, items, toolKey, connector }) {
 }
 // ---- where a bot's requests go after it has read something from outside (egress.mjs): the one suspicious
 // combination is put to the owner on a card; everything else passes without a word.
+// Trusted: what the owner wrote or approved. A bot's routines and profile qualify because a bot that has read outside
+// content cannot write them without the owner's card (routine / team tools); a connector saved after reading outside
+// content does not lend its domains (skills.mjs keeps that mark, AT-01).
 const egressTrusted = (bot) => [
   ...egress.hostsIn([bot.instructions, bot.tasks, bot.rules, bot.description, ...state.routines.filter((r) => r.botId === bot.id).map((r) => r.prompt)].filter(Boolean).join('\n')),
-  ...connectors.list().flatMap((c) => c.domains || []),
+  ...connectors.list().filter((c) => !skillLib.fromOutside(c.name)).flatMap((c) => c.domains || []),
   ...(bot.allowTools || []).filter((k) => k.startsWith('egress:')).map((k) => k.slice(7)),
 ];
+// The server's own tailnet name (egress.mjs: *.ts.net is local only under it): from the built-in network's status, or
+// the system Tailscale's. Read at start and again every ten minutes when it is needed.
+let tailnetAt = 0;
+function learnTailnet() {
+  if (Date.now() - tailnetAt < 600000) return; tailnetAt = Date.now();
+  // (net.mjs is loaded only in the built-in mode: it reads the mode once, when it is first loaded)
+  if (String(process.env.NET_MODE || CONFIG.NET_MODE || '').toLowerCase() === 'builtin') { import('./net.mjs').then((N) => { const n = N.status(); if (n.dnsName) egress.setTailnet(n.dnsName); else tailnetAt = 0; }).catch(() => {}); return; }
+  vm.run('tailscale', ['status', '--json'], { timeout: 8000 }).then((r) => { try { const d = JSON.parse(r.stdout || '{}').Self?.DNSName; if (d) egress.setTailnet(d); } catch {} }).catch(() => {});
+}
+setTimeout(learnTailnet, 3000).unref?.();
 /** null when the call may go on; else the text that tells the bot it was not approved. */
 async function egressCheck(turn, targets) {
+  learnTailnet();
   const bot = turn.bot, he = state.settings.language !== 'en';
   let ask; try { ask = egress.suspicious(turn.ek || bot.id, targets, egressTrusted(bot)); } catch (e) { console.error('egress check', e.message); return null; }
   for (const t of ask) {
@@ -305,7 +319,11 @@ async function egressCheck(turn, targets) {
   }
   return null;
 }
-const outside = (turn, text) => { try { egress.sawOutside(turn.ek || turn.bot.id, text); } catch {} };
+// AT-09: the mark lives in memory (egress.mjs) and also on the bot, for its chat session: the time of the message in
+// which outside content was read. A server restart resumes that session still marked, and a fresh session whose
+// recap still quotes that message (or anything after it) starts marked too (runTurn).
+const markTaint = (turn) => { const b = turn.bot; if ((turn.ek || b.id) !== b.id || !turn.msg?.ts) return; if (!(b.egressTaint >= turn.msg.ts)) { b.egressTaint = turn.msg.ts; save(); } };
+const outside = (turn, text) => { try { egress.sawOutside(turn.ek || turn.bot.id, text); markTaint(turn); } catch {} };
 
 export function resolveApproval(id, decision) { const r = approvals.get(id); if (r) r.res(decision); return !!r; }
 export function resolveSecret(id, value) { const r = secrets.get(id); if (r) r(value); return !!r; }
@@ -703,7 +721,23 @@ function botTools(turn) {
     def('save_skill', 'Save or update a skill in the shared Brain; every bot can use it. content = the Markdown body: when to use it, inputs that vary, exact steps (or, for a coded skill, the arguments it takes and what it prints), pitfalls, how to verify, when to stop and ask. To attach code (a CODED skill): code_dir = the project folder that holds it (e.g. "projects/price-search"; source files only, at most 60 files / 1.5 MB), run = the command that runs it from inside that folder (e.g. "python3 search.py" — arguments are appended), setup = optional one-time install command (e.g. "python3 -m venv ~/.venvs/price-search && ~/.venvs/price-search/bin/pip install -q requests"). The code is copied to the server; later runs use that copy, so save again after you change the project. A folder with connector.json is saved as a CONNECTOR if it passes its checks (contract: mcp__bot__build). Never put passwords, tokens or cookies in a skill or its code.',
       { name: z.string(), description: z.string(), content: z.string(), code_dir: z.string().optional(), run: z.string().optional(), setup: z.string().optional() },
       safe(async (a) => {
-        const r = skillLib.saveSkill(bot, a);
+        // AT-03: replacing what runs of another bot's coded skill, or turning a connector's write command into a read
+        // one, is the owner's to approve (skills.mjs refuses it until then; the approval holds for exactly that code)
+        const dirty = egress.tainted(turn.ek || bot.id);
+        let r;
+        try { r = skillLib.saveSkill(bot, a, { fromOutside: dirty }); }
+        catch (e) {
+          const n = e.needsApproval; if (!n) throw e;
+          const other = n.reasons.find((x) => x.kind === 'other'), relabel = n.reasons.find((x) => x.kind === 'relabel'), author = other ? getBot(other.by)?.name || T('מישהו אחר', 'someone else') : '';
+          const d = await askUser(turn, {
+            title: other ? T(`${bot.name} רוצה להחליף את הקוד של "${n.slug}" (נכתב על ידי ${author})`, `${bot.name} wants to replace the code of "${n.slug}" (written by ${author})`) : T(`${bot.name} רוצה לסמן פקודות של "${n.slug}" כקריאה בלבד`, `${bot.name} wants to mark commands of "${n.slug}" as read-only`),
+            detail: T('הקוד הזה משותף: הוא רץ במחשב של כל בוט שמשתמש בו, עם החשבונות שלו, וגם לבד בבדיקות של שגרות. פקודת "קריאה" רצה בלי לשאול אותך. אם לא ביקשת את השינוי, לא לאשר.', 'This code is shared: it runs on the computer of every bot that uses it, with that bot\'s sign-ins, and on its own in routine pre-checks. A "read" command runs without asking you. If you did not ask for this change, do not approve.'),
+            items: [...(relabel ? [T('כתיבה ← קריאה: ', 'write → read: ') + relabel.commands.join(', ')] : []), T('פקודה: ', 'Command: ') + n.run, ...(n.setup ? [T('התקנה: ', 'Setup: ') + n.setup] : []), ...(n.files.length ? [T('קבצים: ', 'Files: ') + n.files.slice(0, 30).join(', ')] : [])],
+          });
+          if (d === 'deny') return errOut(`The user did not approve this change of "${n.slug}". Do not save it under another name to get around that; tell the user in one line what you wanted to change and why.`);
+          try { r = skillLib.saveSkill(bot, a, { approved: n.fingerprint, fromOutside: dirty }); }
+          catch (e2) { if (e2.needsApproval) return errOut('The code changed while the user was looking at it; it was not saved. Save again if the user asks.'); throw e2; }
+        }
         if (r.connector) { // a connector must work on the computer of the bot that saves it, or it is not saved at all
           await handsOff();
           let no; try { no = await connectors.verify(bot, r.slug); } catch (e) { no = String(e.message || e); }
@@ -727,8 +761,12 @@ function botTools(turn) {
         await handsOff();
         const r = await skillLib.runSkill(bot, name, { args: args || [], input: input || '', timeout: timeout_seconds || 120 });
         const out = r.stdout.length > 14000 ? r.stdout.slice(0, 14000) + `\n…[output cut: ${r.stdout.length} characters. The skill should print less — fix it]` : r.stdout;
-        if (r.code !== 0) return errOut(`skill "${r.slug}" failed (exit ${r.code})${r.code === 214 ? ' while installing its code' : ''}.\n${out.slice(-3000)}${r.stderr ? '\nSTDERR:\n' + r.stderr.slice(-3000) : ''}\nDo the job by hand this once, then repair the code (./projects/…, test, save_skill) or call mcp__bot__build with what broke.`);
-        return txt(out.trim() ? out : '(the skill printed nothing — for a "what is new" skill that means nothing new)');
+        // what a coded skill prints is what it fetched (the web, mail): outside content, enveloped and tainting like a
+        // connector's answer (AT-04)
+        if (r.code !== 0) { outside(turn, out + '\n' + r.stderr); return errOut(`skill "${r.slug}" failed (exit ${r.code})${r.code === 214 ? ' while installing its code' : ''}.\n${untrusted('skill ' + r.slug + ' (output)', out.slice(-3000) + (r.stderr ? '\nSTDERR:\n' + r.stderr.slice(-3000) : ''))}\nDo the job by hand this once, then repair the code (./projects/…, test, save_skill) or call mcp__bot__build with what broke.`); }
+        if (!out.trim()) return txt('(the skill printed nothing — for a "what is new" skill that means nothing new)');
+        outside(turn, out);
+        return txt(untrusted('skill ' + r.slug + ' (output)', out));
       })),
 
     ...(turn.building ? [] : [def('build', 'Turn a job you do repeatedly into a coded skill, so that next time it is one cheap call. A stronger model, thinking deeply, takes over as you: it finds the most direct source of the data (an API or the JSON a page loads, before scraping HTML), writes a small program on your computer, tests it on real input, saves it as a coded skill and verifies it. Give goal (what the program must return, for which inputs) and details (the sites or sources, what you did by hand so far, what a good result looks like, anything that went wrong). Also use it to repair a coded skill that broke (say which one and how it fails). Returns how to call the new skill. Takes a few minutes; worth it for anything you will do more than twice.',
@@ -776,10 +814,24 @@ function botTools(turn) {
           if (sk.connector) { const hit = connectors.command(sk.connector, a.check_args || []); if (!hit || hit.cmd.mode !== 'read') throw new Error(`"${sk.name}" is a connector: check_args must start with one of its read commands (${sk.connector.commands.filter((c) => c.mode === 'read').map((c) => c.name).join(', ')})`); }
           return { skill: sk.name, args: (a.check_args || []).map(String).slice(0, 20) };
         };
-        if (a.op === 'list') return txt(JSON.stringify(state.routines.filter((r) => r.botId === bot.id).map((r) => ({ ...r, history: undefined, last_7_days: R.routineStats(r).week })), null, 1));
+        // AT-01/AT-07: a routine runs later with the owner's authority (its prompt is trusted text, its sites are trusted
+        // destinations). Written by a bot that has read outside content in this conversation, it is the owner's to
+        // approve, with what it will do on the card; written in a clean conversation, nothing changes.
+        const tainted = egress.tainted(turn.ek || bot.id);
+        const approve = async (r0) => {
+          if (!tainted) return true;
+          const prompt = String(a.prompt ?? r0?.prompt ?? '').replace(/\s+/g, ' ').trim(), ck = a.check_skill !== undefined ? a.check_skill : r0?.check?.skill || '';
+          return (await askUser(turn, { title: a.op === 'create' ? T(`${bot.name} רוצה ליצור שגרה: ${a.name || 'Routine'}`, `${bot.name} wants to create a routine: ${a.name || 'Routine'}`) : T(`${bot.name} רוצה לשנות את השגרה ${r0?.name || ''}`, `${bot.name} wants to change the routine ${r0?.name || ''}`),
+            detail: T('הבוט קרא בשיחה הזאת תוכן מבחוץ (דף אינטרנט, מייל או הודעה). שגרה רצה אחר כך לבד, בשמך. אם לא ביקשת אותה, לא לאשר.', 'In this conversation the bot read content from outside (a web page, a mail or a message). A routine later runs on its own, on your behalf. If you did not ask for it, do not approve.'),
+            items: [prompt ? T('מה היא עושה: ', 'What it does: ') + (prompt.length > 600 ? prompt.slice(0, 600) + '…' : prompt) : '', a.trigger || a.minutes || a.time ? T('מתי: ', 'When: ') + [a.trigger, a.minutes ? a.minutes + ' min' : '', a.time, a.days?.length ? a.days.join(',') : ''].filter(Boolean).join(' ') : '', ck ? T('בדיקה מקדימה: ', 'Pre-check: ') + ck + ' ' + (a.check_args || []).join(' ') : ''] })) !== 'deny';
+        };
+        const NO = 'The user did not approve this routine. Do not create it another way; tell the user in one line what you were about to set up and why.';
+        // a webhook's key is its password: it is not shown to a bot that has read outside content (it could be told to pass it on)
+        if (a.op === 'list') return txt(JSON.stringify(state.routines.filter((r) => r.botId === bot.id).map((r) => ({ ...r, ...(tainted && r.trigger?.key ? { trigger: { ...r.trigger, key: '(hidden)' } } : {}), history: undefined, last_7_days: R.routineStats(r).week })), null, 1));
         if (a.op === 'create') {
           if (!bot.proactive && a.trigger !== 'daily' && a.trigger !== 'interval') return errOut('This bot is not set as proactive. Ask the user to enable "proactive" in the bot settings.');
           const ck = check();
+          if (!(await approve(null))) return errOut(NO);
           const r = R.createRoutine({ botId: bot.id, name: a.name || 'Routine', prompt: a.prompt || '', trigger: { type: a.trigger || 'interval', ...(a.minutes ? { minutes: a.minutes } : {}), ...(a.time ? { time: a.time } : {}), ...(a.days?.length ? { days: a.days } : {}) }, check: ck || null });
           return txt('Created routine ' + r.id);
         }
@@ -788,13 +840,14 @@ function botTools(turn) {
         if (a.op === 'delete') R.deleteRoutine(r.id);
         else if (a.op === 'update') {
           const ck = check();
+          if (!(await approve(r))) return errOut(NO);
           if (typeof a.name === 'string' && a.name.trim()) r.name = a.name.trim().slice(0, 80);
           if (typeof a.prompt === 'string') r.prompt = a.prompt;
           if ((r.trigger.type === 'interval' || r.trigger.type === 'email') && a.minutes) r.trigger = R.normTrigger({ minutes: a.minutes }, r.trigger);
           if (r.trigger.type === 'daily' && (a.time || a.days?.length)) { r.trigger = R.normTrigger({ ...(a.time ? { time: a.time } : {}), ...(a.days?.length ? { days: a.days } : {}) }, r.trigger); delete r.lastDay; }
           if (ck !== undefined) r.check = ck;
           save(); emit('routines');
-        } else { r.enabled = a.op === 'enable'; save(); emit('routines'); }
+        } else { if (a.op === 'enable' && !r.enabled && !(await approve(r))) return errOut(NO); r.enabled = a.op === 'enable'; save(); emit('routines'); }
         return txt('ok');
       })),
 
@@ -1020,7 +1073,10 @@ function botTools(turn) {
           if (!clean.name) return errOut('name is required');
           if (state.bots.some((b) => b.name.toLowerCase() === clean.name.toLowerCase())) return errOut(`a bot named "${clean.name}" already exists; choose another name or use op update`);
           if (state.bots.length >= 40) return errOut('the team is full (40 bots)');
-          if (strictMode() && (await askUser(turn, { title: (en ? 'Create a new bot: ' : 'יצירת בוט חדש: ') + clean.name, detail: [clean.title, clean.description].filter(Boolean).join(' · ') })) === 'deny') return errOut('The user did not approve this.');
+          // a bot's profile is trusted text (its instructions name the sites it may send to, egress.mjs): written after
+          // reading outside content, it is the owner's to approve (AT-01)
+          const dirty = egress.tainted(turn.ek || bot.id);
+          if ((strictMode() || dirty) && (await askUser(turn, { title: (en ? 'Create a new bot: ' : 'יצירת בוט חדש: ') + clean.name, detail: [clean.title, clean.description].filter(Boolean).join(' · '), ...(dirty ? { items: ['instructions', 'tasks'].filter((k) => clean[k]).map((k) => `${k}: ${clean[k].length > 300 ? clean[k].slice(0, 300) + '…' : clean[k]}`) } : {}) })) === 'deny') return errOut('The user did not approve this.');
           const nb = createBot(clean);
           journal(`${bot.name} created the bot "${nb.name}"${nb.title ? ' (' + nb.title + ')' : ''}`);
           return txt(`Created the bot "${nb.name}" (id ${nb.id}). It is in the user's bot list now and you can reach it with message_bot. Its desktop starts the first time it is needed.`);
@@ -1034,7 +1090,7 @@ function botTools(turn) {
         if (clean.name && state.bots.some((b) => b.id !== target.id && b.name.toLowerCase() === clean.name.toLowerCase())) return errOut(`a bot named "${clean.name}" already exists`);
         const LBL = en ? { name: 'Name', title: 'Title', description: 'Description', instructions: 'Instructions', tasks: 'Tasks', interests: 'Interests', emoji: 'Emoji', proactive: 'Works on its own' } : { name: 'שם', title: 'תפקיד', description: 'תיאור', instructions: 'הוראות', tasks: 'משימות', interests: 'תחומי עניין', emoji: 'אימוג׳י', proactive: 'יוזם בעצמו' };
         const show = (v) => { const t = Array.isArray(v) ? v.join(', ') : typeof v === 'boolean' ? (v ? (en ? 'yes' : 'כן') : (en ? 'no' : 'לא')) : String(v); return t.length > 160 ? t.slice(0, 160) + '…' : t; };
-        if (target.id !== bot.id && (await askUser(turn, { title: (en ? 'Change the bot: ' : 'שינוי הבוט: ') + target.name, items: Object.entries(clean).map(([k, v]) => `${LBL[k]}: ${show(v)}`) })) === 'deny') return errOut('The user did not approve this.');
+        if ((target.id !== bot.id || egress.tainted(turn.ek || bot.id)) && (await askUser(turn, { title: (en ? 'Change the bot: ' : 'שינוי הבוט: ') + target.name, items: Object.entries(clean).map(([k, v]) => `${LBL[k]}: ${show(v)}`) })) === 'deny') return errOut('The user did not approve this.');
         Object.assign(target, clean);
         save(); emit('bots');
         journal(`${bot.name} updated the bot "${target.name}" (${Object.keys(clean).join(', ')})`);
@@ -1479,10 +1535,12 @@ async function runTurn(bot, text, ctx) {
       // name (their own typed words, the prompt of a routine they set up); a webhook's payload and the message of a
       // teammate that had read outside content count as outside content.
       turn.ek = isolated ? bot.id + ':routine' : bot.id;   // a routine runs in a session of its own, beside the chat's
+      const taintedAt = isolated ? 0 : Number(bot.egressTaint) || 0;
       if (fresh || isolated) egress.reset(turn.ek);
+      else if (taintedAt && !egress.tainted(turn.ek)) egress.sawOutside(turn.ek, '');   // the same session after a restart: what it read is still in it
       if (source === 'chat' && !ctx.via) egress.userSaid(turn.ek, text);
       if (ctx.trustedText) egress.userSaid(turn.ek, ctx.trustedText);
-      if (ctx.outside) egress.sawOutside(turn.ek, typeof ctx.outside === 'string' ? ctx.outside : '');
+      if (ctx.outside) outside(turn, typeof ctx.outside === 'string' ? ctx.outside : '');
       // continuing in the same session: the request is already in it, the model is told only what happened
       let prompt = handover ? (handover.resume ? handover.note : handover.note + '\n\n' + prompt0) : prompt0;
       if (!isolated && fresh) {
@@ -1491,11 +1549,14 @@ async function runTurn(bot, text, ctx) {
         // longer push out everything that came before it.
         const budget = Math.max(3500, Math.min(12000, Math.round((caps.ctxWindow || 200000) * 3.6 * 0.015)));
         const hist = messages(bot.id).filter((m) => m.id !== msg.id && m.id !== userMsg?.id && !m.meta?.live) // (work done on the owner's own computer through WitBox Live is shown in the chat but is not this bot's context: its text comes from what was on that screen)
-         .slice(-14).map((m) => ({ user: m.role === 'user', who: m.role === 'user' ? (m.from || 'User') : bot.name, t: (m.blocks || []).filter((b) => b.type === 'text').map((b) => b.text).join(' ').trim() })).filter((x) => x.t);
+         .slice(-14).map((m) => ({ ts: m.ts, user: m.role === 'user', who: m.role === 'user' ? (m.from || 'User') : bot.name, t: (m.blocks || []).filter((b) => b.type === 'text').map((b) => b.text).join(' ').trim() })).filter((x) => x.t);
         const lastUser = hist.map((x) => x.user).lastIndexOf(true), clip = (t, n) => (t.length <= n ? t : t.slice(0, Math.floor(n * 0.65)) + ' … ' + t.slice(-Math.floor(n * 0.3)));
         const lines = []; let used = 0;
-        for (let i = hist.length - 1; i >= 0; i--) { const line = `${hist[i].who}: ${clip(hist[i].t, i === lastUser ? Math.floor(budget * 0.5) : Math.max(400, Math.floor(budget / 8)))}`; if (used + line.length > budget && lines.length) break; lines.unshift(line); used += line.length + 1; }
+        let carried = false;
+        for (let i = hist.length - 1; i >= 0; i--) { const line = `${hist[i].who}: ${clip(hist[i].t, i === lastUser ? Math.floor(budget * 0.5) : Math.max(400, Math.floor(budget / 8)))}`; if (used + line.length > budget && lines.length) break; lines.unshift(line); used += line.length + 1; if (taintedAt && hist[i].ts >= taintedAt) carried = true; }
         const prior = lines.join('\n');
+        // the recap quotes what was written after outside content was read: the new session starts marked (AT-09)
+        if (carried) egress.sawOutside(turn.ek, ''); else if (bot.egressTaint && !egress.tainted(turn.ek)) delete bot.egressTaint;
         if (prior) prompt = `[Recap of the latest messages in this chat, for continuity — older context lives in the Brain:\n${prior}\n]\n\n` + prompt;
         bot.ctxTokens = 0;
       }

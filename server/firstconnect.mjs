@@ -5,8 +5,11 @@
 // It opens only when ALL of these hold: the built-in network (NET_MODE=builtin), a setup code chosen by the owner in
 // the deploy form (SETUP_CODE, at least 10 characters), and the connect step not finished yet (data/connect.json).
 // What protects it:
-//   • nothing is shown before the code: whoever opens the sign-in link first decides which tailnet this server joins,
-//     and the first login on that tailnet becomes WitBox's owner (index.mjs ownerSeen) — the link is the whole server
+//   • the Tailscale sign-in link is never sent to the page: whoever opens it first decides which tailnet this server
+//     joins, and the first login on that tailnet becomes WitBox's owner (index.mjs ownerSeen) — the link is the whole
+//     server, and this page travels over plain HTTP, where anyone on the way can read it. The link is written only to
+//     the server's own log and shown by `witbox net` (both need access to the machine); the page says where to read it
+//   • nothing is shown before the code
 //   • 5 wrong codes lock the page for good; it opens again only with a NEW code (another SETUP_CODE and a restart),
 //     which only someone with access to the deploy settings can do. Every wrong code also waits 2 s
 //   • the code is exchanged for an HttpOnly, SameSite=Strict cookie for one hour; changes are POSTs with the X-CB
@@ -31,7 +34,7 @@ const sha = (s) => crypto.createHash('sha256').update(String(s)).digest();
 let rec = (() => { try { const j = JSON.parse(fs.readFileSync(FILE, 'utf8')); return j && typeof j === 'object' && !Array.isArray(j) ? j : {}; } catch { return {}; } })();
 const persist = () => { const tmp = FILE + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(rec), { mode: 0o600 }); fs.renameSync(tmp, FILE); };
 
-let server = null, readySince = 0, closeTimer = null, busy = false;
+let server = null, readySince = 0, closeTimer = null, busy = false, shownLink = '';
 const sessions = new Map(); // cookie token -> expiry
 
 /** Why the page is not opened, or '' when it is to be opened. */
@@ -65,6 +68,9 @@ export function start() {
 function watch() {
   if (!server) return;
   const s = netw.status();
+  // the sign-in link: to the log only (a new one each time Tailscale hands one out), never to the page
+  if (s.state === 'running') shownLink = '';
+  else if (s.authUrl && s.authUrl !== shownLink) { shownLink = s.authUrl; log('Tailscale sign-in link (open it in your own browser and sign in; it is shown only here and by "witbox net", never on the connect page): ' + s.authUrl); }
   if (s.state === 'running' && s.httpsReady && state.settings.allowedLogins?.length) { readySince ||= Date.now(); if (Date.now() - readySince > READY_CLOSE_MS) finish('closed by itself 30 minutes after the server became reachable'); }
   else readySince = 0;
 }
@@ -106,10 +112,10 @@ function writeOk(req) {
   return true;
 }
 
-/** What the page needs, and nothing more (the sign-in link only to whoever entered the code). */
+/** What the page needs, and nothing more: that a sign-in link exists, never the link itself (see the top of the file). */
 function view() {
   const s = netw.status();
-  return { state: s.state, authUrl: s.authUrl || '', waitingApproval: !!s.waitingApproval, error: s.error || '', unreachable: !!s.unreachable,
+  return { state: s.state, hasLink: !!s.authUrl, waitingApproval: !!s.waitingApproval, error: s.error || '', unreachable: !!s.unreachable,
     owner: s.state === 'running' ? s.ownerLogin || '' : '', dnsName: s.dnsName || '', magicDNS: !!s.magicDNS, httpsOn: (s.certDomains || []).length > 0, httpsReady: !!s.httpsReady,
     url: s.state === 'running' && s.httpsReady && s.dnsName ? 'https://' + s.dnsName : '' };
 }
@@ -192,8 +198,8 @@ button.sec,a.sec{background:transparent;color:var(--fg);border:1px solid var(--l
 <section id="v-code" class="card hide"><h2 id="t-code"></h2><p id="p-code"></p>
  <input id="code" type="password" autocomplete="off" autofocus><div><button id="go"></button></div><p id="code-err" class="err"></p></section>
 <section id="v-sign" class="card hide"><h2 id="t-sign"></h2><p id="p-sign"></p>
- <div class="two"><div class="opt"><b id="o-have"></b><p id="o-have-p"></p><a class="btn" id="a-have" target="_blank" rel="noopener noreferrer"></a></div>
- <div class="opt"><b id="o-new"></b><p id="o-new-p"></p><a class="btn sec" id="a-new" target="_blank" rel="noopener noreferrer"></a></div></div>
+ <div class="opt hide" id="o-link"><b id="o-link-t"></b><p id="o-link-p"></p><p><code dir="ltr">docker exec witbox witbox net</code></p><p id="o-link-log"></p></div>
+ <p id="o-acct" class="mut"></p>
  <p id="sign-wait" class="mut"></p><p id="sign-err" class="err"></p></section>
 <section id="v-dns" class="card hide"><h2 id="t-dns"></h2><p id="who"></p><p id="p-dns"></p>
  <a class="btn" href="https://login.tailscale.com/admin/dns" target="_blank" rel="noopener noreferrer" id="a-dns"></a>
@@ -209,8 +215,9 @@ button.sec,a.sec{background:transparent;color:var(--fg);border:1px solid var(--l
 const T={he:{dir:'rtl',other:'English',sub:'חיבור השרת לרשת הפרטית שלך — פעם אחת בלבד',
 code:'קוד ההגדרה',pcode:'הקוד שבחרת בטופס ההתקנה (SETUP_CODE). בלעדיו הדף לא מציג כלום.',go:'המשך',wrong:'קוד שגוי. נותרו ניסיונות: ',
 sign:'חיבור לחשבון Tailscale',psign:'השרת יצטרף לרשת הפרטית שלך ב-Tailscale. רק מכשירים ברשת הזאת יוכלו להגיע אליו — אין לו שום פורט פתוח לאינטרנט.',
-have:'יש לי חשבון Tailscale',havep:'התחבר עם אותו חשבון (Google, Microsoft, GitHub, Apple…) שאיתו נרשמת.',haveb:'התחבר לחשבון שלי',
-nw:'אין לי חשבון',nwp:'בחר ספק כניסה. בכניסה הראשונה Tailscale יוצרת לך חשבון ורשת חדשים, בחינם.',nwb:'צור חשבון וחבר',
+linkt:'קישור ההתחברות נמצא בשרת עצמו',linkp:'מי שפותח את הקישור ראשון קובע לאיזו רשת השרת מצטרף, והדף הזה לא מוצפן. לכן הקישור לא מוצג כאן. הרץ בטרמינל של השרת:',
+linklog:'או קרא אותו ביומן של הקונטיינר (בלוח בקרה של Docker: Logs), בשורה "Tailscale sign-in link". פתח את הקישור בדפדפן שלך.',
+acct:'יש לך חשבון Tailscale? התחבר עם אותו חשבון (Google, Microsoft, GitHub, Apple…). אין לך? בחר שם ספק כניסה: בכניסה הראשונה Tailscale יוצרת לך חשבון ורשת חדשים, בחינם.',
 wait:'הדף מתעדכן לבד אחרי ההתחברות. WitBox לא רואה את הסיסמה שלך — ההתחברות כולה באתר של Tailscale.',
 link:'מחכה לקישור ההתחברות מ-Tailscale…',appr:'השרת מחכה לאישור בניהול של Tailscale: Machines ← אשר את המכשיר witbox.',
 dns:'הפעלת MagicDNS ו-HTTPS',who:'מחובר לחשבון: ',pdns:'פעם אחת ברשת: פתח את דף ה-DNS של Tailscale, ודא ש-MagicDNS מופעל ולחץ על "Enable HTTPS". בלי זה הדפדפן והאפליקציות לא יתחברו (מיקרופון, התראות).',
@@ -224,8 +231,9 @@ closed:'דף החיבור כבר נסגר.',neterr:'שגיאה: '},
 en:{dir:'ltr',other:'עברית',sub:'Connect the server to your private network, once',
 code:'Setup code',pcode:'The code you chose in the deploy form (SETUP_CODE). Without it this page shows nothing.',go:'Continue',wrong:'Wrong code. Tries left: ',
 sign:'Connect to Tailscale',psign:'The server joins your private Tailscale network. Only devices on that network can reach it: it has no port open to the internet.',
-have:'I have a Tailscale account',havep:'Sign in with the same account (Google, Microsoft, GitHub, Apple…) you signed up with.',haveb:'Sign in to my account',
-nw:'I have no account',nwp:'Pick a sign-in provider. On the first sign-in Tailscale creates a new account and network for you, free.',nwb:'Create an account and connect',
+linkt:'The sign-in link is on the server itself',linkp:'Whoever opens the link first decides which network the server joins, and this page is not encrypted. So the link is not shown here. Run in the server\\'s terminal:',
+linklog:'Or read it in the container\\'s log (in a Docker control panel: Logs), on the line "Tailscale sign-in link". Open the link in your own browser.',
+acct:'Have a Tailscale account? Sign in with the same account (Google, Microsoft, GitHub, Apple…). No account? Pick a sign-in provider there: on the first sign-in Tailscale creates a new account and network for you, free.',
 wait:'This page updates by itself after you sign in. WitBox never sees your password: the whole sign-in happens on Tailscale\\'s site.',
 link:'Waiting for the sign-in link from Tailscale…',appr:'The server waits for approval in the Tailscale admin console: Machines → approve the witbox device.',
 dns:'Turn on MagicDNS and HTTPS',who:'Connected to the account: ',pdns:'Once per network: open Tailscale\\'s DNS page, make sure MagicDNS is on and press "Enable HTTPS". Without it browsers and the apps cannot connect (microphone, notifications).',
@@ -239,10 +247,10 @@ closed:'The connect page is already closed.',neterr:'Error: '}};
 let L=document.documentElement.lang='%LANG%',S=null,timer=0;const $=id=>document.getElementById(id);
 const api=(p,b)=>fetch(p,b===undefined?{credentials:'same-origin'}:{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CB':'1'},body:JSON.stringify(b)}).then(async r=>({status:r.status,j:await r.json().catch(()=>({}))}));
 function txt(){const t=T[L];document.documentElement.dir=t.dir;document.documentElement.lang=L;$('lang').textContent=t.other;$('sub').textContent=t.sub;
-for(const[k,id]of[['code','t-code'],['pcode','p-code'],['go','go'],['sign','t-sign'],['psign','p-sign'],['have','o-have'],['havep','o-have-p'],['haveb','a-have'],['nw','o-new'],['nwp','o-new-p'],['nwb','a-new'],['dns','t-dns'],['pdns','p-dns'],['adns','a-dns'],['wrongb','wrong'],['apps','t-apps'],['papps','p-apps'],['aapps','a-apps'],['addr','t-addr'],['paddr','p-addr'],['doneb','done'],['fin','t-fin'],['pfin','p-fin'],['afin','a-fin'],['lock','t-lock'],['plock','p-lock']])$(id).textContent=t[k];draw();}
+for(const[k,id]of[['code','t-code'],['pcode','p-code'],['go','go'],['sign','t-sign'],['psign','p-sign'],['linkt','o-link-t'],['linkp','o-link-p'],['linklog','o-link-log'],['acct','o-acct'],['dns','t-dns'],['pdns','p-dns'],['adns','a-dns'],['wrongb','wrong'],['apps','t-apps'],['papps','p-apps'],['aapps','a-apps'],['addr','t-addr'],['paddr','p-addr'],['doneb','done'],['fin','t-fin'],['pfin','p-fin'],['afin','a-fin'],['lock','t-lock'],['plock','p-lock']])$(id).textContent=t[k];draw();}
 function show(v,step){for(const s of['code','sign','dns','apps','fin','lock'])$('v-'+s).classList.toggle('hide',s!==v);[...$('steps').children].forEach((e,i)=>e.classList.toggle('on',i<step));}
 function draw(){const t=T[L];if(!S)return;if(S.lock)return show('lock',0);if(S.fin)return show('fin',4);if(!S.in)return show('code',0);
- const s=S.v;if(s.state!=='running'){show('sign',1);const has=!!s.authUrl;for(const a of['a-have','a-new']){$(a).classList.toggle('hide',!has);if(has)$(a).href=s.authUrl;}
+ const s=S.v;if(s.state!=='running'){show('sign',1);const has=!!s.hasLink;for(const a of['o-link','o-acct'])$(a).classList.toggle('hide',!has||!!s.waitingApproval);
   $('sign-wait').textContent=s.waitingApproval?t.appr:has?t.wait:t.link;$('sign-err').textContent=s.error?t.neterr+s.error:'';return;}
  if(!s.url){show('dns',2);$('who').textContent=t.who+(s.owner||'?')+(s.dnsName?' · '+s.dnsName:'');
   const c=(id,ok,l)=>{$(id).innerHTML='';const b=document.createElement('b');b.className=ok?'y':'n';b.textContent=ok?'✓':'○';$(id).append(b,document.createTextNode(l));};

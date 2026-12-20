@@ -27,21 +27,41 @@ pub fn identity(dir: &std::path::Path) -> (String, String) {
     (id, name)
 }
 
+/// The key this copy of the tool shows a WitBox server that runs on this same computer (made once, kept beside the
+/// settings, readable by this user only). Such a server serves a program on its own machine only once the owner
+/// approved that program's key (server/access.mjs); on any other computer the key is simply not looked at.
+pub fn local_key(dir: &std::path::Path) -> String {
+    let f = dir.join("local-key");
+    if let Some(k) = std::fs::read_to_string(&f).ok().map(|s| s.trim().to_string()).filter(|s| s.len() >= 32 && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_alphanumeric())) { return k; }
+    let mut b = [0u8; 24];
+    if getrandom::getrandom(&mut b).is_err() { return String::new(); } // no key: such a server will not take this tool
+    let k: String = b.iter().map(|x| format!("{x:02x}")).collect();
+    let _ = std::fs::create_dir_all(dir);
+    #[cfg(unix)]
+    { use std::io::Write; use std::os::unix::fs::OpenOptionsExt; if let Ok(mut o) = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&f) { let _ = o.write_all(k.as_bytes()); } }
+    #[cfg(not(unix))]
+    { let _ = std::fs::write(&f, &k); }
+    k
+}
+
 /// `server` is the address the WitBox app uses (https://host, or http://127.0.0.1:port on the server itself).
-pub fn start(server: &str, id: &str, name: &str, on: impl Fn(Net) + Send + 'static) -> Sender<String> {
+pub fn start(server: &str, id: &str, name: &str, key: &str, on: impl Fn(Net) + Send + 'static) -> Sender<String> {
     let base = server.trim_end_matches('/').replacen("https://", "wss://", 1).replacen("http://", "ws://", 1);
     let url = format!("{base}/ws/live?id={}&name={}&platform={}", enc(id), enc(name), std::env::consts::OS);
     let _ = rustls::crypto::ring::default_provider().install_default();
     let (tx, rx) = channel::<String>();
+    let key = key.to_string();
     std::thread::spawn(move || {
-        let mut told = false;
+        let mut told = String::new();
         loop {
-            match tungstenite::connect(url.as_str()) {
+            use tungstenite::client::IntoClientRequest;
+            let req = url.as_str().into_client_request().map(|mut r| { if let Ok(v) = tungstenite::http::HeaderValue::from_str(&key) { r.headers_mut().insert("x-witbox-local", v); } r });
+            match req.and_then(tungstenite::connect) {
                 Ok((mut ws, _)) => {
                     let t = Some(Duration::from_millis(40));
                     match ws.get_ref() { MaybeTlsStream::Plain(s) => { let _ = s.set_read_timeout(t); } MaybeTlsStream::Rustls(s) => { let _ = s.get_ref().set_read_timeout(t); } _ => {} }
                     while rx.try_recv().is_ok() {} // what was written for a line that is gone means nothing now
-                    told = false; on(Net::Up);
+                    told.clear(); on(Net::Up);
                     let why = 'line: loop {
                         while let Ok(s) = rx.try_recv() { if let Err(e) = ws.send(Message::Text(s.into())) { break 'line e.to_string(); } }
                         match ws.read() {
@@ -54,7 +74,12 @@ pub fn start(server: &str, id: &str, name: &str, on: impl Fn(Net) + Send + 'stat
                     };
                     on(Net::Down(why));
                 }
-                Err(e) => { if !told { told = true; on(Net::Down(e.to_string())); } }
+                Err(e) => {
+                    // a server on this same computer that has not approved this tool yet names the code to approve it by
+                    let code = match &e { tungstenite::Error::Http(r) => r.headers().get("x-witbox-local-code").and_then(|v| v.to_str().ok()).filter(|c| c.len() <= 12 && c.bytes().all(|b| b.is_ascii_alphanumeric())).map(String::from), _ => None };
+                    let why = match code { Some(c) => format!("approve:{c}"), None => e.to_string() };
+                    if told != why { told = why.clone(); on(Net::Down(why)); }
+                }
             }
             std::thread::sleep(Duration::from_secs(3));
         }

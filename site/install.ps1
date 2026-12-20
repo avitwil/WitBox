@@ -13,6 +13,7 @@
 #     $env:WITBOX_PC   = 'auto' | 'vm' | 'containers' | 'none'   server: the bots' computer (default auto)
 #     $env:WITBOX_LANG = 'he' | 'en'                   server: interface language
 #     $env:WITBOX_VERSION = '1.19.0'                   a specific release instead of the latest
+#     $env:WITBOX_ALLOW_DOWNGRADE = '1'                install a release OLDER than the installed one (refused otherwise)
 # or save this file and run it with parameters:  .\install.ps1 -Mode both -Dir D:\Apps\WitBox -Net builtin -Pc auto
 # The whole script is one function, so a download that is cut off in the middle runs nothing.
 function Install-WitBox {
@@ -23,9 +24,11 @@ function Install-WitBox {
     [ValidateSet('', 'auto', 'vm', 'containers', 'none')][string]$Pc = "$env:WITBOX_PC",
     [ValidateSet('', 'he', 'en')][string]$Lang = "$env:WITBOX_LANG",
     [string]$Version = "$env:WITBOX_VERSION",
+    [switch]$AllowDowngrade,
     [string]$Repo = $(if ($env:WITBOX_REPO) { $env:WITBOX_REPO } else { 'avitwil/WitBox' })
   )
   $ErrorActionPreference = 'Stop'
+  $allowDown = $AllowDowngrade -or ("$env:WITBOX_ALLOW_DOWNGRADE" -in '1', 'true', 'yes')
   $ProgressPreference = 'SilentlyContinue'   # Invoke-WebRequest is many times slower with its progress bar
   try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
   function Say($t)  { Write-Host "==> $t" -ForegroundColor Cyan }
@@ -78,7 +81,24 @@ function Install-WitBox {
   New-Item -ItemType Directory -Path $work -Force | Out-Null
   Say "Downloading from $base"
   $sumsFile = Join-Path $work 'SHA256SUMS'
-  Invoke-WebRequest -UseBasicParsing -Uri "$base/SHA256SUMS" -OutFile $sumsFile
+  $r0 = Invoke-WebRequest -UseBasicParsing -Uri "$base/SHA256SUMS" -OutFile $sumsFile -PassThru
+  # Which release is this? The address the download ended at names it (…/releases/download/v1.27.0/…). The rest of the
+  # files then come from that same release, and a release older than the installed one is refused: the signature covers
+  # the list of checksums, not a version, so whoever could make an old signed release the "latest" could roll an install back.
+  $tag = ''
+  try { $u = if ($r0.BaseResponse.ResponseUri) { $r0.BaseResponse.ResponseUri.AbsoluteUri } else { $r0.BaseResponse.RequestMessage.RequestUri.AbsoluteUri }; if ($u -match '/releases/download/v(\d+\.\d+\.\d+)/') { $tag = $Matches[1] } } catch {}
+  if ($tag -and -not $Version) { $base = "https://github.com/$Repo/releases/download/v$tag" }
+  $have = ''
+  try {
+    $env:WSL_UTF8 = '1'
+    if ($wantServer) { $v = (@(& wsl.exe -d Ubuntu-24.04 -- cat /opt/witbox/VERSION 2>$null) -join '').Trim(); if ($v -match '^\d+\.\d+\.\d+$') { $have = $v } }
+    if (-not $have -and $wantApp) { $e = Join-Path $Dir 'WitBox.exe'; if (Test-Path -LiteralPath $e) { $v = (Get-Item -LiteralPath $e).VersionInfo.ProductVersion; if ("$v" -match '^(\d+\.\d+\.\d+)') { $have = $Matches[1] } } }
+  } catch {}
+  $newV = if ($Version) { $Version } else { $tag }
+  if ($newV -and $have -and ([version]$newV -lt [version]$have)) {
+    if ($allowDown) { Warn "Installing WitBox $newV over the newer $have (downgrade allowed)." }
+    else { throw "This release is WitBox $newV, older than the installed $have. Nothing was installed. If you really want the older one: set `$env:WITBOX_ALLOW_DOWNGRADE = '1' (or run the saved file with -AllowDowngrade)." }
+  }
   # The list of checksums has to be the publisher's. It is signed (ECDSA P-256; SHA256SUMS.sig is the signature, DER in
   # base64) with a key that is on neither GitHub nor the website: a release is WitBox's because of this key, not because
   # of where it was downloaded from. The same key is in server/release-key.mjs and install.sh. Releases before 1.26.8
@@ -149,10 +169,32 @@ function Install-WitBox {
     $null = Get-Verified 'install.sh'
     $null = Get-Verified 'witbox-linux-x86_64.tar.gz'
     Say 'Installing the WitBox server inside WSL2 (a window asking for administrator rights opens once)'
-    $args2 = @('-ExecutionPolicy', 'Bypass', '-File', "`"$ps1`"", '-Net', $Net, '-Pc', $Pc)
+    $args2 = @('-Net', $Net, '-Pc', $Pc)
     if ($Lang) { $args2 += @('-Lang', $Lang) }
-    $p = Start-Process -FilePath 'powershell.exe' -ArgumentList $args2 -Wait -PassThru
-    if ($p.ExitCode -ne 0) { Warn "The server installer ended with code $($p.ExitCode). Run it again from: $ps1" }
+    if (-not $signed -or -not $ec) { $args2 += '-Unsigned' }   # the same decision as above: the files are checked the same way again, by the elevated step
+    if ($allowDown) { $args2 += '-AllowDowngrade' }
+    # The elevated process must not run a file that a program of yours could still swap after it was checked above. It is
+    # started with a short command (its text is fixed by this command line) that copies install-server.ps1
+    # into a folder only administrators can write to, compares it with the hash from the signed list, and only then runs
+    # it; install-server.ps1 does the same for install.sh and the tarball there.
+    $stub = @'
+$ErrorActionPreference = 'Stop'
+$src = '__SRC__'; $want = '__HASH__'; $pass = __PASS__
+$dst = Join-Path (Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'WitBox') ('Setup-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
+New-Item -ItemType Directory -Path $dst -Force | Out-Null
+try {
+  $f = Join-Path $dst 'install-server.ps1'
+  Copy-Item -LiteralPath (Join-Path $src 'install-server.ps1') -Destination $f
+  if ((Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash.ToLower() -ne $want) { throw 'install-server.ps1 is not the file that was checked (it changed): nothing was run.' }
+  & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $f @pass -From $src
+} finally { Remove-Item -LiteralPath $dst -Recurse -Force -ErrorAction SilentlyContinue }
+'@
+    $passText = '@(' + (($args2 | ForEach-Object { "'" + ($_ -replace "'", "''") + "'" }) -join ',') + ')'
+    $stub = $stub.Replace('__SRC__', ($work -replace "'", "''")).Replace('__HASH__', $sums['install-server.ps1']).Replace('__PASS__', $passText)
+    try {
+      Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList @('-NoExit', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($stub)))
+      Write-Host '  The server is installed in the window that opened (it asks for nothing more here).'
+    } catch { Warn "The administrator window did not open ($($_.Exception.Message)). Run the installer again from: $ps1" }
     Write-Host "  The server's installer files stay in $work (needed if WSL asks for a restart and the install is run again)."
   } else {
     Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue

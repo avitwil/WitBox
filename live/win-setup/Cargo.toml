@@ -7,3 +7,8 @@ description = "WitBox Live for Windows in one file: puts the tool and the librar
 
 [profile.release]
 opt-level = "s"
+# whole-program build: the standard library's unused parts go, and with them its imports of bcryptprimitives.dll,
+# USERENV.dll and WS2_32.dll, which Windows would look for beside this file first (it usually runs from Downloads)
+lto = "fat"
+codegen-units = 1
+panic = "abort"

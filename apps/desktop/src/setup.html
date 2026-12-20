@@ -236,7 +236,7 @@ he: {title:"התקנת WitBox", c_what:"1 · מה להתקין", c_server:"2 · 
 var $ = function(id){ return document.getElementById(id); };
 var seq = 0, waits = {};
 function call(cmd, args){ return new Promise(function(done){ var id = ++seq; waits[id] = done;
-  window.ipc.postMessage(JSON.stringify({id: id, cmd: cmd, args: args || {}})); }); }
+  window.ipc.postMessage(JSON.stringify({id: id, cmd: cmd, args: args || {}, pageKey: "/*PAGEKEY*/"})); }); }
 window.cbNative = { resolve: function(id, res){ var w = waits[id]; if (w) { delete waits[id]; w(res || {}); } }, emit: function(){} };
 
 var lang = D.lang === "he" ? "he" : "en";

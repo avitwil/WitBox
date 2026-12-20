@@ -600,8 +600,8 @@ start it:
 SETUP_CODE='choose-a-long-code' docker compose up -d
 ```
 
-Then open `http://<server address>:8080` and enter the code. The page connects the server to your Tailscale account
-(an existing one, or a new free one), guides you through MagicDNS and HTTPS and checks that they work, gives you
+Then open `http://<server address>:8080` and enter the code. The page tells you where on the server to read the one-time Tailscale
+sign-in link (an existing account, or a new free one), guides you through MagicDNS and HTTPS and checks that they work, gives you
 WitBox's private address, and closes for good: from then on the server has no port open to the internet. Without the
 code the page shows nothing, and 5 wrong codes lock it. The container needs a few privileges beyond the default
 (`SYS_ADMIN`, `SYS_PTRACE`, `/dev/net/tun`) to run the bots' computers inside it; it is not privileged and does not get

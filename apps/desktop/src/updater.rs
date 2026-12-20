@@ -2,7 +2,8 @@
 //!
 //! The server page hands over `{url, sha256, version, size}`. The new executable is
 //! downloaded next to the running one (same directory ⇒ the final rename is atomic),
-//! checked (size, SHA-256, executable format of this OS), swapped in and started:
+//! checked (listed with its SHA-256 in a release's signed SHA256SUMS, see `signed_listing`;
+//! size, SHA-256, executable format of this OS), swapped in and started:
 //!
 //! - Linux: the new file is renamed over the running executable and the process re-execs
 //!   itself with the same arguments.
@@ -579,6 +580,74 @@ fn net_job(args: &Value, base: &str) -> Result<Option<(url::Url, [u8; 32], Optio
     Ok(Some((url, hash, size, path)))
 }
 
+/// The release's checksum list, taken only with the publisher's signature (see release_key.rs). What `updateApp`
+/// is asked to install has to be in it: the bridge cannot be sure who is asking (a page of a server the app was
+/// pointed at by somebody else, bot content), so "the configured server offers this file and this hash" is not
+/// enough to replace the app. Looked for first next to the file (`<server>/downloads/SHA256SUMS[.sig]`, a server
+/// that hands out its release's list), then in the publisher's release of the announced version (`release_for`).
+/// Which of them answered does not matter, only the signature does.
+pub fn signed_listing(base: &str, headers: &str, release: Result<String, String>, dir: &Path, key: &[u8]) -> Result<String, String> {
+    let sums = dir.join(".witbox-SHA256SUMS.download");
+    let sig = dir.join(".witbox-SHA256SUMS.sig.download");
+    let mut errors = Vec::new();
+    let mut try_at = |at: &str, follow: bool| -> Option<String> {
+        let get = |name: &str, dest: &Path, max: u64| -> Result<(), String> {
+            let u = url::Url::parse(&format!("{at}/{name}")).map_err(|_| format!("bad address {at}/{name}"))?;
+            if follow { download_follow(&u, dest, max, &mut |_| {}) } else { download(&u, dest, None, headers, &mut |_| {}) }.map(|_| ())
+        };
+        let res = get("SHA256SUMS", &sums, 1024 * 1024).and_then(|_| get("SHA256SUMS.sig", &sig, 4096)).and_then(|_| {
+            let list = std::fs::read(&sums).map_err(|e| e.to_string())?;
+            let s = std::fs::read_to_string(&sig).unwrap_or_default();
+            if !crate::release_key::signed_with(&list, &s, key) {
+                return Err("SHA256SUMS is not signed with the WitBox release key".into());
+            }
+            String::from_utf8(list).map_err(|e| e.to_string())
+        });
+        let _ = std::fs::remove_file(&sums);
+        let _ = std::fs::remove_file(&sig);
+        res.map_err(|e| errors.push(format!("{at}: {e}"))).ok()
+    };
+    if let Some(l) = try_at(&format!("{}/downloads", base.trim_end_matches('/')), false) {
+        return Ok(l);
+    }
+    match release {
+        Ok(at) => {
+            if let Some(l) = try_at(at.trim_end_matches('/'), true) {
+                return Ok(l);
+            }
+        }
+        Err(e) => errors.push(e),
+    }
+    Err(format!("no signed release lists this update ({})", errors.join("; ")))
+}
+
+/// The publisher's release of `version` (`WITBOX_RELEASE_BASE` replaces its address: tests, mirrors).
+pub fn release_for(version: &str) -> Result<String, String> {
+    // a version is a path segment of the release address: digits first, then [0-9A-Za-z.+-] only
+    let plain = version.len() < 40
+        && version.starts_with(|c: char| c.is_ascii_digit())
+        && version.chars().all(|c| c.is_ascii_alphanumeric() || ".+-".contains(c));
+    if !plain {
+        return Err(format!("version {version:?} is not a release version"));
+    }
+    Ok(std::env::var("WITBOX_RELEASE_BASE")
+        .ok()
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| format!("https://github.com/avitwil/WitBox/releases/download/v{version}")))
+}
+
+/// The update's files are the ones of a signed release: `(file name, announced SHA-256)` each listed with that hash.
+pub fn check_listed(listing: &str, files: &[(&str, &[u8; 32])]) -> Result<(), String> {
+    for (name, hash) in files {
+        match crate::sidecar::sum_for(listing, name) {
+            Some(want) if want == **hash => {}
+            Some(_) => return Err(format!("{name} is not the file of the signed release")),
+            None => return Err(format!("the signed release does not list {name}")),
+        }
+    }
+    Ok(())
+}
+
 /// Bridge command `updateApp {url, sha256, version, size, net?}`. Returns the immediate
 /// reply; the work continues on a background thread (events `updateProgress` /
 /// `updateError`). With the built-in connection the "server" is its loopback address, and
@@ -623,6 +692,15 @@ pub fn start(shared: &Arc<Shared>, args: &Value) -> Value {
         // the sidecar first (it carries the app's own download in built-in mode): both files
         // are downloaded and verified before anything is replaced
         let result = (|| {
+            // nothing is downloaded that a signed release does not list with exactly this hash
+            let key = crate::release_key::point(crate::release_key::RELEASE_KEY).ok_or("the release key is unreadable")?;
+            let dir = exe.parent().ok_or("cannot locate the running executable")?;
+            let listing = signed_listing(&base, &headers, release_for(&version), dir, &key)?;
+            let mut files = vec![(DOWNLOAD_NAME, &hash)];
+            if let Some((_, net_hash, _, _)) = &net {
+                files.push((crate::sidecar::NET_NAME, net_hash));
+            }
+            check_listed(&listing, &files)?;
             let net_tmp = match &net {
                 Some((net_url, net_hash, net_size, net_exe)) => {
                     let mut scaled = |phase: &str, pct: Option<u8>| on_phase(phase, pct.map(|p| p / 2));
@@ -1176,6 +1254,60 @@ mod tests {
         assert!(err.contains("too many redirects"), "{err}");
         std::fs::remove_dir_all(dir).unwrap();
         std::fs::remove_dir_all(dir2).unwrap();
+    }
+
+    /// `updateApp` installs only what a signed release lists, whoever asks and whatever server
+    /// the app was pointed at.
+    #[test]
+    fn update_must_be_listed_in_a_signed_release() {
+        use crate::sidecar::NET_NAME;
+        use ring::signature::KeyPair;
+        let rng = ring::rand::SystemRandom::new();
+        let pair = |rng: &ring::rand::SystemRandom| {
+            let doc = ring::signature::EcdsaKeyPair::generate_pkcs8(&ring::signature::ECDSA_P256_SHA256_ASN1_SIGNING, rng).unwrap();
+            ring::signature::EcdsaKeyPair::from_pkcs8(&ring::signature::ECDSA_P256_SHA256_ASN1_SIGNING, doc.as_ref(), rng).unwrap()
+        };
+        let (mine, other) = (pair(&rng), pair(&rng));
+        let key = mine.public_key().as_ref().to_vec();
+        let sign = |k: &ring::signature::EcdsaKeyPair, list: &[u8]| -> Vec<u8> {
+            use base64::Engine;
+            format!("{}\n", base64::engine::general_purpose::STANDARD.encode(k.sign(&rng, list).unwrap().as_ref())).into_bytes()
+        };
+        let dir = temp_dir("listed");
+        let (app, net) = (fake_exe("app"), fake_exe("net"));
+        let sums = format!("{}  {DOWNLOAD_NAME}\n{}  {NET_NAME}\n", to_hex(&sha256(&app)), to_hex(&sha256(&net)));
+        let sig = sign(&mine, sums.as_bytes());
+        // the server hands out its release's signed list next to the file
+        let (base, seen) = serve_paths(vec![("/downloads/SHA256SUMS", ok_response(sums.as_bytes())), ("/downloads/SHA256SUMS.sig", ok_response(&sig))]);
+        let listing = signed_listing(&base, "X-T: 1\r\n", Err("no release".into()), &dir, &key).unwrap();
+        assert!(seen.lock().unwrap()[0].contains("X-T: 1\r\n"), "the built-in connection's token goes along");
+        check_listed(&listing, &[(DOWNLOAD_NAME, &sha256(&app)), (NET_NAME, &sha256(&net))]).unwrap();
+        assert!(check_listed(&listing, &[(DOWNLOAD_NAME, &sha256(b"attacker payload"))]).unwrap_err().contains("not the file"));
+        assert!(check_listed("", &[(DOWNLOAD_NAME, &sha256(&app))]).unwrap_err().contains("does not list"));
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "temp files left behind");
+        // an attacker's server: no list, its own list, a list signed by somebody else; and no release for its version
+        let none = || Ok("http://127.0.0.1:9/none".to_string());
+        for routes in [
+            vec![],
+            vec![("/downloads/SHA256SUMS", ok_response(sums.as_bytes()))],
+            vec![("/downloads/SHA256SUMS", ok_response(sums.as_bytes())), ("/downloads/SHA256SUMS.sig", ok_response(&sign(&other, sums.as_bytes())))],
+        ] {
+            let (base, _) = serve_paths(routes);
+            let err = signed_listing(&base, "", none(), &dir, &key).unwrap_err();
+            assert!(err.contains("no signed release"), "{err}");
+        }
+        // the publisher's release of the announced version
+        let (rel, _) = serve_paths(vec![("/v9/SHA256SUMS", ok_response(sums.as_bytes())), ("/v9/SHA256SUMS.sig", ok_response(&sig))]);
+        let (base, _) = serve_paths(vec![]);
+        assert!(signed_listing(&base, "", Ok(format!("{rel}/v9")), &dir, &key).is_ok());
+        for v in ["../x", "", "1.0/../../evil", "v1.0", "1.0?x"] {
+            assert!(release_for(v).is_err(), "{v:?}");
+        }
+        if std::env::var_os("WITBOX_RELEASE_BASE").is_none() {
+            assert_eq!(release_for("1.27.1").unwrap(), "https://github.com/avitwil/WitBox/releases/download/v1.27.1");
+        }
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "temp files left behind");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

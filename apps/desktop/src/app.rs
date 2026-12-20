@@ -87,6 +87,9 @@ pub enum UserEvent {
     Downloaded { path: Option<PathBuf>, ok: bool },
     /// Load a same-origin URL in the main view (window.open / target=_blank).
     Navigate(String),
+    /// The server runs on this same computer and has not approved this app's own sockets yet: the code it named
+    /// for them. The app's page, once the owner approved it, approves them with it (see `net::run`).
+    LocalCode(String),
     /// Self-update progress for the page: (bridge event name, data).
     UpdateEvent(&'static str, serde_json::Value),
     /// The executable was replaced on disk: restart into the new version.
@@ -197,6 +200,29 @@ fn config_path() -> PathBuf {
     config_dir().join("config.json")
 }
 
+/// Creates `dir` (and missing parents) readable by this user only (unix: 0700): the config holds the device key,
+/// the data folder the web profile and the log. A folder that exists already is left as it is.
+pub fn create_private_dir(dir: &std::path::Path) -> std::io::Result<()> {
+    let mut b = std::fs::DirBuilder::new();
+    b.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
+    b.create(dir)
+}
+
+/// Opens a file for writing that only this user can read (unix: 0600, also when it existed with a wider mode).
+pub fn open_private(path: &std::path::Path, opts: &mut std::fs::OpenOptions) -> std::io::Result<std::fs::File> {
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(opts, 0o600);
+    let f = opts.open(path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = f.set_permissions(std::fs::Permissions::from_mode(0o600));
+    }
+    Ok(f)
+}
+
 /// Accepts "host", "host:port", "http(s)://host[:port][/base]"; returns a normalized URL
 /// without a trailing slash, or None if it is not a usable http(s) URL.
 pub fn normalize_server_url(input: &str) -> Option<String> {
@@ -258,6 +284,12 @@ impl Config {
         cfg.permissions
             .retain(|_, v| matches!(v.as_str(), "always" | "ask" | "never"));
         dirty |= before != cfg.permissions.len();
+        // written world-readable by earlier versions: rewritten with this user's mode only
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            dirty |= std::fs::metadata(&path).is_ok_and(|m| m.permissions().mode() & 0o077 != 0);
+        }
         if dirty {
             cfg.save();
         }
@@ -267,11 +299,14 @@ impl Config {
     pub fn save(&self) {
         let path = config_path();
         if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
+            let _ = create_private_dir(dir);
         }
         let tmp = path.with_extension("json.tmp");
         let data = serde_json::to_string_pretty(self).unwrap_or_default();
-        let res = std::fs::write(&tmp, data).and_then(|_| std::fs::rename(&tmp, &path));
+        // it holds the device key: this user only
+        let res = open_private(&tmp, std::fs::OpenOptions::new().create(true).write(true).truncate(true))
+            .and_then(|mut f| std::io::Write::write_all(&mut f, data.as_bytes()))
+            .and_then(|_| std::fs::rename(&tmp, &path));
         if let Err(e) = res {
             crate::log!("config: cannot save {}: {e}", path.display());
         }
@@ -387,9 +422,12 @@ impl Shared {
         }
     }
 
-    /// The headers of this device's own sockets: the connection's, and the device's key.
+    /// The headers of this device's own sockets: the connection's, and the device's key. The key goes twice: as the
+    /// device's own (no other device connects under this id), and as the key a server that runs on this same computer
+    /// asks every program of its own machine for (X-WitBox-Local, server/access.mjs); elsewhere that one is not read.
     pub fn socket_headers(&self) -> String {
-        format!("{}X-WitBox-Device-Key: {}\r\n", self.net_headers(), lock(&self.cfg).device_key)
+        let key = lock(&self.cfg).device_key.clone();
+        format!("{}X-WitBox-Device-Key: {key}\r\nX-WitBox-Local: {key}\r\n", self.net_headers())
     }
 
     /// `getDeviceInfo.netMode`.
@@ -533,16 +571,11 @@ static LOG_FILE: Mutex<Option<std::fs::File>> = Mutex::new(None);
 
 pub fn init_log() {
     let dir = data_dir();
-    let _ = std::fs::create_dir_all(&dir);
+    let _ = create_private_dir(&dir);
     let path = dir.join("witbox.log");
     let too_big = std::fs::metadata(&path).map(|m| m.len() > 512 * 1024).unwrap_or(false);
-    let file = std::fs::OpenOptions::new()
-        .create(true)
-        .write(true)
-        .append(!too_big)
-        .truncate(too_big)
-        .open(&path)
-        .ok();
+    // it can hold a Tailscale sign-in link (agent mode): this user only
+    let file = open_private(&path, std::fs::OpenOptions::new().create(true).write(true).append(!too_big).truncate(too_big)).ok();
     *lock(&LOG_FILE) = file;
 }
 

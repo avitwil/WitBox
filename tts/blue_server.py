@@ -7,6 +7,16 @@ from socketserver import ThreadingMixIn, UnixStreamServer
 import soundfile as sf
 from blue_onnx import BlueTTS, load_voice_style
 
+# The server that started this worker is its only client: when it is gone (killed, crashed, out of memory) the worker
+# leaves too, instead of holding its models in memory for nobody.
+def _leave_with_parent(ppid=__import__('os').getppid()):
+    import os, time
+    while True:
+        time.sleep(2)
+        if os.getppid() != ppid: os._exit(0)
+__import__('threading').Thread(target=_leave_with_parent, daemon=True).start()
+
+
 SOCK, BUNDLE = sys.argv[1], sys.argv[2]
 VOICES = os.path.join(BUNDLE, 'voices')
 names = sorted(f[:-5] for f in os.listdir(VOICES) if re.fullmatch(r'[a-z0-9_-]{1,40}\.json', f))

@@ -591,8 +591,8 @@ SETUP_CODE='choose-a-long-code' docker compose up -d
 
 </div>
 
-אחר כך פותחים את <span dir="ltr">`http://<server address>:8080`</span> ומזינים את הקוד. הדף מחבר את השרת לחשבון ה-Tailscale
-שלכם (קיים, או חדש בחינם), מדריך להפעיל MagicDNS ו-HTTPS ובודק שהם עובדים, נותן את הכתובת הפרטית של WitBox ונסגר
+אחר כך פותחים את <span dir="ltr">`http://<server address>:8080`</span> ומזינים את הקוד. הדף מסביר איפה בשרת קוראים את קישור ההתחברות החד־פעמי
+ל-Tailscale (חשבון קיים, או חדש בחינם), מדריך להפעיל MagicDNS ו-HTTPS ובודק שהם עובדים, נותן את הכתובת הפרטית של WitBox ונסגר
 לתמיד: מאותו רגע אין לשרת שום פורט פתוח לאינטרנט. בלי הקוד הדף לא מציג כלום, ו-5 קודים שגויים נועלים אותו. כדי
 להריץ בתוכו את המחשבים של הבוטים, הקונטיינר צריך כמה הרשאות מעבר לברירת המחדל (<span dir="ltr">`SYS_ADMIN`, `SYS_PTRACE`, `/dev/net/tun`</span>);
 הוא אינו privileged ולא מקבל את ה-socket של Docker של המארח. עוד: [docs/INSTALL.he.md](docs/INSTALL.he.md#docker).

@@ -8,6 +8,16 @@ from phonikud import phonemize
 from piper_onnx import Piper
 import soundfile as sf
 
+# The server that started this worker is its only client: when it is gone (killed, crashed, out of memory) the worker
+# leaves too, instead of holding its models in memory for nobody.
+def _leave_with_parent(ppid=__import__('os').getppid()):
+    import os, time
+    while True:
+        time.sleep(2)
+        if os.getppid() != ppid: os._exit(0)
+__import__('threading').Thread(target=_leave_with_parent, daemon=True).start()
+
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 SOCK = sys.argv[1]
 phonikud = Phonikud(os.path.join(HERE, 'models/phonikud-1.0.int8.onnx'))

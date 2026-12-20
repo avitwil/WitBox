@@ -1,6 +1,23 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.27.1', date='2026-12-20', he_title='תיקוני אבטחה, וגרירה וציור ב‑WitBox Live', en_title='Security fixes, and dragging and drawing in WitBox Live',
+         he=['<b>WitBox Live, גרירה:</b> הבוט יכול ללחוץ, לגרור ולשחרר את העכבר במחשב שלכם: לצייר בתוכנת ציור, להזיז מחוון או לגרור קובץ.',
+             '<b>תיקון אבטחה, גישה ממכונת השרת עצמה:</b> דפדפן או תוכנה שרצים על מכונת השרת מאשרים פעם אחת, בקוד. הדף מציג את הקוד; מאשרים אותו בהגדרות ← מכשירים ממכשיר אחר, או בפקודה <code dir="ltr">witbox allow</code> בטרמינל של השרת. אם אפליקציית המחשב מותקנת על מכונת השרת, מעדכנים גם אותה.',
+             '<b>תיקון אבטחה, אישורים נוספים:</b> אחרי שבוט קרא תוכן מבחוץ, פעולות נוספות מבקשות את אישורכם, וקישור בווידג׳ט לאתר שלא אושר שואל לפני שהוא נפתח.',
+             '<b>תיקון אבטחה, התקנת Docker:</b> קישור ההתחברות החד־פעמי ל‑Tailscale כבר לא מוצג בדף החיבור. קוראים אותו בשרת עצמו: <code dir="ltr">docker exec witbox witbox net</code>, או ביומן של הקונטיינר.',
+             '<b>תרשימים בלי אתר חיצוני:</b> הספרייה שמציירת תרשימים היא עכשיו חלק מ‑WitBox, ותרשים של בוט מצויר בלי לפנות לשום אתר אחר.',
+             '<b>אפליקציית המחשב:</b> פתיחה של ארטיפקט בלשונית נפרדת נעשית בדפדפן של המערכת, והאפליקציה מתעדכנת רק מגרסה חתומה.',
+             '<b>תיקוני אבטחה:</b> בשרת, באפליקציות למחשב, לטלפון ולשעון, בקובצי ההתקנה ובכלי WitBox Live, ועדכון של רכיבים שהמערכת בנויה עליהם.',
+             '<b>תיקוני באגים.</b>'],
+         en=['<b>WitBox Live, dragging:</b> the bot can press, drag and release the mouse on your computer: draw in a paint program, move a slider or drag a file.',
+             '<b>Security fix, access from the server machine itself:</b> a browser or a program that runs on the server machine is approved once, with a code. The page shows the code; approve it in Settings → Devices from another device, or with <code>witbox allow</code> in the server\'s terminal. If the computer app is installed on the server machine, update it too.',
+             '<b>Security fix, more confirmations:</b> after a bot has read content from outside, more actions ask for your approval, and a widget link to a site that was not approved asks before it opens.',
+             '<b>Security fix, the Docker install:</b> the one-time Tailscale sign-in link is no longer shown on the connect page. Read it on the server itself: <code>docker exec witbox witbox net</code>, or in the container\'s log.',
+             '<b>Diagrams with no outside site:</b> the library that draws diagrams is now part of WitBox, and a bot\'s diagram is drawn without asking anything of another site.',
+             '<b>The computer app:</b> opening an artifact in a tab of its own is done in the system browser, and the app updates only from a signed release.',
+             '<b>Security fixes:</b> in the server, the apps for computer, phone and watch, the installers and the WitBox Live tool, and updates to components the system is built on.',
+             '<b>Bug fixes.</b>']),
     dict(v='1.27.0', date='2026-12-19', he_title='WitBox Live: הבוט עובד במחשב שלכם', en_title='WitBox Live: the bot works on your own computer',
          about=('WitBox Live נותן לבוט לעבוד במחשב שמולו אתם יושבים. בצ׳אט של כל בוט יש כפתור "שלוט במחשב שלי": לוחצים, מאשרים, והבוט פותח תוכנות, לוחץ, מקליד וממלא טפסים בזמן שאתם רואים. סרגל קטן בראש המסך מציג מה הוא עושה ומקבל את המשימה הבאה, בדיבור או בכתיבה. המסך נקרא במחשב שלכם והופך שם לטקסט; רק הטקסט מגיע למודל, ושום תמונה או וידאו של המסך לא נשלחים.',
                 'WitBox Live lets a bot work on the computer you are sitting at. Every bot\'s chat has a "Control my computer" button: press it, confirm, and the bot opens programs, clicks, types and fills forms while you watch. A small bar at the top of the screen shows what it is doing and takes the next task, spoken or typed. The screen is read on your computer and turned into text there; only the text goes to the model, and no picture or video of your screen is sent.'),

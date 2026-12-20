@@ -63,7 +63,7 @@ export async function reflect(bot, { force = false } = {}) {
   if (busy.has(bot.id)) return;
   if (isRunning(bot.id) && !force) { timers.set(bot.id, setTimeout(() => reflect(bot).catch(() => {}), 60000)); return; }
   const since = bot.lastLearnTs || 0;
-  const recent = messages(bot.id).filter((m) => m.ts > since && m.status !== 'streaming').slice(-40);
+  const recent = messages(bot.id).filter((m) => m.ts > since && m.status !== 'streaming' && !m.meta?.live).slice(-40); // WitBox Live: not the owner's words nor the bot's (AT-08, memory.mjs)
   const transcript = recent.map(compact).filter(Boolean).join('\n\n').slice(-28000);
   if (!transcript.trim()) return;
   busy.add(bot.id); emit('learning', { botId: bot.id, on: true });

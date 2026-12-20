@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { WebSocketServer } from 'ws';
-import { ROOT, DATA, SHARED_DIR, BRAIN, SKILLS_DIR, memFile, state, save, saveNow, bus, emit, uid, botDir, getBot, createBot, publicBot, messages, clearMessages, MODELS, EFFORTS, inside, realOf, shareDir, botFile, botSlug, hooks as storeHooks, tz } from './store.mjs';
+import { ROOT, DATA, SHARED_DIR, BRAIN, SKILLS_DIR, memFile, state, save, saveNow, bus, emit, uid, plainKey, botDir, getBot, createBot, publicBot, messages, clearMessages, MODELS, EFFORTS, inside, realOf, shareDir, botFile, botSlug, hooks as storeHooks, tz } from './store.mjs';
 import * as safe from './safe.mjs';
 import { V, pick, bad } from './validate.mjs';
 import { safeFetch, assertNotLinkLocal } from './safefetch.mjs';
@@ -105,10 +105,22 @@ const INERT = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg'
   '.txt': 'text/plain; charset=utf-8', '.md': 'text/plain; charset=utf-8', '.csv': 'text/plain; charset=utf-8', '.log': 'text/plain; charset=utf-8', '.json': 'text/plain; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf', '.otf': 'font/otf' }; // a style sheet or a font is never a page or a script
 const PREVIEW = { '.html': 'text/html; charset=utf-8', '.htm': 'text/html; charset=utf-8', '.svg': 'image/svg+xml' };
-// A page a bot wrote (an artifact), shown in its own sandbox. It may bring in what it is built from — libraries, style
-// sheets, fonts, pictures, over https — but its script cannot make requests of its own (fetch, XHR, sockets, beacons)
-// and its forms cannot post anywhere: what the page shows must not be a way to send the owner's data out.
-const ARTIFACT_CSP = "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' https: blob: data:; style-src 'unsafe-inline' https:; img-src https: data: blob:; font-src https: data:; media-src https: data: blob:; worker-src blob:; connect-src 'none'; form-action 'none'; base-uri 'none'";
+// A page a bot wrote (an artifact), shown in its own sandbox. It may bring in the libraries it is built from (scripts,
+// their style sheets and fonts) from the public library CDNs only, and nothing else
+// from outside: no picture, style sheet, font or media of another site, since the address of such a request is itself a
+// way out (<img src="https://x/?d=…"> sends as it is drawn). Its script cannot make requests of its own (fetch, XHR,
+// sockets, beacons) and its forms cannot post anywhere: what the page shows must not be a way to send the owner's data out.
+const ARTIFACT_LIBS = 'https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare.com';
+const ARTIFACT_CSP = `sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob: data: ${ARTIFACT_LIBS}; style-src 'unsafe-inline' ${ARTIFACT_LIBS}; img-src data: blob:; font-src data: ${ARTIFACT_LIBS}; media-src data: blob:; worker-src blob:; connect-src 'none'; form-action 'none'; base-uri 'none'`;
+// A diagram (artifact type "mermaid") is drawn by the copy of Mermaid that is part of WitBox (server/vendor, version and
+// hash in its README), written into the diagram's own sandboxed page: nothing is asked of another site, so the page's
+// policy allows no outside address at all.
+const MERMAID_CSP = "sandbox allow-scripts allow-popups allow-downloads; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'";
+let mermaidLib; // the library's text; '' when this install has no usable copy (the panel then shows the diagram's source)
+function mermaidJs() {
+  if (mermaidLib === undefined) { try { const t = fs.readFileSync(path.join(import.meta.dirname, 'vendor', 'mermaid.min.js'), 'utf8'); mermaidLib = /<\/?script/i.test(t) ? '' : t; } catch { mermaidLib = ''; } } // a text that could close its own <script> is never written into a page
+  return mermaidLib;
+}
 const SANDBOX_CSP = "sandbox; default-src 'none'; img-src data: blob:; media-src data: blob:; style-src 'unsafe-inline'";
 // An HTML report opened through the bot's view route (/api/bots/<id>/view/<path>) may also load its own pictures, style
 // sheets, fonts and media from that bot's folder — through that route only (a CSP source path that ends in "/" matches
@@ -181,6 +193,50 @@ function authorized(req) {
   const login = String(req.headers['tailscale-user-login'] || '').toLowerCase();
   return !!login && state.settings.allowedLogins.map((x) => x.toLowerCase()).includes(login);
 }
+// The name the request was addressed to (Host, and X-Forwarded-Host behind a proxy) must be one of this server's: an
+// address (an IP literal: a browser sends what is in the address bar), a name on the tailnet (*.ts.net, MagicDNS's short
+// name — a single label), localhost, a .local name, or one the owner lists in WITBOX_HOSTS (comma-separated, for a
+// front of their own). A page of another site that made its own name point at this server (DNS rebinding — e.g.
+// through the built-in network's plain-HTTP fallback) arrives with its own name in Host, and is refused here.
+const EXTRA_HOSTS = String(process.env.WITBOX_HOSTS || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
+let hostSaid = 0;
+function hostOk(req) {
+  for (const v of [req.headers.host, ...String(req.headers['x-forwarded-host'] || '').split(',')]) {
+    const hv = String(v ?? '').trim().toLowerCase(); if (!hv) continue;
+    const m = /^(\[[0-9a-f:.]+\]|[^:[\]]+)(?::\d{1,5})?$/.exec(hv); if (!m) return false;
+    const n = m[1].replace(/\.$/, ''), bare = n.replace(/^\[|\]$/g, '');
+    if (net.isIP(bare) || !n.includes('.') || n === 'localhost' || /\.(localhost|local|ts\.net|beta\.tailscale\.net)$/.test(n) || n === String(netw.status?.()?.dnsName || '').replace(/\.$/, '').toLowerCase() || EXTRA_HOSTS.includes(n)) continue;
+    if (Date.now() - hostSaid > 60000) { hostSaid = Date.now(); console.error(`[http] a request for the host ${JSON.stringify(n.slice(0, 100))} was refused (not a name of this server; WITBOX_HOSTS=<name> allows one)`); }
+    return false;
+  }
+  return true;
+}
+// A request from the server machine itself that has no approved key (access.mjs, "requests that come from the server
+// machine"). A page that is opened gets the approval page: it gives the browser its key (a cookie), shows the code, and
+// looks again every few seconds, with no script. Everything else is refused; a program that sent its own key is told
+// its code in X-WitBox-Local-Code. Webhooks are not held here: each has its own secret key.
+function localGate(req, res) {
+  const en = state.settings.language === 'en', https = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim() !== 'http';
+  let k = access.localKey(req);
+  const page = req.method === 'GET' && !String(req.url).startsWith('/api/') && /text\/html/.test(String(req.headers.accept || '')) && k?.how !== 'program';
+  const head = { 'cache-control': 'no-store' };
+  if (page && !k) { k = { key: access.newLocalKey(), how: 'browser' }; head['set-cookie'] = `wb_local=${k.key}; Path=/; Max-Age=31536000; HttpOnly; ${https ? 'Secure; SameSite=None' : 'SameSite=Lax'}`; }
+  const code = k ? access.localAsk(req, k.key, k.how) : '';
+  if (!page) { res.writeHead(403, { ...head, 'content-type': 'application/json', ...(code && k.how === 'program' ? { 'x-witbox-local-code': code } : {}) }); return res.end(JSON.stringify({ error: en ? 'This request comes from the server machine itself and was not approved yet.' : 'הבקשה מגיעה ממכונת השרת עצמה ועוד לא אושרה.', code: 'local-approval' })); }
+  const T2 = (he, e) => (en ? e : he), shown = code.slice(0, 3) + ' ' + code.slice(3);
+  const html = `<!doctype html><html lang="${en ? 'en' : 'he'}" dir="${en ? 'ltr' : 'rtl'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="4"><title>WitBox</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#111114;color:#ececf1;font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Hebrew",sans-serif}main{max-width:520px;padding:28px}h1{font-size:21px;margin:0 0 10px}.code{font:600 34px/1.2 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.12em;background:#1d1d23;border:1px solid #34343d;border-radius:12px;padding:14px 18px;margin:18px 0;text-align:center;direction:ltr}code{background:#1d1d23;border-radius:6px;padding:2px 7px;direction:ltr;display:inline-block}p{margin:10px 0;color:#c9c9d1}small{color:#8e8e99}</style></head><body><main>
+<h1>${T2('הדפדפן הזה רץ על מכונת השרת', 'This browser runs on the server machine')}</h1>
+<p>${T2('כדי שתוכנה אחרת על המכונה הזאת לא תוכל להיכנס ל‑WitBox בשמך, דפדפן שרץ כאן מאשרים פעם אחת.', 'So that no other program on this machine can enter WitBox in your name, a browser that runs here is approved once.')}</p>
+<div class="code">${shown}</div>
+<p>${T2('מאשרים באחת משתי דרכים:', 'Approve it in one of two ways:')}</p>
+<p>1. ${T2('ב‑WitBox במכשיר אחר (טלפון או מחשב אחר): הגדרות ← מכשירים ← מקלידים את הקוד.', 'In WitBox on another device (a phone or another computer): Settings → Devices → type the code.')}</p>
+<p>2. ${T2('בטרמינל של המכונה הזאת:', 'In a terminal on this machine:')} <code>witbox allow ${code}</code></p>
+<p><small>${T2('הדף ממשיך לבד אחרי האישור. הקוד תקף ל‑15 דקות.', 'This page goes on by itself once approved. The code is good for 15 minutes.')}</small></p>
+</main></body></html>`;
+  res.writeHead(403, { ...head, 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'" });
+  res.end(html);
+}
 // The browser's Origin must be the host the request was addressed to. Behind `tailscale serve` the original host
 // arrives in X-Forwarded-Host (the Host header may be rewritten for the unix-socket backend).
 const sameOrigin = (req) => { const o = req.headers.origin; if (!o) return true; try { const h = new URL(o).host; return h === req.headers.host || h === String(req.headers['x-forwarded-host'] || '').split(',')[0].trim(); } catch { return false; } };
@@ -239,7 +295,7 @@ const zone = V.test((z) => z === 'auto' || (() => { try { new Intl.DateTimeForma
 const SETTINGS_SPEC = {
   autoAll: V.bool(),
   // the owner's own ratings of models: { [modelId]: { level?: 1-4, code?: 1-5, … } }; an empty object for a model takes it back to the built-in rating
-  modelSkills: (v, k) => { if (!v || typeof v !== 'object' || Array.isArray(v)) throw bad(k + ' must be an object'); const out = {}; for (const [id, r] of Object.entries(v).slice(0, 300)) { if (typeof id !== 'string' || id.length > 200 || !r || typeof r !== 'object') continue; const one = {}; for (const f of ['level', ...mskills.KINDS]) if (r[f] != null) { const n = Math.round(Number(r[f])); if (n >= 1 && n <= (f === 'level' ? 4 : 5)) one[f] = n; } if (Object.keys(one).length) out[id] = one; } return out; },
+  modelSkills: (v, k) => { if (!v || typeof v !== 'object' || Array.isArray(v)) throw bad(k + ' must be an object'); const out = {}; for (const [id, r] of Object.entries(v).slice(0, 300)) { if (!plainKey(id) || id.length > 200 || !r || typeof r !== 'object') continue; const one = {}; for (const f of ['level', ...mskills.KINDS]) if (r[f] != null) { const n = Math.round(Number(r[f])); if (n >= 1 && n <= (f === 'level' ? 4 : 5)) one[f] = n; } if (Object.keys(one).length) out[id] = one; } return out; },
   autoModels: V.list(V.str(200), 60), localModels: V.list(V.obj({ id: V.str(80), name: V.str(120), baseUrl: V.str(500), model: V.str(200), apiKey: V.str(500), hasKey: V.bool() }), 30),
   language: V.oneOf(['he', 'en']), userName: V.str(80, { line: true }), voiceLang: V.str(20), voiceRate: V.num(0.25, 4), voiceName: V.nullable(V.str(120)), ttsVoice: V.str(60), mainBotId: V.nullable(V.str(40)), builderModel: V.nullable(V.str(200)),
   groups: V.list(V.str(60, { line: true }), 60), timezone: V.all(V.str(80), zone), approvalMode: V.oneOf(['auto', 'normal', 'strict']), askRules: V.list(V.str(600), 60), allowRules: V.list(V.str(600), 60),
@@ -492,9 +548,9 @@ async function api(req, res, url) {
       if ('fallbackModel' in b) { if (b.fallbackModel && typeof b.fallbackModel === 'string' && b.fallbackModel !== 'auto') bot.fallbackModel = b.fallbackModel.slice(0, 200); else delete bot.fallbackModel; }
       const LV = ['always', 'ask', 'never'];
       if (b.perms) for (const k of ['devices', 'vault']) if (LV.includes(b.perms[k])) bot.perms[k] = b.perms[k];
-      if (b.connPerms && typeof b.connPerms === 'object') { bot.connPerms = {}; for (const [k, v] of Object.entries(b.connPerms)) if (/^[\w-]{1,80}$/.test(k) && v && ['none', 'read', 'write'].includes(v.level)) bot.connPerms[k] = { level: v.level, ask: v.ask !== false }; }
+      if (b.connPerms && typeof b.connPerms === 'object') { bot.connPerms = {}; for (const [k, v] of Object.entries(b.connPerms)) if (/^[\w-]{1,80}$/.test(k) && plainKey(k) && v && ['none', 'read', 'write'].includes(v.level)) bot.connPerms[k] = { level: v.level, ask: v.ask !== false }; }
       if (b.connDefault && ['none', 'read', 'write'].includes(b.connDefault.level)) bot.connDefault = { level: b.connDefault.level, ask: b.connDefault.ask !== false };
-      if (b.devicePerms && typeof b.devicePerms === 'object') { bot.devicePerms = {}; for (const [k, v] of Object.entries(b.devicePerms)) if (state.devices[k] && LV.includes(v)) bot.devicePerms[k] = v; }
+      if (b.devicePerms && typeof b.devicePerms === 'object') { bot.devicePerms = {}; for (const [k, v] of Object.entries(b.devicePerms)) if (plainKey(k) && Object.hasOwn(state.devices, k) && LV.includes(v)) bot.devicePerms[k] = v; }
       if ('unread' in b) bot.unread = Math.max(0, Number(b.unread) || 0);
       if (change) { bot.sessionId = null; delete bot.noModel; }
       save(); emit('bots');
@@ -583,11 +639,18 @@ async function api(req, res, url) {
       let meta, content; try { meta = JSON.parse(fs.readFileSync(path.join(dir, aid + '.json'), 'utf8')); content = fs.readFileSync(path.join(dir, aid + '.content'), 'utf8'); } catch { return json(res, 404, { error: 'not found' }); }
       if (seg[4] === 'raw') {
         // An artifact is a page the bot wrote: it runs, but in a sandbox — an origin of its own, without this app's API.
-        const html = meta.type === 'mermaid' ? `<!doctype html><meta charset="utf-8"><body style="margin:16px;font-family:sans-serif"><pre class="mermaid">${content.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]))}</pre><script type="module">import m from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';m.initialize({startOnLoad:true});</script>` : content;
-        res.writeHead(200, { 'content-type': meta.type === 'svg' ? 'image/svg+xml' : 'text/html; charset=utf-8', 'content-security-policy': ARTIFACT_CSP, 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' });
-        return res.end(html);
+        if (meta.type === 'mermaid') { // the diagram's text is escaped; the library is WitBox's own copy
+          const lib = mermaidJs(); if (!lib) return json(res, 404, { error: 'no diagram library' });
+          const page = `<!doctype html><meta charset="utf-8"><body style="margin:16px;font-family:sans-serif"><pre class="mermaid">${content.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]))}</pre><script>${lib}</script><script>mermaid.initialize({startOnLoad:true,securityLevel:'strict'});</script>`;
+          const enc = accepts(req.headers['accept-encoding'], 'br') ? 'br' : accepts(req.headers['accept-encoding'], 'gzip') ? 'gzip' : '';
+          const body = enc ? await packPage(page, enc) : page;
+          res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': MERMAID_CSP, 'x-content-type-options': 'nosniff', 'x-dns-prefetch-control': 'off', 'cache-control': 'no-store', vary: 'Accept-Encoding', ...(enc ? { 'content-encoding': enc } : {}) });
+          return res.end(body);
+        }
+        res.writeHead(200, { 'content-type': meta.type === 'svg' ? 'image/svg+xml' : 'text/html; charset=utf-8', 'content-security-policy': ARTIFACT_CSP, 'x-content-type-options': 'nosniff', 'x-dns-prefetch-control': 'off', 'cache-control': 'no-store' });
+        return res.end(content);
       }
-      return json(res, 200, { ...meta, content, ...(meta.type === 'mermaid' ? { renderable: true } : {}) }); // renderable: /raw draws a diagram in its own sandboxed page
+      return json(res, 200, { ...meta, content, ...(meta.type === 'mermaid' && mermaidJs() ? { renderable: true } : {}) }); // renderable: /raw draws a diagram in its own sandboxed page
     }
     if (sub === 'memory') {
       const f = memFile(bot);
@@ -697,8 +760,11 @@ async function api(req, res, url) {
   if (seg[0] === 'hooks' && seg[1] && M === 'POST') { const body = (await readBody(req, 1024 * 1024)).toString(); return json(res, routines.webhook(seg[1], body) ? 200 : 404, { accepted: true }); }
 
   // ---- devices / inbox / vm
-  if (p === '/access' && M === 'GET') return json(res, 200, await access.list(req));
-  if (p === '/access' && M === 'POST') { const b = await readJson(req); try { await access.setBlocked(String(b.ip || ''), !!b.blocked); } catch (e) { throw bad(e.message); } return json(res, 200, await access.list(req)); }
+  if (p === '/access' && M === 'GET') return json(res, 200, { ...(await access.list(req)), local: access.localList() });
+  // a browser or a program on the server machine itself, approved once by the code it shows (access.mjs)
+  if (p === '/access/local' && M === 'POST') { const b = await readJson(req); try { access.localApprove(b.code); } catch (e) { throw bad(e.message); } return json(res, 200, access.localList()); }
+  if (seg[0] === 'access' && seg[1] === 'local' && seg[2] && M === 'DELETE') { access.localRevoke(seg[2]); return json(res, 200, access.localList()); }
+  if (p === '/access' && M === 'POST') { const b = await readJson(req); try { await access.setBlocked(String(b.ip || ''), !!b.blocked); } catch (e) { throw bad(e.message); } return json(res, 200, { ...(await access.list(req)), local: access.localList() }); }
   if (p === '/watch/face' && M === 'POST') { const b = await readJson(req); try { return json(res, 200, dash.setWatchFace(b)); } catch (e) { throw bad(e.message); } }
   if (p === '/watch/settings' && M === 'POST') { const b = await readJson(req); try { return json(res, 200, dash.setWatchSettings(b)); } catch (e) { throw bad(e.message); } }
   if (p === '/watch/update' && M === 'POST') { const r = dash.requestWatchUpdate(); devices.pushAll({ type: 'watchUpdate', ts: r.at }); return json(res, 200, { ...r, version: update.VERSION }); }
@@ -790,8 +856,10 @@ async function api(req, res, url) {
   if (seg[0] === 'live') { // WitBox Live: "Control my computer" (live.mjs)
     try {
       if (!seg[1] && M === 'GET') return json(res, 200, live.list(req));
-      if (seg[1] === 'start' && M === 'POST') return json(res, 200, live.start(await readJson(req), req));
-      if (seg[1] === 'stop' && M === 'POST') return json(res, 200, live.stop(await readJson(req)));
+      // every login in allowedLogins is an owner, also here: who started or stopped a session is said in the log
+      const who = () => String(req.headers['tailscale-user-login'] || '').replace(/[^\w.@+-]/g, '').slice(0, 120) || (access.clientIp(req) ? 'unknown login' : 'this server');
+      if (seg[1] === 'start' && M === 'POST') { const b = await readJson(req), r = live.start(b, req); console.log(`[live] ${who()} (${access.clientIp(req) || 'local'}) started a session of bot ${String(b.botId || '').replace(/[^\w-]/g, '').slice(0, 40)} on ${JSON.stringify(String(r.computer || ''))}`); return json(res, 200, r); }
+      if (seg[1] === 'stop' && M === 'POST') { const b = await readJson(req); console.log(`[live] ${who()} (${access.clientIp(req) || 'local'}) stopped ${b.agentId || b.botId ? 'a session' : 'every session'}`); return json(res, 200, live.stop(b)); }
       if (seg[1] === 'voice' && M === 'POST') return json(res, 200, live.voice(await readJson(req), req));
       if (seg[1] === 'heard' && M === 'POST') return json(res, 200, live.heard(await readJson(req), req));
       if (seg[1] === 'desk-say' && M === 'POST') return json(res, 200, live.deskSay(await readJson(req)));
@@ -805,12 +873,12 @@ async function api(req, res, url) {
       if (seg[1] === 'clipboard' && M === 'GET') return json(res, 200, await mypc.clipboard(null));
       if (!seg[1] && M === 'POST') {
         const b = await readJson(req), size = { w: b.w, h: b.h, dpr: b.dpr };
-        const A = {
+        const A = Object.assign(Object.create(null), {
           enable: () => mypc.enable(), disable: () => mypc.disable({ files: b.files === true }), retry: () => mypc.retryInstall(),
           open: () => mypc.open(size), size: () => mypc.resize(size), leave: () => mypc.leave(String(b.choice || '')), keep: () => mypc.keep(),
           clipboard: () => mypc.clipboard(String(b.text ?? '')), type: () => mypc.type(String(b.text ?? '')),
           'share-create': () => mypc.createShare(), 'gpu-test': () => mypc.testGpus(), 'smooth-apply': () => mypc.smoothApply(),
-        }[String(b.action || '')];
+        })[String(b.action || '')]; // no prototype: "constructor" or "toString" is not an action
         if (!A) return json(res, 400, { error: 'unknown action' });
         return json(res, 200, await A());
       }
@@ -837,13 +905,18 @@ const server = http.createServer(async (req, res) => {
   try {
     // on every response: the type that is declared is the type, and no address of this app leaks to another site
     res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('Referrer-Policy', 'no-referrer'); res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    if (!hostOk(req)) { res.writeHead(421, { 'content-type': 'text/plain; charset=utf-8' }); return res.end('WitBox: this address is not a name of this server. / WitBox: הכתובת הזאת אינה שם של השרת הזה.'); }
     if (!authorized(req)) { res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' }); return res.end(access.blocked(req) ? 'WitBox: this device was disconnected by the owner.' : 'WitBox: access is limited to the owner\'s tailnet identity.'); }
+    if (!access.localOk(req) && !/^\/api\/hooks\//.test(String(req.url))) return localGate(req, res);
     access.seen(req);
     let url, pathname; try { url = new URL(req.url, 'http://x'); pathname = decodeURIComponent(url.pathname); } catch { return json(res, 400, { error: 'the address is not valid' }); }
     if (pathname.includes('\0')) return json(res, 400, { error: 'the address is not valid' });
     if (url.pathname.startsWith('/api/')) return await api(req, res, url);
+    if (pathname === '/downloads/SHA256SUMS' || pathname === '/downloads/SHA256SUMS.sig') return sendFile(res, path.join(update.RELEASES, VERSION, pathname.slice(11)), { download: true }); // the signed list of the release this server runs
     if (pathname.startsWith('/downloads/')) return sendFile(res, inside(DOWNLOADS, pathname.slice(11)), { download: true });
-    if (pathname.startsWith('/novnc/')) return sendFile(res, inside(NOVNC, pathname.slice(7)), { req });
+    // the desktop viewer needs noVNC's modules only (core/ and the vendor/ code they import): its own pages (vnc.html,
+    // vnc_lite.html…) read a host and a password from the address and are never served on the app's origin
+    if (pathname.startsWith('/novnc/')) { const rel = path.posix.normalize(pathname.slice(7)); if (!/^(core|vendor)\/[\w./-]+\.js$/.test(rel)) { res.writeHead(404); return res.end('not found'); } return sendFile(res, inside(NOVNC, rel), { req, csp: appCsp(req) }); }
     if (pathname.startsWith('/assets/')) return sendFile(res, inside(path.join(ROOT, 'assets'), pathname.slice(8)), { req });
     const f = inside(WEB, pathname === '/' ? 'index.html' : pathname.replace(/\/+$/, '') === '/setup' ? 'setup.html' : pathname.slice(1));
     return sendFile(res, f, { csp: appCsp(req), req });
@@ -884,7 +957,7 @@ const defaultVoice = () => (TTS.blue.proc && fs.existsSync(path.join(ROOT, 'tts/
 function ttsRequest(body) {
   // the voice asked for, else the one chosen in the settings; a worker that is not up leaves the turn to Piper's Shaul
   let [engine, voice] = String(body.voice || state.settings.ttsVoice || defaultVoice()).split(':');
-  if (!TTS[engine]?.ready || !voice) { engine = 'piper'; voice = 'shaul'; }
+  if (!Object.hasOwn(TTS, engine) || !TTS[engine].ready || !voice) { engine = 'piper'; voice = 'shaul'; }
   const w = TTS[engine];
   return new Promise((resolve, reject) => {
     if (!w.ready) return reject(new Error('starting'));
@@ -905,10 +978,15 @@ bus.on('event', (e) => { const s = JSON.stringify(e.type === 'desktop' && e.desk
 
 server.on('upgrade', (req, socket, head) => {
   const url = new URL(req.url, 'http://x');
-  if (!authorized(req) || !sameOrigin(req)) { console.log(`[ws] rejected ${url.pathname} auth=${authorized(req)} origin=${req.headers.origin || '-'} host=${req.headers.host} xfh=${req.headers['x-forwarded-host'] || '-'}`); socket.destroy(); return; }
+  if (!hostOk(req) || !authorized(req) || !sameOrigin(req)) { console.log(`[ws] rejected ${url.pathname} auth=${authorized(req)} origin=${req.headers.origin || '-'} host=${req.headers.host} xfh=${req.headers['x-forwarded-host'] || '-'}`); socket.destroy(); return; }
+  if (!access.localOk(req)) { // from the server machine itself, not approved: a program that sent its own key is told its code
+    const k = access.localKey(req), code = k?.how === 'program' ? access.localAsk(req, k.key, k.how) : '';
+    try { socket.end(`HTTP/1.1 403 Forbidden\r\n${code ? `X-WitBox-Local-Code: ${code}\r\n` : ''}Content-Length: 0\r\nConnection: close\r\n\r\n`); } catch { socket.destroy(); }
+    return;
+  }
   wss.handleUpgrade(req, socket, head, (ws) => {
     const p = url.pathname;
-    access.track(ws, req);
+    access.track(ws, req); access.localMark(ws, req);
     if (p === '/ws/ui') {
       uiClients.add(ws);
       const t0 = Date.now(); const ua = /Android/.test(req.headers['user-agent'] || '') ? 'android' : 'other';
@@ -958,7 +1036,7 @@ async function recoveryAction(b) {
   const id = String(b.id || ''), action = String(b.action || ''), it = persist.issue(id);
   if (!it) throw bad('no such recovery notice');
   if (action === 'dismiss') { if (it.frozen) throw bad('this one needs a choice: start fresh, or put the file back and reload'); persist.clearIssue(id); emit('recovery', { issues: persist.listIssues() }); return { issues: persist.listIssues() }; }
-  const r = RECOVERY[id]; if (!r || !it.frozen) throw bad('nothing to do for this notice; dismiss it');
+  const r = Object.hasOwn(RECOVERY, id) ? RECOVERY[id] : null; if (!r || !it.frozen) throw bad('nothing to do for this notice; dismiss it');
   if (action === 'fresh') {
     persist.clearIssue(id);
     try { r.write(); } catch (e) { persist.addIssue(it); throw e; }

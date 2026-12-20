@@ -71,7 +71,8 @@ public class WearBridge extends WearableListenerService {
         POOL.execute(() -> {
             try {
                 // Only a watch the owner knows is answered (Watches). An answer to what this phone itself started is always taken.
-                boolean answer = PATH_VERSION.equals(path) || (PATH_UPDATE_STATE.equals(path) && updating.get());
+                // (update steps only from a known watch: updates go to no other — watch(c, true))
+                boolean answer = PATH_VERSION.equals(path) || (PATH_UPDATE_STATE.equals(path) && updating.get() && Watches.known(getApplicationContext(), node));
                 if (!answer && !Watches.allowed(getApplicationContext(), node)) {
                     refuse(node, path, data);
                     return;
@@ -260,7 +261,7 @@ public class WearBridge extends WearableListenerService {
     static String connectWatch(Context c, boolean on) {
         try {
             Net.setWatchDirect(c, on);
-            Object[] w = watch(c);
+            Object[] w = watch(c, true);
             if (w == null) return "no watch";
             JSONObject o = new JSONObject();
             String target = on && Prefs.hasServer(c) ? Net.target(Prefs.serverUrl(c)) : null;
@@ -436,13 +437,25 @@ public class WearBridge extends WearableListenerService {
 
     /** Worker thread. {node, hasApp}: the watch with the WitBox app, a nearby one first; else any connected watch; else null. */
     private static Object[] watch(Context c) {
+        return watch(c, false);
+    }
+
+    /**
+     * Worker thread. knownOnly: only a watch the owner knows (Watches), never a new one or one without the app — for
+     * everything that sends the watch something (the server's address, update steps): a watch the owner has not
+     * allowed gets nothing. The first watch of an installation is taken here as Watches.allowed takes it.
+     */
+    private static Object[] watch(Context c, boolean knownOnly) {
         try {
+            if (knownOnly) Watches.seed(c);
             Node best = null;
             for (Node n : Tasks.await(Wearable.getCapabilityClient(c).getCapability(WEAR_CAPABILITY, CapabilityClient.FILTER_REACHABLE), 5, TimeUnit.SECONDS).getNodes()) {
+                if (knownOnly && !Watches.known(c, n.getId())) continue;
                 if (best == null || (Watches.known(c, n.getId()) && !Watches.known(c, best.getId()))     // a watch the owner knows, before a new one
                         || (Watches.known(c, n.getId()) == Watches.known(c, best.getId()) && n.isNearby() && !best.isNearby())) best = n;
             }
             if (best != null) return new Object[]{best, true};
+            if (knownOnly) return null;
             List<Node> all = Tasks.await(Wearable.getNodeClient(c).getConnectedNodes(), 5, TimeUnit.SECONDS);
             for (Node n : all) if (best == null || (n.isNearby() && !best.isNearby())) best = n;
             return best == null ? null : new Object[]{best, false};
@@ -499,7 +512,7 @@ public class WearBridge extends WearableListenerService {
         if (always && "cell".equals(use)) setCellMode(c, "always");
         POOL.execute(() -> {
             try {
-                Object[] w = watch(c);
+                Object[] w = watch(c, true);
                 if (w != null) Wearable.getMessageClient(c).sendMessage(((Node) w[0]).getId(), PATH_FETCH_ANSWER,
                         new JSONObject().put("use", "cell".equals(use) ? "cell" : "bt").toString().getBytes(StandardCharsets.UTF_8));
             } catch (Throwable t) {
@@ -558,7 +571,7 @@ public class WearBridge extends WearableListenerService {
         if (bad != null) return bad;
         if (!updating.compareAndSet(false, true)) return "busy";
         POOL.execute(() -> {
-            Object[] w = watch(c);
+            Object[] w = watch(c, true);
             if (w == null) {
                 watchError(c, null, "no watch");
                 return;
@@ -590,7 +603,7 @@ public class WearBridge extends WearableListenerService {
     static void pushUpdate(final Context c) {
         POOL.execute(() -> {
             try {
-                Object[] w = watch(c);
+                Object[] w = watch(c, true);
                 if (w == null || !(Boolean) w[1] || !Prefs.hasServer(c)) return;
                 String node = ((Node) w[0]).getId();
                 CompletableFuture<JSONObject> f = new CompletableFuture<>();

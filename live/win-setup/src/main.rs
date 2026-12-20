@@ -3,7 +3,7 @@
 //! Running it again replaces an older copy (the running tool is closed first) and starts the new one.
 #![windows_subsystem = "windows"]
 use std::os::windows::process::CommandExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const FILES: [(&str, &[u8]); 3] = [
@@ -12,6 +12,18 @@ const FILES: [(&str, &[u8]); 3] = [
     ("witbox-live.exe", include_bytes!(concat!(env!("WBL_PAYLOAD"), "/witbox-live.exe"))),
     ("WebView2Loader.dll", include_bytes!(concat!(env!("WBL_PAYLOAD"), "/WebView2Loader.dll"))),
 ];
+
+// This file is usually run from the Downloads folder, where a page can drop a file of any name: nothing may be loaded or
+// run from beside it. Its own imports are only DLLs the system always takes from System32 (KnownDLLs; build.sh checks
+// the import table), libraries loaded later come from System32 only, and taskkill is run by its full path.
+#[link(name = "kernel32")]
+extern "system" { fn SetDefaultDllDirectories(flags: u32) -> i32; fn GetSystemDirectoryW(buf: *mut u16, size: u32) -> u32; }
+const LOAD_LIBRARY_SEARCH_SYSTEM32: u32 = 0x800;
+fn system32(exe: &str) -> PathBuf {
+    let mut b = [0u16; 260];
+    let n = unsafe { GetSystemDirectoryW(b.as_mut_ptr(), b.len() as u32) } as usize;
+    PathBuf::from(if n > 0 && n < b.len() { String::from_utf16_lossy(&b[..n]) } else { r"C:\Windows\System32".into() }).join(exe)
+}
 
 #[link(name = "user32")]
 extern "system" { fn MessageBoxW(hwnd: *mut core::ffi::c_void, text: *const u16, caption: *const u16, kind: u32) -> i32; }
@@ -31,6 +43,7 @@ fn server_of(bytes: &[u8]) -> Option<String> {
 }
 
 fn main() {
+    unsafe { SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32); }
     let dir = Path::new(&std::env::var("LOCALAPPDATA").unwrap_or_else(|_| ".".into())).join("WitBoxLive");
     if let Err(e) = std::fs::create_dir_all(&dir) { return alert(&format!("Cannot create the folder {0}: {e}\n\nאי אפשר ליצור את התיקייה {0}: {e}", dir.display())); }
     let mut closed = false;
@@ -39,7 +52,7 @@ fn main() {
         if same(&p, bytes) { continue; }
         if std::fs::write(&p, bytes).is_ok() { continue; }
         // the older copy is running and holds its file: close it, then write
-        if !closed { let _ = Command::new("taskkill").args(["/IM", "witbox-live.exe", "/IM", "whisper-server.exe", "/F"]).creation_flags(0x0800_0000).status(); closed = true; }
+        if !closed { let _ = Command::new(system32("taskkill.exe")).args(["/IM", "witbox-live.exe", "/IM", "whisper-server.exe", "/F"]).creation_flags(0x0800_0000).status(); closed = true; }
         let mut done = false;
         for _ in 0..20 { std::thread::sleep(std::time::Duration::from_millis(150)); if std::fs::write(&p, bytes).is_ok() { done = true; break; } }
         if !done { return alert(&format!("Cannot write the file {0}.\n\nאי אפשר לכתוב את הקובץ {0}.", p.display())); }

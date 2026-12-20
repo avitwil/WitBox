@@ -131,7 +131,7 @@ export default defineAddon({
 |---|---|
 | <span dir="ltr">`fields`</span>, <span dir="ltr">`groups`</span> | ההגדרות בכרטיס של התוספת. <span dir="ltr">`secret`</span> נשמר מוצפן ונקרא עם <span dir="ltr">`ctx.secret(key)`</span>. |
 | <span dir="ltr">`actions`</span> | כפתורים בכרטיס: <span dir="ltr">`{ name, label, labelEn, run(ctx, body) }`</span>; <span dir="ltr">`run`</span> יכולה להחזיר <span dir="ltr">`{ title, text, url, code }`</span> להצגה. |
-| <span dir="ltr">`init(ctx)`</span> | פעם אחת, כשהשרת עולה. |
+| <span dir="ltr">`init(ctx)`</span> | פעם אחת, כשהתוסף פעיל לראשונה: כשהשרת עולה, או כשהבעלים מדליק אותו. |
 | <span dir="ltr">`changed(ctx, body)`</span> | אחרי שבעל השרת שינה הגדרה. |
 | <span dir="ltr">`status(ctx)`</span> | שורות המצב של הכרטיס: <span dir="ltr">`{ lines: [{ ok, label, text }] }`</span>. |
 | <span dir="ltr">`tools(ctx, turn, kit)`</span> | כלים שכל בוט מקבל. נותנים להם שם <span dir="ltr">`<id>_…`</span>. |

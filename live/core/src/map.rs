@@ -12,7 +12,7 @@ use crate::ocr::ocr;
 
 pub struct El { pub id: u32, pub role: String, pub name: String, pub value: Option<String>, pub rect: (i32, i32, i32, i32), pub flags: Flags, pub obj: Option<Obj>, pub secret: bool }
 impl El { pub fn center(&self) -> (i32, i32) { (self.rect.0 + self.rect.2 / 2, self.rect.1 + self.rect.3 / 2) } }
-pub struct Screen { pub title: String, pub app: String, pub els: Vec<El>, pub others: Vec<String>, pub source: &'static str, pub walked: usize }
+pub struct Screen { pub title: String, pub app: String, pub rect: (i32, i32, i32, i32), pub els: Vec<El>, pub others: Vec<String>, pub source: &'static str, pub walked: usize }
 impl Screen { pub fn get(&self, id: u32) -> Option<&El> { self.els.iter().find(|e| e.id == id) } }
 
 #[derive(Default)]
@@ -48,7 +48,7 @@ impl Mapper {
             }
         }
         let mut source = "accessibility";
-        if els.iter().filter(|e| e.role != "text").count() < 3 {
+        if els.iter().filter(|e| e.role != "text" && e.role != "canvas").count() < 3 {
             let found = ocr(cap, rect);
             if !found.is_empty() { source = if els.is_empty() { "ocr" } else { "accessibility+ocr" }; }
             for (text, r) in found {
@@ -57,12 +57,13 @@ impl Mapper {
             }
         }
         if !title.is_empty() { self.last_title = Some(title.clone()); }
-        Screen { title, app, els, others, source, walked }
+        Screen { title, app, rect, els, others, source, walked }
     }
 
     fn line(e: &El) -> String {
         let (x, y) = e.center();
         let mut s = format!("{} {} \"{}\" @{},{}", e.id, e.role, q(&e.name), x, y);
+        if e.rect.2 >= 200 && e.rect.3 >= 150 { s += &format!(" {}x{}", e.rect.2, e.rect.3); } // a large element: its size, so a point inside it can be chosen
         let f = &e.flags; let mut st = vec![];
         if f.focused { st.push("focused"); } if f.checked { st.push("checked"); } if f.selected { st.push("selected"); }
         if f.expanded { st.push("open"); } if f.disabled { st.push("disabled"); }
@@ -72,7 +73,7 @@ impl Mapper {
     }
     fn lines(s: &Screen) -> BTreeMap<u32, String> { s.els.iter().map(|e| (e.id, Self::line(e))).collect() }
     fn head(s: &Screen) -> String {
-        let mut h = format!("Window \"{}\" ({}) — read by {}:", q(&s.title), q(&s.app), s.source);
+        let mut h = format!("Window \"{}\" ({}) at {},{} size {}x{} — read by {}:", q(&s.title), q(&s.app), s.rect.0, s.rect.1, s.rect.2, s.rect.3, s.source);
         if !s.others.is_empty() { h += &format!("\nOther windows: {}", s.others.iter().take(8).map(|t| format!("\"{}\"", q(t))).collect::<Vec<_>>().join(", ")); }
         h
     }

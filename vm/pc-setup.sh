@@ -197,10 +197,16 @@ install -d -m 755 /etc/witbox; echo "$DP" > /etc/witbox/desk-port
 cat > /usr/local/sbin/witbox-bots-fw <<'FW'
 #!/bin/sh
 # WitBox: accounts of people and bots (uid 1000-59999) reach the server (10.0.2.2, fec0::2) only at the chat sidebar's
-# channel; see vm/pc-setup.sh
+# channel, and none of the server's own addresses (its LAN, tailnet, bridges — QEMU's NAT reaches them all, and at the
+# tailnet address the server's front door would take the caller for the owner). The list is /etc/witbox/bots-fence,
+# written by the server (server/vm.mjs, at every start and when its addresses change); see vm/pc-setup.sh
 p="$(cat /etc/witbox/desk-port 2>/dev/null)"; case "$p" in ''|*[!0-9]*) p=47810;; esac
 command -v nft >/dev/null 2>&1 || exit 1
-printf 'table inet witbox_bots\ndelete table inet witbox_bots\ntable inet witbox_bots {\n chain out {\n  type filter hook output priority 0; policy accept;\n  ct state established,related accept\n  meta skuid 1000-59999 ip daddr 10.0.2.2 tcp dport %s accept\n  meta skuid 1000-59999 ip daddr 10.0.2.2 reject\n  meta skuid 1000-59999 ip6 daddr fec0::2 reject\n }\n}\n' "$p" | nft -f -
+v4=""; v6=""; for a in $(cat /etc/witbox/bots-fence 2>/dev/null); do case "$a" in *[!0-9a-fA-F:.]*) ;; *:*) v6="${v6:+$v6, }$a";; *.*) v4="${v4:+$v4, }$a";; esac; done
+r4=""; r6=""; [ -z "$v4" ] || r4="  meta skuid 1000-59999 ip daddr { $v4 } reject
+"; [ -z "$v6" ] || r6="  meta skuid 1000-59999 ip6 daddr { $v6 } reject
+"
+printf 'table inet witbox_bots\ndelete table inet witbox_bots\ntable inet witbox_bots {\n chain out {\n  type filter hook output priority 0; policy accept;\n  ct state established,related accept\n  meta skuid 1000-59999 ip daddr 10.0.2.2 tcp dport %s accept\n  meta skuid 1000-59999 ip daddr 10.0.2.2 reject\n  meta skuid 1000-59999 ip6 daddr fec0::2 reject\n%s%s }\n}\n' "$p" "$r4" "$r6" | nft -f -
 FW
 chmod 755 /usr/local/sbin/witbox-bots-fw
 command -v nft >/dev/null 2>&1 || apt-get -o DPkg::Lock::Timeout=180 -y -q install nftables >/dev/null 2>&1 9>&- || true

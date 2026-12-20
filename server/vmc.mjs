@@ -7,6 +7,8 @@
 import { spawn, execFile, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
+import net from 'node:net';
 import crypto from 'node:crypto';
 import { DATA, ROOT, CONFIG, state, save, emit, botDir, shareDir } from './store.mjs';
 
@@ -40,6 +42,35 @@ export function run(cmd, args, { input, timeout = 60000, env, maxBuffer = 32 * 1
 }
 const pm = (args, o) => run('podman', args, o);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// ---- the server is not the containers' to reach ----------------------------------------------------------------------
+// pasta gives a container the internet through the server's own network stack, so every address the server has (its
+// tailnet address above all: there `tailscale serve` takes a connection from this machine for the owner and signs it
+// with the owner's login) is one connect away. After each start the server loads a small firewall into the container's
+// network namespace from outside (the host's nft, entered through the container's process); nothing inside can remove
+// it: no container has CAP_NET_ADMIN, root inside included. Loaded again when the server's addresses change.
+function serverAddrs() {
+  const all = [];
+  try { for (const m of execFileSync('ip', ['-o', 'addr', 'show'], { encoding: 'utf8', timeout: 5000 }).matchAll(/\binet6? ([0-9a-fA-F:.]+)\//g)) all.push(m[1]); } catch {}
+  for (const list of Object.values(os.networkInterfaces())) for (const a of list || []) all.push(String(a.address || '').split('%')[0]);
+  return [...new Set(all.filter((ip) => net.isIP(ip) && !/^fe80:/i.test(ip) && !/^127\./.test(ip) && ip !== '::1'))].sort();
+}
+const NFT = ['/usr/sbin/nft', '/sbin/nft', '/usr/bin/nft'].find((f) => fs.existsSync(f)) || 'nft'; // a service's PATH often has no sbin
+const fenced = new Map(); // container name → the list it was fenced with
+let fenceWarned = false;
+export async function fence(name, { force = false } = {}) {
+  const list = serverAddrs(), key = list.join(' ');
+  if (!list.length || (!force && fenced.get(name) === key)) return true;
+  const pid = ((await pm(['inspect', '-f', '{{.State.Pid}}', name], { timeout: 15000 })).stdout || '').trim();
+  if (!/^[1-9]\d*$/.test(pid)) return false;
+  const v4 = list.filter((a) => net.isIPv4(a)), v6 = list.filter((a) => net.isIPv6(a));
+  const rules = `table inet witbox_host\ndelete table inet witbox_host\ntable inet witbox_host {\n chain out {\n  type filter hook output priority 0; policy accept;\n${v4.length ? `  ip daddr { ${v4.join(', ')} } reject\n` : ''}${v6.length ? `  ip6 daddr { ${v6.join(', ')} } reject\n` : ''} }\n}\n`;
+  // rootless: through podman's user namespace into the container's; as root (a rootful podman): straight in
+  let r = await pm(['unshare', 'nsenter', '-U', '-n', '-t', pid, NFT, '-f', '-'], { timeout: 20000, input: rules });
+  if (r.code !== 0) r = await run('nsenter', ['-n', '-t', pid, NFT, '-f', '-'], { timeout: 20000, input: rules });
+  if (r.code !== 0) { if (!fenceWarned) { fenceWarned = true; console.error('WARNING: the firewall that keeps the bots\' computers off this server\'s own addresses could not be loaded (is nftables installed?):', (r.stderr || String(r.err?.message || '')).trim().slice(-200)); } return false; }
+  fenced.set(name, key); return true;
+}
+setInterval(async () => { for (const name of [...fenced.keys()]) { try { if (!(await fence(name))) fenced.delete(name); } catch {} } }, 5 * 60000).unref();
 const shq = (v) => "'" + String(v).replace(/'/g, "'\\''") + "'";
 const safeId = (id) => { if (!/^[A-Za-z0-9_-]{1,40}$/.test(String(id)) || id === 'admin') throw new Error('bad bot id'); return id; };
 export const containerName = (id) => 'witbox-bot-' + safeId(id);
@@ -126,11 +157,11 @@ async function ensureContainer(bot) {
 }
 async function startContainer(bot) {
   const st = await ensureContainer(bot);
-  if (st === 'running') return;
+  if (st === 'running') { await fence(containerName(bot.id)); return; } // one that outlived a restart of the server gets its firewall again
   mkRun(bot.id); try { fs.rmSync(vncSock(bot.id), { force: true }); } catch {} // the mounted folder must exist; a socket left by a killed container is not the new one
   if (st === 'paused') await pm(['unpause', containerName(bot.id)]);
   else { const r = await pm(['start', containerName(bot.id)], { timeout: 120000 }); if (r.code !== 0) throw new Error('the bot\'s computer did not start: ' + (r.stderr || '').trim().slice(-300)); }
-  vmCache.t = 0;
+  vmCache.t = 0; await fence(containerName(bot.id), { force: true });
   for (let i = 0; i < 150; i++) { // the X screen and the VNC socket: normally within a second or two
     if (fs.existsSync(vncSock(bot.id)) && (await cx(bot.id, ['test', '-S', '/tmp/.X11-unix/X0'], { timeout: 10000 })).code === 0) return;
     if (i % 10 === 9 && (await cstate(bot.id)) !== 'running') throw new Error('the bot\'s computer stopped right after starting');
@@ -375,7 +406,7 @@ export async function desktopAction(botId, a) {
   const xy = (x, y) => [String(Math.round(Math.max(0, Math.min(W - 1, x * SX)))), String(Math.round(Math.max(0, Math.min(H - 1, y * SX))))]; // the bot's coordinates are in its scaled-down picture
   const btn = { left: '1', middle: '2', right: '3' };
   switch (a.action) {
-    case 'click': case 'left_click': await xdo(botId, ['mousemove', ...xy(a.x, a.y), 'click', btn[a.button] || '1']); break;
+    case 'click': case 'left_click': await xdo(botId, ['mousemove', ...xy(a.x, a.y), 'click', (Object.hasOwn(btn, a.button) && btn[a.button]) || '1']); break;
     case 'double_click': await xdo(botId, ['mousemove', ...xy(a.x, a.y), 'click', '--repeat', '2', '--delay', '90', '1']); break;
     case 'right_click': await xdo(botId, ['mousemove', ...xy(a.x, a.y), 'click', '3']); break;
     case 'move': await xdo(botId, ['mousemove', ...xy(a.x, a.y)]); break;
@@ -540,6 +571,7 @@ export const owner = {
       try { fs.rmSync(ownerSock(), { force: true }); } catch {}
       const r = await pm(['start', OWNER_C], { timeout: 120000 });
       if (r.code !== 0) throw new Error('my computer did not start: ' + (r.stderr || '').trim().slice(-300));
+      await fence(OWNER_C, { force: true });
       for (let i = 0; i < 150 && !fs.existsSync(ownerSock()); i++) await sleep(200);
       if (!fs.existsSync(ownerSock())) throw new Error('the desktop of my computer did not come up');
       await ownerApplySudo(sudo);

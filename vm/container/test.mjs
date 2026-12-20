@@ -153,6 +153,12 @@ try {
   ok('VNC socket is private (folder 0700, owned by the server\'s user)', (dirSt.mode & 0o077) === 0 && dirSt.uid === process.getuid() && sockSt.uid === process.getuid(), `dir ${(dirSt.mode & 0o777).toString(8)} sock ${(sockSt.mode & 0o777).toString(8)}`);
   ok('no published ports, no TCP listener in the container except the forwarded desk port', podman('port', vmc.containerName(A.id)) === '' && new RegExp('tcp_listeners=' + vmc.DESK_PORT + '$', 'm').test(iso.stdout), `podman port: "${podman('port', vmc.containerName(A.id))}" ${/tcp_listeners=.*/.exec(iso.stdout)?.[0]}`);
   const insp = JSON.parse(podman('inspect', vmc.containerName(A.id)))[0].HostConfig;
+  // ---- the server's own addresses are closed to a bot's computer (a firewall loaded from outside)
+  { const addrs = [...new Set(Object.values(os.networkInterfaces()).flat().filter((a) => a && !a.internal && a.family === 'IPv4').map((a) => a.address))];
+    const fw = podman('unshare', 'nsenter', '-U', '-n', '-t', podman('inspect', '-f', '{{.State.Pid}}', vmc.containerName(A.id)).trim(), ['/usr/sbin/nft', '/sbin/nft', '/usr/bin/nft'].find((f) => fs.existsSync(f)) || 'nft', 'list', 'table', 'inet', 'witbox_host');
+    ok('the firewall of the server\'s addresses is loaded in the bot\'s computer and names every address', addrs.length > 0 && addrs.every((a) => fw.includes(a)), fw.slice(0, 300));
+    const out = (await vmc.pcExec(`for a in ${addrs.join(' ')}; do timeout 4 bash -c "</dev/tcp/$a/443" 2>/dev/null && echo "open $a"; done; nft flush ruleset 2>&1 | head -1; echo done`, { bot: A })).stdout || '';
+    ok('no address of the server answers from inside, and root inside cannot drop the firewall', !/open /.test(out) && /done/.test(out) && podman('unshare', 'nsenter', '-U', '-n', '-t', podman('inspect', '-f', '{{.State.Pid}}', vmc.containerName(A.id)).trim(), ['/usr/sbin/nft', '/sbin/nft', '/usr/bin/nft'].find((f) => fs.existsSync(f)) || 'nft', 'list', 'table', 'inet', 'witbox_host').includes('reject'), out.slice(0, 300)); }
   ok('shipped configuration: not privileged, no added capabilities, seccomp profile set, not host network', insp.Privileged === false && !(insp.CapAdd || []).length && insp.SecurityOpt.some((s) => /^seccomp=.*seccomp-chrome\.json$/.test(s)) && !insp.SecurityOpt.includes('seccomp=unconfined') && insp.NetworkMode !== 'host', JSON.stringify({ SecurityOpt: insp.SecurityOpt, NetworkMode: insp.NetworkMode, Memory: insp.Memory, PidsLimit: insp.PidsLimit, ShmSize: insp.ShmSize, NanoCpus: insp.NanoCpus }));
 
   // ---- take-over state, teach recording

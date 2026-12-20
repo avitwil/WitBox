@@ -102,6 +102,9 @@ final class WatchInstaller {
     static boolean localAddress(String addr) {
         try {
             String host = addr.substring(0, addr.lastIndexOf(':')).replaceAll("^\\[|\\]$", "");
+            // a literal address only (four decimal numbers, or IPv6 with its colons): a name ("bad.cafe" also fits the
+            // pattern above) would be looked up, and could point anywhere by the time it is used
+            if (!host.matches("\\d{1,3}(\\.\\d{1,3}){3}") && !host.matches("[0-9a-fA-F]{0,4}(:[0-9a-fA-F]{0,4}){2,7}(:\\d{1,3}(\\.\\d{1,3}){3})?")) return false;
             java.net.InetAddress a = java.net.InetAddress.getByName(host);   // a literal address: no lookup happens
             if (a.isSiteLocalAddress() || a.isLinkLocalAddress() || a.isLoopbackAddress()) return true;
             byte[] b = a.getAddress();

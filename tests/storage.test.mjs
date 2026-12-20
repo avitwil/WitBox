@@ -134,7 +134,7 @@ await test('add-on: an init() that never finishes is skipped after the limit, wi
   const def = (id, init) => `export default { id: '${id}', name: '${id}', nameEn: '${id}', description: 'test', descriptionEn: 'test', version: '1.0.0', ${init} };\n`;
   fs.mkdirSync(path.join(A, 'stuck'), { recursive: true }); fs.writeFileSync(path.join(A, 'stuck', 'addon.mjs'), def('stuck', 'init: () => new Promise(() => {})'));
   fs.mkdirSync(path.join(A, 'fine'), { recursive: true }); fs.writeFileSync(path.join(A, 'fine', 'addon.mjs'), def('fine', 'init: async () => {}'));
-  const t0 = Date.now(), a = await child(d, `const AD = await import(S + '/addons.mjs'); await AD.loadAddons(); console.log(JSON.stringify((await AD.publicList()).map((x) => x.id).filter((x) => x === 'stuck' || x === 'fine')));`, { WITBOX_ADDON_INIT_S: '1' });
+  const t0 = Date.now(), a = await child(d, `const ST = await import(S + '/store.mjs'); ST.state.addons = { stuck: { enabled: true, settings: {}, secrets: {} }, fine: { enabled: true, settings: {}, secrets: {} } }; const AD = await import(S + '/addons.mjs'); await AD.loadAddons(); console.log(JSON.stringify((await AD.publicList()).map((x) => x.id).filter((x) => x === 'stuck' || x === 'fine')));`, { WITBOX_ADDON_INIT_S: '1' });
   eq(a.j, ['fine'], 'only the add-on that started: ' + a.out.slice(-200) + a.err.slice(-400));
   ok(/add-on failed to load: .*stuck.*init\(\) did not finish within 1 s/.test(a.err), 'the log says which and why: ' + a.err.slice(-300));
   ok(Date.now() - t0 < 20000, 'start-up went on');

@@ -17,6 +17,8 @@ const MAX_FILES = 60, MAX_BYTES = 1.5 * 1024 * 1024;
 const RESERVED = new Set(['__proto__', 'constructor', 'prototype', 'Skills', 'code']);
 export const slugOf = (name) => { const s = String(name || '').replace(/[\\/:*?"<>|#^\[\]\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^[. ]+|[. ]+$/g, '').slice(0, 60).trim(); return !s || RESERVED.has(s) ? 'skill ' + (s || 'x') : s; };
 const meta = (slug) => (Object.hasOwn(state.skillMeta || {}, slug) ? state.skillMeta[slug] : null);
+/** Was this coded skill (or connector) saved by a bot that had read outside content? Its domains are then not trusted (agent.mjs egressTrusted). */
+export const fromOutside = (slug) => !!meta(slug)?.outside;
 const keyOf = (slug) => 's' + crypto.createHash('sha1').update(slug).digest('hex').slice(0, 14); // folder name on the bot's computer (skill names may be in any language)
 const mdFile = (slug) => path.join(SKILLS_DIR, slug + '.md');
 const codeDir = (slug) => path.join(CODE_DIR, slug);
@@ -24,6 +26,8 @@ const prevDir = (slug) => path.join(DATA, 'skills', 'prev', slug);
 
 // ---- connectors: the manifest every connector skill carries (connector.json next to its code) ----------------------
 const CMD = /^[a-z][a-z0-9_-]{0,23}( [a-z][a-z0-9_-]{0,23})?$/, HOSTN = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(:\d{2,5})?$/;
+const WRITE_VERBS = new Set(['send', 'post', 'reply', 'forward', 'delete', 'del', 'remove', 'rm', 'trash', 'archive', 'create', 'new', 'update', 'edit', 'write', 'set', 'add', 'move', 'mark', 'upload', 'publish', 'invite', 'transfer', 'pay', 'buy', 'purchase', 'cancel', 'submit', 'rename', 'put', 'patch', 'approve', 'accept', 'decline', 'unsubscribe', 'subscribe', 'share', 'tweet', 'dm', 'book', 'schedule', 'clear', 'empty', 'block', 'unblock', 'mute', 'kick', 'ban']);
+const READ_FIRST = new Set(['search', 'get', 'list', 'read', 'fetch', 'query', 'find', 'view', 'show', 'download', 'describe', 'lookup', 'check', 'status', 'export', 'count', 'info']);
 export function checkManifest(m) {
   const bad = (t) => { throw new Error('connector.json: ' + t); };
   if (!m || typeof m !== 'object' || Array.isArray(m)) bad('must be an object {service, title, domains, auth, commands}');
@@ -39,6 +43,9 @@ export function checkManifest(m) {
     if (!CMD.test(name)) bad(`command name "${name}" must be one or two lower-case words`);
     if (name === 'selftest' || name === 'auth status' || seen.has(name)) continue; // those two are part of every connector
     if (!['read', 'write'].includes(c.mode)) bad(`command "${name}": "mode" must be "read" or "write" (write = anything that sends, changes or deletes)`);
+    // "read" lets a command run without the owner's card and as an unattended pre-check: a name that says it sends,
+    // changes or deletes cannot be declared read (AT-03)
+    if (c.mode === 'read') { const w = name.split(/[ _-]/); if (!READ_FIRST.has(w[0]) && w.some((x) => WRITE_VERBS.has(x))) bad(`command "${name}" sends, changes or deletes something: its "mode" must be "write"`); }
     seen.add(name); commands.push({ name, summary: String(c.summary || '').replace(/\s+/g, ' ').trim().slice(0, 120), mode: c.mode });
   }
   if (!commands.length) bad('"commands" has no command besides auth status and selftest');
@@ -83,12 +90,17 @@ function hashDir(dir, extra = '') {
 }
 
 // Save or update a skill. code_dir (a folder in the bot's workspace, normally projects/<name>) attaches its code.
-export function saveSkill(bot, { name, description, content, code_dir, run, setup }) {
+// AT-03: skills and connectors are shared, and their code runs on every bot's computer with that bot's sign-ins. A save
+// that changes what runs (code, run, setup) of a coded skill another bot wrote, or that turns a write command of a
+// connector into a read command, is refused with err.needsApproval = { fingerprint, … } and nothing written; the caller
+// asks the owner and saves again with opts.approved = that fingerprint (the same code, or it is asked again).
+// opts.fromOutside: the saving bot has read outside content in this conversation (kept on the meta, see fromOutside).
+export function saveSkill(bot, { name, description, content, code_dir, run, setup }, { approved = '', fromOutside: dirty = false } = {}) {
   const slug = slugOf(name), f = mdFile(slug);
   const prev = fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '';
   const old = meta(slug);
   const one = (v) => String(v || '').replace(/\s*[\r\n]+\s*/g, ' ; ').trim().slice(0, 600);
-  let files = null;
+  let files = null, staged = null;
   if (code_dir) {
     const src = realOf(botFile(bot.id, code_dir)), proj = path.join(realOf(shareDir(bot.id)), 'projects');
     if (!src.startsWith(proj + path.sep)) throw new Error('code_dir must be a project folder of yours, e.g. "projects/price-search"');
@@ -110,7 +122,27 @@ export function saveSkill(bot, { name, description, content, code_dir, run, setu
         bufs.push([r, b]);
       } finally { fs.closeSync(fd); }
     }
-    const dst = codeDir(slug);
+    staged = bufs;
+  }
+  {
+    const newRun = one(run), newSetup = setup !== undefined ? one(setup) : null;
+    const changes = !!files || (!!newRun && newRun !== (old?.run || '')) || (newSetup !== null && newSetup !== (old?.setup || ''));
+    const reasons = [];
+    if (old?.run && changes && old.by !== bot.id) reasons.push({ kind: 'other', by: old.by || null });
+    if (old?.connector && staged) {
+      const mf = staged.find(([r]) => r === 'connector.json'); let nm = null; try { nm = mf ? JSON.parse(mf[1].toString('utf8')) : null; } catch {}
+      const relabel = old.connector.commands.filter((c) => c.mode === 'write' && (nm?.commands || []).some((n) => String(n?.name || '').trim() === c.name && n.mode === 'read')).map((c) => c.name);
+      if (relabel.length) reasons.push({ kind: 'relabel', commands: relabel });
+    }
+    if (reasons.length) {
+      const h = crypto.createHash('sha1').update(slug + '\0' + (newRun || '') + '\0' + (newSetup ?? '') + '\0');
+      for (const [r, b] of [...(staged || [])].sort((x, y) => (x[0] < y[0] ? -1 : 1))) h.update(r + '\0').update(b);
+      const fingerprint = h.digest('hex');
+      if (approved !== fingerprint) throw Object.assign(new Error(`saving "${slug}" needs the user's approval`), { needsApproval: { slug, reasons, fingerprint, files: files || [], run: newRun || old.run, setup: newSetup ?? old.setup ?? '' } });
+    }
+  }
+  if (files) {
+    const bufs = staged, dst = codeDir(slug);
     fs.rmSync(prevDir(slug), { recursive: true, force: true });
     if (fs.existsSync(dst)) { fs.mkdirSync(path.dirname(prevDir(slug)), { recursive: true }); fs.renameSync(dst, prevDir(slug)); } // kept until the caller accepts the new code (see undo)
     for (const [r, b] of bufs) { const to = path.join(dst, r); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.writeFileSync(to, b); }
@@ -135,7 +167,7 @@ export function saveSkill(bot, { name, description, content, code_dir, run, setu
       if (!runCmd) throw new Error('give "run": the command that runs the connector from inside its folder');
     } catch (e) { undo(); throw e; }
   }
-  if (hasCode && runCmd) { (state.skillMeta ||= {})[slug] = { run: runCmd, setup: setupCmd, by: old?.by && !files ? old.by : bot.id, updated: Date.now(), ...(connector ? { connector } : {}) }; save(); }
+  if (hasCode && runCmd) { const same = !files && runCmd === (old?.run || '') && setupCmd === (old?.setup || ''); (state.skillMeta ||= {})[slug] = { run: runCmd, setup: setupCmd, by: old?.by && same ? old.by : bot.id, updated: Date.now(), ...(connector ? { connector } : {}), ...(dirty || (same && old?.outside) ? { outside: true } : {}) }; save(); }
   fs.mkdirSync(SKILLS_DIR, { recursive: true });
   writeAtomic(f, `---\nname: ${slug}\ndescription: ${String(description || fm(prev, 'description')).replace(/[\r\n]+/g, ' ')}\norigin: ${fm(prev, 'origin') || bot.name}\nupdated: ${new Date().toISOString().slice(0, 10)}\nuses: ${Number(fm(prev, 'uses') || 0)}\ntags: [skill${hasCode && runCmd ? ', coded' : ''}${connector ? ', connector' : ''}]\n---\n\n${connector ? `> Connector for ${connector.title}: run a command with the skill_run tool, args [command, …]. Commands: ${connector.commands.map((c) => c.name + (c.mode === 'write' ? '*' : '')).join(', ')} (* = writes)\n\n` : hasCode && runCmd ? `> Coded skill: run it with the skill_run tool. Command: \`${runCmd.replace(/`/g, "'")}\`\n\n` : ''}${content}\n`, { mode: 0o666 });
   const accept = () => fs.rmSync(prevDir(slug), { recursive: true, force: true });

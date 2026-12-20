@@ -25,6 +25,16 @@ The tool learns its server from `--connect`, from `WITBOX_URL`, or from the file
 server writes its own address after the last byte of the Windows installer it hands out; the installer puts it in
 `server.txt`, so a double click is enough.
 
+## What the bot can do there
+
+Click and double click an element of the map, type into a field or at the keyboard focus, press a key or a
+combination, scroll, wait, ask the person a yes/no question, and **drag**: press the left button at one point, move
+through up to 64 points with the button held, and release (`{"do":"drag","path":[[x,y],…]}`). A drag draws a line in a
+drawing program, moves or resizes something, or selects an area. Every point of a drag must be inside the focused
+window; the release always goes out, also when the person stops the task in the middle. So that a point can be chosen,
+the map gives the window's place and size, the size of every large element, and lists a large area with nothing
+readable in it as a `canvas`.
+
 ## Stopping
 
 The island's ✕ and Stop act on the island's own thread: from that moment no click, key or pointer move goes out, the

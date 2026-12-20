@@ -23,7 +23,7 @@ export const SDK_VERSION = '1.0.0';
  *               what the owner sets in the add-on's card; a 'secret' is kept encrypted and read with ctx.secret(key)
  *   groups?     [{ id, title, titleEn }]                      headings for the fields
  *   actions?    [{ name, label, labelEn, run(ctx, body) }]     buttons in the card; run returns { title?, text?, url?, code? }
- *   init?(ctx)                                                 once, when the server starts
+ *   init?(ctx)                                                 once, when the add-on is first on (at server start, or when the owner switches it on)
  *   changed?(ctx, body)                                        after the owner changed a setting
  *   status?(ctx) → { lines: [{ ok, label, text }] }            the card's status lines
  *   tools?(ctx, turn, kit) → [kit.tool(name, description, shape, handler)]   tools every bot gets (name them <id>_…)

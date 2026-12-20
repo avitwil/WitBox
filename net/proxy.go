@@ -64,6 +64,12 @@ func newProxy(socket string, who whoIser) http.Handler {
 			r.Out.Header.Set("Tailscale-User-Login", headerValue(w.UserProfile.LoginName))
 			r.Out.Header.Set("Tailscale-User-Name", headerValue(w.UserProfile.DisplayName))
 			r.Out.Header.Set("Tailscale-User-Profile-Pic", w.UserProfile.ProfilePicURL)
+			// every tailnet address of the device (IPv4 and IPv6): a device the owner disconnects is refused on all of them
+			addrs := make([]string, 0, len(w.Node.Addresses))
+			for _, a := range w.Node.Addresses {
+				addrs = append(addrs, a.Addr().String())
+			}
+			r.Out.Header.Set("Tailscale-Node-Addrs", strings.Join(addrs, ","))
 		},
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

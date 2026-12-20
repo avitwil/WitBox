@@ -206,9 +206,9 @@ Go is not installed system-wide; everything lives in `~/.cache/witbox-go/` (no s
 
 ```sh
 mkdir -p ~/.cache/witbox-go/dl && cd ~/.cache/witbox-go/dl
-curl -LO https://go.dev/dl/go1.27.4.linux-amd64.tar.gz
-echo "7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840  go1.27.4.linux-amd64.tar.gz" | sha256sum -c
-tar -C ~/.cache/witbox-go -xzf go1.27.4.linux-amd64.tar.gz      # checksum as published on go.dev/dl
+curl -LO https://go.dev/dl/go1.27.5.linux-amd64.tar.gz
+echo "174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91  go1.27.5.linux-amd64.tar.gz" | sha256sum -c
+tar -C ~/.cache/witbox-go -xzf go1.27.5.linux-amd64.tar.gz      # checksum as published on go.dev/dl
 ```
 
 - `net/build.sh` → `downloads/witbox-net-linux-x86_64` and `downloads/witbox-net-windows-x64.exe` (`-trimpath`,
@@ -231,14 +231,14 @@ tar -C ~/.cache/witbox-go -xzf go1.27.4.linux-amd64.tar.gz      # checksum as pu
   `ListenTLS`, certificate warm-up and `httpsReady` are covered only by the unit test with a TLS front and by code
   review. Check them once on a real tailnet before release.
 
-Dependencies are pinned in `go.mod`/`go.sum` (`tailscale.com v1.106.3`, which requires Go ≥ 1.27.4;
+Dependencies are pinned in `go.mod`/`go.sum` (`tailscale.com v1.106.3`, which needs Go ≥ 1.27.4; go.mod asks for Go 1.27.5 and `golang.org/x/net v0.64.0`, which close GO-2026-7037/7038/7039/7049/7051/7052;
 `github.com/coder/websocket` is used by tests only). Licences: Tailscale client code is BSD-3-Clause, wireguard-go
 MIT, gVisor netstack Apache-2.0 — ship their notices with the binary. Headscale (BSD-3) is a test tool only and is
 not distributed. Update tsnet with `go get tailscale.com@vX.Y.Z && go mod tidy`, then run both test levels: tsnet
 has no stable-API promise, and old clients are eventually refused by the control server, so plan a bump every few
 months.
 
-Measured sizes (Go 1.27.4, tsnet 1.106.3, stripped, both modes in one binary): linux/amd64 22.7 MB (22 720 636
+Measured sizes (Go 1.27.4 at the time, tsnet 1.106.3, stripped, both modes in one binary): linux/amd64 22.7 MB (22 720 636
 bytes; 8.9 MB gzip, 6.7 MB xz) · linux/arm64 21.0 MB · windows/amd64 23.0 MB (22 979 584 bytes) · android/arm64 (plain executable) 22.1 MB · darwin/arm64 21.0 MB.
 Tailscale's `ts_omit_*` build tags (ssh, taildrop, kube, aws, …) saved only 1.6 MB here, so they are not used.
 

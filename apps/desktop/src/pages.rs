@@ -97,7 +97,8 @@ animation:r .9s linear infinite}
 <div class="credit" id="credit"></div>
 </main><script>
 var D = /*DATA*/;
-function send(cmd, args){ window.ipc.postMessage(JSON.stringify({id: 1, cmd: cmd, args: args || {}})); }
+// pageKey: this page's own key, filled in when it is shown (main.rs `load_local`); the app takes `_…` commands only with it
+function send(cmd, args){ window.ipc.postMessage(JSON.stringify({id: 1, cmd: cmd, args: args || {}, pageKey: "/*PAGEKEY*/"})); }
 var $ = function(id){ return document.getElementById(id); };
 window.cbNative = {
   resolve: function(id, res){ if (res && res.error){ $("detail").textContent = res.error; $("detail").className = "detail bad"; } },

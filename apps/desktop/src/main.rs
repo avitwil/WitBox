@@ -122,6 +122,19 @@ fn is_builtin_page_url(url: &str) -> bool {
     url.is_empty() || url.starts_with("about:") || url.starts_with("data:")
 }
 
+/// The app shell: the server's own pages, the only ones that talk to the bridge and the only ones the main view
+/// shows ("/" with its #routes, the first-run "/setup"; under the server's base path). Everything else on the
+/// origin — artifacts, widgets, files (`/api/**`) — may be content a bot wrote: as the top page it would get the
+/// bridge (and on WebKitGTK the bridge sees the top page's address, not the sender's).
+fn is_app_shell(url: &str, base: &str) -> bool {
+    let (Ok(u), Ok(b)) = (url::Url::parse(url), url::Url::parse(base)) else { return false };
+    if !matches!(u.scheme(), "http" | "https") || u.origin() != b.origin() {
+        return false;
+    }
+    let rest = u.path().strip_prefix(b.path().trim_end_matches('/')).unwrap_or("-");
+    matches!(rest, "" | "/" | "/index.html" | "/setup" | "/setup/")
+}
+
 // ---------------------------------------------------------------------------------------
 // UI state
 
@@ -172,6 +185,8 @@ struct State {
     /// The key the server page was handed for the bridge (see `handle_ipc`); `None` until it asks.
     bridge_key: Option<String>,
     bridge_key_in_use: bool,
+    /// The key of the built-in page that is showing (see `load_local`); empty before the first one.
+    page_key: String,
 }
 
 fn decode_icon() -> (Vec<u8>, u32, u32) {
@@ -246,11 +261,15 @@ fn create_ui(
         s.send(UserEvent::Ipc(req.body().clone(), req.uri().to_string()));
     });
 
-    // window.open / target=_blank: never open a second in-app window
+    // window.open / target=_blank: never open a second in-app window. The main view takes only the app shell: a
+    // widget or artifact frame (they may open windows) must not make itself, or other bot content, the top page.
+    // Anything else on the server opens in the system browser (when the browser can reach it) or not at all.
     let s = shared.clone();
     builder = builder.with_new_window_req_handler(move |url, _features| {
         match decide(&s, &url) {
-            NavDecision::Allow if url.starts_with("http") => s.send(UserEvent::Navigate(url)),
+            NavDecision::Allow if url.starts_with("http") && is_app_shell(&url, &s.base_url()) => s.send(UserEvent::Navigate(url)),
+            NavDecision::Allow if url.starts_with("http") && matches!(s.link(), Link::Direct) => platform::open_external(&url),
+            NavDecision::Allow if url.starts_with("http") => log!("webview: not opening {url} in the app (not a page of the app)"),
             NavDecision::External => platform::open_external(&url),
             NavDecision::Home(path) => s.send(UserEvent::Reconnect(path)),
             _ => {}
@@ -478,6 +497,12 @@ impl State {
     }
 
     fn load_local(&mut self, kind: &'static str, html: &str) {
+        // A fresh key for every built-in page, written into the page itself: its private `_…` commands carry it.
+        // The address the bridge sees is no proof (WebKitGTK reports the top page's address at the moment the
+        // message is handled, which turns "about:blank" as soon as `load_html` starts, while the page it replaces
+        // still runs and can still send).
+        self.page_key = uuid::Uuid::new_v4().simple().to_string();
+        let html = html.replace("/*PAGEKEY*/", &self.page_key);
         if self.ui.is_none() && kind == "error" {
             // agent mode has no "Retry" button: try again by itself
             let (shared, gen) = (self.shared.clone(), self.conn_gen);
@@ -489,7 +514,7 @@ impl State {
         if let Some(ui) = &mut self.ui {
             ui.local_page = true;
             ui.local_kind = kind;
-            if let Err(e) = ui.webview.load_html(html) {
+            if let Err(e) = ui.webview.load_html(&html) {
                 log!("webview: cannot show built-in page: {e}");
             }
         }
@@ -509,6 +534,15 @@ impl State {
         self.conn_gen += 1;
         self.net_wait = None;
         let gen = self.conn_gen;
+        // deep links (notifications, links to the configured server) open pages of the app only
+        let base = self.shared.base_url();
+        let path = path.filter(|p| {
+            let ok = is_app_shell(&format!("{base}{p}"), &base);
+            if !ok {
+                log!("webview: not opening {p:?} in the app (not a page of the app)");
+            }
+            ok
+        });
         if let Some(ui) = &mut self.ui {
             ui.pending_path = path;
         }
@@ -745,11 +779,12 @@ impl State {
         let linger = auto["linger"].as_u64().unwrap_or(1500);
         let finish = auto["finish"] == true;
         let shared = self.shared.clone();
+        let page_key = self.page_key.clone(); // the Setup page's: taken only while that page is still showing
         std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_millis(linger));
             if finish {
                 // what the button on the last screen does, then a moment for the page to load
-                shared.send(UserEvent::Ipc(json!({"id": 0, "cmd": "_setupFinish", "args": {}}).to_string(), String::new()));
+                shared.send(UserEvent::Ipc(json!({"id": 0, "cmd": "_setupFinish", "args": {}, "pageKey": page_key}).to_string(), String::new()));
                 std::thread::sleep(std::time::Duration::from_millis(linger.max(2500)));
             }
             shared.send(UserEvent::Menu("quit".into()));
@@ -779,6 +814,7 @@ impl State {
                 let rel = target.strip_prefix(&server).unwrap_or("/").to_string();
                 self.go_home(Some(rel));
             }
+            Some(_) if !is_app_shell(&target, &server) => log!("webview: not opening {target} in the app (not a page of the app)"),
             Some(ui) => {
                 if let Err(e) = ui.webview.load_url(&target) {
                     log!("webview: cannot open {target}: {e}");
@@ -820,21 +856,27 @@ impl State {
         let cmd = msg["cmd"].as_str().unwrap_or("").to_string();
         let args = &msg["args"];
 
-        let local = self.ui.as_ref().is_some_and(|ui| ui.local_page) && is_builtin_page_url(page_url);
-        let from_server = url::Url::parse(page_url)
-            .map(|u| same_origin(&u, &self.shared.base_url()))
-            .unwrap_or(false);
+        // a built-in page: one is showing, and the message carries its key (see `load_local`)
+        let local = self.ui.as_ref().is_some_and(|ui| ui.local_page)
+            && is_builtin_page_url(page_url)
+            && !self.page_key.is_empty()
+            && msg["pageKey"].as_str() == Some(self.page_key.as_str());
+        // the server page: the app shell of the server the app talks to, never other (bot-written) pages of it
+        let from_server = is_app_shell(page_url, &self.shared.base_url());
         let in_setup = local && self.ui.as_ref().is_some_and(|ui| ui.local_kind == "setup");
 
         // The bridge can be reached from every frame of the page, and `page_url` is the top page's address. So the
         // server page itself gets a key: it is handed over by running script in the top page (which a frame inside
         // it — a widget, an artifact — cannot read), and once handed over, a command from the server page without
         // it is ignored. The built-in pages have no frames; a page of an older server never asks and is served as before.
+        // Enforced from the hand-over itself: the app shell asks before its first command (ui.js), and a frame must
+        // not get a window between the two.
         if cmd == "_hello" && from_server && !local {
             let key = self
                 .bridge_key
                 .get_or_insert_with(|| uuid::Uuid::new_v4().simple().to_string())
                 .clone();
+            self.bridge_key_in_use = true;
             self.eval(&format!(
                 "window.cbNative && window.cbNative.key && window.cbNative.key({})",
                 json!(key)
@@ -842,7 +884,7 @@ impl State {
             self.resolve(&id, &json!({"ok": true}));
             return;
         }
-        // (enforced from the first command that carries the key: that is the proof the page received it)
+        // (enforced from the hand-over above, and from the first command that carries the key)
         if from_server && !local {
             let has_key = self.bridge_key.as_deref().is_some_and(|k| msg["key"].as_str() == Some(k));
             if has_key {
@@ -1032,7 +1074,7 @@ impl State {
             UserEvent::OpenPath(path) => self.open_path(&path),
             UserEvent::Navigate(url) => {
                 if let Some(ui) = &self.ui {
-                    if !ui.local_page && matches!(decide(&self.shared, &url), NavDecision::Allow) {
+                    if !ui.local_page && matches!(decide(&self.shared, &url), NavDecision::Allow) && is_app_shell(&url, &self.shared.base_url()) {
                         let _ = ui.webview.load_url(&url);
                     }
                 }
@@ -1136,6 +1178,14 @@ impl State {
                     self.eval(&format!("window.wbSetup && window.wbSetup.state({})", pages::script_json(&snapshot)));
                 }
                 self.setup_auto_exit(&snapshot);
+            }
+            UserEvent::LocalCode(code) => {
+                // Only the app's own page on the server does this, and only with a code the server itself named for
+                // this app's key: a page the owner has not approved is refused by the server, and it is tried again.
+                let at = self.ui.as_ref().and_then(|ui| ui.webview.url().ok()).unwrap_or_default();
+                if code.bytes().all(|b| b.is_ascii_alphanumeric()) && is_app_shell(&at, &self.shared.base_url()) {
+                    self.eval(&format!("fetch('/api/access/local',{{method:'POST',headers:{{'X-CB':'1','content-type':'application/json'}},body:JSON.stringify({{code:'{code}'}})}}).catch(()=>{{}})"));
+                }
             }
             UserEvent::LoadFailed(detail) => {
                 if self.ui.as_ref().is_some_and(|ui| !ui.local_page) {
@@ -1349,6 +1399,7 @@ fn main() {
         setup_exit_armed: false,
         bridge_key: None,
         bridge_key_in_use: false,
+        page_key: String::new(),
     };
     #[cfg(windows)]
     if let Some(distro) = lock(&state.shared.cfg).server_distro.clone() {
@@ -1391,4 +1442,40 @@ fn main() {
             _ => {}
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Only the app shell talks to the bridge and becomes the main page; bot content on
+    /// the same origin (artifacts, widgets, files) does not.
+    #[test]
+    fn only_the_app_shell_is_the_server_page() {
+        let base = "https://box.tail1234.ts.net";
+        for u in ["https://box.tail1234.ts.net", "https://box.tail1234.ts.net/", "https://box.tail1234.ts.net/#/bot/x",
+                  "https://box.tail1234.ts.net/?lang=en#/settings", "https://box.tail1234.ts.net/index.html", "https://box.tail1234.ts.net/setup"] {
+            assert!(is_app_shell(u, base), "{u}");
+        }
+        for u in ["https://box.tail1234.ts.net/api/bots/b/artifacts/a/raw", "https://box.tail1234.ts.net/api/bots/b/widgets/w/raw",
+                  "https://box.tail1234.ts.net/api/bots/b/file?path=x.html", "https://box.tail1234.ts.net/downloads/x",
+                  "http://box.tail1234.ts.net/", "https://box.tail1234.ts.net:444/", "https://evil.example/", "about:blank", "",
+                  "data:text/html,x", "https://box.tail1234.ts.net/setup/../api/x/raw#"] {
+            assert!(!is_app_shell(u, base), "{u}");
+        }
+        // a server under a base path; the built-in connection's loopback address
+        assert!(is_app_shell("https://h.ts.net/witbox/#/x", "https://h.ts.net/witbox"));
+        assert!(!is_app_shell("https://h.ts.net/witboxx/", "https://h.ts.net/witbox"));
+        assert!(!is_app_shell("https://h.ts.net/", "https://h.ts.net/witbox"));
+        assert!(is_app_shell("http://127.0.0.1:41234/", "http://127.0.0.1:41234"));
+        assert!(!is_app_shell("http://127.0.0.1:41234/api/a/raw", "http://127.0.0.1:41234"));
+    }
+
+    /// Every built-in page carries the placeholder of its key in the command it sends (main.rs `load_local`).
+    #[test]
+    fn built_in_pages_send_their_key() {
+        let ctx = pages::Ctx { server_url: "", net_mode: "auto", net_available: false };
+        assert!(pages::render(Page::Settings, &ctx).contains(r#"pageKey: "/*PAGEKEY*/""#));
+        assert!(pages::render_setup(&json!({})).contains(r#"pageKey: "/*PAGEKEY*/""#));
+    }
 }

@@ -33,5 +33,9 @@ cp "core/target/$T/release/witbox-live.exe" "$pay/"; x86_64-w64-mingw32-strip "$
 cp "$(ls -d "$CARGO_HOME_DIR"/registry/src/*/webview2-com-sys-*/x64/WebView2Loader.dll | tail -1)" "$pay/"
 cp "$WHISPER" "$pay/whisper-server.exe"; x86_64-w64-mingw32-strip "$pay/whisper-server.exe"
 (cd win-setup && touch src/main.rs && WBL_PAYLOAD="$pay" cargo build --release --target $T)
+# the installer usually runs from Downloads, where Windows looks for a DLL first unless it is a KnownDLL: it may import
+# only those (see win-setup/src/main.rs and its Cargo.toml)
+bad=$(x86_64-w64-mingw32-objdump -p "win-setup/target/$T/release/witbox-live-setup.exe" | awk '/DLL Name:/{print tolower($3)}' | grep -vxE 'kernel32\.dll|msvcrt\.dll|ntdll\.dll|user32\.dll|api-ms-win-[a-z0-9-]+\.dll' || true)
+[ -z "$bad" ] || { echo "the installer imports DLLs Windows would look for beside it: $bad" >&2; exit 1; }
 install -m 644 "win-setup/target/$T/release/witbox-live-setup.exe" "$OUT/WitBox-Live-Setup.exe"; x86_64-w64-mingw32-strip "$OUT/WitBox-Live-Setup.exe"
 ls -la "$OUT/witbox-live-linux-x86_64" "$OUT/WitBox-Live-Setup.exe"

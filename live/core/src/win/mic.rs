@@ -31,6 +31,37 @@ pub fn adopt(child: &Child) {
 }
 fn home() -> PathBuf { std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())).unwrap_or_else(|| PathBuf::from(".")) }
 pub fn engine() -> String { home().join("whisper-server.exe").to_string_lossy().into_owned() }
+/// No unix sockets here: each engine gets a loopback port picked for the run.
+pub fn socket(_name: &str) -> Option<String> { None }
+pub fn unsocket(_sock: Option<&str>) {}
+/// A connection to the engine whose process is `pid`, or an error when anything else answers on its port (another
+/// user's program that took the port can bind it beside ours on Windows, so each connection is checked).
+pub fn dial(_sock: Option<&str>, port: u16, pid: u32) -> Result<Box<dyn crate::voice::Conn + Send>, String> {
+    let s = std::net::TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_secs(2)).map_err(|e| e.to_string())?;
+    let me = s.local_addr().map_err(|e| e.to_string())?.port();
+    let t = Instant::now();
+    while !served_by(port, me, pid) { if t.elapsed() > Duration::from_secs(2) { return Err("another process answers on the speech engine's port".into()); } std::thread::sleep(Duration::from_millis(10)); }
+    let _ = s.set_read_timeout(Some(Duration::from_secs(60))); let _ = s.set_write_timeout(Some(Duration::from_secs(60)));
+    Ok(Box::new(s))
+}
+/// True when the system's table of connections says the engine's end of ours (from its port to ours) belongs to `pid`.
+fn served_by(port: u16, me: u16, pid: u32) -> bool {
+    #[link(name = "iphlpapi")]
+    extern "system" { fn GetExtendedTcpTable(table: *mut core::ffi::c_void, size: *mut u32, order: i32, af: u32, class: i32, reserved: u32) -> u32; }
+    const AF_INET: u32 = 2; const TCP_TABLE_OWNER_PID_CONNECTIONS: i32 = 4; const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
+    let (mut buf, mut size) = (vec![0u32; 1024], 4096u32);
+    loop {
+        let r = unsafe { GetExtendedTcpTable(buf.as_mut_ptr() as *mut _, &mut size, 0, AF_INET, TCP_TABLE_OWNER_PID_CONNECTIONS, 0) };
+        if r == 0 { break; }
+        if r != ERROR_INSUFFICIENT_BUFFER || size as usize > 64 << 20 { return false; }
+        buf = vec![0u32; size as usize / 4 + 64];
+    }
+    // MIB_TCPTABLE_OWNER_PID: the count, then rows of six numbers: state, local address, local port, remote address,
+    // remote port, owning process. Ports are in network order in the low 16 bits; 127.0.0.1 reads as 0x0100007f.
+    let port_of = |d: u32| u16::from_be(d as u16);
+    let n = (buf[0] as usize).min((buf.len() - 1) / 6);
+    buf[1..1 + n * 6].chunks_exact(6).any(|r| r[1] == 0x0100_007f && port_of(r[2]) == port && r[3] == 0x0100_007f && port_of(r[4]) == me && r[5] == pid)
+}
 pub fn models_dir() -> String { PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_else(|_| ".".into())).join("WitBoxLive").join("models").to_string_lossy().into_owned() }
 /// Most of the processor, not all of it: the rest of the computer keeps working while a sentence is read.
 pub fn threads() -> String { let n = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4); (n * 3 / 4).clamp(2, 12).to_string() }
@@ -87,6 +118,9 @@ fn devices() -> Vec<String> {
 /// The microphones Windows knows: (name, what the person sees). The system's default is the empty choice.
 pub fn microphones() -> Vec<(String, String)> { devices().into_iter().filter(|n| !n.is_empty()).map(|n| (n.clone(), n)).collect() }
 
+/// A header's flags, which the driver writes behind our back: read volatile, byte by byte (the struct is packed, so
+/// the field need not be aligned).
+fn flags(h: &WAVEHDR) -> u32 { let p = std::ptr::addr_of!(h.dwFlags) as *const u8; u32::from_le_bytes(std::array::from_fn(|i| unsafe { p.add(i).read_volatile() })) }
 const BUFS: usize = 32;
 const LEN: usize = 320; // 20 ms each: together a little over half a second of slack
 /// An open microphone: 16 kHz, one channel, 16 bit.
@@ -119,7 +153,7 @@ impl Mic {
         while filled < buf.len() {
             let t = Instant::now();
             // the system fills the buffers in the order they were given
-            while unsafe { std::ptr::addr_of!(self.hdrs[self.next].dwFlags).read_unaligned() } & WHDR_DONE == 0 {
+            while flags(&self.hdrs[self.next]) & WHDR_DONE == 0 {
                 if t.elapsed() > Duration::from_secs(3) { return false; }
                 std::thread::sleep(Duration::from_millis(4));
             }

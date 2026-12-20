@@ -59,7 +59,10 @@ android {
             signingConfig keystoreProps != null ? signingConfigs.release : signingConfigs.debug
         }
         debug {
-            signingConfig keystoreProps != null ? signingConfigs.release : signingConfigs.debug
+            // Never the release key: a debug build is debuggable (and the watch's carries test hooks), and with the
+            // release key it would pass every signature check (the app's and the watch's self-update, the install over
+            // the real app). Signed with the debug key it cannot replace or be mistaken for a release build.
+            signingConfig signingConfigs.debug
         }
         // Measurements only (see BUILTIN_NET.md): the debug app plus NetSpike, installed next to the real app.
         //   ./gradlew :wear:assembleSpike -PwitboxWearAbis=x86_64

@@ -72,6 +72,7 @@ public class BoardWidget extends AppWidgetProvider {
             return;
         }
         if (Widgets.ACTION_PINNED.equals(i.getAction())) { // placed from inside the app, with the dashboard widget already chosen
+            if (!Widgets.fromUs(c, i)) return;   // another app's (a refresh above only draws again: no value needed)
             int id = i.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, 0);
             String wid = i.getStringExtra(Widgets.EXTRA_BOT);
             if (id != 0 && wid != null) {

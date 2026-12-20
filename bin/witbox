@@ -43,6 +43,14 @@ case "${1:-status}" in
   url)     url ;;
   setup) # the setup wizard in the terminal: witbox setup [model|network|computer|language|url]. Same API as the web wizard
     shift; exec "$NODE" "$DIR/bin/witbox-setup.mjs" --socket "$SOCK" "$@" ;;
+  allow) # approve a browser or a program on this machine by the code it shows (server/access.mjs); no code: what is approved
+    if [ -n "${2:-}" ]; then
+      r="$(call -X POST -H 'content-type: application/json' -d "{\"code\":\"$(printf %s "$2$3" | tr -cd 'A-Za-z0-9')\"}" /api/access/local)"
+      [ -n "$r" ] || { echo "The WitBox server is not running (no answer on $SOCK)"; exit 1; }
+      e="$(printf %s "$r" | jget error)"; [ -z "$e" ] && echo "approved" || { echo "$e"; exit 1; }
+    else
+      call /api/access | "$NODE" -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const l=JSON.parse(s).local;if(!l.on)return console.log("the approval of browsers on this machine is switched off (WITBOX_LOCAL_GATE)");console.log(l.waiting+" waiting for approval (witbox allow CODE)");for(const a of l.approved)console.log("approved: "+(a.how==="program"?"program":"browser")+" "+a.label+"  "+new Date(a.at).toISOString().slice(0,16).replace("T"," "))}catch{console.log("no answer from the WitBox server")}})'
+    fi ;;
   net) # the built-in network (NET_MODE=builtin): its state and the login link. Asked over the server's own unix socket — local, no tailnet needed
     netcall() { curl -sS -m 30 --unix-socket "$SOCK" -H 'X-CB: 1' "$@" http://witbox/api/net || echo '{"error":"The WitBox server is not running (no answer on '"$SOCK"')"}'; }
     case "${2:-}" in
@@ -66,6 +74,15 @@ case "${1:-status}" in
     REPO="${WITBOX_REPO:-avitwil/WitBox}"
     TAG="$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest" 2>/dev/null | sed -n 's|.*/releases/tag/||p')"
     if [ -n "$TAG" ]; then BASE="https://github.com/$REPO/releases/download/$TAG"; else BASE="https://github.com/$REPO/releases/latest/download"; fi
+    # A release older than the installed one is refused (the signature covers the checksums, not a version, so an old signed
+    # release made "latest" would otherwise roll this install back): `witbox update --allow-downgrade` overrides it. The
+    # installer repeats the check on the package itself.
+    ALLOW=""; [ "${2:-}" = "--allow-downgrade" ] && ALLOW="--allow-downgrade"
+    NEWV="${TAG#v}"; OLDV="$(head -n1 "$DIR/VERSION" 2>/dev/null | tr -d '[:space:]')"
+    if [ -z "$ALLOW" ] && [ -n "$NEWV" ] && [ -n "$OLDV" ] && [ "$NEWV" != "$OLDV" ] && printf '%s\n%s\n' "$NEWV" "$OLDV" | grep -qE '^[0-9]+(\.[0-9]+)*$' \
+       && [ "$(printf '%s\n%s\n' "$NEWV" "$OLDV" | sort -V | head -n1)" = "$NEWV" ]; then
+      echo "the latest release ($TAG) is older than the installed WitBox $OLDV — nothing was changed. If you really want it: witbox update --allow-downgrade"; exit 1
+    fi
     T="$(mktemp -d "${TMPDIR:-/tmp}/witbox-update.XXXXXX")" || { echo "could not create a temporary folder"; exit 1; }
     trap 'rm -rf "$T"' EXIT
     curl -fsSL --retry 3 -o "$T/install.sh" "$BASE/install.sh" || { echo "could not download install.sh from $BASE"; exit 1; }
@@ -83,7 +100,7 @@ case "${1:-status}" in
       [ "$(sha256sum "$T/install.sh" | awk '{print $1}')" = "$WANT" ] || { echo "install.sh does not match the release's SHA256SUMS (corrupted or tampered with) — not run"; exit 1; }
       echo "install.sh ${TAG:-(latest)} verified against the release's SHA256SUMS"
     else echo "the release ${TAG:-(latest)} publishes no SHA256SUMS — install.sh could not be verified, not run"; exit 1; fi
-    bash "$T/install.sh" --dir "$DIR" --yes ;;
+    bash "$T/install.sh" --dir "$DIR" --yes $ALLOW ;;
   uninstall) bash "$DIR/install.sh" --dir "$DIR" --uninstall ;;
-  *) echo "usage: witbox status|setup [model|network|computer|language|url]|start|stop|restart|logs|url|net [logout|restart]|login [--year]|build-vm|update|uninstall"; exit 2 ;;
+  *) echo "usage: witbox status|setup [model|network|computer|language|url]|start|stop|restart|logs|url|allow [CODE]|net [logout|restart]|login [--year]|build-vm|update [--allow-downgrade]|uninstall"; exit 2 ;;
 esac

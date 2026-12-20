@@ -129,6 +129,62 @@ P('many signatures of one list all verify (short and long numbers alike)', () =>
 P('a release from before signing, asked for by its number, goes by the checksums', () => { eq(runPs(R.unsigned, { version: '1.26.7' }), 'TAKEN'); if (!/^REFUSED/.test(runPs(R.unsigned, { version: FIRST_SIGNED }))) throw new Error('an unsigned ' + FIRST_SIGNED + ' was taken'); });
 P('another repository goes by the checksums', () => eq(runPs(R.unsigned, { repo: 'someone/fork' }), 'TAKEN'));
 
+console.log('install hardening');
+const rd = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
+test('the copy of Mermaid that is part of WitBox is the pinned file, and a diagram page names no outside address', () => {
+  const lib = fs.readFileSync(path.join(ROOT, 'server/vendor/mermaid.min.js'));
+  eq(crypto.createHash('sha256').update(lib).digest('hex'), '581ed7d74bd9048d0e3a91363927d72ef22942d7722546b27f7cc29e35390eb8', 'server/vendor/mermaid.min.js (see server/vendor/README.md):');
+  if (!rd('server/vendor/README.md').includes('581ed7d74bd9048d0e3a91363927d72ef22942d7722546b27f7cc29e35390eb8')) throw new Error('server/vendor/README.md does not name the hash');
+  const idx = rd('server/index.mjs'); if (/cdn\.jsdelivr\.net\/npm\/mermaid/.test(idx)) throw new Error('server/index.mjs still loads Mermaid from a CDN');
+  if (!/const MERMAID_CSP = "sandbox [^"]*";/.test(idx) || /https?:/.test(/const MERMAID_CSP = "([^"]*)"/.exec(idx)[1])) throw new Error('the diagram page policy allows an outside address');
+});
+const srv = rd('packaging/install-server.ps1'), wb = rd('bin/witbox'), ng = rd('site/deploy/nginx-witbox.conf');
+test('install-server.ps1 holds the same release key and checks the files itself', () => {
+  eq(/\$releaseKey = '([A-Za-z0-9+/=]+)'/.exec(srv)?.[1], b64(RELEASE_KEYS[0]), 'install-server.ps1:');
+  for (const w of ['SHA256SUMS.sig', 'VerifyData', 'does not match SHA256SUMS', 'is not listed in SHA256SUMS']) if (!srv.includes(w)) throw new Error('install-server.ps1 lacks: ' + w);
+});
+test('the server account in WSL gets no blanket sudo rule, and the root step runs from the checked copy', () => {
+  if (/NOPASSWD:ALL/.test(srv.replace(/^\s*#.*$/gm, '').replace(/The blanket rule[^\n]*/g, '')) && /echo '\$LinuxUser ALL=\(ALL\) NOPASSWD:ALL'/.test(srv)) throw new Error('install-server.ps1 still writes NOPASSWD:ALL');
+  if (/useradd[^\n]*-G sudo/.test(srv)) throw new Error('the user is put in the sudo group');
+  if (!/rm -f \/etc\/sudoers\.d\/90-\$LinuxUser/.test(srv)) throw new Error('an older blanket rule is not removed');
+  if (!/-u root -- bash -c "bash '\$wslHere\/install\.sh' --root-steps/.test(srv) || !/--root-done/.test(srv)) throw new Error('the root step is not run separately');
+});
+test('install.ps1 elevates through a command that copies and checks install-server.ps1 in an administrators-only folder', () => {
+  for (const w of ['-EncodedCommand', "[Environment]::GetFolderPath('ProgramFiles')", 'Get-FileHash -LiteralPath $f', "-Verb RunAs"]) if (!ps.includes(w)) throw new Error('install.ps1 lacks: ' + w);
+  if (/Start-Process -FilePath 'powershell.exe' -ArgumentList \$args2/.test(ps)) throw new Error('the unchecked path launch is still there');
+});
+test('the installers and `witbox update` refuse an older release unless told', () => {
+  for (const [n, t] of [['install.sh', sh], ['bin/witbox', wb]]) if (!/--allow-downgrade/.test(t) || !/sort -V/.test(t)) throw new Error(n + ' has no downgrade check');
+  if (!/AllowDowngrade/.test(ps) || !/\[version\]\$newV -lt \[version\]\$have/.test(ps)) throw new Error('install.ps1 has no downgrade check');
+});
+test('the downgrade comparison itself', () => {
+  const cmp = (n, o) => spawnSync('bash', ['-c', `N=${n} O=${o}; [ "$N" != "$O" ] && [ "$(printf '%s\\n%s\\n' "$N" "$O" | sort -V | head -n1)" = "$N" ]`]).status === 0;
+  eq(cmp('1.26.8', '1.27.0'), true); eq(cmp('1.9.0', '1.10.0'), true); eq(cmp('1.27.0', '1.27.0'), false); eq(cmp('1.27.1', '1.27.0'), false);
+});
+test('Node.js is refreshed for a newer patch release, not only a new major', () => {
+  if (!/NODE_WANT/.test(sh) || !/sort -V \| tail -n1/.test(sh)) throw new Error('no patch-level comparison');
+  if (!/sha256sum -c/.test(sh.slice(sh.indexOf('NEED_NODE=0')))) throw new Error('the checksum check is gone');
+});
+test('voice and speech downloads are pinned and checked', () => {
+  if (/git clone[^\n]*whisper\.cpp[^\n]*/.test(sh) && !/--branch "\$WHISPER_VER"/.test(sh)) throw new Error('whisper.cpp is cloned unpinned');
+  const pinned = /^WHISPER_VER=(v\d+\.\d+\.\d+)/m.exec(sh)?.[1], win = /VER=(v\d+\.\d+\.\d+)/.exec(rd('live/win-setup/whisper.sh'))?.[1];
+  eq(pinned, win, 'whisper.cpp tag, Linux vs Windows tool:');
+  if (/astral\.sh\/uv\/install\.sh/.test(sh)) throw new Error('uv is piped into a shell');
+  if (/resolve\/main\//.test(sh)) throw new Error('a model is fetched from a moving branch');
+  eq((sh.match(/pip install -q -U /g) || []).length, 2, '-U on the voice environments:');
+});
+test('the website repeats its security headers on the static files', () => {
+  const loc = /location ~\* [^{]*\{([^}]*)\}/.exec(ng)?.[1] || '';
+  for (const h of ['Strict-Transport-Security', 'X-Content-Type-Options', 'X-Frame-Options', 'Content-Security-Policy']) if (!loc.includes(h)) throw new Error('the static location lacks ' + h);
+});
+test('dependency floors: Go 1.27.5, x/net 0.64, serde_json 1.0.157, url 2.5.9', () => {
+  const gm = rd('net/go.mod'); if (!/^go 1\.27\.([5-9]|\d\d)$/m.test(gm)) throw new Error('go.mod go line');
+  const nv = /golang\.org\/x\/net v0\.(\d+)\./.exec(gm)?.[1]; if (!(Number(nv) >= 64)) throw new Error('x/net v0.' + nv);
+  const cl = rd('apps/desktop/Cargo.lock'), ver = (n) => new RegExp(`name = "${n}"\\nversion = "([^"]+)"`).exec(cl)?.[1].split('.').map(Number) || [0];
+  const ge = (a, b) => { for (let i = 0; i < b.length; i++) { if ((a[i] || 0) !== b[i]) return (a[i] || 0) > b[i]; } return true; };
+  if (!ge(ver('serde_json'), [1, 0, 157])) throw new Error('serde_json'); if (!ge(ver('url'), [2, 5, 9])) throw new Error('url');
+});
+
 console.log(`\n${fail ? 'FAILED' : 'ALL PASS'} — ${pass}/${pass + fail}${skipped ? ` (${skipped} skipped)` : ''}` + (fail ? '\n  ' + failed.join('\n  ') : ''));
 try { fs.rmSync(TMP, { recursive: true, force: true }); } catch {}
 process.exit(fail ? 1 : 0);

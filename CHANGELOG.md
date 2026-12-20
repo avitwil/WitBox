@@ -2,6 +2,19 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.27.1](https://github.com/avitwil/WitBox/releases/tag/v1.27.1) — 20 December 2026
+
+**Security fixes, and dragging and drawing in WitBox Live**
+
+- **WitBox Live, dragging:** the bot can press, drag and release the mouse on your computer: draw in a paint program, move a slider or drag a file.
+- **Security fix, access from the server machine itself:** a browser or a program that runs on the server machine is approved once, with a code. The page shows the code; approve it in Settings → Devices from another device, or with <code>witbox allow</code> in the server's terminal. If the computer app is installed on the server machine, update it too.
+- **Security fix, more confirmations:** after a bot has read content from outside, more actions ask for your approval, and a widget link to a site that was not approved asks before it opens.
+- **Security fix, the Docker install:** the one-time Tailscale sign-in link is no longer shown on the connect page. Read it on the server itself: <code>docker exec witbox witbox net</code>, or in the container's log.
+- **Diagrams with no outside site:** the library that draws diagrams is now part of WitBox, and a bot's diagram is drawn without asking anything of another site.
+- **The computer app:** opening an artifact in a tab of its own is done in the system browser, and the app updates only from a signed release.
+- **Security fixes:** in the server, the apps for computer, phone and watch, the installers and the WitBox Live tool, and updates to components the system is built on.
+- **Bug fixes.**
+
 ## [1.27.0](https://github.com/avitwil/WitBox/releases/tag/v1.27.0) — 19 December 2026
 
 **WitBox Live: the bot works on your own computer**

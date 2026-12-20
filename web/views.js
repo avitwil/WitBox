@@ -682,13 +682,29 @@ export function settingsPage(arg) {
           return row([h('b', { dir: 'auto' }, d.name), ' ', ...tags.filter(Boolean)], facts, d.server ? null : d.blocked ? h('button', { class: 'btn sm', onclick: () => set(false) }, T('חבר מחדש', 'Connect again')) : h('button', { class: 'btn sm danger', onclick: () => set(true) }, T('נתק', 'Disconnect')));
         });
         box.replaceChildren(...(rows.length ? rows : [row(T('אין מכשירים להצגה.', 'No devices to show.'))]));
+        if (r.local) drawLocal(r.local);
         note.textContent = r.tailnet ? T('כל המכשירים שלכם ברשת ה-Tailscale. מכשיר מנותק לא יכול לפתוח את WitBox; הוא נשאר ברשת ה-Tailscale עצמה, ומשם מסירים אותו בלוח הבקרה של Tailscale.', 'All your devices on the Tailscale network. A disconnected device cannot open WitBox; it stays on the Tailscale network itself, and is removed from there in the Tailscale admin console.') : T('מוצגים המכשירים שהשתמשו ב-WitBox. מכשיר מנותק לא יכול לפתוח את WitBox.', 'The devices that have used WitBox are shown. A disconnected device cannot open WitBox.');
       };
       const note = h('p', { class: 'tiny' });
+      // browsers and programs on the server machine itself: each is approved once, by the code it shows
+      const localBox = h('div', { class: 'sgroup' }), localWrap = h('div', { style: { marginTop: '18px', display: 'none' } });
+      const drawLocal = (l) => {
+        localWrap.style.display = l.on ? '' : 'none';
+        const code = h('input', { class: 'in', dir: 'ltr', maxlength: 12, autocomplete: 'off', autocapitalize: 'characters', spellcheck: false, placeholder: 'ABC 234', 'aria-label': T('קוד האישור', 'Approval code'), style: { width: '9em', textTransform: 'uppercase', letterSpacing: '.08em' } });
+        const go = async () => { if (!code.value.trim()) return; try { drawLocal(await post('/access/local', { code: code.value })); toast(T('אושר', 'Approved')); } catch (e) { toast(String(e.message || e), 5000); } };
+        code.onkeydown = (e) => { if (e.key === 'Enter') go(); };
+        const KIND = (a) => (a.how === 'program' ? T('תוכנה', 'Program') : T('דפדפן', 'Browser'));
+        localBox.replaceChildren(
+          row(T('אישור חדש', 'A new approval'), l.waiting ? T('יש בקשה שמחכה. מקלידים את הקוד שמוצג במכונת השרת.', 'A request is waiting. Type the code shown on the server machine.') : T('מקלידים את הקוד שמוצג במכונת השרת.', 'Type the code shown on the server machine.'), h('span', { class: 'row', style: { gap: '6px' } }, code, h('button', { class: 'btn sm', onclick: go }, T('אשר', 'Approve')))),
+          ...l.approved.map((a) => row([h('b', { dir: 'auto' }, a.label || KIND(a)), ' ', h('span', { class: 'pill' }, KIND(a))], T('אושר ', 'Approved ') + fmtTime(a.at) + (a.last ? ' · ' + T('שימוש אחרון ', 'Last used ') + fmtTime(a.last) : ''),
+            h('button', { class: 'btn sm danger', onclick: async () => { if (!await confirmDlg(T('לבטל את האישור? הדפדפן או התוכנה יצטרכו אישור חדש.', 'Take the approval back? The browser or program will need a new approval.'), T('בטל אישור', 'Take back'))) return; try { drawLocal(await del('/access/local/' + a.id)); } catch (e) { toast(String(e.message || e)); } } }, T('בטל אישור', 'Take back')))));
+      };
+      localWrap.append(h('h3', {}, T('ממכונת השרת עצמה', 'From the server machine itself')),
+        h('p', { class: 'muted small' }, T('דפדפן או תוכנה שרצים על המחשב שעליו WitBox מותקן מאשרים פעם אחת, כדי שתוכנה אחרת על אותו מחשב לא תוכל להיכנס בשמך. אפשר לאשר גם בטרמינל של השרת: witbox allow ואז הקוד.', 'A browser or a program that runs on the computer WitBox is installed on is approved once, so that no other program on that computer can enter in your name. It can also be approved in a terminal on the server: witbox allow and the code.')), localBox);
       api('/access').then(draw).catch((e) => box.replaceChildren(row(String(e.message || e))));
       content.replaceChildren(h('h2', {}, T('מכשירים', 'Devices')),
         h('p', { class: 'muted small' }, T('המכשירים שיכולים להגיע ל-WitBox. אפשר לנתק כל מכשיר חוץ מהשרת.', 'The devices that can reach WitBox. Any device except the server can be disconnected.')),
-        box, note,
+        box, note, localWrap,
         h('div', { class: 'sgroup', style: { marginTop: '14px' } }, row(T('שעון', 'Watch'), T('כל מה שקשור לשעון, כולל פני השעון, הכרטיסים והעדכון, נמצא במסך "שעון".', 'Everything about the watch, including the watch face, the tiles and its update, is on the "Watch" screen.'), h('button', { class: 'btn sm', onclick: () => go('#/settings/watch') }, T('פתח', 'Open')))));
     },
     // Everything about the watch, on every interface. The settings live on the server (the watch gets them with its view,

@@ -134,7 +134,7 @@ export function health({ force = false } = {}) {
 }
 function onVmReady() {
   if (pcChecked) return; pcChecked = true;
-  (async () => { await ensurePcSetup(); const h = await health({ force: true }); if (!h.ok) console.log('shared computer health:', h.problems.join('; ')); hooks.vmReady?.(); })().catch(() => {});
+  (async () => { await ensurePcSetup(); await fenceBots({ force: true }).catch(() => {}); const h = await health({ force: true }); if (!h.ok) console.log('shared computer health:', h.problems.join('; ')); hooks.vmReady?.(); })().catch(() => {});
 }
 setTimeout(() => vmStatus().catch(() => {}), 15000).unref(); // a VM that is already up when the server starts
 
@@ -326,7 +326,7 @@ export async function desktopAction(botId, a) {
   const xy = (x, y) => [String(Math.round(Math.max(0, Math.min(W - 1, x * SX)))), String(Math.round(Math.max(0, Math.min(H - 1, y * SX))))]; // the bot's coordinates are in its scaled-down picture
   const btn = { left: '1', middle: '2', right: '3' };
   switch (a.action) {
-    case 'click': case 'left_click': await xdo(d, ['mousemove', ...xy(a.x, a.y), 'click', btn[a.button] || '1']); break;
+    case 'click': case 'left_click': await xdo(d, ['mousemove', ...xy(a.x, a.y), 'click', (Object.hasOwn(btn, a.button) && btn[a.button]) || '1']); break;
     case 'double_click': await xdo(d, ['mousemove', ...xy(a.x, a.y), 'click', '--repeat', '2', '--delay', '90', '1']); break;
     case 'right_click': await xdo(d, ['mousemove', ...xy(a.x, a.y), 'click', '3']); break;
     case 'move': await xdo(d, ['mousemove', ...xy(a.x, a.y)]); break;
@@ -502,6 +502,19 @@ export function serverAddrs() {
 // The server's addresses change (another network, a new tailnet address): the owner's firewall is set again at every
 // open from closed, so it never lags more than one session behind.
 const OWNER_FENCE = (fence = serverAddrs()) => `[ -x /usr/local/sbin/witbox-owner-fw ] || exit 0; printf '%s\n' ${fence.map(shq).join(' ')} > /etc/witbox/owner-fence.new && mv -f /etc/witbox/owner-fence.new /etc/witbox/owner-fence && /usr/local/sbin/witbox-owner-fw && nft list table inet witbox_owner >/dev/null && echo fenced`;
+// The same list for the bots' accounts (vm/pc-setup.sh, witbox-bots-fw). Without it a bot's program reaches the server's
+// tailnet address through QEMU's NAT, where `tailscale serve` sees a connection from the server's own node and signs
+// it with the owner's login: the whole API, no card. Set whenever the VM is seen ready and again when the list changes.
+const BOTS_FENCE = (fence = serverAddrs()) => `[ -x /usr/local/sbin/witbox-bots-fw ] || { echo nofw; exit 0; }; install -d -m 755 /etc/witbox; printf '%s\n' ${fence.map(shq).join(' ')} > /etc/witbox/bots-fence.new && mv -f /etc/witbox/bots-fence.new /etc/witbox/bots-fence && /usr/local/sbin/witbox-bots-fw && nft list table inet witbox_bots | grep -q 'daddr {' && echo fenced`;
+let botsFenced = '';
+export async function fenceBots({ force = false } = {}) {
+  const list = serverAddrs(), key = list.join(' ');
+  if (!list.length || (key === botsFenced && !force)) return { ok: true, changed: false };
+  const r = await pcExec(BOTS_FENCE(list), { timeout: 30000 });
+  if (!r.stdout.includes('fenced')) { console.error('the bots\' firewall could not be set:', (r.stdout + r.stderr).trim().slice(-200)); return { ok: false }; }
+  botsFenced = key; return { ok: true, changed: true };
+}
+setInterval(() => { if (pcChecked) fenceBots().catch(() => {}); }, 5 * 60000).unref(); // another network, a new tailnet address
 const ownerDesk = (pass) => ({ id: 'mypc', name: 'My computer', pcUser: OWNER, pcPass: pass });
 export const owner = {
   user: OWNER,

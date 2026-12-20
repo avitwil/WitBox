@@ -114,7 +114,7 @@ export default defineAddon({
 |---|---|
 | `fields`, `groups` | The settings in the add-on's card. A `secret` is kept encrypted and read with `ctx.secret(key)`. |
 | `actions` | Buttons in the card: `{ name, label, labelEn, run(ctx, body) }`; `run` may return `{ title, text, url, code }` to show. |
-| `init(ctx)` | Once, when the server starts. |
+| `init(ctx)` | Once, when the add-on is first on: at server start, or when the owner switches it on. |
 | `changed(ctx, body)` | After the owner changed a setting. |
 | `status(ctx)` | The card's status lines: `{ lines: [{ ok, label, text }] }`. |
 | `tools(ctx, turn, kit)` | Tools every bot gets. Name them `<id>_…`. |

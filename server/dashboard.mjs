@@ -2,7 +2,7 @@
 // Widget metadata lives in state.dashboard; the HTML and data of each widget are files in data/dashboard/.
 import fs from 'node:fs';
 import path from 'node:path';
-import { DATA, state, save, emit, uid, getBot } from './store.mjs';
+import { DATA, state, save, emit, uid, getBot, plainKey } from './store.mjs';
 import * as witui from './witui.mjs';
 import { writeAtomic } from './persist.mjs';
 
@@ -18,7 +18,7 @@ const readOr = (f, d) => { try { return fs.readFileSync(f, 'utf8'); } catch { re
 const botName = (id) => getBot(id)?.name || '';
 
 export const getWidget = (id) => D().widgets.find((w) => w.id === id);
-export const publicState = () => ({ widgets: D().widgets, suggestions: D().suggestions });
+export const publicState = () => ({ widgets: D().widgets.map((w) => (widgetHosts(w), w)), suggestions: D().suggestions }); // hosts: the app opens a widget's links by them
 export const describe = () => ({
   widgets: D().widgets.map((w) => ({ id: w.id, title: w.title, size: w.size, owner: botName(w.botId), refresh_minutes: w.refresh?.minutes || null, refresh_prompt: w.refresh?.prompt || null, on_watch: w.watch !== false, glance: w.glance || null, updated: new Date(w.updatedAt).toISOString(), data_bytes: readOr(file(w.id, 'json'), '').length })),
   suggestions: D().suggestions.map((s) => ({ id: s.id, title: s.title, text: s.text, owner: botName(s.botId), actions: s.actions.map((a) => a.label) })),
@@ -28,7 +28,7 @@ export const describe = () => ({
 // $path into the widget's data, so a data refresh keeps them current); otherwise they are read from the widget's own
 // interface, and for a widget written as a web page from the shape of its data.
 const cleanGlance = (g) => (Array.isArray(g) ? g : []).filter((x) => x && typeof x === 'object' && x.value != null).slice(0, 3).map((x) => ({ value: String(x.value).slice(0, 60), label: String(x.label ?? '').slice(0, 40) }));
-const at = (data, p) => String(p).split('.').filter(Boolean).reduce((v, k) => (v == null ? v : v[k]), data);
+const at = (data, p) => String(p).split('.').filter(Boolean).reduce((v, k) => (v == null || typeof v !== 'object' || !Object.hasOwn(v, k) ? undefined : v[k]), data); // own fields only (never "constructor", "__proto__")
 const fill = (t, data) => { t = String(t ?? ''); const whole = /^\$([\w.]+)$/.exec(t); const v = whole ? at(data, whole[1]) : t.replace(/\{([\w.]+)\}/g, (_, p) => { const x = at(data, p); return x == null || typeof x === 'object' ? '' : String(x); }); return v == null || typeof v === 'object' ? '' : String(v).trim(); };
 export function glanceOf(w, cards) {
   const src = widgetSource(w.id); let data = null; try { data = JSON.parse(src.data); } catch {}
@@ -130,7 +130,7 @@ export function setWatchFace(a = {}) {
   const d = D();
   if (a.off) { delete d.face; changed(); return watchFace(); }
   const f = (d.face ||= { saved: {} }); f.saved ||= {};
-  if (a.use != null) { const s = f.saved[String(a.use)]; if (!s) throw new Error(`no saved watch face named "${a.use}" — saved: ${Object.keys(f.saved).join(', ') || 'none'}`); Object.assign(f, faceClean(s)); }
+  if (a.use != null) { const s = Object.hasOwn(f.saved, String(a.use)) ? f.saved[String(a.use)] : null; if (!s) throw new Error(`no saved watch face named "${a.use}" — saved: ${Object.keys(f.saved).join(', ') || 'none'}`); Object.assign(f, faceClean(s)); }
   if (a.style != null) { if (!FACE_STYLES.includes(a.style)) throw new Error('style is one of: ' + FACE_STYLES.join(', ')); f.style = a.style; }
   if (a.color != null) { if (!FACE_COLORS.includes(a.color)) throw new Error('color is one of: ' + FACE_COLORS.join(', ')); f.color = a.color; }
   if (a.slots != null) {
@@ -140,8 +140,8 @@ export function setWatchFace(a = {}) {
     f.slots = faceClean({ slots: a.slots }).slots;
   }
   Object.assign(f, faceClean(f), { saved: f.saved });
-  if (a.forget != null) delete f.saved[String(a.forget)];
-  if (a.save_as != null && String(a.save_as).trim()) { if (Object.keys(f.saved).length >= 12 && !f.saved[a.save_as]) throw new Error('12 watch faces are saved already — forget one first'); f.saved[String(a.save_as).trim().slice(0, 30)] = faceClean(f); }
+  if (a.forget != null && Object.hasOwn(f.saved, String(a.forget))) delete f.saved[String(a.forget)];
+  if (a.save_as != null && String(a.save_as).trim()) { if (!plainKey(String(a.save_as).trim().slice(0, 30))) throw new Error('that name cannot be used for a watch face'); if (Object.keys(f.saved).length >= 12 && !Object.hasOwn(f.saved, String(a.save_as).trim().slice(0, 30))) throw new Error('12 watch faces are saved already — forget one first'); f.saved[String(a.save_as).trim().slice(0, 30)] = faceClean(f); }
   changed();
   return watchFace();
 }
@@ -184,7 +184,9 @@ export function widgetCsp(w, self = '') {
   // a host without a scheme matches https (and plain http only when the app itself is served over http, as on a tailnet address); any port
   const hs = widgetHosts(w), web = hs.map((h) => h + ':*').join(' '), ws = hs.map((h) => `wss://${h}:* ws://${h}:*`).join(' ');
   const or = (s) => s.trim() || "'none'";
-  return ['sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals', "default-src 'none'",
+  // no popups: a window a widget opened could go anywhere, with the widget's data in its address. Its links are handed to
+  // the app instead (cb.open, below), which opens the widget's own sites and asks about any other.
+  return ['sandbox allow-scripts allow-forms allow-modals', "default-src 'none'",
     `script-src 'unsafe-inline' 'unsafe-eval' blob: ${web}`, `style-src 'unsafe-inline' ${web}`, `img-src data: blob: ${self} ${web}`, `media-src data: blob: ${self} ${web}`,
     `font-src data: ${web}`, `connect-src ${or(web + ' ' + ws)}`, `frame-src ${or(web)}`, 'worker-src blob:', "form-action 'none'", "base-uri 'none'"].join('; ');
 }
@@ -296,12 +298,15 @@ body{padding:4px 14px 14px;color:var(--tx);font:14px/1.45 system-ui,-apple-syste
 a{color:var(--acc)}button{font:inherit;color:inherit;cursor:pointer;background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:6px 12px}
 button:hover{border-color:var(--acc)}h1,h2,h3{margin:0 0 6px}table{border-collapse:collapse;width:100%}td,th{padding:4px 6px;text-align:start}</style>
 <script>window.DATA=${safeJson(data || 'null')};window.WIDGET=${safeJson(JSON.stringify({ id: w.id, title: w.title, size: w.size, lang: l, theme: t.scheme, updated: w.updatedAt }))};
-window.cb={ask:function(p){var o='*';try{o=new URL(location.href).origin}catch(e){}parent.postMessage({cb:'ask',id:WIDGET.id,prompt:String(p)},o)}};</script>`;
+window.cb=(function(){var o='*';try{o=new URL(location.href).origin}catch(e){}function post(m){parent.postMessage(m,o)}
+return{ask:function(p){post({cb:'ask',id:WIDGET.id,prompt:String(p)})},open:function(u){var x='';try{x=new URL(String(u),location.href).href}catch(e){}if(/^(https?|mailto|tel):/i.test(x))post({cb:'open',id:WIDGET.id,url:x})}}})();
+window.open=function(u){cb.open(u);return null};
+window.addEventListener('click',function(e){var a=e.target&&e.target.closest&&e.target.closest('a[href]');if(!a||e.defaultPrevented||!/^(https?|mailto|tel):/i.test(a.href))return;try{if(new URL(a.href).origin===location.origin&&!a.target)return}catch(x){}e.preventDefault();cb.open(a.href)});</script>`;
   if (ui) { // a widget written in the interface language carries the runtime inside the page (the sandbox cannot load it from the app)
     const rt = witui.runtime();
     return `<!doctype html><html lang="${l}" dir="${l === 'he' ? 'rtl' : 'ltr'}" data-theme="${t.scheme}"><head>${head}<style>${rt.css}\nbody{padding:2px 12px 12px;scrollbar-width:none}body::-webkit-scrollbar{display:none}</style></head><body>
 <script>${rt.js.replace(/<\/script/gi, '<\\/script')}</script>
-<script>(function(){var el=WitUI.render(${safeJson(JSON.stringify(ui))},{data:window.DATA,dir:"${l === 'he' ? 'rtl' : 'ltr'}",lang:"${l}",fresh:!/[?&]still=1/.test(location.search),compact:${w.size === 'small' || w.size === 'wide'},onAction:function(a){if(a.type==='say')cb.ask(a.value);}});
+<script>(function(){var el=WitUI.render(${safeJson(JSON.stringify(ui))},{data:window.DATA,dir:"${l === 'he' ? 'rtl' : 'ltr'}",lang:"${l}",fresh:!/[?&]still=1/.test(location.search),compact:${w.size === 'small' || w.size === 'wide'},onAction:function(a){if(a.type==='say')cb.ask(a.value);if(a.type==='open'){cb.open(a.value);return true}}});
 el.classList.add('wu-page');document.body.appendChild(el);
 // a widget has the room its tile gives it: when the content is a little too tall it is scaled down to fit instead of scrolling
 function fit(){el.style.zoom='';var room=window.innerHeight-14,h=el.scrollHeight;if(h>room&&room>60)el.style.zoom=Math.max(.66,room/h).toFixed(3);}
