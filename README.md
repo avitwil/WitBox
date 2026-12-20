@@ -44,6 +44,7 @@ through each vendor's own command-line app), an API key of any provider (billed 
 local model on your own machine. Claude is one option, not a requirement. WitBox itself is free and bills nothing.
 
 - **A team, not a single bot.** A main bot that delegates, and specialists for mail, research, code, money… as many as you want.
+- **On its computer, or on yours.** Every bot has a Linux desktop of its own, and with **WitBox Live** it can also work on the computer you are sitting at.
 - **Your server, your data.** Chats, files, memory and passwords stay on your machine. There is no WitBox cloud.
 - **Private by design.** The server opens no port to your local network or to the internet. It is reachable **only over your own [Tailscale](https://tailscale.com) network**.
 
@@ -51,6 +52,18 @@ local model on your own machine. Claude is one option, not a requirement. WitBox
 > devices into a private network. WitBox publishes itself only inside that network and only to *your* identity — it is
 > never exposed to the internet. Every device you want to use WitBox from (phone, laptop) needs Tailscale installed and
 > signed in to the same account.
+
+## WitBox Live: the bot works on your own computer
+
+<p align="center">
+  <a href="https://witbox.avitwil.io/img/live-en.mp4"><img src="docs/screenshots/en/live.gif" alt="WitBox Live: the Control my computer button, the confirmation, and the bot filling a form on the owner's own computer" width="820"></a><br>
+  <sub>▶ <a href="https://witbox.avitwil.io/img/live-en.mp4">Watch WitBox Live (video)</a></sub>
+</p>
+
+Every bot's chat has a **Control my computer** button. Press it and confirm, and the bot works on the computer you are
+sitting at: it opens programs, clicks, drags, types and fills forms while you watch. You talk to it or type, and you can
+stop it at any moment. The screen is read on your computer and only text goes to the model. Windows and Linux (X11).
+More in [Everything in detail](#everything-in-detail).
 
 ## Features
 
@@ -223,6 +236,11 @@ server's graphics card with your desktop only and streams it as H.264 video.
 
 <details>
 <summary><b>WitBox Live — the bot works on your own computer</b></summary>
+
+<p align="center">
+  <a href="https://witbox.avitwil.io/img/live-en.mp4"><img src="docs/screenshots/en/live.gif" alt="WitBox Live in action" width="100%"></a><br>
+  <sub>▶ <a href="https://witbox.avitwil.io/img/live-en.mp4">Watch the video</a></sub>
+</p>
 
 Every bot's chat has a **Control my computer** button. Press it and confirm, and the bot works on the computer you are
 sitting at: it opens programs, clicks, types and fills forms while you watch. A small bar at the top of the screen shows
