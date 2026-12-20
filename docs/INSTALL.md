@@ -117,11 +117,11 @@ provider has a firewall, open port 8080 for the connect step only and close it a
 **Without the page.** Put a Tailscale auth key in `TS_AUTHKEY`: the server joins your network by itself.
 
 **Privileges.** To run the bots' computers inside it (each in its own user namespace, with its own memory limit and
-Chrome's sandbox on), the container needs `SYS_ADMIN`, `SYS_PTRACE`, `/dev/net/tun`, `systempaths=unconfined` and
+Chrome's sandbox on), the container needs `SYS_ADMIN`, `/dev/net/tun`, `seccomp=unconfined`, `systempaths=unconfined` and
 `apparmor=unconfined`. It is not `privileged` and does not get the host's Docker socket. The ids inside the bots'
-containers map to unused ids (100000 and up), never to a user of the host. Note that this is a different trust model
-from a regular Linux install, where the server runs as your own user with rootless podman: in the container, podman
-runs as the container's root.
+containers map to unused ids (100000 and up), never to a user of the host. As in a regular Linux install, the server and its
+podman run as an ordinary user (rootless), here a user inside the container; root is used only while the container
+starts.
 
 **First start.** The image installs the release's signed package (the same checks as `install.sh`; a file that does
 not check out stops the build). The bots' computer image is then built inside the container, in the background,
