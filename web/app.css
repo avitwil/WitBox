@@ -457,6 +457,8 @@ a.dcard:hover,button.dcard:hover{border-color:var(--line2);background:var(--bg3)
 @media (min-width:821px){.app.with-panel .updpill span{display:none} .app.with-panel .updpill{padding:7px}}
 
 /* providers */
+.pvcard{display:flex;align-items:center;gap:10px} .pvcard>.srow{flex:1;min-width:0;width:auto} .sgroup .pvcard+.pvcard,.sgroup .pvcard+.srow{border-top:1px solid var(--line)}
+.pvupd{flex:none;white-space:nowrap} @media (max-width:640px){.pvupd{padding:0;width:36px;height:36px;justify-content:center;border-radius:12px} .pvupd span{display:none}}
 .pvtile{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;flex:none;font-weight:700;color:#fff;background:var(--bg4)}
 .pvname{display:flex;align-items:center;gap:8px;flex-wrap:wrap} .pvname b{overflow-wrap:anywhere}
 .scontent .bad,.sheet .tiny.bad{color:var(--bad)} .pvnum{width:22px;text-align:center;color:var(--tx3);font-weight:700;flex:none}

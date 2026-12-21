@@ -32,6 +32,7 @@ import * as addons from './addons.mjs';
 import * as desk from './desk.mjs';
 import * as update from './update.mjs';
 import * as claudeauth from './claudeauth.mjs';
+import * as claudemodels from './claudemodels.mjs';
 import * as providers from './providers/store.mjs';
 import * as limits from './limits.mjs';
 import * as netw from './net.mjs';
@@ -486,7 +487,10 @@ async function api(req, res, url) {
   // ---- model providers (docs/PROVIDERS_API.md). No answer here ever carries a key.
   if (seg[0] === 'providers') {
     try {
-      const view = async () => providers.publicState(await claudeauth.status(), await providers.subscriptions());
+      const view = async () => ({ ...providers.publicState(await claudeauth.status(), await providers.subscriptions()), claudeModels: claudemodels.view() });
+      // the Claude sign-in's own model list (claudemodels.mjs); "claude" is never the id of a connection
+      if (seg[1] === 'claude' && seg[2] === 'refresh' && !seg[3] && M === 'POST') return json(res, 200, await claudemodels.refresh());
+      if (seg[1] === 'claude' && !seg[2] && M === 'PATCH') return json(res, 200, claudemodels.patch(await readJson(req)));
       if (!seg[1] && M === 'GET') return json(res, 200, await view());
       if (!seg[1] && M === 'POST') return json(res, 200, await providers.create(await readJson(req)));
       if (seg[1] === 'detect-local' && M === 'POST') return json(res, 200, await providers.detectLocal());

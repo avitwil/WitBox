@@ -27,12 +27,31 @@ export const uid = (n = 10) => crypto.randomBytes(n).toString('base64url').slice
 // is Object.prototype itself — writing through it changes every object of the process).
 export const plainKey = (k) => typeof k === 'string' && k !== '' && k !== '__proto__' && k !== 'constructor' && k !== 'prototype';
 
-export const MODELS = [
-  { id: 'claude-haiku-5-5', name: 'Haiku 5.5', tier: 1, note: 'מהיר וזול', noteEn: 'fast and cheap' },
-  { id: 'claude-sonnet-5-5', name: 'Sonnet 5.5', tier: 2, note: 'מאוזן', noteEn: 'balanced' },
-  { id: 'claude-opus-5-5', name: 'Opus 5.5', tier: 3, note: 'חזק', noteEn: 'strong' },
-  { id: 'claude-fable-5-2', name: 'Fable 5.2', tier: 4, note: 'הכי חזק, יקר', noteEn: 'strongest, costly' },
-];
+// The models of the Claude sign-in. BASE_MODELS are the ones every install starts with; the owner's "update the model
+// list" (claudemodels.mjs) adds what the account offers beyond them, kept in state.claudeModels. MODELS is the list the
+// whole server works from (the base models and every added model that is switched on): one array for the life of the
+// process, refilled in place by applyClaudeModels(), so a module that imported it always sees the current list.
+const D = (s) => Date.parse(s);
+export const BASE_MODELS = Object.freeze([
+  { id: 'claude-haiku-5-5', name: 'Haiku 5.5', tier: 1, note: 'מהיר וזול', noteEn: 'fast and cheap', created: D('2026-10-07') },
+  { id: 'claude-sonnet-5-5', name: 'Sonnet 5.5', tier: 2, note: 'מאוזן', noteEn: 'balanced', created: D('2026-09-28') },
+  { id: 'claude-opus-5-5', name: 'Opus 5.5', tier: 3, note: 'חזק', noteEn: 'strong', created: D('2026-09-21') },
+  { id: 'claude-fable-5-2', name: 'Fable 5.2', tier: 4, note: 'הכי חזק, יקר', noteEn: 'strongest, costly', created: D('2026-11-09') },
+].map(Object.freeze));
+export const MODELS = BASE_MODELS.map((m) => ({ ...m }));
+/** What a Claude model's family says about it: its level (1 small … 4 strongest) and the short note shown next to its name. */
+const FAMILY = { haiku: { tier: 1, note: 'מהיר וזול', noteEn: 'fast and cheap' }, sonnet: { tier: 2, note: 'מאוזן', noteEn: 'balanced' }, opus: { tier: 3, note: 'חזק', noteEn: 'strong' }, fable: { tier: 4, note: 'חזק מאוד, יקר', noteEn: 'very strong, costly' } };
+export function claudeFamily(id, line = '') {
+  const f = Object.hasOwn(FAMILY, line) ? line : /^claude-(haiku|sonnet|opus|fable)\b/.exec(id || '')?.[1];
+  return f ? FAMILY[f] : { tier: 2, note: '', noteEn: '' };
+}
+export const CLAUDE_ID = /^claude-[a-z0-9][a-z0-9.-]{0,78}$/;
+/** Refill MODELS from the base models and the added ones that are switched on, lightest first, older before newer. */
+export function applyClaudeModels() {
+  const extra = (state.claudeModels?.list || []).filter((m) => m.on && !BASE_MODELS.some((b) => b.id === m.id)).map((m) => ({ id: m.id, name: m.name, tier: m.tier, note: claudeFamily(m.id, m.line).note, noteEn: claudeFamily(m.id, m.line).noteEn, created: m.created || 0 }));
+  MODELS.splice(0, MODELS.length, ...[...BASE_MODELS.map((m) => ({ ...m })), ...extra].sort((a, b) => a.tier - b.tier || a.created - b.created));
+  return MODELS;
+}
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 
 const defaults = () => ({
@@ -120,6 +139,11 @@ function sanitizeState() {
   return fixed.length;
 }
 const repaired = sanitizeState();
+// the added Claude models: only well-formed entries survive a damaged file, and the base models are never among them
+{ const c = state.claudeModels, obj = (v) => v && typeof v === 'object' && !Array.isArray(v);
+  if (c != null && (!obj(c) || !Array.isArray(c.list))) delete state.claudeModels;
+  else if (c) c.list = c.list.filter((m) => obj(m) && typeof m.id === 'string' && CLAUDE_ID.test(m.id) && typeof m.name === 'string' && m.name && [1, 2, 3, 4].includes(m.tier)).slice(0, 200).map((m) => ({ ...m, name: m.name.slice(0, 80), on: m.on === true }));
+  applyClaudeModels(); }
 // 1.3: bots work only on their own computer (no host shell), connector access is per connector.
 for (const b of state.bots) {
   const p = (b.perms ||= {});

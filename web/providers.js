@@ -4,11 +4,11 @@
 import { S, T, h, icon, ibtn, api, post, patch, del, toast, modal, confirmDlg, setSwitch } from './ui.js';
 import { qrMatrix } from './qr.mjs'; // shared with the server's `witbox net`
 
-export const P = { ok: null, catalog: [], connections: [], claude: null, aux: {}, fallback: [] };
+export const P = { ok: null, catalog: [], connections: [], claude: null, claudeModels: null, aux: {}, fallback: [] };
 let live = null;              // the settings page element currently showing the providers screen
 const sheets = new Set();     // redraw functions of the open sheets
 export async function loadProviders() {
-  try { const r = await api('/providers'); Object.assign(P, { catalog: [], connections: [], claude: null, aux: {}, fallback: [] }, r, { ok: true }); }
+  try { const r = await api('/providers'); Object.assign(P, { catalog: [], connections: [], claude: null, claudeModels: null, aux: {}, fallback: [] }, r, { ok: true }); }
   catch { if (P.ok === null) P.ok = false; } // a server from before 1.15 has no providers
   repaint();
   return P;
@@ -215,6 +215,36 @@ const AUX = () => [
   ['routine', T('שגרות', 'Routines'), T('בדיקות רקע קטנות של שגרות', 'Small background checks of routines')],
 ];
 
+// ---- "Update model list": the provider is asked which models it offers now. One function per kind of provider does
+// the asking and says what came of it; the button on a provider's card and the one inside its sheet both use it.
+const UPDATE = () => T('עדכן רשימת מודלים', 'Update model list');
+const namesOf = (list) => list.slice(0, 4).join(', ') + (list.length > 4 ? T(` ועוד ${list.length - 4}`, ` and ${list.length - 4} more`) : '');
+async function updateConn(id) {
+  const before = new Set((P.connections.find((x) => x.id === id)?.models || []).map((m) => m.id));
+  const r = await post(`/providers/${id}/refresh`); if (!r?.id) return T('רשימת המודלים עודכנה.', 'The model list was updated.');
+  P.connections = P.connections.map((x) => (x.id === r.id ? r : x)); changed();
+  const fresh = r.models.filter((m) => !before.has(m.id)).map((m) => m.name || m.id);
+  return fresh.length ? T(`נוספו ${fresh.length === 1 ? 'מודל אחד' : fresh.length + ' מודלים'}: ${namesOf(fresh)}. מודל חדש נכנס כבוי; מפעילים אותו בכרטיס של הספק.`, `${fresh.length === 1 ? '1 model was' : fresh.length + ' models were'} added: ${namesOf(fresh)}. A new model arrives switched off; switch it on in the provider's card.`) : T('הרשימה מעודכנת, אין מודלים חדשים.', 'The list is up to date, no new models.');
+}
+async function updateClaude() {
+  const r = await post('/providers/claude/refresh'); if (!r?.models) throw new Error(T('השרת הזה עדיין לא תומך בעדכון הרשימה של Claude.', 'This server cannot update the Claude list yet.'));
+  P.claudeModels = { at: r.at, models: r.models }; changed();
+  const on = r.enabled || [], off = (r.added || []).filter((n) => !on.includes(n));
+  if (!on.length && !off.length) return T('הרשימה מעודכנת, אין מודלים חדשים.', 'The list is up to date, no new models.');
+  return [on.length ? T(`מודלים חדשים, זמינים לבחירה בבוטים: ${namesOf(on)}.`, `New models, ready to choose for bots: ${namesOf(on)}.`) : null,
+    off.length ? T(`נוספו כבויים ${off.length === 1 ? 'מודל ותיק אחד' : off.length + ' מודלים ותיקים יותר'}; מפעילים אותם בכרטיס של Claude.`, `${off.length === 1 ? '1 older model was' : off.length + ' older models were'} added switched off; switch them on in the Claude card.`) : null].filter(Boolean).join(' ');
+}
+// The button on a card of the providers list. The card itself is a button (it opens the provider), so this one sits beside it.
+function updateBtn(run, disabled) {
+  const b = h('button', { type: 'button', class: 'btn sm pvupd', title: UPDATE(), 'aria-label': UPDATE(), disabled: !!disabled, onclick: async () => {
+    if (b.disabled) return; b.disabled = true; b.replaceChildren(spinner(), h('span', {}, UPDATE()));
+    try { toast(await run()); } catch (e) { toast(errText(e.message)); }
+    if (b.isConnected) { b.disabled = false; b.replaceChildren(icon('refresh'), h('span', {}, UPDATE())); }
+  } }, icon('refresh'), h('span', {}, UPDATE()));
+  return b;
+}
+const card = (rowBtn, upd) => h('div', { class: 'pvcard' }, rowBtn, upd);
+
 export function providersView(content) { live = content; paintPage(content); loadProviders().then(deepLink); }
 // /?pv=add:<provider> | login:<connection> | conn:<connection> opens that sheet once (links from guides, and the screenshots)
 let linked = false;
@@ -224,15 +254,15 @@ function paintPage(content) {
   const head = h('div', { class: 'row' }, h('h2', { class: 'grow' }, T('ספקים', 'Providers')), P.ok ? h('button', { class: 'btn primary sm', onclick: () => addProvider() }, icon('plus'), T('הוספת ספק', 'Add provider')) : null);
   if (!P.ok) return content.replaceChildren(head, h('p', { class: 'muted small' }, P.ok === null ? T('טוען…', 'Loading…') : T('השרת הזה עדיין לא תומך בחיבור ספקים. עדכן את WitBox בהגדרות › עדכונים.', 'This server does not support providers yet. Update WitBox in Settings → Updates.')));
   const c = claudeNow(), nClaude = allModels().filter((m) => m.engine === 'claude').length;
-  const claudeRow = c.loggedIn == null ? null : h('button', { class: 'srow vitem', onclick: claudeSheet }, h('span', { class: 'pvtile', style: { background: '#d97757' } }, 'C'),
+  const claudeRow = c.loggedIn == null ? null : card(h('button', { class: 'srow vitem', onclick: claudeSheet }, h('span', { class: 'pvtile', style: { background: '#d97757' } }, 'C'),
     h('div', { class: 'grow' }, h('div', { class: 'pvname' }, h('b', {}, 'Claude'), h('span', { class: 'pill' }, c.mode === 'apikey' ? KIND().apikey : T('מנוי Claude', 'Claude subscription'))),
       h('div', { class: 'tiny' }, !c.loggedIn ? T('לא מחובר', 'Not signed in') : [c.email ? h('bdi', { dir: 'ltr' }, c.email) : null, nModels(nClaude), c.expiresAt ? T('בתוקף עד ', 'valid until ') + dateOf(c.expiresAt) : null].filter(Boolean).flatMap((x, i) => (i ? [' · ', x] : [x])))),
-    claudePill(c), icon('chev'));
-  const connRow = (x) => { const on = x.models.filter((m) => m.enabled).length; return h('button', { class: 'srow vitem', onclick: () => (x.kind === 'subscription' && x.status === 'needs-login' ? loginSheet(x.id) : connSheet(x.id)) }, tile(x.label, x.provider),
+    claudePill(c), icon('chev')), P.claudeModels ? updateBtn(updateClaude, !c.loggedIn) : null);
+  const connRow = (x) => { const on = x.models.filter((m) => m.enabled).length; return card(h('button', { class: 'srow vitem', onclick: () => (x.kind === 'subscription' && x.status === 'needs-login' ? loginSheet(x.id) : connSheet(x.id)) }, tile(x.label, x.provider),
     h('div', { class: 'grow' }, h('div', { class: 'pvname' }, h('b', { dir: 'auto' }, x.label), h('span', { class: 'pill' }, KIND()[x.kind] || x.kind)),
       h('div', { class: 'tiny' }, x.kind === 'subscription' ? [T('דרך ', 'through ') + (subOf(x).app || x.cli), x.account?.email ? [' · ', h('bdi', { dir: 'ltr' }, x.account.email)] : null, x.status === 'ok' ? ' · ' + (on === 1 ? T('מודל פעיל אחד', '1 model enabled') : T(`${on} מודלים פעילים`, `${on} models enabled`)) : null] : (x.models.length === 1 ? T(`מודל אחד, ${on ? 'פעיל' : 'כבוי'}`, `1 model, ${on ? 'enabled' : 'off'}`) : T(`${x.models.length} מודלים, ${on} פעילים`, `${x.models.length} models, ${on} enabled`))),
       x.status === 'error' && x.error ? h('div', { class: 'tiny bad', dir: 'auto' }, errText(x.error)) : null),
-    statusPill(x), icon('chev')); };
+    statusPill(x), icon('chev')), updateBtn(() => updateConn(x.id), x.kind === 'subscription' && x.status === 'needs-login')); };
   const auxRow = ([k, name, sub]) => h('div', { class: 'srow pvaux' }, h('div', { class: 'grow' }, h('div', {}, name), h('div', { class: 'tiny' }, sub)), modelBtn({ sm: true, value: P.aux?.[k] || '', title: name, chat: true, first: T('אוטומטי (הזול ביותר שמתאים)', 'Automatic (cheapest that fits)'),
     onpick: async (v) => { try { const r = await patch('/providers/aux', { [k]: v || null }); P.aux = r?.aux || (r && !r.error && typeof r === 'object' ? r : { ...P.aux, [k]: v || null }); changed(); } catch (e) { toast(errText(e.message)); return false; } } }));
   const saveFb = async (models) => { try { const r = await patch('/providers/fallback', { models }); P.fallback = Array.isArray(r) ? r : r?.fallback || models; } catch (e) { toast(errText(e.message)); } changed(); };
@@ -254,21 +284,38 @@ function paintPage(content) {
 
 // The Claude sign-in (shown on the Models page until 1.15).
 function claudeSheet() {
-  const c = claudeNow();
   const code = (s) => h('code', { dir: 'ltr' }, s);
-  const how = !c.loggedIn ? [T('במחשב השרת הרץ: ', 'On the server machine run: '), code('witbox login')]
-    : c.mode === 'token' ? [T('מחובר באסימון לשנה. לחזרה להתחברות רגילה (עם הקונקטורים): ', 'Signed in with a one-year token. To go back to a regular sign-in (with the connectors): '), code('witbox login')]
-    : c.mode === 'apikey' ? [T('מחובר במפתח API.', 'Signed in with an API key.')]
-    : [T('מחדשים במחשב השרת עם ', 'Renew on the server machine with '), code('witbox login'), T('. להתחברות לשנה בלי חידוש (ובלי הקונקטורים של Claude): ', '. For a one-year sign-in with no renewal (and without the Claude connectors): '), code('witbox login --year')];
-  const close = modal(h('div', { class: 'sheet', style: { width: 'min(520px,100%)' } },
-    h('header', { class: 'head' }, h('span', { class: 'pvtile', style: { background: '#d97757' } }, 'C'), h('div', { class: 'ttl' }, h('b', {}, 'Claude'), h('small', {}, T('החיבור ל-Claude', 'The Claude sign-in'))), ibtn('x', T('סגור', 'Close'), () => close())),
-    h('div', { class: 'body' }, h('div', { class: 'sgroup' },
-      row(T('מצב', 'Status'), null, claudePill(c)),
-      c.loggedIn && c.email ? row(T('מחובר כ', 'Signed in as'), null, h('span', { class: 'small', dir: 'ltr' }, c.email + (c.plan ? ' (' + c.plan + ')' : ''))) : null,
-      c.loggedIn && c.expiresAt ? row(T('ההתחברות בתוקף עד', 'The sign-in is valid until'), null, h('span', { class: 'small' }, dateOf(c.expiresAt))) : null,
-      c.loggedIn ? row(T('הקונקטורים של חשבון Claude', 'The Claude-account connectors'), c.connectors ? T('זמינים לבוטים שרצים על מודל של Claude.', 'Available to bots that run on a Claude model.') : T('זמינים רק בהתחברות רגילה לחשבון claude.ai.', 'Available only with a regular claude.ai sign-in.'), h('span', { class: 'pill ' + (c.connectors ? 'ok' : '') }, c.connectors ? T('זמינים', 'Available') : T('לא זמינים', 'Not available'))) : null),
+  let busy = false, note = null;
+  const sheet = h('div', { class: 'sheet', style: { width: 'min(560px,100%)' } }), body = h('div', { class: 'body' });
+  const draw = () => {
+    const c = claudeNow(), cm = P.claudeModels, keep = body.scrollTop;
+    const how = !c.loggedIn ? [T('במחשב השרת הרץ: ', 'On the server machine run: '), code('witbox login')]
+      : c.mode === 'token' ? [T('מחובר באסימון לשנה. לחזרה להתחברות רגילה (עם הקונקטורים): ', 'Signed in with a one-year token. To go back to a regular sign-in (with the connectors): '), code('witbox login')]
+      : c.mode === 'apikey' ? [T('מחובר במפתח API.', 'Signed in with an API key.')]
+      : [T('מחדשים במחשב השרת עם ', 'Renew on the server machine with '), code('witbox login'), T('. להתחברות לשנה בלי חידוש (ובלי הקונקטורים של Claude): ', '. For a one-year sign-in with no renewal (and without the Claude connectors): '), code('witbox login --year')];
+    const update = async () => { busy = true; draw(); try { note = { text: await updateClaude() }; } catch (e) { note = { text: errText(e.message), bad: true }; } busy = false; draw(); };
+    const toggle = async (m, v) => { try { const r = await patch('/providers/claude', { models: { [m.id]: { enabled: v } } }); if (r?.models) P.claudeModels = r; note = null; changed(); return true; } catch (e) { note = { text: errText(e.message), bad: true }; draw(); return false; } };
+    const mrow = (m) => h('div', { class: 'srow pvmodel' }, h('div', { class: 'grow' }, h('b', { dir: 'ltr' }, m.name), h('div', { class: 'tiny', dir: 'ltr', style: { textAlign: 'start' } }, m.id),
+        m.gone ? h('div', { class: 'tiny', style: { color: 'var(--warn)' } }, T('החשבון כבר לא מציע את המודל הזה.', 'The account no longer offers this model.')) : null),
+      h('span', { class: 'pvctl' }, m.base ? h('span', { class: 'pill ok' }, T('פעיל', 'Enabled')) : swc(m.enabled, (v) => toggle(m, v), T('המודל פעיל: ', 'Model enabled: ') + m.name)));
+    body.replaceChildren(h('div', { class: 'sgroup' },
+        row(T('מצב', 'Status'), null, claudePill(c)),
+        c.loggedIn && c.email ? row(T('מחובר כ', 'Signed in as'), null, h('span', { class: 'small', dir: 'ltr' }, c.email + (c.plan ? ' (' + c.plan + ')' : ''))) : null,
+        c.loggedIn && c.expiresAt ? row(T('ההתחברות בתוקף עד', 'The sign-in is valid until'), null, h('span', { class: 'small' }, dateOf(c.expiresAt))) : null,
+        c.loggedIn ? row(T('הקונקטורים של חשבון Claude', 'The Claude-account connectors'), c.connectors ? T('זמינים לבוטים שרצים על מודל של Claude.', 'Available to bots that run on a Claude model.') : T('זמינים רק בהתחברות רגילה לחשבון claude.ai.', 'Available only with a regular claude.ai sign-in.'), h('span', { class: 'pill ' + (c.connectors ? 'ok' : '') }, c.connectors ? T('זמינים', 'Available') : T('לא זמינים', 'Not available'))) : null),
       h('p', { class: 'small muted pvhow' }, how),
-      c.mode === 'apikey' ? null : h('div', { class: 'row', style: { margin: '12px 4px 0' } }, h('button', { class: 'btn ' + (c.loggedIn ? '' : 'primary'), onclick: () => { close(); claudeLoginSheet(); } }, c.loggedIn ? T('התחברות מחדש מכאן', 'Sign in again from here') : T('התחברות מכאן', 'Sign in from here'))))));
+      c.mode === 'apikey' ? null : h('div', { class: 'row', style: { margin: '12px 4px 0' } }, h('button', { class: 'btn ' + (c.loggedIn ? '' : 'primary'), onclick: () => { close(); claudeLoginSheet(); } }, c.loggedIn ? T('התחברות מחדש מכאן', 'Sign in again from here') : T('התחברות מכאן', 'Sign in from here'))),
+      cm ? [ // a server from before the list could be updated sends no claudeModels
+        h('div', { class: 'row', style: { marginTop: '16px' } }, h('h4', { class: 'sgt grow', style: { margin: '6px 4px' } }, T('מודלים', 'Models')), h('button', { class: 'btn sm', disabled: busy || !c.loggedIn, onclick: update }, busy ? spinner() : icon('refresh'), UPDATE())),
+        note ? h('div', { class: note.bad ? 'pverr' : 'small muted', dir: 'auto', style: { margin: '6px 4px' } }, note.text) : null,
+        h('div', { class: 'sgroup', style: { marginTop: '8px' } }, cm.models.map(mrow)),
+        h('p', { class: 'tiny', style: { margin: '6px 4px 0' } }, T('"עדכן רשימת מודלים" שואל את חשבון Claude אילו מודלים הוא מציע עכשיו. מודל חדש שיצא נכנס פעיל וזמין לבחירה בבוטים; מודלים ותיקים יותר נכנסים כבויים. המצב האוטומטי ממשיך לבחור רק מהמודלים שסימנת לו בהגדרות › מודלים.', '"Update model list" asks the Claude account which models it offers now. A newly released model arrives enabled and ready to choose for bots; older models arrive switched off. Automatic mode keeps choosing only from the models you ticked for it in Settings → Models.')
+          + (cm.at ? ' ' + T('עודכן לאחרונה: ', 'Last updated: ') + dateOf(cm.at) + '.' : '')) ] : null);
+    body.scrollTop = keep;
+  };
+  sheet.replaceChildren(h('header', { class: 'head' }, h('span', { class: 'pvtile', style: { background: '#d97757' } }, 'C'), h('div', { class: 'ttl' }, h('b', {}, 'Claude'), h('small', {}, T('החיבור ל-Claude', 'The Claude sign-in'))), ibtn('x', T('סגור', 'Close'), () => close())), body);
+  draw(); sheets.add(draw);
+  const close = modal(sheet, { onclose: () => sheets.delete(draw) });
 }
 // The Claude sign-in without a terminal (server/claudeauth.mjs relays `claude auth login`): the link is opened on any
 // device, Claude's page then shows a code, and the code is pasted here.
@@ -436,8 +483,8 @@ function connSheet(id) {
       c.status === 'error' && c.error ? h('div', { class: 'pverr', dir: 'auto' }, errText(c.error)) : null,
       sub && c.status === 'needs-login' ? h('div', { class: 'pvstep' }, h('b', {}, T('החשבון לא מחובר', 'The account is not signed in')), h('div', { class: 'small muted', style: { margin: '4px 0 8px' } }, T(`התחבר ישירות מול הספק; ${app} שומר את ההתחברות בשרת.`, `You sign in directly with the vendor; ${app} keeps the sign-in on the server.`)), h('button', { class: 'btn primary', onclick: () => { close(); loginSheet(id); } }, T('התחברות', 'Sign in'))) : null,
       note ? h('div', { class: note.bad ? 'pverr' : 'small muted', dir: 'auto', style: { marginBottom: '8px' } }, note.text) : null,
-      h('div', { class: 'row' }, h('h4', { class: 'sgt grow', style: { margin: '6px 4px' } }, T('מודלים', 'Models'), hint(TOKENS_HINT() + ' ' + TIER_HINT())), h('button', { class: 'btn sm', disabled: busy, onclick: async () => { busy = true; draw(); try { const r = await post(`/providers/${id}/refresh`); note = null; if (r?.id) set(r); } catch (e) { note = { text: errText(e.message), bad: true }; } busy = false; draw(); } }, busy ? spinner() : icon('refresh'), T('רענון מודלים', 'Refresh models'))),
-      h('div', { class: 'sgroup', style: { marginTop: '8px' } }, c.models.length ? c.models.map(mrow) : h('div', { class: 'srow muted small' }, T('הספק לא החזיר מודלים. אפשר לנסות "רענון מודלים".', 'The provider returned no models. Try "Refresh models".'))),
+      h('div', { class: 'row' }, h('h4', { class: 'sgt grow', style: { margin: '6px 4px' } }, T('מודלים', 'Models'), hint(TOKENS_HINT() + ' ' + TIER_HINT())), h('button', { class: 'btn sm', disabled: busy, onclick: async () => { busy = true; draw(); try { note = { text: await updateConn(id) }; } catch (e) { note = { text: errText(e.message), bad: true }; } busy = false; draw(); } }, busy ? spinner() : icon('refresh'), UPDATE())),
+      h('div', { class: 'sgroup', style: { marginTop: '8px' } }, c.models.length ? c.models.map(mrow) : h('div', { class: 'srow muted small' }, T('הספק לא החזיר מודלים. אפשר לנסות "עדכן רשימת מודלים".', 'The provider returned no models. Try "Update model list".'))),
       h('p', { class: 'tiny', style: { margin: '6px 4px 0' } }, (sub ? T('אלה המודלים שהמנוי נותן. ', 'These are the models the subscription gives. ') : '') + T('"בדיקה" מריצה משימה קצרה עם כלים (כמה שניות, כמה מאות טוקנים). כלים מלאים: מתאים לבוטים. כלים מוגבלים: עובד, אבל עלול להיתקע במשימות ארוכות. שיחה בלבד: רק למשימות עזר, לא לבוטים.', '"Test" runs a short task with tools (a few seconds, a few hundred tokens). Full tools: fits bots. Limited tools: works, but may get stuck on long tasks. Chat only: for helper jobs only, not for bots.')),
       sub ? [h('h4', { class: 'sgt' }, T('מה שונה במנוי הזה', 'What is different on this subscription')), h('ul', { class: 'pvlim' },
         h('li', {}, T(`הבוט רץ בתוך ${app}, עם הכלים של WitBox בלבד. הכלים של ${app} עצמו כבויים.`, `The bot runs inside ${app}, with WitBox's tools only. ${app}'s own tools are switched off.`)),

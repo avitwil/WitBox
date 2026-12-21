@@ -54,6 +54,8 @@ Errors, for every call below:
 | `PATCH /api/providers/:id` | any of `{label, apiKey, baseUrl, auxModel, models: {"<modelId>": {enabled?, ctx?}}}` | the connection (details below); `400` for a `baseUrl` that is not an http(s) URL |
 | `DELETE /api/providers/:id` | – | `{ok:true, usedBy:[botId…], bots:[…]}` (details below) |
 | `POST /api/providers/:id/refresh` | – | the connection with a fresh model list |
+| `POST /api/providers/claude/refresh` | – | the Claude sign-in's model list, asked from the account: `{at, models, added:[names], enabled:[names]}` (details below); `502` when the account cannot be asked, and nothing changes |
+| `PATCH /api/providers/claude` | `{models: {"<modelId>": {enabled}}}` | `{at, models}`; `404` for a model that has no switch, `409` while a bot is set to the model being switched off |
 | `POST /api/providers/:id/probe` | `{model}` | `{tier, ctx, details}`; runs a short scripted tool round trip (a few seconds, costs a few hundred tokens) |
 | `PATCH /api/providers/aux` | `{classify?, memory?, draft?, learn?, routine?}` (a model id; `null` or `""` = automatic) | the roles object itself, not wrapped: `{"classify": "…", "memory": "…", "draft": "…", "learn": "…", "routine": "…"}`. Keys other than the five roles are ignored. `400` for a model id that is unknown or not enabled (any `claude-…` id is accepted as it is) |
 | `PATCH /api/providers/fallback` | `{models: [modelId…]}` | the stored chain itself, a bare array: `["p:cv8xRW:gpt-5.1", "claude-haiku-5-5"]` (tried in order when a bot's model fails with a rate limit, quota or outage). Duplicates are dropped and only the first 8 entries are kept. `400` when `models` is not an array or names a model that is unknown or not enabled (any `claude-…` id is accepted as it is) |
@@ -75,6 +77,16 @@ subscription), or, when there is none, is left without a working model, flagged 
 for it. A bot whose *fallback* model was on the connection loses that fallback. The response is
 `{ok: true, usedBy: [botId…], bots: [{id, name, action: "moved"|"none"|"kept", model, modelName, fallbackCleared}]}`:
 what was done to each bot that was affected.
+
+### The models of the Claude sign-in
+
+`GET /api/providers` carries `claudeModels: {at, models: [{id, name, tier, base, enabled, created?, gone?}]}`. The four
+models every install starts with are `base: true` and always enabled. `POST /api/providers/claude/refresh` asks the
+account which models it offers and adds the rest: a model newer than everything known so far arrives enabled (so a
+model that has just been released can be chosen for a bot), an older one arrives switched off. Switches the owner set,
+bots' models and the automatic-choice list are not touched. A model the account stops listing is dropped when it is
+switched off and kept with `gone: true` while it is on. Enabled models appear in `models` of `/api/state` like the
+base ones. Both calls emit `providers`.
 
 ## State and events
 - `GET /api/state` → `models` stays the flat list the UI already uses, now including every enabled model of every
