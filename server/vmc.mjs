@@ -48,6 +48,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // with the owner's login) is one connect away. After each start the server loads a small firewall into the container's
 // network namespace from outside (the host's nft, entered through the container's process); nothing inside can remove
 // it: no container has CAP_NET_ADMIN, root inside included. Loaded again when the server's addresses change.
+// pasta also hands every container a link-local alias of this machine (169.254.1.2, host.containers.internal), which
+// it turns into the machine's own address outside the container, where no rule on the real addresses sees it; and on a
+// cloud machine the provider's metadata service is link-local too. So all of 169.254.0.0/16 is closed, except DNS
+// (pasta's resolver is 169.254.1.1).
+const LINK_LOCAL = '  ip daddr 169.254.1.2 reject\n  ip daddr 169.254.0.0/16 meta l4proto { tcp, udp } th dport 53 accept\n  ip daddr 169.254.0.0/16 reject\n';
 function serverAddrs() {
   const all = [];
   try { for (const m of execFileSync('ip', ['-o', 'addr', 'show'], { encoding: 'utf8', timeout: 5000 }).matchAll(/\binet6? ([0-9a-fA-F:.]+)\//g)) all.push(m[1]); } catch {}
@@ -59,11 +64,11 @@ const fenced = new Map(); // container name → the list it was fenced with
 let fenceWarned = false;
 export async function fence(name, { force = false } = {}) {
   const list = serverAddrs(), key = list.join(' ');
-  if (!list.length || (!force && fenced.get(name) === key)) return true;
+  if (!force && fenced.get(name) === key) return true;
   const pid = ((await pm(['inspect', '-f', '{{.State.Pid}}', name], { timeout: 15000 })).stdout || '').trim();
   if (!/^[1-9]\d*$/.test(pid)) return false;
   const v4 = list.filter((a) => net.isIPv4(a)), v6 = list.filter((a) => net.isIPv6(a));
-  const rules = `table inet witbox_host\ndelete table inet witbox_host\ntable inet witbox_host {\n chain out {\n  type filter hook output priority 0; policy accept;\n${v4.length ? `  ip daddr { ${v4.join(', ')} } reject\n` : ''}${v6.length ? `  ip6 daddr { ${v6.join(', ')} } reject\n` : ''} }\n}\n`;
+  const rules = `table inet witbox_host\ndelete table inet witbox_host\ntable inet witbox_host {\n chain out {\n  type filter hook output priority 0; policy accept;\n${v4.length ? `  ip daddr { ${v4.join(', ')} } reject\n` : ''}${v6.length ? `  ip6 daddr { ${v6.join(', ')} } reject\n` : ''}${LINK_LOCAL} }\n}\n`;
   // rootless: through podman's user namespace into the container's; as root (a rootful podman): straight in
   let r = await pm(['unshare', 'nsenter', '-U', '-n', '-t', pid, NFT, '-f', '-'], { timeout: 20000, input: rules });
   if (r.code !== 0) r = await run('nsenter', ['-n', '-t', pid, NFT, '-f', '-'], { timeout: 20000, input: rules });

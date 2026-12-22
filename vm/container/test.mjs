@@ -135,6 +135,7 @@ try {
   console.log(iso.stdout.trim().replace(/\n\s*/g, ' | '));
   ok('A (even as root of its container) finds none of B\'s files or mounts and sees only its own processes', /found=0/.test(iso.stdout) && /mounts_of_b=0/.test(iso.stdout) && /host_home=bot /.test(iso.stdout));
   ok('from a container: the desk channel answers, another service on the host\'s loopback does not', /desk=200/.test(iso.stdout) && !/other_\S+=200/.test(iso.stdout));
+  ok('from a container: a service of this machine that listens on every address is not reachable through the host alias', /lan_service=000/.test(iso.stdout), (/lan_service=\S*/.exec(iso.stdout) || [''])[0]);
 
   // ---- sudo switch
   const sA = await vmc.pcExec('sudo -n id -u 2>&1', { user: A.pcUser }), sB = await vmc.pcExec('sudo -n id -u 2>&1', { user: B.pcUser });
