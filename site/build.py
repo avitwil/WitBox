@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generates the WitBox website (index.html, download.html, whatsnew.html, terms.html) and CHANGELOG.md / CHANGELOG.he.md — every text in Hebrew and English.
+"""Generates the WitBox website (index.html, download.html, whatsnew.html, witmesh.html, terms.html) and CHANGELOG.md / CHANGELOG.he.md — every text in Hebrew and English.
 Run:  python3 site/build.py     (writes next to this file; the site is plain static files)"""
 import os, html, json, re, sys, subprocess
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -62,12 +62,12 @@ def page(name, title_he, title_en, desc, body, active='', desc_he=None):
     PAGES.append(path)
     nav = f'''<header class="nav"><div class="wrap">
 <a class="brand" href="index.html" aria-label="WitBox"><img src="img/icon-192.png" alt="" width="34" height="34"><span class="bn">WitBox</span></a>
-<nav><a href="index.html#features">{t('יכולות','Features')}</a><a href="index.html#private">{t('פרטיות','Privacy')}</a><a href="index.html#compare">{t('השוואה','Compare')}</a><a href="whatsnew.html">{t('מה חדש','What\'s new')}</a><a href="download.html" class="keep">{t('הורדה','Download')}</a><a href="mobile.html" class="keep"><span class="wb">WitBox </span>Mobile</a><a href="watch.html" class="keep"><span class="wb">WitBox </span>Watch</a><a href="sdk.html">SDK</a><a href="{REPO}" rel="noopener">GitHub</a></nav>
+<nav><a href="index.html#features">{t('יכולות','Features')}</a><a href="index.html#private">{t('פרטיות','Privacy')}</a><a href="index.html#compare">{t('השוואה','Compare')}</a><a href="whatsnew.html">{t('מה חדש','What\'s new')}</a><a href="download.html" class="keep">{t('הורדה','Download')}</a><a href="mobile.html" class="keep"><span class="wb">WitBox </span>Mobile</a><a href="watch.html" class="keep"><span class="wb">WitBox </span>Watch</a><a href="witmesh.html" class="keep">WitMesh</a><a href="sdk.html">SDK</a><a href="{REPO}" rel="noopener">GitHub</a></nav>
 <a class="langbtn" href="{other}" hreflang="{'en' if he else 'he'}" data-to="{'en' if he else 'he'}">{'English' if he else 'עברית'}</a>
 </div></header>'''
     foot = f'''<footer><div class="wrap">
 <div><b style="color:var(--tx)">WitBox</b> · {t('נוצר ע"י Avi Twil','Created by Avi Twil')} · <a href="mailto:{MAIL}">{MAIL}</a></div>
-<nav><a href="download.html">{t('הורדה','Download')}</a><a href="mobile.html">WitBox Mobile</a><a href="watch.html">WitBox Watch</a><a href="sdk.html">SDK</a><a href="whatsnew.html">{t('מה חדש','What\'s new')}</a><a href="terms.html">{t('תנאי שימוש והסרת אחריות','Terms of use and disclaimer')}</a><a href="{REPO}" rel="noopener">GitHub</a><a href="{YOUTUBE}" rel="noopener">YouTube</a></nav>
+<nav><a href="download.html">{t('הורדה','Download')}</a><a href="mobile.html">WitBox Mobile</a><a href="watch.html">WitBox Watch</a><a href="witmesh.html">WitMesh</a><a href="sdk.html">SDK</a><a href="whatsnew.html">{t('מה חדש','What\'s new')}</a><a href="terms.html">{t('תנאי שימוש והסרת אחריות','Terms of use and disclaimer')}</a><a href="{REPO}" rel="noopener">GitHub</a><a href="{YOUTUBE}" rel="noopener">YouTube</a></nav>
 <div style="flex-basis:100%;font-size:13px">{t('WitBox הוא פרויקט עצמאי בקוד פתוח (רישיון MIT). אינו קשור ל-Anthropic,‏ ל-OpenAI,‏ ל-xAI,‏ ל-Google,‏ ל-Nous Research,‏ ל-OpenClaw,‏ ל-Rakazo או ל-Tailscale, וגם לא לשירותים שהקונקטורים מתחברים אליהם. כל סימני המסחר שייכים לבעליהם.','WitBox is an independent open-source project (MIT licence). Not affiliated with Anthropic, OpenAI, xAI, Google, Nous Research, OpenClaw, Rakazo or Tailscale, or with the services its connectors reach. All trademarks belong to their owners.')}</div>
 </div></footer>'''
     doc = f'''<!doctype html>
@@ -808,6 +808,28 @@ sdk = f'''
       f'The full guide on GitHub: <a href="{SDK_DOC}SDK.md" rel="noopener">docs/SDK.md</a> (English) · <a href="{SDK_DOC}SDK.he.md" rel="noopener">docs/SDK.he.md</a> (Hebrew). The package format in detail: <a href="{SDK_DOC}ADDONS.md" rel="noopener">docs/ADDONS.md</a>. The source: <a href="{REPO}" rel="noopener">github.com/avitwil/WitBox</a>. Use is subject to the <a href="terms.html">terms of use</a>.')}
 </div></section></main>'''
 page('sdk.html', 'ערכת הפיתוח לתוספות — WitBox', 'WitBox SDK — add-ons and connectors', 'The WitBox SDK: how to write, check, try and install an add-on or a connector for a WitBox server.', sdk, desc_he='ערכת הפיתוח של WitBox: איך כותבים, בודקים, מנסים ומתקינים תוספת או קונקטור לשרת WitBox.')
+
+# ------------------------------------------------------------------ WitMesh (announced, not out yet: no date, no download, no repository link)
+m_cards = '<div class="cards">' + ''.join(card(*c) for c in [
+    ('pc', 'Windows ו‑Linux', 'Windows and Linux', 'סוכן שעובד עם הקבצים, התוכנות והדפדפן שבמחשב שלכם. מדברים איתו בצ׳אט או בקול.', 'An agent that works with the files, the programs and the browser on your computer. You talk to it in a chat or by voice.'),
+    ('android', 'Android', 'Android', 'סוכן לטלפון. יגיע אחרי Windows ו‑Linux.', 'An agent for the phone. It comes after Windows and Linux.'),
+    ('team', 'כמה מכשירים', 'More than one device', 'כל סוכן עובד בעצמו. כשיש לכם יותר ממכשיר אחד, הסוכנים מדברים ביניהם דרך רשת ה‑Tailscale שלכם.', 'Every agent works on its own. When you have more than one device, the agents talk to each other over your Tailscale network.'),
+    ('server', 'חיבור ל‑WitBox', 'Connecting to WitBox', 'בהמשך אפשר יהיה לחבר את הסוכנים גם לשרת WitBox.', 'Later on, the agents can also be connected to a WitBox server.'),
+]) + '</div>'
+witmesh = f'''
+<main>
+<section class="page-head"><div class="wrap">
+  <div class="kicker">WitMesh</div><h1 style="font-size:clamp(34px,5.4vw,58px);font-weight:900">{t('בקרוב', 'Coming soon')}</h1>
+  {t('WitMesh הוא סוכן AI שמתקינים על המכשיר עצמו, והוא עובד עליו ישירות: בלי שרת ובלי מחשב וירטואלי. זה מוצר נפרד מ‑WitBox, וקל ממנו.', 'WitMesh is an AI agent you install on the device itself, and it works on it directly: no server and no virtual computer. It is a separate product from WitBox, and a lighter one.', 'p').replace('<p ', '<p class="lead" ')}
+</div></section>
+<section style="padding-top:10px"><div class="wrap">
+  <h2 class="sech reveal">{t('סוכן בכל מכשיר', 'An agent on every device')}</h2>
+  {m_cards}
+  <p style="color:var(--tx3);font-size:14.5px;margin-top:34px">
+  {t('מחפשים צוות בוטים על שרת משלכם, שכל בוט בו מקבל מחשב משלו? זה <a href="index.html" style="color:var(--acc2)">WitBox</a>, והוא זמין כבר עכשיו: <a href="download.html" style="color:var(--acc2)">הורדה</a>.',
+     'Looking for a team of bots on a server of your own, each bot with its own computer? That is <a href="index.html" style="color:var(--acc2)">WitBox</a>, and it is available now: <a href="download.html" style="color:var(--acc2)">Download</a>.')}</p>
+</div></section></main>'''
+page('witmesh.html', 'WitMesh — בקרוב', 'WitMesh — coming soon', 'WitMesh, coming soon: an AI agent installed on the device itself, on Windows, Linux and Android, with no server and no virtual computer.', witmesh, desc_he='WitMesh, בקרוב: סוכן AI שמתקינים על המכשיר עצמו, ב‑Windows, ב‑Linux וב‑Android, בלי שרת ובלי מחשב וירטואלי.')
 
 # ---- the second language, and what search engines read: the site map and robots.txt
 if LANG == 'en' and 'SITE_LANG' not in os.environ:

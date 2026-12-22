@@ -301,3 +301,5 @@ ul.plain{margin:0;padding-inline-start:20px;color:var(--tx2);line-height:1.7}
 .wshot{margin-top:24px}
 .tablet{border:1px solid var(--line2);border-radius:22px;padding:9px;background:#0e0e10;box-shadow:0 40px 90px -30px #000}
 .tablet img{border-radius:14px;display:block;width:100%;height:auto}
+.nav .brand{flex:none}
+@media (max-width:400px){.nav nav{gap:9px;font-size:13px}.nav .wrap{gap:8px}.langbtn{padding:5px 9px;font-size:13px}}
