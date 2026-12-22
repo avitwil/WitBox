@@ -12,8 +12,8 @@
 # Removing everything (the server, the bots' computers, all data):  docker compose down -v
 #
 # Why the container needs more than the default privileges: it runs the bots' computers as containers INSIDE it, each
-# in its own user namespace with its own limits, Chrome's sandbox on. It does not get the host's Docker socket and
-# is not "privileged".
+# in its own user namespace with its own limits, Chrome's sandbox on. The server and its container engine run as an
+# ordinary user inside the container, not as root. It does not get the host's Docker socket and is not "privileged".
 name: witbox
 services:
   witbox:
@@ -32,11 +32,12 @@ services:
       NET_AUTHKEY: ${TS_AUTHKEY:-}     # optional: a Tailscale auth key joins the tailnet by itself (the page is then only for HTTPS)
     ports:
       - "8080:8080"                    # the one-time connect page only; nothing listens here after it is done
-    cap_add: [SYS_ADMIN, SYS_PTRACE]   # the bots' containers: mounts and namespaces; their network setup
+    cap_add: [SYS_ADMIN]               # at start only: a cgroup tree for the bots' memory limits; the server runs without it
     devices: ["/dev/net/tun"]          # the bots' network (pasta)
-    security_opt:
+    security_opt:                      # what a container engine (the server's rootless podman) needs inside a container:
+      - seccomp=unconfined             # Docker's syscall filter forbids pivot_root and the kernel keyring
       - systempaths=unconfined         # a fresh /proc in the bots' namespaces
-      - apparmor=unconfined            # Docker's default AppArmor profile forbids mount
+      - apparmor=unconfined            # Docker's default AppArmor profile forbids mount and user namespaces
     mem_limit: ${MEM_LIMIT:-8g}        # the server + every bot's computer
     pids_limit: 16384
     volumes:

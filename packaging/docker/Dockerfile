@@ -15,7 +15,7 @@ ARG NOVNC_SHA256=5066103959ef4e9b10f37e5a148627360dd8414e4cf8a7db92bdbd022e728aa
 ENV DEBIAN_FRONTEND=noninteractive
 LABEL org.opencontainers.image.source=https://github.com/avitwil/WitBox org.opencontainers.image.licenses=Apache-2.0 \
       org.opencontainers.image.description="WitBox server: one container, the bots' computers inside"
-# Debian trixie: podman 5 (as root it can use pasta, the bots' network, as WitBox's rootless podman does)
+# Debian trixie: podman 5, run rootless by the server's user (pasta is the bots' network)
 RUN apt-get update -q && apt-get install -y -q --no-install-recommends \
       podman passt uidmap crun catatonit fuse-overlayfs nftables ca-certificates curl tar xz-utils openssl socat openssh-client \
       ffmpeg procps psmisc python3 bubblewrap iproute2 jq \
@@ -46,7 +46,7 @@ RUN set -e; cd /opt/witbox/server && npm ci --omit=dev --no-audit --no-fund --lo
     mkdir -p /opt/witbox/runtime && install -m 755 /opt/witbox/downloads/witbox-net-linux-x86_64 /opt/witbox/runtime/witbox-net; \
     chmod +x /opt/witbox/bin/witbox /opt/witbox/vm/container/build.sh; ln -s /opt/witbox/bin/witbox /usr/local/bin/witbox; rm -rf /opt/witbox/data
 COPY box-start.sh podman-wrap containers.conf /opt/box/
-RUN chmod 755 /opt/box/box-start.sh /opt/box/podman-wrap && cp /opt/box/containers.conf /etc/containers/containers.conf
+RUN chmod 755 /opt/box/box-start.sh && install -m 755 /opt/box/podman-wrap /usr/local/bin/podman && cp /opt/box/containers.conf /etc/containers/containers.conf
 ENV WITBOX_DATA=/data PC_BACKEND=containers NET_MODE=builtin WITBOX_RUN_DIR=/run/wb WITBOX_IN_DOCKER=1 SETUP_PORT=8080
 EXPOSE 8080
 VOLUME ["/data", "/var/lib/containers"]

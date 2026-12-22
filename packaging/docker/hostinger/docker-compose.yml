@@ -19,9 +19,10 @@ services:
       NET_AUTHKEY: ${TS_AUTHKEY:-}
     ports:
       - "8080:8080"                    # the one-time connect page only; nothing listens here after it is done
-    cap_add: [SYS_ADMIN, SYS_PTRACE]
+    cap_add: [SYS_ADMIN]
     devices: ["/dev/net/tun"]
     security_opt:
+      - seccomp=unconfined
       - systempaths=unconfined
       - apparmor=unconfined
     mem_limit: ${MEM_LIMIT:-8g}
