@@ -1,7 +1,7 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
-    dict(v='1.27.2', date='2026-12-26', he_title='עדכון רשימת המודלים בלחיצה, גם במנוי Claude', en_title='Update the model list with one press, the Claude subscription included',
+    dict(v='1.27.2', date='2026-12-22', he_title='עדכון רשימת המודלים בלחיצה, גם במנוי Claude', en_title='Update the model list with one press, the Claude subscription included',
          he=['<b>כפתור "עדכן רשימת מודלים":</b> בכרטיס של כל ספק במסך הספקים. לחיצה מביאה את רשימת המודלים העדכנית של אותו ספק.',
              '<b>מנוי Claude:</b> רשימת המודלים מתעדכנת מהחשבון עצמו. מודל חדש של Claude זמין לבוטים אחרי לחיצה אחת, בלי לחכות לגרסה חדשה של WitBox.',
              '<b>מודלים חדשים וותיקים:</b> מודל חדש מכל מה שהיה מוכר נכנס פעיל. מודלים ותיקים יותר נכנסים כבויים, ומפעילים אותם בכרטיס של Claude. הבחירות של הבוטים והמצב האוטומטי לא משתנים.',

@@ -2,7 +2,7 @@
 
 כל הגרסאות, מהאחרונה לראשונה. את כל הגרסאות אפשר להוריד מ-[GitHub Releases](https://github.com/avitwil/WitBox/releases). [English](CHANGELOG.md)
 
-## [1.27.2](https://github.com/avitwil/WitBox/releases/tag/v1.27.2) — 26 בדצמבר 2026
+## [1.27.2](https://github.com/avitwil/WitBox/releases/tag/v1.27.2) — 22 בדצמבר 2026
 
 **עדכון רשימת המודלים בלחיצה, גם במנוי Claude**
 

@@ -2,7 +2,7 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
-## [1.27.2](https://github.com/avitwil/WitBox/releases/tag/v1.27.2) — 26 December 2026
+## [1.27.2](https://github.com/avitwil/WitBox/releases/tag/v1.27.2) — 22 December 2026
 
 **Update the model list with one press, the Claude subscription included**
 
