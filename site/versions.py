@@ -1,6 +1,17 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.27.2', date='2026-12-26', he_title='עדכון רשימת המודלים בלחיצה, גם במנוי Claude', en_title='Update the model list with one press, the Claude subscription included',
+         he=['<b>כפתור "עדכן רשימת מודלים":</b> בכרטיס של כל ספק במסך הספקים. לחיצה מביאה את רשימת המודלים העדכנית של אותו ספק.',
+             '<b>מנוי Claude:</b> רשימת המודלים מתעדכנת מהחשבון עצמו. מודל חדש של Claude זמין לבוטים אחרי לחיצה אחת, בלי לחכות לגרסה חדשה של WitBox.',
+             '<b>מודלים חדשים וותיקים:</b> מודל חדש מכל מה שהיה מוכר נכנס פעיל. מודלים ותיקים יותר נכנסים כבויים, ומפעילים אותם בכרטיס של Claude. הבחירות של הבוטים והמצב האוטומטי לא משתנים.',
+             '<b>תיקון באג, התקנת Docker:</b> מחשבי הבוטים נבנים ועולים בהתקנת Docker. מי שהתקין כך: לוקחים את <code dir="ltr">docker-compose.yml</code> של הגרסה הזו ומריצים <code dir="ltr">docker compose up -d --build</code>.',
+             '<b>תיקון אבטחה:</b> במחשבי הבוטים.'],
+         en=['<b>An "Update model list" button:</b> on every provider\'s card on the Providers screen. A press brings that provider\'s current list of models.',
+             '<b>The Claude subscription:</b> the model list is updated from the account itself. A new Claude model is available to the bots after one press, with no need to wait for a new WitBox version.',
+             '<b>New and older models:</b> a model newer than everything known arrives switched on. Older models arrive switched off, and you switch them on in the Claude card. The bots\' choices and the automatic mode do not change.',
+             '<b>Bug fix, the Docker install:</b> the bots\' computers are built and start on a Docker install. If you installed this way: take this version\'s <code>docker-compose.yml</code> and run <code>docker compose up -d --build</code>.',
+             '<b>Security fix:</b> in the bots\' computers.']),
     dict(v='1.27.1', date='2026-12-20', he_title='תיקוני אבטחה, וגרירה וציור ב‑WitBox Live', en_title='Security fixes, and dragging and drawing in WitBox Live',
          he=['<b>WitBox Live, גרירה:</b> הבוט יכול ללחוץ, לגרור ולשחרר את העכבר במחשב שלכם: לצייר בתוכנת ציור, להזיז מחוון או לגרור קובץ.',
              '<b>תיקון אבטחה, גישה ממכונת השרת עצמה:</b> דפדפן או תוכנה שרצים על מכונת השרת מאשרים פעם אחת, בקוד. הדף מציג את הקוד; מאשרים אותו בהגדרות ← מכשירים ממכשיר אחר, או בפקודה <code dir="ltr">witbox allow</code> בטרמינל של השרת. אם אפליקציית המחשב מותקנת על מכונת השרת, מעדכנים גם אותה.',

@@ -2,6 +2,16 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.27.2](https://github.com/avitwil/WitBox/releases/tag/v1.27.2) — 26 December 2026
+
+**Update the model list with one press, the Claude subscription included**
+
+- **An "Update model list" button:** on every provider's card on the Providers screen. A press brings that provider's current list of models.
+- **The Claude subscription:** the model list is updated from the account itself. A new Claude model is available to the bots after one press, with no need to wait for a new WitBox version.
+- **New and older models:** a model newer than everything known arrives switched on. Older models arrive switched off, and you switch them on in the Claude card. The bots' choices and the automatic mode do not change.
+- **Bug fix, the Docker install:** the bots' computers are built and start on a Docker install. If you installed this way: take this version's <code>docker-compose.yml</code> and run <code>docker compose up -d --build</code>.
+- **Security fix:** in the bots' computers.
+
 ## [1.27.1](https://github.com/avitwil/WitBox/releases/tag/v1.27.1) — 20 December 2026
 
 **Security fixes, and dragging and drawing in WitBox Live**
