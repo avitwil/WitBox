@@ -130,7 +130,7 @@ try {
     echo "desk=$(curl -s -m 4 -o /dev/null -w '%{http_code}' http://127.0.0.1:${vmc.DESK_PORT}/desk/messages)"
     for h in 127.0.0.1 host.containers.internal 169.254.1.1 $(ip -4 -o addr 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | grep -v 127.0.0.1) ; do echo "other_$h=$(curl -s -m 3 -o /dev/null -w '%{http_code}' http://$h:${Number(vmc.DESK_PORT) - 1}/)"; done
     echo "lan_service=$(curl -s -m 3 -o /dev/null -w '%{http_code}' http://host.containers.internal:${Number(vmc.DESK_PORT) - 2}/)"
-    echo "tcp_listeners=$(python3 -c "print(','.join(sorted({str(int(l.split()[1].rsplit(':',1)[1],16)) for f in ('/proc/net/tcp','/proc/net/tcp6') for l in open(f).readlines()[1:] if l.split()[3]=='0A'})))")"`, { bot: A });
+    echo "tcp_listeners=$(python3 -c "print(','.join(sorted({str(int(l.split()[1].rsplit(':',1)[1],16))+('L' if l.split()[1].rsplit(':',1)[0] in ('0100007F','00000000000000000000000001000000','0000000000000000FFFF00000100007F') else '') for f in ('/proc/net/tcp','/proc/net/tcp6') for l in open(f).readlines()[1:] if l.split()[3]=='0A'})))")"`, { bot: A });
   nums.hostServiceOnAllAddressesReachable = /lan_service=200/.test(iso.stdout);
   console.log(iso.stdout.trim().replace(/\n\s*/g, ' | '));
   ok('A (even as root of its container) finds none of B\'s files or mounts and sees only its own processes', /found=0/.test(iso.stdout) && /mounts_of_b=0/.test(iso.stdout) && /host_home=bot /.test(iso.stdout));
@@ -152,7 +152,7 @@ try {
   const sockSt = fs.statSync(vmc.desktopInfo(A.id).vncSocket), dirSt = fs.statSync(path.dirname(vmc.desktopInfo(A.id).vncSocket));
   ok('VNC answers on the unix socket', /^RFB 003/.test(banner), banner.trim());
   ok('VNC socket is private (folder 0700, owned by the server\'s user)', (dirSt.mode & 0o077) === 0 && dirSt.uid === process.getuid() && sockSt.uid === process.getuid(), `dir ${(dirSt.mode & 0o777).toString(8)} sock ${(sockSt.mode & 0o777).toString(8)}`);
-  ok('no published ports, no TCP listener in the container except the forwarded desk port', podman('port', vmc.containerName(A.id)) === '' && new RegExp('tcp_listeners=' + vmc.DESK_PORT + '$', 'm').test(iso.stdout), `podman port: "${podman('port', vmc.containerName(A.id))}" ${/tcp_listeners=.*/.exec(iso.stdout)?.[0]}`);
+  ok('no published ports, and no TCP listener in the container on an outside address except the forwarded desk port (L = its own loopback only)', podman('port', vmc.containerName(A.id)) === '' && ((/tcp_listeners=(.*)/.exec(iso.stdout) || ['', 'x'])[1].split(',').every((x) => /^\d+L$/.test(x) || x === String(vmc.DESK_PORT))), `podman port: "${podman('port', vmc.containerName(A.id))}" ${/tcp_listeners=.*/.exec(iso.stdout)?.[0]}`);
   const insp = JSON.parse(podman('inspect', vmc.containerName(A.id)))[0].HostConfig;
   // ---- the server's own addresses are closed to a bot's computer (a firewall loaded from outside)
   { const addrs = [...new Set(Object.values(os.networkInterfaces()).flat().filter((a) => a && !a.internal && a.family === 'IPv4').map((a) => a.address))];
