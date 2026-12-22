@@ -42,6 +42,7 @@ import * as persist from './persist.mjs';
 import * as mypc from './mypc.mjs';
 import * as live from './live.mjs';
 import * as stream from './stream.mjs';
+import * as meshlink from './meshlink.mjs';
 import * as bugs from './bugs.mjs'; // before the add-ons load: an add-on that fails to load is an incident
 import { inRecovery, STATE_PATH, validState } from './store.mjs';
 import { openChecked, writeChecked } from './engine/filegate.mjs';
@@ -524,6 +525,23 @@ async function api(req, res, url) {
     return json(res, 200, out);
   }
 
+  // ---- WitMesh agents linked to this server (meshlink.mjs)
+  if (p === '/mesh' && M === 'GET') return json(res, 200, meshlink.list());
+  if (p === '/mesh/memory/check' && M === 'POST') { const b = await readJson(req); return json(res, 200, await meshlink.askDevices(V.str(500)(b.q ?? '', 'q'), Array.isArray(b.keys) ? b.keys.filter((k) => typeof k === 'string') : [], typeof b.deviceId === 'string' ? b.deviceId : null)); }
+  if (p === '/mesh/items/forget' && M === 'POST') return json(res, 200, meshlink.forgetItem(String((await readJson(req)).key || '')));
+  if (seg[0] === 'mesh' && seg[1] === 'conflicts' && seg[2] && M === 'POST') { const b = await readJson(req); return json(res, 200, meshlink.resolveConflict(seg[2], V.oneOf(['mine', 'theirs', 'text'])(b.choice, 'choice'), typeof b.text === 'string' ? b.text : '')); }
+  if (seg[0] === 'mesh' && seg[1] === 'devices' && seg[2] && seg[3] && M === 'POST') {
+    const id = seg[2], b = await readJson(req);
+    try {
+      if (seg[3] === 'approve') return json(res, 200, meshlink.decide(id, true));
+      if (seg[3] === 'deny') return json(res, 200, meshlink.decide(id, false));
+      if (seg[3] === 'revoke') return json(res, 200, await meshlink.revoke(id));
+      if (seg[3] === 'unrevoke') return json(res, 200, await meshlink.unrevoke(id));
+      if (seg[3] === 'forget') return json(res, 200, meshlink.forget(id));
+      if (seg[3] === 'settings') return json(res, 200, await meshlink.changeSettings(id, b));
+    } catch (e) { if (e.status && e.status < 500) return json(res, e.status, { error: e.message, ...(e.code ? { code: e.code } : {}) }); throw e; }
+  }
+
   // ---- bots
   if (p === '/bots' && M === 'POST') {
     const b = pick(await readJson(req), BOT_SPEC);
@@ -579,6 +597,7 @@ async function api(req, res, url) {
       // a running turn is stopped first and given a moment to end: it must not write into a folder that is gone
       state.bots = state.bots.filter((x) => x.id !== bot.id); state.routines = state.routines.filter((r) => r.botId !== bot.id);
       if (state.settings.mainBotId === bot.id) state.settings.mainBotId = null;
+      meshlink.botDeleted(bot); // a bot that stands for a WitMesh agent: the device is unlinked with it
       await agent.stopAndWait(bot.id, 6000); vm.stopDesktop(bot.id); mypc.forgetBot(bot.id);
       vm.removePcUser(bot).catch(() => {});
       await dash.removeBot(bot.id);
@@ -910,11 +929,14 @@ const server = http.createServer(async (req, res) => {
     // on every response: the type that is declared is the type, and no address of this app leaks to another site
     res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('Referrer-Policy', 'no-referrer'); res.setHeader('X-Frame-Options', 'SAMEORIGIN');
     if (!hostOk(req)) { res.writeHead(421, { 'content-type': 'text/plain; charset=utf-8' }); return res.end('WitBox: this address is not a name of this server. / WitBox: הכתובת הזאת אינה שם של השרת הזה.'); }
+    // a WitMesh device that was cut off is told so in the link's own words (its agent then drops its key)
+    if (String(req.url).startsWith('/mesh/v1/') && access.blocked(req)) return json(res, 401, { error: 'this device was cut off', code: 'revoked' });
     if (!authorized(req)) { res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' }); return res.end(access.blocked(req) ? 'WitBox: this device was disconnected by the owner.' : 'WitBox: access is limited to the owner\'s tailnet identity.'); }
     if (!access.localOk(req) && !/^\/api\/hooks\//.test(String(req.url))) return localGate(req, res);
     access.seen(req);
     let url, pathname; try { url = new URL(req.url, 'http://x'); pathname = decodeURIComponent(url.pathname); } catch { return json(res, 400, { error: 'the address is not valid' }); }
     if (pathname.includes('\0')) return json(res, 400, { error: 'the address is not valid' });
+    if (url.pathname.startsWith('/mesh/v1/')) return await meshlink.http(req, res, url); // the door of linked WitMesh agents (meshlink.mjs)
     if (url.pathname.startsWith('/api/')) return await api(req, res, url);
     if (pathname === '/downloads/SHA256SUMS' || pathname === '/downloads/SHA256SUMS.sig') return sendFile(res, path.join(update.RELEASES, VERSION, pathname.slice(11)), { download: true }); // the signed list of the release this server runs
     if (pathname.startsWith('/downloads/')) return sendFile(res, inside(DOWNLOADS, pathname.slice(11)), { download: true });
@@ -1092,6 +1114,7 @@ server.listen(SOCK, () => {
   // NET_MODE=builtin: our own tailnet node in front of the socket (nothing starts in the default mode). On a first
   // run the identity let in is the user the node was signed in as — and nobody else.
   netw.start({ ownerSeen: (login) => { if (!state.settings.allowedLogins?.length) { state.settings.allowedLogins = [login]; save(); console.log('access granted to the tailnet owner: ' + login); } } });
+  meshlink.start(access);     // the link to WitMesh agents: says where this server is to a WitMesh on this machine
   firstconnect.start(); // a one-click (Docker) install: the one-time page that connects the server to the owner's tailnet
 });
 // The port answers as the owner to anything on this machine's loopback, so it opens only when asked for twice: PORT and WITBOX_DEV=1.

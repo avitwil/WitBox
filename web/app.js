@@ -90,6 +90,7 @@ function onEvent(e) {
     case 'providers': Prov.loadProviders(); provSync(); break;
     case 'recovery': S.recovery = e.issues; renderRecovery(); break;
     case 'update': S.update = e.update; window.dispatchEvent(new CustomEvent('cb-update')); break;
+    case 'mesh': window.dispatchEvent(new CustomEvent('cb-mesh')); break; // WitMesh agents linked to this server changed (web/mesh.js)
     case 'net': window.dispatchEvent(new CustomEvent('cb-net', { detail: e.net })); break; // the built-in network changed state (web/net.js)
     case 'status': { const b = botById(e.botId); if (b) { const was = b.status; b.status = e.status; b.statusText = e.statusText || e.detail || ''; b.waitingFor = e.waitingFor || e.provider || ''; if (e.status !== was) b._since = Date.now(); if (was && !e.status) { b._doneAt = Date.now(); setTimeout(() => { renderSidebar(); if (route.name === 'bot' && route.id === b.id) renderChatHead(); }, 2700); } renderSidebarSoon(); if (route.name === 'dashboard') Dash.update(); if (route.name === 'bot' && route.id === e.botId) { renderStatus(); if (was !== e.status) renderChatHead(); } } break; }
     case 'cleared': msgs.set(e.botId, []); if (route.name === 'bot' && route.id === e.botId) renderChat(); break;
@@ -254,8 +255,8 @@ function chatHead(b) {
     h('div', { class: 'hside' }, ibtn('back', T('חזרה', 'Back'), () => go('#/'), 'back')),
     h('button', { class: 'pillbot', title: [b.title, modelLabel(b)].filter(Boolean).join(' · '), onclick: () => { toggleDetails(); renderChatHead(); } }, avatar(b, '', b.status || null), h('b', { dir: 'auto' }, b.name), S.settings.mainBotId === b.id ? h('span', { class: 'mainstar', title: T('בוט ראשי', 'Main bot') }, '★') : null, h('span', { class: 'pchev' + (detailsShown() ? ' open' : '') }, icon('chev'))),
     h('div', { class: 'hside end' },
-      liveBtn(b), // "Control my computer" (live.js)
-      ibtn('monitor', T('המחשב של הבוט', "Bot's computer"), () => openComputer(b.id), panelState.kind === 'computer' ? 'on' : ''),
+      b.mesh ? null : liveBtn(b), // "Control my computer" (live.js)
+      b.mesh ? null : ibtn('monitor', T('המחשב של הבוט', "Bot's computer"), () => openComputer(b.id), panelState.kind === 'computer' ? 'on' : ''), // a WitMesh agent works on its own device: it has no computer here
       ibtn('gear', T('הגדרות הבוט', 'Bot settings'), () => V.botSettings(b))));
 }
 const modelLabel = (b) => b.modelMode === 'auto' ? T('מודל אוטומטי', 'Auto model') : Prov.modelName(b.model);

@@ -5,6 +5,7 @@ import { openComputer } from './panel.js';
 import * as Upd from './update.js';
 import { netGroup } from './net.js';
 import { mypcSettings } from './mypc.js';
+import { meshSettings, meshBotSettings } from './mesh.js';
 import { bugsView, askCard as bugsAskCard } from './bugs.js';
 import { P as PV, providersView, modelBtn, modelName, canUseConnectors, connectorsWarning, connectorsHint, botsWithConnectors, botModelGroups, tierPill, swc, errText, hint, TIER_HINT } from './providers.js';
 
@@ -50,6 +51,7 @@ export function newBot() {
 
 // ---------------------------------------------------------------- bot settings sheet
 export function botSettings(bot, startTab = 'profile') {
+  if (bot.mesh) return meshBotSettings(bot); // a bot that stands for a WitMesh agent: its settings live on the device (mesh.js)
   let tab = startTab;
   const body = h('div', { class: 'body' });
   const save = async (p) => { Object.assign(bot, p.perms ? { perms: { ...bot.perms, ...p.perms } } : p); try { await patch('/bots/' + bot.id, p); } catch (e) { toast(e.message); } };
@@ -490,7 +492,7 @@ export function settingsPage(arg) {
   loadConn();
   const vm = S.vm || {};
   const cat = arg || (matchMedia('(min-width: 821px)').matches ? 'general' : '');
-  const CATS = [['general', 'gear', T('כללי', 'General')], ['computer', 'monitor', T('מחשב', 'Computer')], ['mypc', 'mypc', T('המחשב שלי', 'My computer')], ['devices', 'devices', T('מכשירים', 'Devices')], ['watch', 'watch', T('שעון', 'Watch')], ['permissions', 'shield', T('הרשאות', 'Permissions')], ['vault', 'vault', T('כספת', 'Vault')], ['providers', 'plug', T('ספקים', 'Providers')], ['models', 'spark', T('מודלים', 'Models')], ['connectors', 'cloud', T('קונקטורים', 'Connectors')], ['addons', 'grid', T('תוספות', 'Add-ons')], ['usage', 'usage', T('שימוש', 'Usage')], ['bugs', 'bug', T('דיווח באגים', 'Bug reports')], ['updates', 'dl', T('עדכונים', 'Updates')]].filter(Boolean);
+  const CATS = [['general', 'gear', T('כללי', 'General')], ['computer', 'monitor', T('מחשב', 'Computer')], ['mypc', 'mypc', T('המחשב שלי', 'My computer')], ['devices', 'devices', T('מכשירים', 'Devices')], ['mesh', 'devices', 'WitMesh'], ['watch', 'watch', T('שעון', 'Watch')], ['permissions', 'shield', T('הרשאות', 'Permissions')], ['vault', 'vault', T('כספת', 'Vault')], ['providers', 'plug', T('ספקים', 'Providers')], ['models', 'spark', T('מודלים', 'Models')], ['connectors', 'cloud', T('קונקטורים', 'Connectors')], ['addons', 'grid', T('תוספות', 'Add-ons')], ['usage', 'usage', T('שימוש', 'Usage')], ['bugs', 'bug', T('דיווח באגים', 'Bug reports')], ['updates', 'dl', T('עדכונים', 'Updates')]].filter(Boolean);
   const row = (title, sub, ctl) => h('div', { class: 'srow' }, h('div', { class: 'grow' }, h('div', {}, title), sub ? h('div', { class: 'tiny' }, sub) : null), ctl);
   const group = (title, ...rows) => [h('h4', { class: 'sgt' }, title), h('div', { class: 'sgroup' }, rows)];
   const pref = (k, d) => localStorage[k] ?? d;
@@ -584,6 +586,7 @@ export function settingsPage(arg) {
     vault: () => vaultView(content),
     bugs: () => bugsView(content),
     mypc: () => mypcSettings(content),
+    mesh: () => meshSettings(content),
     providers: () => providersView(content),
     models: () => content.replaceChildren(h('h2', {}, T('מודלים', 'Models')),
       h('div', { class: 'sgroup' }, row(T('החיבור ל-Claude ולספקים אחרים', 'The Claude sign-in and other providers'), T('ההתחברות ל-Claude, מפתחות API ומודלים מקומיים עברו למסך "ספקים".', 'The Claude sign-in, API keys and local models moved to the "Providers" screen.'), h('button', { class: 'btn sm', onclick: () => go('#/settings/providers') }, T('פתח', 'Open')))),

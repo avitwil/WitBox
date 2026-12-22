@@ -32,6 +32,7 @@ import { hideValues } from './mask.mjs';
 import { toolBlock } from './blocks.mjs';
 import { readJsonSafe, writeAtomic } from './persist.mjs';
 import * as sdkSession from './engine/claude-session.mjs';
+import * as meshlink from './meshlink.mjs';
 
 const running = new Map();   // botId -> {abort, msg}
 const chains = new Map();    // botId -> Promise (turn queue)
@@ -69,7 +70,7 @@ export async function holdAction(bot, action) {
   return { ok: !browser.holding(bot), results: r };
 }
 
-export const isRunning = (id) => running.has(id);
+export const isRunning = (id) => running.has(id) || meshlink.isRunning(id);
 export const botStatus = (id) => running.get(id)?.status || null;
 export const botWaitingFor = (id) => running.get(id)?.waitingFor || null; // the provider's name while its model has not started to answer (the app shows "waiting for <it>…")
 
@@ -1237,7 +1238,8 @@ function setStatus(turn, status) {
 
 export function sendMessage(bot, text, ctx = {}) {
   const prev = chains.get(bot.id) || Promise.resolve();
-  const p = prev.catch(() => {}).then(() => runTurn(bot, text, ctx));
+  // a bot that stands for a WitMesh agent (meshlink.mjs): the message is work for the agent on the device, not for a model here
+  const p = prev.catch(() => {}).then(() => (meshlink.isMeshBot(bot) ? meshlink.turn(bot, text, ctx) : runTurn(bot, text, ctx)));
   chains.set(bot.id, p.catch(() => {}));
   return p;
 }
