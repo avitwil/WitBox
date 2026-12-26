@@ -816,20 +816,10 @@ m_cards = '<div class="cards">' + ''.join(card(*c) for c in [
     ('team', 'כמה מכשירים', 'More than one device', 'כל סוכן עובד בעצמו. כשיש לכם יותר ממכשיר אחד, הסוכנים מדברים ביניהם דרך רשת ה‑Tailscale שלכם.', 'Every agent works on its own. When you have more than one device, the agents talk to each other over your Tailscale network.'),
     ('server', 'חיבור ל‑WitBox', 'Connecting to WitBox', 'סוכן של WitMesh מתחבר לשרת WitBox ומופיע בו כבוט נוסף, והבוטים עובדים ביחד. הצד של WitBox נמצא בגרסה 1.28.', 'A WitMesh agent connects to a WitBox server and appears there as one more bot, and the bots work together. WitBox has its side of this from version 1.28.'),
 ]) + '</div>'
-witmesh = f'''
-<main>
-<section class="page-head"><div class="wrap">
-  <div class="kicker">WitMesh</div><h1 style="font-size:clamp(34px,5.4vw,58px);font-weight:900">{t('בקרוב', 'Coming soon')}</h1>
-  {t('WitMesh הוא סוכן AI שמתקינים על המכשיר עצמו, והוא עובד עליו ישירות: בלי שרת ובלי מחשב וירטואלי. זה מוצר נפרד מ‑WitBox, וקל ממנו.', 'WitMesh is an AI agent you install on the device itself, and it works on it directly: no server and no virtual computer. It is a separate product from WitBox, and a lighter one.', 'p').replace('<p ', '<p class="lead" ')}
-</div></section>
-<section style="padding-top:10px"><div class="wrap">
-  <h2 class="sech reveal">{t('סוכן בכל מכשיר', 'An agent on every device')}</h2>
-  {m_cards}
-  <p style="color:var(--tx3);font-size:14.5px;margin-top:34px">
-  {t('מחפשים צוות בוטים על שרת משלכם, שכל בוט בו מקבל מחשב משלו? זה <a href="index.html" style="color:var(--acc2)">WitBox</a>, והוא זמין כבר עכשיו: <a href="download.html" style="color:var(--acc2)">הורדה</a>.',
-     'Looking for a team of bots on a server of your own, each bot with its own computer? That is <a href="index.html" style="color:var(--acc2)">WitBox</a>, and it is available now: <a href="download.html" style="color:var(--acc2)">Download</a>.')}</p>
-</div></section></main>'''
-page('witmesh.html', 'WitMesh — בקרוב', 'WitMesh — coming soon', 'WitMesh, coming soon: an AI agent installed on the device itself, on Windows, Linux and Android, with no server and no virtual computer.', witmesh, desc_he='WitMesh, בקרוב: סוכן AI שמתקינים על המכשיר עצמו, ב‑Windows, ב‑Linux וב‑Android, בלי שרת ובלי מחשב וירטואלי.')
+# The WitMesh page (witmesh.html, he/witmesh.html, its pictures img/<lang>/a-*.jpg and w-*.jpg and its film
+# img/<lang>/witmesh.mp4) is written by WitMesh's own generator (github.com/avitwil/WitMesh, site/build.py) in this
+# site's style, and is kept here as it came. Here it is only named, for the site map.
+PAGES.append('witmesh.html')
 
 # ---- the second language, and what search engines read: the site map and robots.txt
 if LANG == 'en' and 'SITE_LANG' not in os.environ:
