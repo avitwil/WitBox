@@ -24,7 +24,10 @@ async function press(b) {
 /** No tool on this computer. Offers the tool for this system when the server has it, and the other computers that do run it. */
 const notHere = (l) => new Promise((res) => {
   const os = /Windows/i.test(navigator.userAgent) ? 'windows' : /Linux/i.test(navigator.userAgent) && !/Android/i.test(navigator.userAgent) ? 'linux' : null;
-  const link = os && l.tool?.[os] ? `/api/live/tool?os=${os}&at=${encodeURIComponent(location.origin)}` : null;
+  // the tool keeps a line that carries the keyboard and the mouse: it takes a plain http address only on this computer
+  // and on the tailnet (live/core link.rs server_ok; the server refuses the download too)
+  const plainOutside = location.protocol === 'http:' && !/^(localhost|.*\.localhost|127(\.\d+){3}|\[::1\]|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])(\.\d+){2}|.*\.ts\.net|\[fd7a:115c:a1e0:.*\])$/i.test(location.hostname);
+  const link = os && l.tool?.[os] && !plainOutside ? `/api/live/tool?os=${os}&at=${encodeURIComponent(location.origin)}` : null;
   const p = (text, style = {}) => h('p', { style: { margin: '0 0 10px', ...style } }, text);
   const small = { fontSize: '12px', opacity: 0.75, wordBreak: 'break-all' };
   const cmd = `chmod +x witbox-live-linux-x86_64 && ./witbox-live-linux-x86_64 --connect ${location.origin}`;
@@ -40,7 +43,8 @@ const notHere = (l) => new Promise((res) => {
       h('a', { class: 'btn primary', href: link, download: '', style: { display: 'inline-block', marginBottom: '10px' } }, T('הורדה ל‑Linux', 'Download for Linux')),
       h('pre', { dir: 'ltr', style: { margin: '0 0 10px', padding: '8px 10px', fontSize: '12px', whiteSpace: 'pre-wrap', wordBreak: 'break-all', borderRadius: '8px', background: 'rgba(127,127,127,.15)', userSelect: 'all' } }, cmd),
       p(T('מתאים לשולחן עבודה של X11, וצריך את החבילות tesseract ו‑xdotool.', 'For an X11 desktop; it needs the packages tesseract and xdotool.'), small),
-    ] : [p(os ? T('הכלי לא נמצא בשרת הזה. מפעילים אותו במחשב שרוצים לשלוט בו, ואז לוחצים שוב.', 'This server does not have the tool. Start it on the computer you want controlled, then press again.') : T('הכלי פועל במחשבי Windows ו‑Linux. פותחים את WitBox במחשב שרוצים לשלוט בו ולוחצים שם על הכפתור.', 'The tool runs on Windows and Linux computers. Open WitBox on the computer you want controlled and press the button there.'))]),
+    ] : plainOutside && os ? [p(T('WitBox פתוח כאן בכתובת http רגילה שאינה ברשת ה‑Tailscale שלך, ו‑WitBox Live לא מתחבר לכתובת כזאת: דרך החיבור עוברים המקלדת והעכבר. פותחים את WitBox בכתובת ה‑https או ה‑Tailscale שלו ולוחצים שוב.', 'WitBox is open here at a plain http address outside your Tailscale network, and WitBox Live does not connect to such an address: the keyboard and the mouse travel over that line. Open WitBox at its https or Tailscale address and press again.'))]
+    : [p(os ? T('הכלי לא נמצא בשרת הזה. מפעילים אותו במחשב שרוצים לשלוט בו, ואז לוחצים שוב.', 'This server does not have the tool. Start it on the computer you want controlled, then press again.') : T('הכלי פועל במחשבי Windows ו‑Linux. פותחים את WitBox במחשב שרוצים לשלוט בו ולוחצים שם על הכפתור.', 'The tool runs on Windows and Linux computers. Open WitBox on the computer you want controlled and press the button there.'))]),
     ...(l.agents.length ? [p(T('אפשר גם לשלוט במחשב אחר שהכלי כבר פועל בו:', 'You can also control another computer that already runs the tool:'), { marginTop: '6px' }),
       ...l.agents.map((a) => h('button', { class: 'btn', style: { width: '100%', marginBottom: '8px' }, onclick: () => { res(a); close(); } }, a.name))] : [])),
     h('div', { class: 'foot' }, h('button', { class: 'btn', onclick: () => { res(null); close(); } }, T('סגור', 'Close')))), { onclose: () => res(null) });

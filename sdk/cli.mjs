@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // The add-on developer's command line.
 //   witbox-addon new <id> [--connector] [--dir <folder>]    a starter add-on: <folder>/<id>/addon.mjs
-//   witbox-addon check <path/to/addon.mjs>                   is it well-formed? (nothing of it is run)
+//   witbox-addon check <path/to/addon.mjs>                   is it well-formed? (the file is loaded, so its top-level code runs;
+//                                                            none of its commands, tools or hooks is called)
 //   witbox-addon run <path/to/addon.mjs> <command> ['{"json":"args"}'] [--write]
 //                                                            one command of a connector against the real service, from your
 //                                                            own terminal: its settings and secrets are read from the

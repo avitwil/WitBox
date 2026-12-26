@@ -15,14 +15,15 @@ repository `avitwil/WitBox` with a GitHub token that lives only on the VPS.
 A public, unauthenticated endpoint that writes to a public tracker.
 
 What stops spam: nginx `limit_req` (10/min per address), then the relay's own limits: 5 an hour and 15 a day per
-address, 200 a day in all, kept across restarts; the same title and body within 7 days returns the existing issue.
+network (an IPv6 /64 or an IPv4 /24: one person holds many addresses), 40 a day per wider network (/48, /16), 200 a
+day in all, kept across restarts; the same title and body within 7 days returns the existing issue.
 Only well-formed version-1 reports are accepted (strict JSON shape, sizes, types; unknown fields refused).
 
 What stops leaks and abuse of GitHub: the installation cleans the report first; the relay cleans again (e-mail, IP and
 MAC addresses, tailnet names, bearer tokens, JWTs, vendor API keys, long hex/base64 runs, home folders, phone numbers),
 and makes the text inert: no raw HTML, no @mentions, no #references, no links or images (URLs appear as code), lines and
 length capped. The token is never logged or returned; the log has no report text and no client address; limits store
-only a salted hash of the address, with a new salt each day.
+only salted hashes of the address's network, with a new salt each day.
 
 What it does not stop: someone who reads WitBox's source can send made-up reports within the limits, from many
 addresses (up to 200 a day). Cleaning is pattern-based and can miss personal data written in an unusual form. If that

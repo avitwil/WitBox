@@ -37,6 +37,10 @@ tar -C "$STAGE" --owner=0 --group=0 --numeric-owner -czf "$DIST/witbox-linux-x86
 cp install.sh packaging/install-server.ps1 packaging/install.ps1 "$DIST/"
 for f in $APPS WitBox-Setup.exe; do cp "downloads/$f" "$DIST/"; done
 packaging/linux-packages.sh downloads/witbox-linux-x86_64 downloads/witbox-net-linux-x86_64 assets/icon-256.png "$VER" "$DIST"
+# WitMesh's installers go out as files of this release when they are given (WITMESH_DIST: a folder with
+# WitMesh-Setup-<version>.exe and/or WitMesh-<version>.apk): named in the signed list, they turn on the
+# "Download WitMesh" buttons in Settings → WitMesh (server/meshdl.mjs). Without them the buttons say "soon".
+if [ -n "${WITMESH_DIST:-}" ]; then for f in "$WITMESH_DIST"/WitMesh-Setup*.exe "$WITMESH_DIST"/WitMesh*.apk; do [ -f "$f" ] && cp "$f" "$DIST/" && echo "WitMesh: $(basename "$f")"; done; fi
 ( cd "$DIST" && rm -f SHA256SUMS SHA256SUMS.sig && sha256sum -- * > SHA256SUMS )
 # The publisher's signature of the checksums (ECDSA P-256, DER in base64): the server's updater and the installers
 # take a release only with it (server/release-key.mjs holds the public key). The private key is kept outside the

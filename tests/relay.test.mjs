@@ -71,7 +71,8 @@ async function stopRelay() { if (!relay || relay.exitCode !== null) return; cons
 const alive = () => relay && relay.exitCode === null;
 
 const seen = [];   // every answer the relay gave, to check the token never shows
-let ipN = 0; const nextIp = () => { ipN++; return `10.1.${Math.floor(ipN / 250)}.${(ipN % 250) + 1}`; };
+// every test address is a network of its own (the relay counts a /24, and a /16 above it): at most 30 in one /16
+let ipN = 0; const nextIp = () => { ipN++; return `${20 + Math.floor(ipN / 30) % 150}.${ipN % 30}.${Math.floor(ipN / 4500)}.7`; };
 function post(obj, { ip, headers = {}, method = 'POST', path: p = '/api/report', raw } = {}) {
   const data = raw !== undefined ? Buffer.from(raw) : obj === undefined ? Buffer.alloc(0) : Buffer.from(JSON.stringify(obj));
   const h = { 'content-type': 'application/json', 'content-length': String(data.length), 'x-real-ip': ip || nextIp(), ...headers };
@@ -312,10 +313,11 @@ try {
     const r = await post(report(), { ip });
     eq(r.status, 429, 'the 6th'); ok(/from this address/.test(r.json.error), r.text);
     const ra = Number(r.h['retry-after']); ok(ra >= 3500 && ra <= 3601, 'Retry-After ' + ra);
-    eq((await post(report(), { ip: '203.0.113.6' })).status, 200, 'another address');
+    eq((await post(report(), { ip: '203.0.113.6' })).status, 429, 'another address of the same network (/24) is the same client');
+    eq((await post(report(), { ip: '203.0.114.6' })).status, 200, 'another network');
   });
   await test('per client: the count survives a restart of the relay', async () => {
-    const ip = '203.0.113.7';
+    const ip = '203.0.115.7';
     for (let k = 0; k < 5; k++) eq((await post(report(), { ip })).status, 200, 'report ' + (k + 1));
     await stopRelay(); await startRelay();
     eq((await post(report(), { ip })).status, 429, 'still limited after the restart');
@@ -324,7 +326,7 @@ try {
   await test('per client: 15 a day (earlier reports in the state file, 2-20 hours old) → the 16th of the day is refused', async () => {
     await stopRelay();
     const ip = '198.51.100.9', st = JSON.parse(fs.readFileSync(path.join(STATE, 'state.json'), 'utf8'));
-    const h = crypto.createHash('sha256').update(st.salts[today()] + ip).digest('hex').slice(0, 32);
+    const h = crypto.createHash('sha256').update(st.salts[today()] + 'net:198.51.100.0/24').digest('hex').slice(0, 32);
     const now = Date.now() / 1000; st.clients[h] = Array.from({ length: 13 }, (_, k) => now - 7200 - k * 4000);
     fs.writeFileSync(path.join(STATE, 'state.json'), JSON.stringify(st));
     await startRelay();
@@ -341,7 +343,7 @@ try {
 
   // ------------------------------------------------------------ GitHub failing
   await test('GitHub 500 → 502 plain message; the error is logged without the token; a failure does not use up the address\'s quota', async () => {
-    gh.mode = '500'; const ip = '203.0.113.50', before = relayOut.length;
+    gh.mode = '500'; const ip = '203.0.116.50', before = relayOut.length;
     for (let k = 0; k < 6; k++) { const r = await post(report(), { ip }); eq(r.status, 502, 'status'); eq(r.json.error, 'the report could not be filed right now', 'message'); }
     ok(/github_status=500 message=Server_Error_for_Bearer_<token>/.test(relayOut.slice(before)), 'logged: ' + relayOut.slice(before, before + 300));
     gh.mode = 'ok';
@@ -384,12 +386,30 @@ try {
     eq(new Set(rs.map((r) => r.json.url)).size, 1, 'one url'); eq(gh.issues.length, n + 1, 'one issue');
   });
 
+  await test('one person with many addresses: an IPv6 /64 is one client, and a wider network (/48, /16) files 40 a day at most', async () => {
+    // rotating addresses inside one /64: the 6th is refused like the 6th from one address
+    for (let k = 0; k < 5; k++) eq((await post(report(), { ip: `2001:db8:1:2::${k + 1}` })).status, 200, 'report ' + (k + 1));
+    const r = await post(report(), { ip: '2001:db8:1:2:aaaa:bbbb:cccc:dddd' }); eq(r.status, 429, 'the 6th, from a new address of the same /64'); ok(/from this address/.test(r.json.error), r.text);
+    eq((await post(report(), { ip: '::ffff:203.0.113.99' })).status, 429, 'an IPv4 address written as IPv6 is the same IPv4 network');
+    // rotating /64s inside one /48: 5 each, and the network as a whole stops at 40
+    let okN = 5, last = null;
+    for (let n = 3; n < 20 && okN < 45; n++) for (let k = 0; k < 5; k++) { last = await post(report(), { ip: `2001:db8:1:${n.toString(16)}::${k + 1}` }); if (last.status === 200) okN++; else break; }
+    eq(okN, 40, 'reports taken from one /48'); eq(last.status, 429, 'then refused'); ok(/from this network today/.test(last.json.error), last.text);
+    ok(Number(last.h['retry-after']) > 80000, 'until tomorrow: ' + last.h['retry-after']);
+    eq((await post(report(), { ip: '2001:db8:2:1::1' })).status, 200, 'another /48 is not held by it');
+    // the same for IPv4: many /24s of one /16
+    let v4 = 0, r4 = null;
+    for (let n = 0; n < 60; n++) { r4 = await post(report(), { ip: `192.88.${n}.1` }); if (r4.status === 200) v4++; else break; }
+    eq(v4, 40, 'reports taken from one /16'); ok(/from this network today/.test(r4.json.error), r4.text);
+    const st = fs.readFileSync(path.join(STATE, 'state.json'), 'utf8'); ok(!/2001:db8|192\.88\./.test(st), 'the state file still holds no address or network');
+  });
+
   // ------------------------------------------------------------ the global limit (last: it closes the relay for the day)
   await test('global: 200 issues a day in all, then 429 for everyone; still so after a restart', async () => {
     let k = 0;
     while (gh.issues.length < 200) {
       const batch = Math.min(10, 200 - gh.issues.length);
-      const rs = await Promise.all(Array.from({ length: batch }, () => post(report(), { ip: `198.18.${Math.floor(k / 4)}.${k++ % 4 + 1}` })));
+      const rs = await Promise.all(Array.from({ length: batch }, () => post(report(), { ip: `${170 + Math.floor(k / 30)}.${k % 30}.${k++ % 4}.9` })));
       ok(rs.every((r) => r.status === 200), 'filling: ' + rs.map((r) => r.status + ' ' + r.text).find((x) => !x.startsWith('200')));
     }
     eq(gh.issues.length, 200, 'issues filed');

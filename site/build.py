@@ -779,8 +779,8 @@ sdk = f'''
 
 {h2('בדיקה וניסוי', 'Check and try', 'check')}
 {pre(SDK_CHECK)}
-{para('הפקודה אומרת אם התוספת בנויה כראוי, בלי להריץ דבר ממנה. השרת מריץ את אותה בדיקה כשהוא טוען תוספת: תוספת עם שגיאה לא נטענת, וביומן של השרת כתוב למה.',
-      'This says whether the add-on is well-formed, without running anything of it. The server runs the same check when it loads an add-on: one with an error is not loaded, and the server\'s log says why.')}
+{para('הפקודה אומרת אם התוספת בנויה כראוי. כדי לקרוא את התיאור היא טוענת את קובץ התוספת, ולכן קוד שנמצא ברמה העליונה של הקובץ רץ; אף פקודה, כלי או hook שלה לא נקראים. בודקים רק תוספת שסומכים על הקוד שלה. השרת מריץ את אותה בדיקה כשהוא טוען תוספת: תוספת עם שגיאה לא נטענת, וביומן של השרת כתוב למה.',
+      'This says whether the add-on is well-formed. To read the description it loads the add-on\'s file, so code at the top level of the file runs; none of its commands, tools or hooks is called. Check only an add-on whose code you trust. The server runs the same check when it loads an add-on: one with an error is not loaded, and the server\'s log says why.')}
 {para(f'אפשר לנסות פקודה של קונקטור מהטרמינל שלכם, מול השירות האמיתי, כשהאסימון בסביבה ({cd("WB_<KEY>")} לכל שדה):', f'A connector\'s command can be tried from your own terminal, against the real service, with the token in the environment ({cd("WB_<KEY>")} for each field):')}
 {pre(SDK_RUN)}
 {para(f'פקודה שמשנה משהו רצה רק עם {cd("--write")}. {cd("tests/wbconnector.test.mjs")} מריץ כל פקודה של כל קונקטור ב-{cd("addons/")} מול שירות מדומה: קונקטור שנוסף שם מכוסה על ידו.',
@@ -814,7 +814,7 @@ m_cards = '<div class="cards">' + ''.join(card(*c) for c in [
     ('pc', 'Windows ו‑Linux', 'Windows and Linux', 'סוכן שעובד עם הקבצים, התוכנות והדפדפן שבמחשב שלכם. מדברים איתו בצ׳אט או בקול.', 'An agent that works with the files, the programs and the browser on your computer. You talk to it in a chat or by voice.'),
     ('android', 'Android', 'Android', 'סוכן לטלפון. יגיע אחרי Windows ו‑Linux.', 'An agent for the phone. It comes after Windows and Linux.'),
     ('team', 'כמה מכשירים', 'More than one device', 'כל סוכן עובד בעצמו. כשיש לכם יותר ממכשיר אחד, הסוכנים מדברים ביניהם דרך רשת ה‑Tailscale שלכם.', 'Every agent works on its own. When you have more than one device, the agents talk to each other over your Tailscale network.'),
-    ('server', 'חיבור ל‑WitBox', 'Connecting to WitBox', 'בהמשך אפשר יהיה לחבר את הסוכנים גם לשרת WitBox.', 'Later on, the agents can also be connected to a WitBox server.'),
+    ('server', 'חיבור ל‑WitBox', 'Connecting to WitBox', 'סוכן של WitMesh מתחבר לשרת WitBox ומופיע בו כבוט נוסף, והבוטים עובדים ביחד. הצד של WitBox נמצא בגרסה 1.28.', 'A WitMesh agent connects to a WitBox server and appears there as one more bot, and the bots work together. WitBox has its side of this from version 1.28.'),
 ]) + '</div>'
 witmesh = f'''
 <main>

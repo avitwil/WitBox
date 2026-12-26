@@ -614,6 +614,7 @@ fn server_file() -> Option<String> {
     let u = std::fs::read_to_string(f).ok()?.trim().trim_end_matches('/').to_string();
     ((u.starts_with("https://") || u.starts_with("http://")) && u.len() < 300 && !u.contains(char::is_whitespace)).then_some(u)
 }
+const HELP: &str = "witbox-live [--task \"…\"] [--once] [--voice|--no-voice] [--mic NAME] [--lang he|en|auto] [--model codex:gpt-6.1-terra:low] [--connect https://your-witbox-server] [--local [--server DIR] [--brain FILE]] [--no-island] [--map] [--list-mics]";
 
 fn main() {
     // our own window stays out of the accessibility tree: the map must never describe the island
@@ -622,13 +623,24 @@ fn main() {
     // The tool learns its WitBox server from --connect, from WITBOX_URL, or from the file server.txt beside the program:
     // the server writes its own address into the copy it hands out (the Windows installer puts it in that file), so a
     // double click is enough. A build of one's own can also carry an address (WITBOX_LIVE_URL at build time).
-    let local = flag("--map") || arg("--click").is_some() || arg("--drag").is_some() || flag("--local") || flag("--list-mics") || flag("--help") || arg("--server").is_some() || arg("--brain").is_some();
+    // Working alone, with no WitBox server (--local: the model bridge is run from this folder), is never a fallback:
+    // it has to be asked for. The small checks (--map, --click, --drag, --list-mics, --help) need no server either.
+    let helper = flag("--map") || arg("--click").is_some() || arg("--drag").is_some() || flag("--list-mics") || flag("--help");
+    let local = helper || flag("--local");
     let connect = arg("--connect").or_else(|| std::env::var("WITBOX_URL").ok()).or_else(|| if local { None } else { server_file().or_else(|| option_env!("WITBOX_LIVE_URL").filter(|u| !u.is_empty()).map(String::from)) });
-    // on Windows a copy that does not know its server cannot do anything: it must come from the owner's own WitBox
-    if cfg!(windows) && connect.is_none() && !local {
-        os::alert("WitBox Live does not know which WitBox server to connect to.\nDownload it from the \"Control my computer\" button in your own WitBox, and run that copy.\n\nWitBox Live לא יודע לאיזה שרת WitBox להתחבר.\nמורידים אותו מהכפתור \"שלוט במחשב שלי\" ב‑WitBox שלך, ומפעילים את העותק הזה.");
+    let connect = if helper { None } else { connect.map(|u| u.trim().trim_end_matches('/').to_string()) };
+    // a copy that does not know its server does nothing: it must come from the owner's own WitBox
+    if connect.is_none() && !local {
+        os::alert(if cfg!(windows) { "WitBox Live does not know which WitBox server to connect to.\nDownload it from the \"Control my computer\" button in your own WitBox, and run that copy.\n\nWitBox Live לא יודע לאיזה שרת WitBox להתחבר.\nמורידים אותו מהכפתור \"שלוט במחשב שלי\" ב‑WitBox שלך, ומפעילים את העותק הזה." }
+            else { "WitBox Live does not know which WitBox server to connect to.\nStart it with --connect https://your-witbox-server (the command your WitBox shows under \"Control my computer\").\nTo run it alone, without a WitBox server, say so: --local." });
         std::process::exit(1);
     }
+    if !local && (arg("--server").is_some() || arg("--brain").is_some()) { os::alert("--server and --brain belong to working alone: add --local, or leave them out."); std::process::exit(1); }
+    // the line carries this computer's keyboard and mouse: a plain http address is taken only on this computer and on the tailnet
+    if let Some(u) = &connect { if let Err(why) = link::server_ok(u) {
+        os::alert(&format!("WitBox Live will not connect to {u} ({why}).\nA plain http address is accepted only on this computer and on your Tailscale network. Open WitBox at its https or Tailscale address, and download WitBox Live from there again.\n\nWitBox Live לא מתחבר לכתובת {u}.\nכתובת http רגילה מתקבלת רק במחשב הזה וברשת ה‑Tailscale שלך. פותחים את WitBox בכתובת ה‑https או ה‑Tailscale שלו, ומורידים משם את WitBox Live מחדש."));
+        std::process::exit(1);
+    } }
     os::setup(connect.is_some() && !local && !flag("--no-island"));
     std::panic::set_hook(Box::new(|p| {
         let m = format!("witbox-live stopped on an internal error: {p}");
@@ -636,7 +648,7 @@ fn main() {
         std::thread::sleep(Duration::from_millis(400));
         os::alert(tr("WitBox Live נעצר בגלל תקלה פנימית. אפשר להפעיל אותו שוב.", "WitBox Live stopped because of an internal error. You can start it again.")); std::process::exit(3);
     }));
-    if flag("--help") { println!("witbox-live [--task \"…\"] [--once] [--voice|--no-voice] [--mic NAME] [--lang he|en|auto] [--model codex:gpt-6.1-terra:low] [--server DIR] [--connect https://your-witbox-server] [--no-island] [--map] [--list-mics]"); return; }
+    if flag("--help") { println!("{HELP}"); return; }
     if flag("--list-mics") { for (id, name) in voice::microphones() { println!("{id}\t{name}"); } return; }
     let t0 = Instant::now();
     if let Some(at) = arg("--click") { // a check of the hands alone: one click at x,y

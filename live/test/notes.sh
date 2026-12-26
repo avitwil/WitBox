@@ -12,7 +12,7 @@ dbus-run-session -- bash -c '
   if [ "$A11Y" = 0 ]; then NO_AT_BRIDGE=1 GTK_MODULES= mousepad "$TMPD/list.txt" >/dev/null 2>&1 & else mousepad "$TMPD/list.txt" >/dev/null 2>&1 & fi
   sleep ${WAIT:-10}
   echo "=== screen map before"; "$BIN" --map 2>&1 | head -${HEAD:-14}
-  echo "=== task"; timeout 150 "$BIN" --task "$TASK" --once
+  echo "=== task"; timeout 150 "$BIN" --local --task "$TASK" --once
   echo "exit code $?"; import -window root "$OUT/$NAME.png"
   pkill -P $$; sleep 1
 ' 2>&1 | grep -vE "WARNING|CRITICAL|GVFS|^$|bus can.t be made|MESA"

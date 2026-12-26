@@ -2,6 +2,21 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.28.0](https://github.com/avitwil/WitBox/releases/tag/v1.28.0) — 26 December 2026
+
+**Connecting to WitMesh, and a new look**
+
+- **Connecting to WitMesh:** WitMesh is an agent installed on the device itself. An agent linked to the server appears in WitBox as one more bot: a message to it is work for the agent on the device. The device asks to connect from inside WitMesh, and you approve it in Settings → WitMesh.
+- **One conversation on both sides:** what is written to the agent in WitBox and what is written to it on the device appear in the same conversation. The answer is shown while it is written, with the actions the agent takes, and the Stop button also stops the work on the device.
+- **The bots work together, both ways:** the WitMesh agent sees the bots in WitBox, turns to one of them, gives it work and gets an answer. WitBox's bots turn to it the same way. Each bot's permissions and approvals stay as they are, Stop also stops work that passed between bots, and two bots do not get stuck in a loop.
+- **Changing the agent's settings from WitBox:** the model, the role and the permissions. A change of permissions takes effect only after it is confirmed on the device itself.
+- **Downloading WitMesh from WitBox:** Settings → WitMesh has download buttons for Windows and Android. It is a direct download, and the buttons open when WitMesh is out.
+- **A new look:** the interface has an updated design, shared by WitBox and WitMesh. The screens and actions are where they were.
+- **Security fix, WitBox Live:** the tool on your computer connects to the server only over https, or at an address on your Tailscale network. If you run the tool with no server, add <code>--local</code>.
+- **Security fix:** in the website's bug report service.
+- **The add-on SDK:** a correction to the description of the <code>check</code> command: the check loads the add-on's file, so check only an add-on whose code you trust.
+- **Bug fixes.**
+
 ## [1.27.2](https://github.com/avitwil/WitBox/releases/tag/v1.27.2) — 22 December 2026
 
 **Update the model list with one press, the Claude subscription included**

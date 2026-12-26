@@ -22,6 +22,8 @@ server, on any model the owner connected; only the text map of the screen goes u
   (`mock-brain.mjs`) and a stand-in server (`mock-server.mjs`).
 
 The tool learns its server from `--connect`, from `WITBOX_URL`, or from the file `server.txt` beside the program. The
+address must be `https://`; plain `http://` is accepted only for this computer (loopback) and for the owner's tailnet
+(`100.64.0.0/10`, a `*.ts.net` name), because the line carries the keyboard and the mouse. The
 server writes its own address after the last byte of the Windows installer it hands out; the installer puts it in
 `server.txt`, so a double click is enough.
 
@@ -77,8 +79,9 @@ an older copy. The tool does not start by itself after a restart of the computer
 
 ## Running it on its own
 
-From this folder, with a WitBox server's files beside it (`../server`): `core/target/release/witbox-live` opens the
-island on the current desktop; type a task. Flags: `--task "…" --once`, `--voice`, `--list-mics`, `--mic NAME`,
+From this folder, with a WitBox server's files beside it (`../server`): `core/target/release/witbox-live --local` opens
+the island on the current desktop; type a task. Working alone is never a fallback: without `--local` a copy that
+knows no server stops and says so (`--server DIR` and `--brain FILE` belong to `--local`). Flags: `--task "…" --once`, `--voice`, `--list-mics`, `--mic NAME`,
 `--lang he|en|auto`, `--model ID`, `--map` (print the screen map and exit), `--no-island`.
 
 ## What the server keeps

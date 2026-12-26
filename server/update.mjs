@@ -2,6 +2,7 @@
 // (the same merge-over-the-install the installer does: data/, the shared computer and the voice models are never in
 // the package) and restarts. The client apps then update themselves from this server's /downloads, so the GitHub
 // release is the single source and the phones and desktops still talk to nothing but this server.
+import * as meshdl from './meshdl.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -80,6 +81,8 @@ export function status() {
     release: releaseBase(), // the same files, public: a watch on Wi-Fi or mobile data fetches its update there when it has no connection of its own to this server
   };
 }
+/** WitMesh's installers in the latest release, when its signed list names them (meshdl.mjs); else nothing: "soon". */
+export const meshDownloads = () => meshdl.pick(trusted() && KEYS.length ? memo.assets : null, `https://github.com/${REPO}/releases/download/`);
 const tell = () => emit('update', { update: status() });
 const setJob = (phase, pct = 0, error = null) => { job.phase = phase; job.pct = pct; job.error = error; tell(); };
 

@@ -526,7 +526,7 @@ async function api(req, res, url) {
   }
 
   // ---- WitMesh agents linked to this server (meshlink.mjs)
-  if (p === '/mesh' && M === 'GET') return json(res, 200, meshlink.list());
+  if (p === '/mesh' && M === 'GET') return json(res, 200, { ...meshlink.list(), download: update.meshDownloads() });
   if (p === '/mesh/memory/check' && M === 'POST') { const b = await readJson(req); return json(res, 200, await meshlink.askDevices(V.str(500)(b.q ?? '', 'q'), Array.isArray(b.keys) ? b.keys.filter((k) => typeof k === 'string') : [], typeof b.deviceId === 'string' ? b.deviceId : null)); }
   if (p === '/mesh/items/forget' && M === 'POST') return json(res, 200, meshlink.forgetItem(String((await readJson(req)).key || '')));
   if (seg[0] === 'mesh' && seg[1] === 'conflicts' && seg[2] && M === 'POST') { const b = await readJson(req); return json(res, 200, meshlink.resolveConflict(seg[2], V.oneOf(['mine', 'theirs', 'text'])(b.choice, 'choice'), typeof b.text === 'string' ? b.text : '')); }

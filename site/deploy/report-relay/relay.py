@@ -60,6 +60,10 @@ MAX_TURNS = 40
 MAX_TURN_TEXT = 8000
 MAX_ENV = 64
 PER_HOUR, PER_DAY, GLOBAL_DAY = 5, 15, 200
+# One person holds many addresses (a home line is a whole IPv6 /64, often a /56 or /48; a provider hands out IPv4
+# addresses from one block), so a "client" is the network, not the single address: /64 and /24 for the hourly and daily
+# limits, and the wider /48 and /16 may file WIDE_DAY a day, a fifth of what the relay takes from everyone.
+WIDE_DAY = 40
 DEDUPE_DAYS = 7
 MAX_LINE = 1000             # characters per published line
 MAX_BODY_LINES = 400
@@ -91,6 +95,19 @@ def read_token():
     return t if re.fullmatch(r'[A-Za-z0-9_.-]{20,255}', t) else None
 
 # ---------------------------------------------------------------- state: limits and dedupe, persisted in a small file
+
+def networks(addr):
+    """The two networks an address is counted under: (near, wide) = (/64, /48) for IPv6 and (/24, /16) for IPv4.
+    An IPv4 address written inside IPv6 (::ffff:a.b.c.d) counts as that IPv4 address; anything unreadable counts as itself."""
+    try:
+        ip = ipaddress.ip_address(addr.split('%')[0])
+        if ip.version == 6 and ip.ipv4_mapped:
+            ip = ip.ipv4_mapped
+        near, wide = (24, 16) if ip.version == 4 else (64, 48)
+        return ('net:' + str(ipaddress.ip_network((ip, near), strict=False)), 'wide:' + str(ipaddress.ip_network((ip, wide), strict=False)))
+    except ValueError:
+        return ('net:' + addr, 'wide:' + addr)
+
 
 def _day(t):
     return datetime.fromtimestamp(t, timezone.utc).strftime('%Y-%m-%d')
@@ -148,39 +165,45 @@ class Store:
         if len(self.dedupe) > 5000:
             self.dedupe = dict(sorted(self.dedupe.items(), key=lambda kv: kv[1][0])[-5000:])
 
-    def _hashes(self, addr, now):
+    def _hashes(self, key, now):
         today = _day(now)
         if today not in self.salts:
             self.salts[today] = secrets.token_hex(16)
-        out = [hashlib.sha256((self.salts[today] + addr).encode()).hexdigest()[:32]]
+        out = [hashlib.sha256((self.salts[today] + key).encode()).hexdigest()[:32]]
         y = self.salts.get(_day(now - 86400))
         if y:
-            out.append(hashlib.sha256((y + addr).encode()).hexdigest()[:32])
+            out.append(hashlib.sha256((y + key).encode()).hexdigest()[:32])
         return out
 
     def reserve(self, addr, now):
         """Counts one report for this client; returns (ticket, None) or (None, (message, retry_after))."""
         with self.lock:
             self._prune(now)
-            hs = self._hashes(addr, now)
+            near, wide = networks(addr)
+            hs, ws = self._hashes(near, now), self._hashes(wide, now)
             times = sorted(t for h in hs for t in self.clients.get(h, []))
             hour = [t for t in times if t > now - 3600]
             if len(hour) >= PER_HOUR:
                 return None, ('too many reports from this address; try again later', hour[-PER_HOUR] + 3600 - now)
             if len(times) >= PER_DAY:
                 return None, ('too many reports from this address today; try again later', times[-PER_DAY] + 86400 - now)
+            around = sorted(t for h in ws for t in self.clients.get(h, []))
+            if len(around) >= WIDE_DAY:
+                return None, ('too many reports from this network today; try again later', around[-WIDE_DAY] + 86400 - now)
             if len(self.glob) >= GLOBAL_DAY:
                 return None, ('too many reports today; try again later', sorted(self.glob)[-GLOBAL_DAY] + 86400 - now)
             self.clients.setdefault(hs[0], []).append(now)
+            self.clients.setdefault(ws[0], []).append(now)
             self.glob.append(now)
             self._save()
-            return (hs[0], now), None
+            return ((hs[0], ws[0]), now), None
 
     def refund(self, ticket):
-        h, t = ticket
+        keys, t = ticket
         with self.lock:
-            if t in self.clients.get(h, []):
-                self.clients[h].remove(t)
+            for h in keys:
+                if t in self.clients.get(h, []):
+                    self.clients[h].remove(t)
             if t in self.glob:
                 self.glob.remove(t)
             self._save()

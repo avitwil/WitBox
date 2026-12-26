@@ -47,6 +47,18 @@ try {
     ok(evil.buf.subarray(EXE.length).toString() === `\nWITBOX-SERVER:http://127.0.0.1:${PORT}\n`, 'an address of another host is never written: ' + evil.buf.subarray(EXE.length).toString());
     ok((await req('/api/live/tool?os=windows&part=' + encodeURIComponent('../../state.json'))).status === 404, 'a part outside the list');
   });
+  await test('the tool is not handed out for a plain http address outside the tailnet; https, the tailnet and this computer pass', async () => {
+    const at = (host, proto) => req('/api/live/tool?os=windows', { headers: { 'x-forwarded-host': host, 'x-forwarded-proto': proto } });
+    for (const host of ['192.168.1.20:8080', 'witbox.example.com', '203.0.113.9', '100.63.255.1', '100.128.0.1', 'ts.net.example.com']) {
+      const r = await at(host, 'http'); ok(r.status === 409 || r.status === 421, `http://${host}: ${r.status}`); ok(!r.buf.includes(EXE) && (r.status === 421 || /plain http/.test(r.buf.toString())), 'an explanation, not the file'); // 421: a host name this server does not answer to is refused before that
+    }
+    const skipped = [];
+    for (const [host, proto] of [['witbox.example.com', 'https'], ['100.64.0.9:8080', 'http'], ['100.127.255.254', 'http'], ['box.tail0000.ts.net', 'http'], ['[fd7a:115c:a1e0::9]:8080', 'http'], ['localhost:8080', 'http'], ['127.0.0.1:8080', 'http'], ['[::1]:8080', 'http']]) {
+      const r = await at(host, proto); if (r.status === 421) { skipped.push(host); continue; } ok(r.status === 200, `${proto}://${host}: ${r.status}`); ok(r.buf.subarray(EXE.length).toString() === `\nWITBOX-SERVER:${proto}://${host}\n`, 'the address written: ' + r.buf.subarray(EXE.length).toString());
+    }
+    ok(skipped.length <= 2 && !skipped.some((h) => /^[\d.:[\]a-f]+$/.test(h)), 'only host names may be refused earlier: ' + skipped);
+    ok((await req('/api/live/tool?os=windows&part=x', { headers: { 'x-forwarded-host': '192.168.1.20', 'x-forwarded-proto': 'http' } })).status === 404, 'a part is not affected');
+  });
 
   await test('the socket: a bad id is closed; a good one is greeted with the language and listed', async () => {
     const bad = tool('x'); ok((await bad.opened) === false || (await sleep(300), bad.ws.readyState !== 1), 'a short id is not kept');

@@ -1,6 +1,8 @@
 // Is this a well-formed add-on? → a list of problems, each { level: 'error' | 'warning', text }. An empty list: it is.
 // Used by the server when it loads an add-on (an add-on with an error is not loaded), by `witbox-addon check`, and by
-// the tests. It looks at the description only: nothing of the add-on is run.
+// the tests. It looks at the description only and calls nothing of the add-on. Whoever calls it has already loaded
+// the add-on's file (an import), so the file's top-level code has run by then: `witbox-addon check` is for an add-on
+// whose code you trust.
 const ID = /^[a-z0-9][a-z0-9-]{0,30}[a-z0-9]$/, KEY = /^[A-Za-z][A-Za-z0-9_]{0,39}$/, TYPES = ['text', 'secret', 'toggle', 'select'];
 
 export function check(def) {

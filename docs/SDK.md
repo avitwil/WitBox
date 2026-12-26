@@ -133,8 +133,10 @@ workspace) · `pushBlock(block)` (show a file or a card in the chat) · `setStat
 node sdk/cli.mjs check addons/my-service/addon.mjs
 ```
 
-says whether the add-on is well-formed, without running anything of it. The server runs the same check when it loads
-an add-on: one with an error is not loaded, and the server's log says why.
+says whether the add-on is well-formed. To read the description it loads the add-on's file, so code at the top level of
+the file runs (as it does when the server loads it); none of its commands, tools or hooks is called. Check only an
+add-on whose code you trust. The server runs the same check when it loads an add-on: one with an error is not loaded,
+and the server's log says why.
 
 A connector's command can be tried from your own terminal, against the real service, with the token in the
 environment (`WB_<KEY>` for each field):

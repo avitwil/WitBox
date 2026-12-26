@@ -58,11 +58,21 @@ export function originOf(req, at) {
   const proto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim() || (req.headers['x-forwarded-for'] ? 'https' : 'http');
   return `${proto === 'http' ? 'http' : 'https'}://${host}`;
 }
+/** An address the tool agrees to keep a line to (the same rule as live/core/src/link.rs server_ok): https anywhere;
+ *  plain http only on this computer and on the tailnet, because the line carries the keyboard and the mouse. */
+export function toolAddressOk(origin) {
+  let u; try { u = new URL(String(origin)); } catch { return false; }
+  if (u.protocol === 'https:') return true; if (u.protocol !== 'http:') return false;
+  const h = u.hostname.toLowerCase().replace(/\.$/, '');
+  return h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.ts.net') || /^127(\.\d{1,3}){3}$/.test(h) || h === '[::1]' || /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])(\.\d{1,3}){2}$/.test(h) || /^\[fd7a:115c:a1e0:/.test(h);
+}
 /** GET /api/live/tool?os=…[&part=…][&at=<the page's origin>] → the file, or false when this server does not have it.
  *  The Windows installer goes out with this server's address written after its last byte ("\nWITBOX-SERVER:<address>\n");
  *  it reads that from its own file and leaves it for the tool, which then needs no setting up. */
 export function sendTool(req, res, os, part, at) {
   const f = toolFile(os, part); if (!f) return false;
+  // a copy that would be told a plain http address outside the tailnet is not handed out: the tool refuses that address
+  if (!part) { const o = originOf(req, at); if (o && !toolAddressOk(o)) { res.writeHead(409, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' }); res.end('WitBox Live does not connect to a plain http address outside your Tailscale network. Open WitBox at its https or Tailscale address and download it from there.\nWitBox Live לא מתחבר לכתובת http רגילה שאינה ברשת ה-Tailscale שלך. פותחים את WitBox בכתובת ה-https או ה-Tailscale שלו ומורידים משם.\n'); return true; } }
   const tail = !part && os === 'windows' ? originOf(req, at) : null, extra = tail ? Buffer.from(`\nWITBOX-SERVER:${tail}\n`) : null;
   let size; try { size = fs.statSync(f).size; } catch { return false; }
   res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': size + (extra ? extra.length : 0), 'content-disposition': `attachment; filename="${path.basename(f)}"`, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });

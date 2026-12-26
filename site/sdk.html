@@ -88,7 +88,7 @@ export default defineAddon({
 
 <h2 id="check"><span data-l="en">Check and try</span></h2>
 <pre><button class="copy" type="button">copy</button><code>node sdk/cli.mjs check addons/my-service/addon.mjs</code></pre>
-<p data-l="en">This says whether the add-on is well-formed, without running anything of it. The server runs the same check when it loads an add-on: one with an error is not loaded, and the server's log says why.</p>
+<p data-l="en">This says whether the add-on is well-formed. To read the description it loads the add-on's file, so code at the top level of the file runs; none of its commands, tools or hooks is called. Check only an add-on whose code you trust. The server runs the same check when it loads an add-on: one with an error is not loaded, and the server's log says why.</p>
 <p data-l="en">A connector's command can be tried from your own terminal, against the real service, with the token in the environment (<code>WB_&lt;KEY&gt;</code> for each field):</p>
 <pre><button class="copy" type="button">copy</button><code>WB_TOKEN=… node sdk/cli.mjs run addons/my-service/addon.mjs items &#x27;{&quot;limit&quot;:5}&#x27;
 WB_TOKEN=… node sdk/cli.mjs run addons/my-service/addon.mjs add &#x27;{&quot;name&quot;:&quot;x&quot;}&#x27; --write</code></pre>

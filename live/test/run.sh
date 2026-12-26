@@ -17,7 +17,7 @@ dbus-run-session -- bash -c '
     ( sleep ${SHOT_AT:-9}; import -window root "$OUT/during.png" ) &
     [ -n "$MOVE_AT" ] && ( sleep $MOVE_AT; xdotool mousemove 900 700 ) &
     [ -n "$CLICKS" ] && ( eval "$CLICKS" ) &
-    echo "=== task"; if [ -n "$NO_TASK" ]; then timeout ${RUN_FOR:-150} "$BIN" $EXTRA; else timeout ${RUN_FOR:-150} "$BIN" --task "$TASK" --once $EXTRA; fi
+    echo "=== task"; case " $EXTRA " in *" --connect "*) L=;; *) L=--local;; esac; if [ -n "$NO_TASK" ]; then timeout ${RUN_FOR:-150} "$BIN" $L $EXTRA; else timeout ${RUN_FOR:-150} "$BIN" $L --task "$TASK" --once $EXTRA; fi
     echo "exit code $?"
     import -window root "$OUT/after.png"
     echo "=== screen map after"; "$BIN" --map 2>/dev/null
