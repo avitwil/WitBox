@@ -33,7 +33,7 @@ import { notify } from './devices.mjs';
 import { guard } from './safe.mjs';
 
 export const PROTO = 1;
-const CAPS = ['cancel', 'progress', 'chat']; // "link v1.1": what a side must name before it is sent that part
+const CAPS = ['cancel', 'progress', 'chat', 'bots']; // "link v1.1": what a side must name before it is sent that part
 const en = () => state.settings.language === 'en';
 const T = (he, e) => (en() ? e : he);
 const fail = (status, message, code) => Object.assign(new Error(message), { status, ...(code ? { code } : {}) });
@@ -117,6 +117,7 @@ function ensureBot(d) {
   return bot;
 }
 export const isMeshBot = (bot) => !!bot?.mesh?.deviceId;
+export const botOnline = (bot) => { const d = deviceOf(bot); return !!d && d.state === 'linked' && isOnline(d.id); };
 export const deviceOf = (bot) => (isMeshBot(bot) ? dev(bot.mesh.deviceId) : null);
 
 // ---- the channel: the device asks "anything for me?" and waits; what is queued goes out with the answer -----------------
@@ -138,16 +139,16 @@ function tell(d, item) {
   save(); const p = pollers.get(d.id); if (p) p.finish();
 }
 /** Hand an item to the device and wait for its answer. */
-function ask(deviceId, item, { timeoutMs = 60000, onWorking, onId, replyId } = {}) {
+function ask(deviceId, item, { timeoutMs = 60000, onWorking, onId, replyId, chain = [], depth = 0 } = {}) {
   const d = dev(deviceId);
   if (!d || d.state !== 'linked') return Promise.reject(fail(409, T('המכשיר הזה לא מחובר ל‑WitBox', 'this device is not linked to WitBox')));
   if (!isOnline(deviceId)) return Promise.reject(fail(503, T(`${d.name} לא מחובר כרגע. הסוכן שעליו ממשיך לעבוד לבד; אפשר לנסות שוב כשהמכשיר יחזור.`, `${d.name} is offline right now. Its agent goes on working by itself; try again when the device is back.`), 'offline'));
   const id = 'i_' + uid(12);
   return new Promise((resolve, reject) => {
     // a task that timed out here is stopped on the device too: nobody waits for its answer any more
-    const timer = setTimeout(() => { const handed = waiting.get(id)?.handed; waiting.delete(id); unqueue(deviceId, id); if (handed && item.type === 'task' && can(dev(deviceId), 'cancel')) push(deviceId, { type: 'cancel', id, reason: 'timeout' }); reject(fail(504, T('המכשיר לא ענה בזמן', 'the device did not answer in time'), 'timeout')); }, timeoutMs);
+    const timer = setTimeout(() => { const handed = waiting.get(id)?.handed; waiting.delete(id); unqueue(deviceId, id); stopAsksOf(id); if (handed && item.type === 'task' && can(dev(deviceId), 'cancel')) push(deviceId, { type: 'cancel', id, reason: 'timeout' }); reject(fail(504, T('המכשיר לא ענה בזמן', 'the device did not answer in time'), 'timeout')); }, timeoutMs);
     timer.unref?.();
-    waiting.set(id, { deviceId, type: item.type, resolve, reject, timer, onWorking, handed: false, replyId });
+    waiting.set(id, { deviceId, type: item.type, resolve, reject, timer, onWorking, handed: false, replyId, chain, depth });
     onId?.(id);
     push(deviceId, { id, ...item });
   });
@@ -157,12 +158,13 @@ const unqueue = (deviceId, id) => { const q = queues.get(deviceId); if (!q) retu
  *  to stop it (a task that was not handed over yet never leaves). An answer that comes later finds nobody waiting. */
 function cancel(id, reason = 'user') {
   const w = waiting.get(id); if (!w || w.type !== 'task') return false;
-  clearTimeout(w.timer); waiting.delete(id);
+  clearTimeout(w.timer); waiting.delete(id); stopAsksOf(id); // what the agent asked of the bots for this task stops with it
   if (!unqueue(w.deviceId, id) && w.handed && can(dev(w.deviceId), 'cancel')) push(w.deviceId, { type: 'cancel', id, reason });
   w.resolve({ state: 'stopped', result: '', by: 'witbox' });
   return true;
 }
 function dropWaiting(deviceId, why) {
+  for (const a of asks.values()) if (a.deviceId === deviceId) stopAsk(a);
   for (const [id, w] of waiting) if (w.deviceId === deviceId) { clearTimeout(w.timer); waiting.delete(id); w.reject(fail(409, why)); }
   queues.delete(deviceId);
 }
@@ -270,6 +272,7 @@ function expire() {
   for (const d of Object.values(M().devices)) if (d.pending && now - d.pending.at > 15 * 60000) { d.denied = d.pending.linkId; d.askAddr = d.pending.addr; delete d.pending; if (d.state === 'waiting') d.state = 'left'; changed = true; }
   for (const [k, f] of fresh) if (now - f.at > 15 * 60000) fresh.delete(k);
   for (const [k, t] of tickets) if (t.until < now) tickets.delete(k);
+  sweepAsks();
   if (changed) { save(); emit('mesh'); }
 }
 
@@ -312,9 +315,9 @@ export function botDeleted(bot) {
 // ---- work for the agent on the device ---------------------------------------------------------------------------------------
 const running = new Map(); // botId -> { itemId, replyId, msg, tools, text, ending }
 /** Hand a task to a linked device's agent → its answer (text). */
-export async function task(deviceId, text, { localOnly = false, from = 'WitBox', onWorking, onId, replyId, chat = null, timeoutMs = 30 * 60000 } = {}) {
+export async function task(deviceId, text, { localOnly = false, from = 'WitBox', onWorking, onId, replyId, chat = null, fromBot = null, chain = [], depth = 0, timeoutMs = 30 * 60000 } = {}) {
   const d = dev(deviceId);
-  const r = await ask(deviceId, { type: 'task', text: String(text).slice(0, 8000), localOnly: !!localOnly, from: label(from, 60), ...(chat && can(d, 'chat') ? { conv: 'witbox', msgId: chat.msgId, at: chat.at, source: chat.source } : {}) }, { timeoutMs, onWorking, onId, replyId });
+  const r = await ask(deviceId, { type: 'task', text: String(text).slice(0, 8000), localOnly: !!localOnly, from: label(from, 60), ...(chat && can(d, 'chat') ? { conv: 'witbox', msgId: chat.msgId, at: chat.at, source: chat.source } : {}), ...(fromBot && can(d, 'bots') ? { source: 'bot', fromBot, depth } : {}) }, { timeoutMs, onWorking, onId, replyId, chain, depth });
   if (r.state === 'stopped') throw Object.assign(fail(409, T('נעצר', 'Stopped'), 'stopped'), { partial: typeof r.result === 'string' ? r.result.slice(0, 400000) : '', by: r.by || 'device' });
   if (r.state === 'refused') throw fail(409, T('הסוכן שעל המכשיר לא קיבל את המשימה: ', 'The agent on the device did not take the task: ') + label(r.result, 400), 'refused');
   if (r.state === 'error') throw fail(502, label(r.result, 600) || 'the device reported an error');
@@ -327,7 +330,7 @@ export async function turn(bot, text, ctx = {}) {
   let asked = null;
   if (source === 'chat') asked = addMessage(bot.id, { role: 'user', blocks: [{ type: 'text', text }] });
   else if (source === 'bot') asked = addMessage(bot.id, { role: 'user', from: ctx.fromBot, blocks: [{ type: 'text', text }] });
-  const run = { itemId: '', replyId: uid(12), msg: null, tools: [], text: '', ending: '', status: 'thinking' };
+  const run = { itemId: '', replyId: uid(12), msg: null, tools: [], text: '', ending: '', status: 'thinking', callId: ctx.callId || '' };
   const meta = { source, mesh: true, routine: ctx.routineName, voice: !!ctx.voice };
   running.set(bot.id, run); emit('status', { botId: bot.id, status: 'thinking' });
   const blocks = () => [...run.tools, ...(run.text ? [{ type: 'text', text: run.text }] : [])];
@@ -346,7 +349,9 @@ export async function turn(bot, text, ctx = {}) {
     if (!d || d.state !== 'linked') throw fail(409, T('המכשיר הזה כבר לא מחובר ל‑WitBox.', 'This device is no longer linked to WitBox.'));
     if ((ctx.attachments || []).length) throw fail(400, T('קבצים לא עוברים למכשיר דרך הקישור הזה. אפשר לכתוב לסוכן איפה הקובץ נמצא במכשיר.', 'Files do not travel to the device over this link. Tell the agent where the file is on the device.'));
     out = await task(d.id, text, { from: source === 'bot' ? ctx.fromBot || 'a WitBox bot' : source === 'routine' ? 'WitBox (scheduled)' : 'WitBox', onWorking: show, onId: (id) => { run.itemId = id; }, replyId: run.replyId,
-      chat: { msgId: asked?.id || '', at: asked?.ts || Date.now(), source: ctx.voice ? 'voice' : source } });
+      chat: { msgId: asked?.id || '', at: asked?.ts || Date.now(), source: ctx.voice ? 'voice' : source },
+      // a teammate bot asked (message_bot): the device is told who, and the request keeps the list of bots it passed through
+      fromBot: source === 'bot' ? { id: (ctx.chain || []).at(-1) || '', name: label(ctx.fromBot, 60) } : null, chain: ctx.chain || [], depth: ctx.depth || 0 });
   } catch (e) {
     if (e.code === 'stopped') { stopped = true; if (e.partial) run.text = e.partial; }
     else error = String(e.message || e);
@@ -371,8 +376,9 @@ export async function turn(bot, text, ctx = {}) {
   return { text: error || stopped ? '' : out, message: msg, noop: false, ...(stopped ? { stopped: true } : {}) };
 }
 /** Stop pressed in the bot's chat: the turn ends here now, and the device is told to stop the task. → was one running */
-export function stop(botId, reason = 'user') {
+export function stop(botId, reason = 'user', callId = '') {
   const r = running.get(botId); if (!r) return false;
+  if (callId && r.callId !== callId) return false; // asked to stop one handed-over request, and the bot is busy with another
   if (reason === 'restart') r.ending = reason;
   if (r.itemId) cancel(r.itemId, reason);
   return true;
@@ -381,6 +387,60 @@ export function stop(botId, reason = 'user') {
 export function stopAll(reason = 'restart') { const ids = [...running.keys()]; for (const id of ids) stop(id, reason); return ids.length; }
 export const isRunning = (botId) => running.has(botId);
 export const statusOf = (botId) => running.get(botId)?.status || null; // what the app shows for the bot while its task is with the device
+
+// ---- the agent and the bots work together ("link v1.2", docs/MESH_LINK.md section 9) --------------------------------------------
+// A linked agent is one of the bot team. A bot reaches it with its own message_bot (agent.mjs → turn() above → a task
+// item). The agent reaches a bot here: its question becomes the same teammate message a WitBox bot sends (agent.mjs
+// sendMessage, source 'bot'), so the bot works under its own permissions and approvals and the message never carries
+// the owner's authority. Stop goes with the work, and a request never returns to a bot it already passed through.
+let team = { send: () => Promise.reject(fail(503, 'the server is still starting')), stopCall: () => {}, busy: () => false };
+export const setTeam = (t) => { team = t; };
+const asks = new Map(); // askId -> { id, deviceId, botId, botName, task, callId, state, text, at, endAt, waiters }
+function botsFor(d) {
+  return state.bots.filter((b) => !b.hidden && b.id !== d.botId).map((b) => { const od = deviceOf(b);
+    return { id: b.id, name: label(b.name, 60), title: label(b.title, 120), description: label(b.description, 300), kind: od ? 'witmesh' : 'witbox', main: state.settings.mainBotId === b.id, busy: !!team.busy(b.id), online: od ? od.state === 'linked' && isOnline(od.id) : true }; });
+}
+function endAsk(a, st, text) {
+  if (a.state !== 'working') return;
+  a.state = st; a.text = String(text || '').slice(0, 400000); a.endAt = Date.now();
+  for (const w of a.waiters.splice(0)) w();
+}
+function askBot(d, body) {
+  const me = botOf(d), want = typeof body.bot === 'string' ? body.bot.trim().slice(0, 80) : '', text = typeof body.text === 'string' ? body.text.trim() : '';
+  if (!text) throw fail(400, 'the message is empty'); if (text.length > 20000) throw fail(413, 'the message is too long');
+  const mates = state.bots.filter((b) => !b.hidden && b.id !== me.id), low = want.toLowerCase();
+  const target = want ? mates.find((b) => b.id === want) || mates.find((b) => b.name.toLowerCase() === low) || mates.find((b) => b.name.toLowerCase().includes(low)) : null;
+  if (!target) throw fail(404, 'no such bot', 'no-bot');
+  // the request this question is part of: a task this server handed to the device (it knows which bots it passed through)
+  let chain = [], depth = 0;
+  if (body.task != null) { const w = typeof body.task === 'string' ? waiting.get(body.task) : null; if (!w || w.deviceId !== d.id || w.type !== 'task') throw fail(409, 'that task is not running any more', 'no-task'); chain = w.chain || []; depth = w.depth || 0; }
+  if (depth >= 2) throw fail(409, 'this request already passed between bots twice', 'depth');
+  chain = [...chain, me.id];
+  if (chain.includes(target.id)) throw fail(409, `${target.name} is already part of this request: it is waiting for this agent's answer`, 'loop');
+  let open = 0; for (const a of asks.values()) if (a.deviceId === d.id && a.state === 'working') open++;
+  if (open >= 4) throw fail(429, 'this device already has 4 questions open', 'busy');
+  const a = { id: 'q_' + uid(14), deviceId: d.id, botId: target.id, botName: target.name, task: typeof body.task === 'string' ? body.task : '', callId: uid(10), state: 'working', text: '', at: Date.now(), endAt: 0, waiters: [] };
+  asks.set(a.id, a);
+  const limit = setTimeout(() => { if (a.state === 'working') { team.stopCall(a.callId, a.botId); endAsk(a, 'error', 'the bot did not answer in time'); } }, 30 * 60000); limit.unref?.();
+  // what a device's agent writes may come from anywhere it read: the bot treats it as outside content (egress.mjs)
+  Promise.resolve().then(() => team.send(target, text, { source: 'bot', fromBot: me.name, depth: depth + 1, chain, callId: a.callId, outside: true }))
+    .then((r) => endAsk(a, r?.stopped ? 'stopped' : 'done', r?.text || (r?.stopped ? '' : '(no reply)')), (e) => endAsk(a, 'error', String(e?.message || e)))
+    .finally(() => clearTimeout(limit));
+  console.log(`[mesh] ${JSON.stringify(d.name)} asks the bot ${JSON.stringify(target.name)}`);
+  return { askId: a.id, state: 'working', bot: { id: target.id, name: target.name } };
+}
+const askOf = (d, id) => { const a = asks.get(id); if (!a || a.deviceId !== d.id) throw fail(404, 'unknown question'); return a; };
+const askView = (a) => ({ state: a.state, text: a.text, bot: { id: a.botId, name: a.botName } });
+async function askState(d, req, id, wait) {
+  const a = askOf(d, id), ms = Math.min(50, Math.max(0, wait)) * 1000;
+  if (a.state === 'working' && ms) await new Promise((done) => { const t = setTimeout(go, ms); function go() { clearTimeout(t); const i = a.waiters.indexOf(go); if (i >= 0) a.waiters.splice(i, 1); done(); } a.waiters.push(go); req.on('close', go); });
+  return askView(a);
+}
+function stopAsk(a) { if (a.state !== 'working') return false; team.stopCall(a.callId, a.botId); endAsk(a, 'stopped', ''); return true; }
+function askStop(d, id) { return { ok: stopAsk(askOf(d, id)) }; }
+/** A task ended or was stopped: the questions the agent asked for it stop with it. */
+function stopAsksOf(taskId) { for (const a of asks.values()) if (a.task === taskId) stopAsk(a); }
+function sweepAsks() { const now = Date.now(); for (const [id, a] of asks) if (a.endAt && now - a.endAt > 10 * 60000) asks.delete(id); }
 
 // ---- one conversation on both sides ---------------------------------------------------------------------------------------------
 // The bot's chat here and the device's conversation with this server are the same conversation. Each side keeps its
@@ -655,7 +715,7 @@ export async function http(req, res, url) {
       const w = waiting.get(body.id); if (!w || w.deviceId !== d.id) return send(res, 200, { ok: false });
       if (body.state === 'working') { try { w.onWorking?.(O(body.result)); } catch {} return send(res, 200, { ok: true }); }
       if (!['done', 'refused', 'error', 'stopped'].includes(body.state)) throw fail(400, 'unknown state');
-      clearTimeout(w.timer); waiting.delete(body.id); w.resolve({ state: body.state, result: body.result });
+      clearTimeout(w.timer); waiting.delete(body.id); if (w.type === 'task') stopAsksOf(body.id); w.resolve({ state: body.state, result: body.result });
       return send(res, 200, { ok: true, ...(body.state === 'done' && w.replyId ? { msgId: w.replyId } : {}) }); // msgId: the answer's id in the bot's chat here
     }
     if (m === 'POST' && p === '/mesh/v1/link/leave') {
@@ -664,6 +724,10 @@ export async function http(req, res, url) {
       console.log(`[mesh] ${JSON.stringify(d.name)} left`);
       return send(res, 200, { ok: true });
     }
+    if (m === 'GET' && p === '/mesh/v1/bots') { const me = botOf(d); return send(res, 200, { me: { id: me.id, name: label(me.name, 60) }, bots: botsFor(d) }); }
+    if (m === 'POST' && p === '/mesh/v1/bots/ask') return send(res, 200, askBot(d, body));
+    if (m === 'GET' && p === '/mesh/v1/bots/ask') return send(res, 200, await askState(d, req, String(url.searchParams.get('id') || ''), Number(url.searchParams.get('wait')) || 0));
+    if (m === 'POST' && p === '/mesh/v1/bots/ask/stop') return send(res, 200, askStop(d, String(body.id || '')));
     if (m === 'POST' && p === '/mesh/v1/link/chat') return send(res, 200, chatIn(d, body));
     if (m === 'GET' && p === '/mesh/v1/link/chat') return send(res, 200, chatOut(d, url));
     if (m === 'POST' && p === '/mesh/v1/memory/query') return send(res, 200, answer(d, body));
@@ -675,4 +739,4 @@ export async function http(req, res, url) {
     if (!res.headersSent) send(res, status, { error: status >= 500 ? 'internal error' : String(e.message || e).slice(0, 300), ...(e?.code ? { code: e.code } : {}) });
   }
 }
-export const _test = { M, snapshot, cleanItem, answer, takeIn, pub, hashOf, waiting, queues };
+export const _test = { M, snapshot, cleanItem, answer, takeIn, pub, hashOf, waiting, queues, asks };

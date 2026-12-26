@@ -94,7 +94,7 @@ function systemPrompt(bot, ctx) {
   const profile = rd(path.join(BRAIN, 'User/Profile.md'), 5000), prefs = rd(path.join(BRAIN, 'User/Preferences.md'), 7000);
   const brainIndex = (() => { const out = []; const walk = (d, rel) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { if (e.name.startsWith('.')) continue; const r = rel ? rel + '/' + e.name : e.name; if (e.isDirectory()) { if (!['Journal', 'Skills'].includes(r)) walk(path.join(d, e.name), r); } else if (e.name.endsWith('.md') && e.name !== 'Live.md') out.push(r); } }; try { walk(BRAIN, ''); } catch {} return out.slice(0, 250).join('\n'); })();
   const skills = listSkills();
-  const others = state.bots.filter((b) => b.id !== bot.id && !b.hidden).map((b) => `- ${b.name}${b.title ? ' — ' + b.title : ''}`).join('\n');
+  const others = state.bots.filter((b) => b.id !== bot.id && !b.hidden).map((b) => `- ${b.name}${b.title ? ' — ' + b.title : ''}${meshlink.isMeshBot(b) ? ` (a WitMesh agent that works on the user's own computer, with that computer's files and programs${meshlink.botOnline(b) ? '' : '; that computer is off right now'})` : ''}`).join('\n');
   const s = state.settings;
   const mainBot = state.bots.find((b) => b.id === s.mainBotId);
   const team = mainBot?.id === bot.id
@@ -856,9 +856,17 @@ function botTools(turn) {
       { bot_name: z.string(), message: z.string() },
       safe(async ({ bot_name, message }) => {
         if ((turn.ctx.depth || 0) >= 2) return errOut('delegation depth limit reached');
-        const target = state.bots.find((b) => b.id !== bot.id && b.name.toLowerCase() === bot_name.toLowerCase()) || state.bots.find((b) => b.id !== bot.id && b.name.toLowerCase().includes(bot_name.toLowerCase()));
+        const mates = state.bots.filter((b) => b.id !== bot.id && !b.hidden);
+        const target = mates.find((b) => b.name.toLowerCase() === bot_name.toLowerCase()) || mates.find((b) => b.name.toLowerCase().includes(bot_name.toLowerCase()));
         if (!target) return errOut('no such bot');
-        const res = await sendMessage(target, message, { source: 'bot', fromBot: bot.name, depth: (turn.ctx.depth || 0) + 1, outside: egress.tainted(turn.ek || bot.id) });
+        // a request never comes back to a bot it already passed through: two bots must not wait for each other
+        const chain = [...(turn.ctx.chain || []), bot.id];
+        if (chain.includes(target.id)) return errOut(`${target.name} is already part of this request (it is waiting for an answer here, directly or through another bot). Answer it instead of asking it back.`);
+        // the call is known by an id, so that Stop on this turn also stops the work it handed over (stopCall)
+        const callId = uid(10), mine = running.get(bot.id), calls = mine ? (mine.calls ||= new Map()) : null;
+        calls?.set(callId, target.id);
+        let res; try { res = await sendMessage(target, message, { source: 'bot', fromBot: bot.name, depth: (turn.ctx.depth || 0) + 1, chain, callId, outside: egress.tainted(turn.ek || bot.id) }); } finally { calls?.delete(callId); }
+        if (res.stopped) return errOut('stopped');
         if (res.text) outside(turn, res.text);
         return txt(res.text ? untrusted('reply from ' + target.name + ' (a teammate bot)', res.text) : '(no reply)');
       })),
@@ -1239,15 +1247,28 @@ function setStatus(turn, status) {
 export function sendMessage(bot, text, ctx = {}) {
   const prev = chains.get(bot.id) || Promise.resolve();
   // a bot that stands for a WitMesh agent (meshlink.mjs): the message is work for the agent on the device, not for a model here
-  const p = prev.catch(() => {}).then(() => (meshlink.isMeshBot(bot) ? meshlink.turn(bot, text, ctx) : runTurn(bot, text, ctx)));
+  const p = prev.catch(() => {}).then(() => (ctx.callId && stoppedCalls.delete(ctx.callId) ? { text: '', stopped: true } // the request it belongs to was stopped while it waited in this bot's line
+    : meshlink.isMeshBot(bot) ? meshlink.turn(bot, text, ctx) : runTurn(bot, text, ctx)));
   chains.set(bot.id, p.catch(() => {}));
   return p;
 }
 
+// Work one bot handed to another (message_bot, or a WitMesh agent's question): stopped together with the turn that
+// handed it over. Only that work: a bot that is busy with something else is not touched, and a message that still
+// waits in the other bot's line is dropped when its turn comes.
+const stoppedCalls = new Set();
+export function stopCall(callId, botId) {
+  if (!callId) return;
+  if (meshlink.stop(botId, 'user', callId)) return;
+  const r = running.get(botId);
+  if (r?.callId === callId) return stopBot(botId);
+  stoppedCalls.add(callId); setTimeout(() => stoppedCalls.delete(callId), 35 * 60000).unref?.();
+}
 export function stopBot(botId) {
   if (meshlink.stop(botId)) return; // a task that is with a WitMesh agent on its device: ended here, and the device is told to stop
   const r = running.get(botId); if (!r) return;
   r.interrupted = true;
+  for (const [callId, child] of r.calls || []) stopCall(callId, child); // what this turn handed to teammates stops with it
   // a warm voice session is only interrupted (the process stays up for the next sentence); everything else is aborted
   try { r.sub?.abort(); } catch {}
   if (warm.get(botId)?.q === r.q) { try { r.q.interrupt(); } catch {} return; }
@@ -1421,7 +1442,7 @@ async function runTurn(bot, text, ctx) {
   const msg = { id: uid(12), ts: Date.now(), role: 'assistant', status: 'streaming', blocks: [], meta: { source, routine: ctx.routineName, voice: !!ctx.voice } };
   const turn = { bot, msg, abort, ctx, status: 'thinking' };
   turn.hidden = source === 'routine'; // only shown at the end, if not NOOP (or as soon as it needs the user)
-  running.set(bot.id, { abort, msg, status: 'thinking', get hidden() { return turn.hidden; } });
+  running.set(bot.id, { abort, msg, status: 'thinking', callId: ctx.callId || '', get hidden() { return turn.hidden; } });
   // The message is on disk from its first moment and again every few seconds while it grows (and at once when a card
   // appears): a server that stops in the middle leaves a trace that start-up can close (closeInterrupted).
   // N11: the throttle has a trailing edge. Without it a fast model (Claude streams a whole answer in a few seconds, in
@@ -1734,3 +1755,6 @@ export function claudeConnectorsFor(bot) {
 /** The connectors of the Claude account this bot would reach on a Claude model (whatever model it is on now). */
 export const claudeConnectorNames = (bot) => (connCache.v || []).filter((c) => c.status === 'connected' && connPerm(bot, c.key).level !== 'none').map((c) => c.name);
 export const _test = { connectorGate, askUser, canUseToolFor, buildOpts, genericPrompt, connectorNeed, systemPrompt, botTools, fileAccess };
+
+// the team, for a WitMesh agent that asks one of the bots (meshlink.mjs imports nothing from here)
+meshlink.setTeam({ send: sendMessage, stopCall, busy: isRunning });

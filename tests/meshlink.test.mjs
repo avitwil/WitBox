@@ -368,12 +368,141 @@ try {
     const p2 = await pollC(win, 0); ok(p2.json.items.some((i) => i.type === 'cancel' && i.id === item.id) && p2.json.items.some((i) => i.type === 'chat-cleared'), 'the device is told to stop it and to empty its copy: ' + p2.text);
   });
 
+  // ---- "link v1.2": the agent and the bots work together, both ways (docs/MESH_LINK.md 9)
+  const V12 = [...V11, 'bots'];
+  const third = device('d_third001', 'LAPTOP-3', WIN2);
+  let thirdBot = '';
+  const askBot = (d, bot, text, task) => d.call('/mesh/v1/bots/ask', { bot, text, ...(task ? { task } : {}) });
+  const askGet = (d, id, wait = 0) => d.call(`/mesh/v1/bots/ask?id=${id}&wait=${wait}`);
+  // the next task item a device is handed (it keeps a call open, as a real one does)
+  const nextTask = async (d, ms = 4000) => { for (const t0 = Date.now(); Date.now() - t0 < ms;) { const p = await pollC(d, 1, V12); const i = p.json.items.find((x) => x.type === 'task'); if (i) return i; } throw new Error('no task reached ' + d.name); };
+  const drain = async (d) => (await pollC(d, 0, V12)).json.items;
+
+  await test('the agent sees the team: WitBox\'s bots and the other agents, not itself', async () => {
+    const r = await third.call('/mesh/v1/link/request', { device: { ...helloN(third.id, 'LAPTOP-3'), caps: V12 }, settings: snap(third.id, 'LAPTOP-3') }, { authorization: '' });
+    ok(r.json.state === 'waiting', 'a third device asks: ' + r.text);
+    thirdBot = (await req(`/api/mesh/devices/${third.id}/approve`, { method: 'POST', headers: owner(), body: {} })).json.botId;
+    third.key = (await third.call('/mesh/v1/link/status?id=' + r.json.linkId, undefined, { authorization: '' })).json.deviceKey; ok(third.key && thirdBot, 'linked');
+    for (const d of [local, win, third]) await drain(d);
+    ok((await req('/mesh/v1/hello', { sock: SOCK })).json.caps.includes('bots'), 'the server names "bots"');
+    const l = await win.call('/mesh/v1/bots'); ok(l.status === 200 && l.json.me.id === winBot && l.json.me.name === (await meshList()).devices.find((d) => d.id === win.id).name, 'who the agent is here: ' + l.text);
+    const a = l.json.bots.find((b) => b.id === 'botA'), k = l.json.bots.find((b) => b.id === localBot), t = l.json.bots.find((b) => b.id === thirdBot);
+    ok(a?.kind === 'witbox' && a.name === 'A' && a.online === true && a.busy === false, 'a WitBox bot: ' + JSON.stringify(a));
+    ok(k?.kind === 'witmesh' && k.online === true && t?.kind === 'witmesh', 'the other agents: ' + JSON.stringify([k, t]));
+    ok(!l.json.bots.some((b) => b.id === winBot), 'not itself');
+    ok((await req('/mesh/v1/bots', { headers: via(WIN) })).status === 401, 'not without the key');
+  });
+
+  await test('the agent asks a bot and gets its reply; the bot gets it as a teammate\'s message, not the user\'s', async () => {
+    const q = await askBot(win, localBot, 'which printer is installed there?');
+    ok(q.status === 200 && q.json.askId && q.json.state === 'working' && q.json.bot.id === localBot, 'asked: ' + q.text);
+    const item = await nextTask(local);
+    ok(item.text === 'which printer is installed there?' && item.source === 'bot' && item.fromBot.id === winBot && item.fromBot.name && item.from === item.fromBot.name && item.depth === 1, 'the other agent gets a task from a teammate bot: ' + JSON.stringify(item));
+    ok((await askGet(win, q.json.askId)).json.state === 'working', 'still working');
+    const waitAns = askGet(win, q.json.askId, 20); await sleep(150);
+    await local.result(item.id, 'done', 'An HP LaserJet.');
+    const ans = await waitAns; ok(ans.json.state === 'done' && ans.json.text === 'An HP LaserJet.' && ans.json.bot.id === localBot, 'the reply comes back as soon as it is ready: ' + ans.text);
+    const chat = await chatOf(localBot), u = chat.at(-2);
+    ok(u.role === 'user' && u.from === item.fromBot.name && chat.at(-1).blocks.at(-1).text === 'An HP LaserJet.', 'the asked bot\'s chat shows who asked and what it answered');
+    ok((await askGet(local, q.json.askId)).status === 404, 'a question belongs to the device that asked it');
+    // by name, and the refusals
+    const byName = await askBot(win, 'kali', 'hello'); ok(byName.status === 200 && byName.json.bot.id === localBot, 'by name: ' + byName.text);
+    const it2 = await nextTask(local); await local.result(it2.id, 'done', 'hi');
+    ok((await askBot(win, 'nobody-by-that-name', 'x')).json.code === 'no-bot', 'no such bot');
+    ok((await askBot(win, winBot, 'x')).json.code === 'no-bot', 'not itself');
+    ok((await askBot(win, localBot, '   ')).status === 400, 'an empty message');
+    ok((await askBot(win, localBot, 'x', 'i_notatask')).json.code === 'no-task', 'a task that does not run');
+  });
+
+  await test('a WitBox bot is asked the same way: the message is in its chat as a teammate\'s, and it does not carry the owner\'s authority', async () => {
+    const q = await askBot(win, 'botA', 'what is on the calendar today?'); ok(q.status === 200 && q.json.bot.name === 'A', 'asked: ' + q.text);
+    let ans; for (let i = 0; i < 40; i++) { ans = (await askGet(win, q.json.askId, 1)).json; if (ans.state !== 'working') break; }
+    ok(['done', 'error'].includes(ans.state), 'the bot\'s turn ended (no model is connected in this test): ' + JSON.stringify(ans));
+    const u = (await chatOf('botA')).find((m) => m.role === 'user' && m.blocks[0].text === 'what is on the calendar today?');
+    ok(u && u.from === (await win.call('/mesh/v1/bots')).json.me.name, 'the bot got it as a message from the agent, by name: ' + JSON.stringify(u));
+  });
+
+  await test('no loops: a bot that is already part of the request is not asked back, and a request passes between bots twice at most', async () => {
+    // the owner → win; win asks local (depth 1); local may not ask win back
+    const t0 = await handTask(win, winBot, 'find out which printer the other computer has', V12);
+    ok(t0.depth === undefined && t0.fromBot === undefined, 'a task from the owner names no bot');
+    const q1 = await askBot(win, localBot, 'which printer?', t0.id); ok(q1.status === 200, 'win asks local: ' + q1.text);
+    const t1 = await nextTask(local); ok(t1.depth === 1 && t1.fromBot.id === winBot, 'local gets it at depth 1');
+    const back = await askBot(local, winBot, 'and which one do you have?', t1.id);
+    ok(back.status === 409 && back.json.code === 'loop', 'asking back the bot that waits is refused: ' + back.text);
+    // local asks the third (depth 2); the third may not ask anyone
+    const q2 = await askBot(local, thirdBot, 'do you know?', t1.id); ok(q2.status === 200, 'local asks the third: ' + q2.text);
+    const t2 = await nextTask(third); ok(t2.depth === 2 && t2.fromBot.id === localBot, 'the third gets it at depth 2');
+    const deep = await askBot(third, 'botA', 'one more', t2.id); ok(deep.status === 409 && deep.json.code === 'depth', 'no further: ' + deep.text);
+    ok((await askBot(third, winBot, 'x', t2.id)).status === 409, 'and never back to the start of the chain');
+    await third.result(t2.id, 'done', 'No.'); ok((await askGet(local, q2.json.askId, 5)).json.text === 'No.', 'the third answers local');
+    await local.result(t1.id, 'done', 'An HP.'); ok((await askGet(win, q1.json.askId, 5)).json.text === 'An HP.', 'local answers win');
+    await win.result(t0.id, 'done', 'The other computer has an HP.'); await sleep(150);
+    ok((await chatOf(winBot)).at(-1).blocks.at(-1).text === 'The other computer has an HP.', 'and the owner gets the answer');
+    // without a task (the owner asked in the device's own window) a bot may be asked, and it starts a new request
+    const own = await askBot(local, winBot, 'on my own account'); ok(own.status === 200, 'asked: ' + own.text);
+    const t3 = await nextTask(win); ok(t3.depth === 1, 'depth 1'); await win.result(t3.id, 'done', 'ok');
+  });
+
+  await test('Stop goes with the work: stopping a bot stops what it handed over, down the whole chain', async () => {
+    for (const d of [local, win, third]) await drain(d);
+    const t0 = await handTask(win, winBot, 'a long job across the computers', V12);
+    const q1 = await askBot(win, localBot, 'your part of the job', t0.id); const t1 = await nextTask(local);
+    await local.result(t1.id, 'working', { text: 'Working on my part' });
+    const q2 = await askBot(local, thirdBot, 'and yours', t1.id); const t2 = await nextTask(third);
+    ok((await pressStop(winBot)).status === 200, 'the owner presses Stop on the first bot'); await sleep(250);
+    ok((await drain(win)).some((i) => i.type === 'cancel' && i.id === t0.id), 'its device is told to stop');
+    ok((await drain(local)).some((i) => i.type === 'cancel' && i.id === t1.id), 'the bot it asked is stopped');
+    ok((await drain(third)).some((i) => i.type === 'cancel' && i.id === t2.id), 'and the one that bot asked');
+    ok((await askGet(win, q1.json.askId)).json.state === 'stopped' && (await askGet(local, q2.json.askId)).json.state === 'stopped', 'both questions say stopped');
+    ok((await chatOf(winBot)).at(-1).status === 'stopped' && (await chatOf(localBot)).at(-1).status === 'stopped' && (await chatOf(thirdBot)).at(-1).status === 'stopped', 'every chat says stopped');
+    ok((await chatOf(localBot)).at(-1).blocks.at(-1).text === 'Working on my part', 'what was written stays');
+    ok(!(await busy(winBot)) && !(await busy(localBot)) && !(await busy(thirdBot)), 'all three are free');
+    ok((await local.result(t1.id, 'done', 'late')).json.ok === false, 'a late answer is dropped');
+  });
+
+  await test('the agent stops its own question; only that work stops, and a question waiting in a busy bot\'s line never starts', async () => {
+    for (const d of [local, win, third]) await drain(d);
+    const q = await askBot(win, localBot, 'something long'); const t = await nextTask(local);
+    ok((await win.call('/mesh/v1/bots/ask/stop', { id: q.json.askId })).json.ok, 'stopped by the asker');
+    ok((await askGet(win, q.json.askId)).json.state === 'stopped', 'the question says stopped');
+    await sleep(150); ok((await drain(local)).some((i) => i.type === 'cancel' && i.id === t.id) && (await chatOf(localBot)).at(-1).status === 'stopped', 'the bot\'s work for it stops');
+    ok((await win.call('/mesh/v1/bots/ask/stop', { id: q.json.askId })).json.ok === false, 'once');
+    // local is busy with the owner's own message; win's question waits in its line and is stopped there
+    const mine = await handTask(local, localBot, 'the owner\'s own job', V12);
+    const q2 = await askBot(win, localBot, 'a question that waits'); await sleep(150);
+    ok((await askGet(win, q2.json.askId)).json.state === 'working', 'it waits for the bot');
+    await win.call('/mesh/v1/bots/ask/stop', { id: q2.json.askId }); await sleep(150);
+    ok(await busy(localBot), 'the owner\'s job is not touched');
+    ok(!(await drain(local)).some((i) => i.type === 'cancel'), 'nothing is cancelled on the device');
+    const n = (await chatOf(localBot)).length;
+    ok((await local.result(mine.id, 'done', 'The owner\'s job is done.')).json.ok, 'the owner\'s job ends normally'); await sleep(300);
+    const chat = await chatOf(localBot);
+    ok(chat.at(-1).blocks.at(-1).text === 'The owner\'s job is done.' && chat.length === n + 1 && !chat.some((m) => m.blocks?.[0]?.text === 'a question that waits'), 'and the stopped question never reaches the bot');
+    ok((await drain(local)).every((i) => i.type !== 'task'), 'no task for it goes to the device');
+    // a task that ends takes its open questions with it
+    const t0 = await handTask(win, winBot, 'ends early', V12); const q3 = await askBot(win, localBot, 'left open', t0.id); const t3 = await nextTask(local);
+    await win.result(t0.id, 'done', 'Done without waiting.'); await sleep(200);
+    ok((await askGet(win, q3.json.askId)).json.state === 'stopped' && (await drain(local)).some((i) => i.type === 'cancel' && i.id === t3.id), 'a question left open by a finished task is stopped');
+  });
+
+  await test('at most four questions at a time from one device', async () => {
+    for (const d of [local, win, third]) await drain(d);
+    const ids = []; for (let i = 0; i < 4; i++) ids.push((await askBot(win, localBot, 'q' + i)).json.askId);
+    const five = await askBot(win, localBot, 'q4'); ok(five.status === 429 && five.json.code === 'busy', 'the fifth is refused: ' + five.text);
+    for (const id of ids) await win.call('/mesh/v1/bots/ask/stop', { id }); await sleep(300);
+    ok((await askBot(third, localBot, 'x')).status === 200, 'another device is not held by it');
+    const t = await nextTask(local); await local.result(t.id, 'done', 'y'); await sleep(200);
+    for (const d of [local, win, third]) await drain(d);
+    ok(!(await busy(localBot)), 'the bot is free');
+  });
+
   await test('the link survives a restart of the server; the device goes on by itself meanwhile', async () => {
     await stop(proc);
     let down = false; try { await win.poll(0); } catch { down = true; } ok(down, 'the server is off: the device gets no answer (and keeps working alone)');
     proc = start(); await waitUp();
     ok((await win.poll(0)).status === 200 && (await local.poll(0)).status === 200, 'the same keys work again');
-    const l = await meshList(); ok(l.devices.filter((d) => d.state === 'linked').length === 2 && l.items.length === 2, 'devices and central memory are still there');
+    const l = await meshList(); ok(l.devices.filter((d) => d.state === 'linked').length === 3 && l.items.length === 2, 'devices and central memory are still there');
     // news for a device that was off waits for it, also across the restart
     await req('/api/mesh/memory/check', { method: 'POST', headers: owner(), body: { q: 'nothing' } });
     await local.call('/mesh/v1/memory/decision', { item: { key: 'tea.kind', text: 'Mint', scope: 'user', topics: ['preferences'], at: Date.now(), device: local.id, deviceName: 'kali' } });

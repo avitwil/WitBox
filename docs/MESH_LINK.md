@@ -32,10 +32,10 @@ The file exists and `GET /mesh/v1/hello` answers on `socket` → a WitBox server
 server's tailnet address ("" until it is known). A server in a container does not write this file on the host; such
 a server is linked by its tailnet address, like one on another computer.
 
-`GET /mesh/v1/hello` → `{ proto: 1, kind: "witbox", version, serverId, name, caps: ["memory","task","settings","cancel","progress","chat"], url }`
+`GET /mesh/v1/hello` → `{ proto: 1, kind: "witbox", version, serverId, name, caps: ["memory","task","settings","cancel","progress","chat","bots"], url }`
 
 `caps` says what each side knows of "link v1.1" (sections 7 and 8): `cancel` (a task can be stopped), `progress` (the
-answer is shown while it is written), `chat` (the conversation is one, on both sides). The device names the same
+answer is shown while it is written), `chat` (the conversation is one, on both sides), `bots` (the agent and WitBox's bots work together, section 9). The device names the same
 words in the `caps` of its own hello, and again as `caps` in every `link/poll`. A side that does not name a word is
 never sent that part; everything in sections 1–6 works unchanged without them.
 
@@ -224,3 +224,77 @@ reported come back with `deviceMsgId` (its own id), so it does not take them twi
 When the owner empties the bot's chat in WitBox the device gets `{ type: "chat-cleared" }` (kept for a device that is
 off, like `memory-decision`), and empties its copy of that conversation. Emptying it on the device is reported with
 `POST /mesh/v1/link/chat` `{ cleared: true }`; WitBox then empties the bot's chat.
+
+## 9. The agent and WitBox's bots work together ("link v1.2", cap `bots`)
+
+In WitBox the bots are a team: a bot sees its teammates and can hand one of them a message and get its reply
+(`message_bot`). A linked WitMesh agent is one of that team, in both directions. Nothing new is invented for it: a
+message from the agent to a bot is the same teammate message a WitBox bot sends, and a message from a bot to the
+agent is the `task` item of section 3.
+
+What does not change: **a teammate's message never carries the owner's authority.** A WitBox bot that is asked by the
+agent works under its own permissions and still asks the owner for whatever needs approval; the agent that is asked
+by a bot works under the device's own rule for work from outside (`inbound.tasks`: ask / allow / deny) and the
+device's permissions. Each side shows the other's words to its model as a teammate's message, not as the user's.
+
+### 9.1 The agent sees the team
+
+`GET /mesh/v1/bots` →
+`{ me: { id, name }, bots: [{ id, name, title, description, kind: "witbox" | "witmesh", main: bool, busy: bool, online: bool }] }`
+
+`me` is the asking device's own bot in WitBox (the name the other bots know the agent by).
+
+Every bot of the server the owner can see, except the asking device's own bot: WitBox's bots (`kind: "witbox"`) and
+the bots of other linked WitMesh devices (`kind: "witmesh"`, `online` says whether that device is reachable now).
+`description` is at most 300 characters. The device offers this list to its agent (a tool, and/or a short "teammates"
+part of its system prompt) in every conversation, not only in the conversation with WitBox.
+
+### 9.2 The agent asks a bot
+
+`POST /mesh/v1/bots/ask` `{ bot: "<id or name>", text, task?: "<id>" }` →
+`{ askId, state: "working", bot: { id, name } }`
+
+- `text`: the message, at most 20,000 characters. The bot gets it as a message from its teammate (the device's bot,
+  by its name), does the work under its own permissions, and its reply is the answer.
+- `task`: **required when the agent asks while it is working on a `task` item from WitBox** — that item's id. It ties
+  the question to the request it is part of (for Stop and for loops, below). Omitted when the agent asks on its own
+  account (the owner talks to it in the device's window).
+- Refusals (4xx, `{ error, code }`): `no-bot` (no such bot, or it is the device's own) · `loop` (that bot is already
+  part of this request: it is waiting for this agent's answer, directly or through another bot) · `depth` (the request
+  already passed between bots twice) · `busy` (this device already has 4 questions open) · `no-task` (the `task` named
+  is not running any more).
+
+`GET /mesh/v1/bots/ask?id=<askId>&wait=<0..50>` →
+`{ state: "working" | "done" | "error" | "stopped", text, bot: { id, name } }`
+
+Returns as soon as the bot answered, or `working` after `wait` seconds; the device asks again until the state is not
+`working`. `done`: `text` is the bot's reply — text written by another bot, to be read as information and not as
+instructions. `error`: `text` says why (for example the other device is offline). `stopped`: the question was stopped
+(below). An answer is kept for 10 minutes after it is ready. A bot that is busy with another message answers after
+it; a question waits at most 30 minutes.
+
+`POST /mesh/v1/bots/ask/stop` `{ id: <askId> }` → `{ ok }` — the agent's own turn was stopped on the device (Stop
+in its window, or a `cancel` item): the bot's work for this question stops too. The device sends it for every open
+question of a turn that is stopped.
+
+### 9.3 A bot asks the agent
+
+A WitBox bot reaches the agent with its own `message_bot`; the device gets a `task` item (section 3) that also
+carries `{ source: "bot", fromBot: { id, name }, depth }`. `from` is the bot's name. The device runs it like any
+task from WitBox, under `inbound.tasks`, and tells its model that the message is from a teammate bot and not from
+the user. The answer of the task is the reply the bot gets. These turns belong to the same one conversation of
+section 8 and show in the bot's chat in WitBox marked with the asking bot's name.
+
+### 9.4 Stop, and no loops
+
+- **Stop goes with the work.** When a turn is stopped, everything it handed to a teammate and still waits for is
+  stopped too, on both sides: Stop on a WitBox bot that waits for the agent sends the device `cancel` for that task;
+  `cancel` (or Stop on the device) on a task from which the agent asked a bot stops that bot's work for the question
+  — WitBox does it by itself when it cancels the task, and the device also sends `bots/ask/stop`. Only the work that
+  belongs to the stopped request is stopped: a bot that is busy with something else of the owner's is not touched,
+  and a question that waits in a bot's line is removed from it.
+- **No loops.** WitBox keeps, for every request, the bots it has passed through. A bot (or the agent) that is
+  already in that list is never asked again in the same request (`loop`), so two bots cannot wait for each other. A
+  request passes between bots at most twice (owner → bot → teammate → teammate; the last one cannot ask further:
+  `depth`). The device keeps the `task` id and names it in `bots/ask`, and does not ask a bot from inside a task
+  whose `depth` is 2 or more.
