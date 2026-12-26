@@ -536,16 +536,28 @@ try {
     ok((await lost.call('/mesh/v1/link/request', { device: hello(lost.id, 'Old laptop') }, { authorization: '' })).json.state === 'waiting', 'it asks, and waits for the owner');
   });
 
-  await test('Download WitMesh: nothing until a signed release names the installers; then only the release\'s own files', async () => {
-    const d = (await meshList()).download; ok(d && d.windows === null && d.android === null, 'no release with WitMesh yet → "soon": ' + JSON.stringify(d));
-    const { pick } = await import('../server/meshdl.mjs'), B = 'https://github.com/o/r/releases/download/', b = B + 'v9.9.9/', s = 'a'.repeat(64), f = (n, url = b + n, sha256 = s) => [n, { url, sha256 }];
-    const got = pick(Object.fromEntries([f('WitBox.apk'), f('WitBox-Setup.exe'), f('WitMesh-Setup-0.2.0.exe'), f('WitMesh-0.2.0.apk'), f('WitMesh-adb-0.2.0.apk'), f('WitMesh-root-0.2.0.apk'), f('WitMesh-Setup-0.1.0.exe')]), B);
-    ok(got.windows?.name === 'WitMesh-Setup-0.2.0.exe' && got.windows.version === '0.2.0' && got.windows.url === b + 'WitMesh-Setup-0.2.0.exe' && got.windows.sha256 === s, 'windows: ' + JSON.stringify(got.windows));
+  await test('Download WitMesh: the releases page always; the files of WitMesh\'s own latest release when it was looked up; Android is a beta', async () => {
+    const d = (await meshList()).download; ok(d && d.page === 'https://github.com/avitwil/WitMesh/releases/latest' && d.windows === null && d.android === null && d.androidBeta === true, 'not looked up yet → the page: ' + JSON.stringify(d));
+    const { pick, latest, view } = await import('../server/meshdl.mjs'), B = 'https://github.com/avitwil/WitMesh/releases/download/', b = B + 'v0.2.0/', s = 'a'.repeat(64), f = (n, url = b + n, sha256 = s) => [n, { url, sha256 }];
+    const got = pick(Object.fromEntries([f('WitBox.apk'), f('WitMesh-Setup-0.2.0.exe'), f('WitMesh-0.2.0.apk'), f('WitMesh-adb-0.2.0.apk'), f('WitMesh-root-0.2.0.apk'), f('WitMesh-Setup-0.1.0.exe'), f('WitMesh-Setup-0.10.0.exe')]), B);
+    ok(got.windows?.name === 'WitMesh-Setup-0.10.0.exe' && got.windows.version === '0.10.0' && got.windows.sha256 === s, 'windows, the highest version: ' + JSON.stringify(got.windows));
     ok(got.android?.name === 'WitMesh-0.2.0.apk', 'android is the regular edition, not adb or root: ' + JSON.stringify(got.android));
-    const plain = pick(Object.fromEntries([f('WitMesh-Setup.exe'), f('WitMesh.apk')]), B); ok(plain.windows?.name === 'WitMesh-Setup.exe' && plain.android?.name === 'WitMesh.apk' && plain.windows.version === '', 'names without a version');
     const bad = pick(Object.fromEntries([f('WitMesh-Setup-0.2.0.exe', 'https://evil.example/WitMesh-Setup-0.2.0.exe'), f('WitMesh-0.2.0.apk', b + 'other.apk'), f('WitMesh-Setup-0.3.0.exe', b + 'WitMesh-Setup-0.3.0.exe', 'nothex'), f('WitMesh-0.2.0.apk.exe'), f('XWitMesh-0.2.0.apk')]), B);
-    ok(bad.windows === null && bad.android === null, 'another host, another file, no checksum, look-alike names: ' + JSON.stringify(bad));
+    ok(bad.windows === null && bad.android === null, 'another host, another file, a bad checksum, look-alike names: ' + JSON.stringify(bad));
     for (const none of [null, undefined, {}, 'x']) { const r = pick(none, B); ok(r.windows === null && r.android === null, 'no list'); }
+    // the look-up, against a stand-in for GitHub
+    const hd = (o) => ({ get: (k) => o[k] || null });
+    const gh = (files, sums) => async (url, opt = {}) => {
+      if (url.endsWith('/releases/latest')) return { status: 302, ok: false, headers: hd({ location: 'https://github.com/avitwil/WitMesh/releases/tag/v0.2.0' }) };
+      if (url === b + 'SHA256SUMS') return sums ? { status: 200, ok: true, headers: hd({}), text: async () => sums } : { status: 404, ok: false, headers: hd({}) };
+      const n = url.slice(b.length); return files.includes(n) && opt.method === 'HEAD' ? { status: 302, ok: false, headers: hd({}) } : { status: 404, ok: false, headers: hd({}) };
+    };
+    const withSums = await latest({ fetch: gh([], `${s}  WitMesh-Setup-0.2.0.exe\n${s} *WitMesh-0.2.0.apk\n${s}  WitMesh-root-0.2.0.apk\n${s}  ../evil.exe\n`), now: 5 });
+    ok(withSums.tag === 'v0.2.0' && withSums.version === '0.2.0' && withSums.windows.url === b + 'WitMesh-Setup-0.2.0.exe' && withSums.windows.sha256 === s && withSums.android.name === 'WitMesh-0.2.0.apk' && withSums.at === 5, 'with a list of checksums: ' + JSON.stringify(withSums));
+    const noSums = await latest({ fetch: gh(['WitMesh-Setup-0.2.0.exe']) });
+    ok(noSums.windows?.url === b + 'WitMesh-Setup-0.2.0.exe' && noSums.windows.sha256 === '' && noSums.android === null, 'no list: only a file that is really there: ' + JSON.stringify(noSums));
+    let threw = false; try { await latest({ fetch: async () => ({ status: 404, ok: false, headers: hd({}) }) }); } catch { threw = true; } ok(threw, 'no release → an error, the buttons keep opening the page');
+    const v = view(withSums); ok(v.page && v.windows.name && v.android.beta === true && !v.windows.beta, 'the screen is told Android is a beta: ' + JSON.stringify(v));
   });
   await test('the device leaves by itself', async () => {
     ok((await local.call('/mesh/v1/link/leave', {})).json.ok, 'left');

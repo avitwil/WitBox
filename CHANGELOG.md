@@ -10,7 +10,7 @@ Every version, newest first. All versions can be downloaded from [GitHub Release
 - **One conversation on both sides:** what is written to the agent in WitBox and what is written to it on the device appear in the same conversation. The answer is shown while it is written, with the actions the agent takes, and the Stop button also stops the work on the device.
 - **The bots work together, both ways:** the WitMesh agent sees the bots in WitBox, turns to one of them, gives it work and gets an answer. WitBox's bots turn to it the same way. Each bot's permissions and approvals stay as they are, Stop also stops work that passed between bots, and two bots do not get stuck in a loop.
 - **Changing the agent's settings from WitBox:** the model, the role and the permissions. A change of permissions takes effect only after it is confirmed on the device itself.
-- **Downloading WitMesh from WitBox:** Settings → WitMesh has download buttons for Windows and Android. It is a direct download, and the buttons open when WitMesh is out.
+- **Downloading WitMesh from WitBox:** Settings → WitMesh has download buttons for Windows and Android (beta). It is a direct download, from WitMesh's releases page on GitHub.
 - **A new look:** the interface has an updated design, shared by WitBox and WitMesh. The screens and actions are where they were.
 - **Security fix, WitBox Live:** the tool on your computer connects to the server only over https, or at an address on your Tailscale network. If you run the tool with no server, add <code>--local</code>.
 - **Security fix:** in the website's bug report service.

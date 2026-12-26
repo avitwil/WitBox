@@ -81,8 +81,8 @@ export function status() {
     release: releaseBase(), // the same files, public: a watch on Wi-Fi or mobile data fetches its update there when it has no connection of its own to this server
   };
 }
-/** WitMesh's installers in the latest release, when its signed list names them (meshdl.mjs); else nothing: "soon". */
-export const meshDownloads = () => meshdl.pick(trusted() && KEYS.length ? memo.assets : null, `https://github.com/${REPO}/releases/download/`);
+/** WitMesh's installers in its own latest release, as the last check found them (meshdl.mjs), and its releases page. */
+export const meshDownloads = () => meshdl.view(memo.mesh);
 const tell = () => emit('update', { update: status() });
 const setJob = (phase, pct = 0, error = null) => { job.phase = phase; job.pct = pct; job.error = error; tell(); };
 
@@ -118,6 +118,8 @@ export async function check({ quiet = false } = {}) {
       } catch {}
     }
     memo.latest = latest; memo.url = `https://github.com/${REPO}/releases/tag/${tag}`;
+    // WitMesh's latest release, for the download buttons in Settings → WitMesh; a failure here is not a failed update check
+    try { memo.mesh = await meshdl.latest({ ua }); } catch (e) { if (memo.mesh && Date.now() - (memo.mesh.at || 0) > 14 * 86400000) delete memo.mesh; }
     memo.checkedAt = Date.now(); memo.checkError = null;
     if (newer(memo.latest, VERSION) && memo.notified !== memo.latest) {
       memo.notified = memo.latest; const en = state.settings.language === 'en';
