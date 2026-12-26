@@ -214,7 +214,7 @@ try {
   await test('a sensitive item is named but not handed over until the user approves on the asking device', async () => {
     await local.call('/mesh/v1/memory/decision', { item: { key: 'bank.branch', text: 'Branch 612', scope: 'user', topics: ['finance'], sensitive: true, at: Date.now(), device: local.id, deviceName: 'kali' } });
     const a = await win.call('/mesh/v1/memory/query', { role: 'personal', q: 'bank branch', keys: [] });
-    ok(a.json.items.length === 0 && a.json.held.length === 1 && a.json.held[0].key === 'bank.branch' && a.json.held[0].why === 'sensitive' && !JSON.stringify(a.json).includes('612') && a.json.ticket, 'held without its text: ' + a.text);
+    ok(a.json.items.length === 0 && a.json.held.length === 1 && a.json.held[0].key === 'bank.branch' && a.json.held[0].why === 'sensitive' && !JSON.stringify(a.json).includes('Branch') && a.json.ticket, 'held without its text: ' + a.text);
     ok((await local.call('/mesh/v1/memory/release', { ticket: a.json.ticket, ids: [a.json.held[0].id] })).status === 403, 'another device cannot use the ticket');
     const rel = await win.call('/mesh/v1/memory/release', { ticket: a.json.ticket, ids: [a.json.held[0].id, 'wb_made_up'] }); ok(rel.status === 200 && rel.json.items.length === 1 && rel.json.items[0].text === 'Branch 612', 'released: ' + rel.text);
     ok((await win.call('/mesh/v1/memory/release', { ticket: a.json.ticket, ids: [a.json.held[0].id] })).status === 403, 'a ticket works once');
