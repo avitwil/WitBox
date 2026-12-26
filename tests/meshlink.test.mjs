@@ -537,7 +537,8 @@ try {
   });
 
   await test('Download WitMesh: the releases page always; the files of WitMesh\'s own latest release when it was looked up; Android is a beta', async () => {
-    const d = (await meshList()).download; ok(d && d.page === 'https://github.com/avitwil/WitMesh/releases/latest' && d.windows === null && d.android === null && d.androidBeta === true, 'not looked up yet → the page: ' + JSON.stringify(d));
+    const d = (await meshList()).download, rel = (f) => f === null || (f.url.startsWith('https://github.com/avitwil/WitMesh/releases/download/') && f.url.endsWith('/' + f.name)); // the test server may have looked the real release up by now
+    ok(d && d.page === 'https://github.com/avitwil/WitMesh/releases/latest' && rel(d.windows) && rel(d.android) && d.androidBeta === true, 'the page, and a file only from WitMesh\'s releases: ' + JSON.stringify(d));
     const { pick, latest, view } = await import('../server/meshdl.mjs'), B = 'https://github.com/avitwil/WitMesh/releases/download/', b = B + 'v0.2.0/', s = 'a'.repeat(64), f = (n, url = b + n, sha256 = s) => [n, { url, sha256 }];
     const got = pick(Object.fromEntries([f('WitBox.apk'), f('WitMesh-Setup-0.2.0.exe'), f('WitMesh-0.2.0.apk'), f('WitMesh-adb-0.2.0.apk'), f('WitMesh-root-0.2.0.apk'), f('WitMesh-Setup-0.1.0.exe'), f('WitMesh-Setup-0.10.0.exe')]), B);
     ok(got.windows?.name === 'WitMesh-Setup-0.10.0.exe' && got.windows.version === '0.10.0' && got.windows.sha256 === s, 'windows, the highest version: ' + JSON.stringify(got.windows));
