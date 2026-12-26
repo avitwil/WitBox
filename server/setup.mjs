@@ -221,7 +221,7 @@ export async function api(req, res, url, { json, readJson }) {
 }
 
 // ---- the wizard's own listener (fresh installs only) ------------------------------------------------------------------
-const STATIC = { '/setup': 'setup.html', '/setup.js': 'setup.js', '/setup.css': 'setup.css', '/app.css': 'app.css', '/ui.js': 'ui.js', '/providers.js': 'providers.js', '/qr.mjs': 'qr.mjs', '/assets/icon-96.png': '../assets/icon-96.png', '/assets/icon-192.png': '../assets/icon-192.png' };
+const STATIC = { '/setup': 'setup.html', '/setup.js': 'setup.js', '/setup.css': 'setup.css', '/app.css': 'app.css', '/duet.css': 'duet.css', '/duet.js': 'duet.js', '/ui.js': 'ui.js', '/providers.js': 'providers.js', '/qr.mjs': 'qr.mjs', '/assets/icon-96.png': '../assets/icon-96.png', '/assets/icon-192.png': '../assets/icon-192.png' };
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png' };
 const ALLOWED_API = /^\/api\/(setup(\/[a-z/]*)?|providers(\/[\w./:-]*)?|net|claude(\/login(\/code)?)?)$/;
 const HEAD = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', 'referrer-policy': 'no-referrer', 'content-security-policy': "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" };

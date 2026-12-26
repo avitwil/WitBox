@@ -1,4 +1,5 @@
 // Small UI toolkit: DOM helper, icons, markdown, API client, toasts, modals, native bridge.
+import { faceSvg, themeNow, isLight, inkOf, tone } from './duet.js';
 export const S = { dashboard: { widgets: [], suggestions: [] }, bots: [], routines: [], settings: {}, models: [], efforts: [], devices: [], inbox: [], vm: {}, lang: localStorage.cbLang || 'he' };
 export const T = (he, en) => (S.lang === 'he' ? he : en ?? he);
 
@@ -18,7 +19,7 @@ export function h(tag, attrs, ...kids) {
   return el;
 }
 const P = {
-  hangup: 'M3 15c5-5.5 13-5.5 18 0l-2.6 2.4-3.4-2v-2.6c-2-.6-4-.6-6 0v2.6l-3.4 2z', micoff: 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3M4 3l16 18',
+  alert: 'M12 4l9 16H3zM12 10v5M12 17.5h.01', hangup: 'M3 15c5-5.5 13-5.5 18 0l-2.6 2.4-3.4-2v-2.6c-2-.6-4-.6-6 0v2.6l-3.4 2z', micoff: 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3M4 3l16 18',
   plus: 'M12 5v14M5 12h14', back: 'M15 6l-6 6 6 6', send: 'M12 19V5M5 12l7-7 7 7', stop: 'M7 7h10v10H7z', mic: 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3', clip: 'M21 11l-9 9a5 5 0 0 1-7-7l9-9a3.5 3.5 0 0 1 5 5l-9 9a2 2 0 0 1-3-3l8-8',
   monitor: 'M3 5h18v11H3zM8 20h8M12 16v4', mypc: 'M3 5h18v11H3zM8 20h8M12 16v4M9 13c.5-1.500 1.600-2.200 3-2.200s2.500.700 3 2.200M12 7.200a1.600 1.600 0 1 0 0 3.200 1.600 1.600 0 0 0 0-3.200z', gear: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM19 12a7 7 0 0 0-.1-1.3l2-1.5-2-3.4-2.3 1a7 7 0 0 0-2.2-1.3L14 3h-4l-.4 2.5a7 7 0 0 0-2.2 1.3l-2.3-1-2 3.4 2 1.5A7 7 0 0 0 5 12c0 .4 0 .9.1 1.3l-2 1.5 2 3.4 2.3-1c.6.6 1.4 1 2.2 1.3L10 21h4l.4-2.5c.8-.3 1.6-.7 2.2-1.3l2.3 1 2-3.4-2-1.5c.1-.4.1-.9.1-1.3z',
   brain: 'M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 2 5 3 3 0 0 0 6 0V7a3 3 0 0 0-3-3zM15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-2 5 3 3 0 0 1-6 0', clock: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2', bell: 'M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7zM10 20a2 2 0 0 0 4 0', devices: 'M3 5h13v9H3zM1 17h17M19 8h3v11h-5', watch: 'M12 6a6 6 0 1 0 0 12 6 6 0 0 0 0-12zM12 9.500v2.500l1.500 1.500M9 6.800l.700-3.800h4.600l.700 3.800M9 17.200l.700 3.800h4.600l.700-3.800', x: 'M6 6l12 12M18 6L6 18',
@@ -116,11 +117,16 @@ export function confirmDlg(text, okLabel = T('אישור', 'OK'), danger) {
 
 // Per-device look & feel (stored on this device only): theme, accent colour.
 export function applyPrefs(botColor) {
-  const root = document.documentElement, th = localStorage.cbTheme || 'dark';
-  root.dataset.theme = th === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : th;
+  const root = document.documentElement, t = themeNow(), light = isLight(t);
+  root.dataset.set = t; root.dataset.theme = light ? 'light' : 'dark';
   if (botColor !== undefined) applyPrefs.bot = botColor;
-  const acc = localStorage.cbAccent || '#d97757', c = acc === 'bot' ? applyPrefs.bot || '#d97757' : acc;
-  root.style.setProperty('--acc', /^#fff|^#f2f2f3/i.test(c) ? '#d97757' : c); root.style.setProperty('--acc2', c);
+  // the accent is the theme's own colour, unless another one was chosen in Settings (a fixed colour, or the open bot's)
+  const acc = localStorage.cbAccent || 'theme', c = acc === 'bot' ? applyPrefs.bot : acc === 'theme' || acc === '#d97757' ? null : acc;
+  const own = c && /^#[0-9a-f]{6}$/i.test(c) && !/^#fff|^#f2f2f3/i.test(c) ? c : null;
+  for (const [k, v] of [['--co', own], ['--co-ink', own && inkOf(own)], ['--co-tx', own && tone(own, light ? -0.32 : 0.42)]]) { if (v) root.style.setProperty(k, v); else root.style.removeProperty(k); }
+  root.style.removeProperty('--acc'); root.style.removeProperty('--acc2');
+  const bg = getComputedStyle(root).getPropertyValue('--bg').trim(); if (bg) document.querySelector('meta[name=theme-color]')?.setAttribute('content', bg);
+  document.querySelector('meta[name=color-scheme]')?.setAttribute('content', light ? 'light' : 'dark');
 }
 matchMedia('(prefers-color-scheme: light)').addEventListener?.('change', () => applyPrefs());
 export function promptDlg(title, value = '', okLabel = T('שמור', 'Save')) {
@@ -190,50 +196,13 @@ export const SHAPES = [
   ['blob', 'M53 6C77 4 97 25 93 51S77 96 49 94 7 81 6 54 27 8 53 6z'],
   ['egg', 'M50 5C73 5 90 31 90 57S72 95 50 95 10 83 10 57 27 5 50 5z'],
 ];
-const hashOf = (s) => { let x = 7; for (const c of String(s || '')) x = (x * 31 + c.charCodeAt(0)) >>> 0; return x; };
-export const shapeOf = (bot) => { const i = SHAPES.findIndex((q) => q[0] === bot.shape); return i >= 0 ? i : hashOf(bot.id || bot.name) % SHAPES.length; };
-// a colour moved toward white (t > 0) or toward black (t < 0); a colour that is not #rrggbb stays as it is
-const tone = (hex, t) => { const m = /^#?([0-9a-f]{6})$/i.exec(hex || ''); if (!m) return esc(hex || '#d97757'); const n = parseInt(m[1], 16), to = t > 0 ? 255 : 0, k = Math.abs(t); return '#' + [n >> 16, (n >> 8) & 255, n & 255].map((c) => Math.round(c + (to - c) * k).toString(16).padStart(2, '0')).join(''); };
-let faceN = 0;
-const workKind = new Map(); // bot id -> 0 typing | 1 hammer | 2 wrench, while it works
-// The hands of a working bot (in the bot's own colour, lit like the body) and the tool they hold.
-function workHands(gid, wv) {
-  const hand = (cls, cx, cy) => `<g class="${cls}"><circle cx="${cx}" cy="${cy}" r="9.5" fill="url(#${gid}b)"/><circle cx="${cx}" cy="${cy}" r="9.5" fill="url(#${gid}h)"/></g>`;
-  const metal = `<linearGradient id="${gid}m" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#eef1f5"/><stop offset=".5" stop-color="#aab0ba"/><stop offset="1" stop-color="#6d727c"/></linearGradient><linearGradient id="${gid}w" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#d79a55"/><stop offset="1" stop-color="#8f5a24"/></linearGradient>`;
-  if (wv === 1) return `<defs>${metal}</defs><g class="fhands">${hand('fhandl', 24, 88)}` +
-    `<g class="fswing"><rect x="74.5" y="50" width="7" height="34" rx="3.5" fill="url(#${gid}w)"/><rect x="64" y="40" width="28" height="14" rx="4" fill="url(#${gid}m)"/><rect x="64" y="40" width="28" height="4.5" rx="2.2" fill="#fff" opacity=".35"/>${hand('', 78, 80)}</g>` +
-    `<g class="fspark" stroke="#ffd166" stroke-width="3" stroke-linecap="round" fill="none"><path d="M108 66l5 -6M112 76h7M108 87l5 5"/></g></g>`;
-  if (wv === 2) return `<defs>${metal}</defs><g class="fhands">${hand('fhandl', 24, 88)}` +
-    `<path d="M97 80l6.5 3.7v7.6l-6.5 3.7-6.5-3.7v-7.6z" fill="url(#${gid}m)"/><circle cx="97" cy="87.5" r="2.6" fill="#4b4f57"/>` +
-    `<g class="fturn"><path d="M60 82.5h27a9 9 0 1 1 0 10H60a5 5 0 0 1 0-10z" fill="url(#${gid}m)"/><circle cx="97" cy="87.5" r="5.2" fill="#2b2d33"/>${hand('', 64, 87.5)}</g></g>`;
-  return `<g class="fhands">${hand('ftapl', 27, 90)}${hand('ftapr', 73, 90)}<g class="fkeys" fill="#fff"><circle cx="20" cy="104" r="1.8"/><circle cx="34" cy="105" r="1.8"/><circle cx="66" cy="105" r="1.8"/><circle cx="80" cy="104" r="1.8"/></g></g>`;
-}
-const darkColor = (hex) => { const m = /^#?([0-9a-f]{6})$/i.exec(hex || ''); if (!m) return false; const n = parseInt(m[1], 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255 < 0.3; };
+export const shapeOf = (bot) => { const i = SHAPES.findIndex((q) => q[0] === bot.shape); return i >= 0 ? i : SHAPES.findIndex((q) => q[0] === 'squircle'); };
 export const statusText = (s) => ({ thinking: T('חושב…', 'Thinking…'), writing: T('כותב…', 'Writing…'), working: T('עובד…', 'Working…'), computer: T('משתמש במחשב…', 'Using the computer…'), device: T('שולט במכשיר…', 'Controlling a device…'), waiting: T('ממתין לך', 'Waiting for you'), provider: T('ממתין לספק המודל…', 'Waiting for the model provider…') }[s] || '');
-// One construction for every bot: a shape and two leaning eyes. At rest it only blinks and lets its gaze drift;
-// its motion changes with what the bot is doing (thinking / working / waiting for you / just finished).
+// One construction for every bot (duet.js): its own shape and colour, and a face that says what it is doing. The
+// eyes and the ring change with the state: thinking, working, answering, waiting for you, just finished.
 export function avatar(bot, cls = '', status) {
-  const color = bot.color || '#d97757', hsh = hashOf(bot.id || bot.name), eye = darkColor(color) ? '#fff' : '#17171a';
-  const [rx, ry] = [[5, -5], [0, -3], [-4, -4], [4, -1], [0, -6]][hsh % 5]; // each bot rests its gaze somewhere else
-  const st = status === 'waiting' ? 'wait' : status === 'thinking' ? 'think' : status ? 'work' : bot._doneAt && Date.now() - bot._doneAt < 2600 && status !== undefined ? 'done' : '';
-  const gid = 'fa' + (++faceN).toString(36), d = SHAPES[shapeOf(bot)][1];
-  // what a working bot does with its hands is picked once per stretch of work: typing in the air, hammering, or turning a wrench
-  const key = bot.id || bot.name; let wv = 0;
-  if (st === 'work') { if (!workKind.has(key)) workKind.set(key, Math.floor(Math.random() * 3)); wv = workKind.get(key); } else if (status !== undefined) workKind.delete(key);
-  const a = h('div', { class: 'avatar face ' + cls + (st ? ' ' + st + (st === 'work' ? ' wv' + wv : '') : ''), title: status ? statusText(status) : null, style: { '--d': -(hsh % 50) / 10 + 's', '--now': -(Date.now() % 600000) / 1000 + 's' }, html:
-    // a solid body: lit from the upper left (a light tint there, the bot's colour, a darker shade at the lower right),
-    // a soft highlight, a shade along the bottom, and a shadow on the ground under it. Gradients only, no filters.
-    `<svg viewBox="-7 -7 114 114" aria-hidden="true"><defs>` +
-    `<radialGradient id="${gid}b" cx="34%" cy="26%" r="82%"><stop offset="0" stop-color="${tone(color, 0.38)}"/><stop offset=".45" stop-color="${esc(color)}"/><stop offset="1" stop-color="${tone(color, -0.42)}"/></radialGradient>` +
-    `<radialGradient id="${gid}h" cx="33%" cy="22%" r="36%"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>` +
-    `<linearGradient id="${gid}s" x1="0" y1="0" x2="0" y2="1"><stop offset=".55" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".3"/></linearGradient>` +
-    `<radialGradient id="${gid}g"><stop offset="0" stop-color="#000" stop-opacity=".5"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient></defs>` +
-    `<ellipse class="fshadow" cx="50" cy="99" rx="34" ry="6.5" fill="url(#${gid}g)"/>` +
-    `<g class="fbody"><path d="${d}" fill="url(#${gid}b)"/><path d="${d}" fill="url(#${gid}s)"/><path d="${d}" fill="url(#${gid}h)"/><g class="fgaze" style="transform:translate(${rx}px,${ry}px)" data-rx="${rx}" data-ry="${ry}"><g class="feyes" fill="${eye}" stroke="${eye}">` +
-    `<g class="fpair"><g transform="rotate(-20 39 46)"><rect class="feye" x="35" y="36.5" width="8" height="19" rx="4" stroke="none"/></g><g transform="rotate(-20 60 46)"><rect class="feye" x="55" y="34" width="10" height="24" rx="5" stroke="none"/></g></g>` +
-    `<g class="fhappy" fill="none" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"><path d="M32 51q7-11 14 0"/><path d="M54 51q7-11 14 0"/></g>` +
-    `<g class="fbang" stroke="none"><path d="M45.5 27h9l-1.8 30h-5.4z"/><circle cx="50" cy="67" r="5.2"/></g></g></g></g>` +
-    (st === 'work' ? workHands(gid, wv) : '') + `</svg>` });
+  const st = status === 'waiting' ? 'wait' : status === 'thinking' ? 'think' : status === 'writing' ? 'speak' : status ? 'work' : bot._doneAt && Date.now() - bot._doneAt < 2600 && status !== undefined ? 'done' : 'idle';
+  const a = h('div', { class: 'avatar face ' + cls + ' s-' + st, title: status ? statusText(status) : null, html: faceSvg(st, { color: bot.color || null, shape: SHAPES[shapeOf(bot)][1] }) });
   if (status !== undefined) a.append(h('i', { class: 'dot ' + (status === 'waiting' ? 'wait' : status ? 'busy' : 'idle') }));
   return a;
 }

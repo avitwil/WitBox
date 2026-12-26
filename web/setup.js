@@ -4,6 +4,7 @@
 // install it is served by the wizard's own loopback address, which has none; see server/setup.mjs).
 // The same page is in the app at /setup (Settings → Setup wizard). The terminal twin is `witbox setup`.
 import { S, T, h, icon, api, post, toast, applyPrefs, native } from './ui.js';
+import { face, braid } from './duet.js';
 import { providersView, loadProviders, modelBtn, P, connectorsWarning, connectorsHint, errText } from './providers.js';
 import { qrMatrix } from './qr.mjs';
 
@@ -97,6 +98,7 @@ const cont = (label, fn) => h('button', { class: 'btn primary', onclick: async (
 function profile() {
   const name = h('input', { class: 'in', dir: 'auto', value: nameDraft ?? V.userName, maxLength: 60, autocomplete: 'given-name', placeholder: T('השם הפרטי שלך', 'Your first name'), oninput: (e) => { nameDraft = e.target.value; } });
   return { body: [
+    h('div', { class: 'su-hero' }, face('idle', 104), braid('idle', 380, 60)),
     h('h1', {}, T('ברוכים הבאים ל-WitBox', 'Welcome to WitBox')),
     h('p', { class: 'lead' }, T('צוות של בוטים שרץ אצלך, על המחשב שלך, ונגיש רק לך. כמה דקות של הגדרה והוא מוכן. על שלבי הרשת, הספקים והמחשב אפשר לדלג ולחזור אליהם אחר כך.', 'A team of bots that runs on your own machine and is reachable only by you. A few minutes of setup and it is ready. The network, providers and computer steps can be skipped and picked up later.')),
     h('label', { class: 'f' }, T('שפת הממשק', 'Interface language')),

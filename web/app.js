@@ -286,7 +286,7 @@ function renderChat() {
     try { await post(`/bots/${b.id}/messages`, { text, attachments: att }); } catch (e) { toast(e.message); ta.value = text; }
   }
   $main._updSend = updSend;
-  $main.replaceChildren(chatHead(b), $msgs, $status, h('div', { class: 'composer' }, pf, h('div', { class: 'cbox' }, ibtn('plus', T('צרף קובץ', 'Attach'), () => fileIn.click(), 'attachbtn'), fileIn, ta, micBtn, sendBtn)));
+  $main.replaceChildren(chatHead(b), $msgs, $status, h('div', { class: 'composer', 'data-bot': b.id }, pf, h('div', { class: 'cbox' }, ibtn('plus', T('צרף קובץ', 'Attach'), () => fileIn.click(), 'attachbtn'), fileIn, ta, micBtn, sendBtn)));
   $main._fill = (t) => { ta.value = t; ta.dispatchEvent(new Event('input')); ta.focus(); };
   renderMsgList(); updSend();
   requestAnimationFrame(() => { $msgs.scrollTop = $msgs.scrollHeight; });
@@ -299,6 +299,19 @@ function renderMsgList() {
   $inner.replaceChildren(...(list.length ? list.map((m) => safeMsgEl(m)) : [emptyState(b, (t) => $main._fill?.(t))]));
   renderStatus(); $main._updSend?.();
   if (stick) requestAnimationFrame(() => { $msgs.scrollTop = $msgs.scrollHeight; });
+}
+// A question to the user, in the same shape every time: what the bot stopped before (and where), the question, what
+// exactly, whether it can be undone, and the answers. A card that was already answered shows how it ended.
+function askCard({ pending, eyebrow, tag, title, what = [], undo, note, buttons, done }) {
+  const body = what.filter(Boolean);
+  return h('div', { class: 'ask duet' + (pending ? ' pending' : '') },
+    h('div', { class: 'ask-eb' }, h('i'), eyebrow, tag ? h('span', { class: 'tag', dir: 'auto' }, tag) : null),
+    title,
+    body.length ? h('div', { class: 'what' }, body) : null,
+    undo ? h('div', { class: 'undo' }, icon('alert', 15), h('span', { dir: 'auto' }, undo)) : null,
+    buttons ? h('div', { class: 'ask-b' }, buttons) : null,
+    note ? h('div', { class: 'tiny ask-note', dir: 'auto' }, note) : null,
+    done ? h('div', { class: 'ask-done' }, done) : null);
 }
 function emptyState(b, fill) {
   const sug = [T('מה אתה יודע לעשות?', 'What can you do?'), T('פתח את הדפדפן במחשב שלך וחפש חדשות טכנולוגיה', 'Open the browser on your computer and find tech news'), T('בנה לי לוח מחוונים לדוגמה', 'Build me a sample dashboard'), T('מה חדש במייל שלי?', "What's new in my email?")];
@@ -461,27 +474,32 @@ function msgEl(m, openKeys = []) {
       const pend = b.status === 'pending';
       const act = (d) => post('/approvals/' + b.id, { decision: d }).catch((e) => toast(e.message));
       const task = b.mode === 'task';
-      el.append(h('div', { class: 'ask ' + (pend ? 'pending' : '') }, h('b', { dir: task ? (S.lang === 'he' ? 'rtl' : 'ltr') : 'auto' }, '🛡 ' + (task ? T('נדרש אישור: ', 'Approval needed: ') + b.title : b.title)),
-        b.items?.length ? h('ul', { class: 'askitems' }, ...b.items.map((t) => h('li', { dir: 'auto' }, t))) : null,
-        b.detail ? h('div', { class: 'askdetail', dir: 'auto' }, b.detail) : null,
-        task && pend ? h('div', { class: 'tiny', style: { margin: '0 0 10px' } }, T(`"אפשר תמיד" מבטל את השאלה לכל פעולות הכתיבה ב-${b.connector} של הבוט הזה. אפשר לשנות בהגדרות הבוט › הרשאות.`, `"Always allow" stops asking for every write to ${b.connector} by this bot. Change it in bot settings → Permissions.`)) : null,
-        pend ? h('div', { class: 'btns' },
-            h('button', { class: 'btn primary sm', onclick: () => act(task ? 'task' : 'allow') }, task ? T('אפשר הכול לפעולה הזו', 'Allow all for this action') : T('אשר', 'Allow')),
-            (b.always ?? b.canAlways ?? (task || !!b.toolKey)) ? h('button', { class: 'btn sm', onclick: () => act('always') }, T('אפשר תמיד', 'Always allow')) : null, // only where the server remembers it (block.always; older servers: a connector task or a tool key)
-            h('button', { class: 'btn sm danger', onclick: () => act('deny') }, T('דחה', 'Deny')))
-          : h('span', { class: 'pill ' + (['allowed', 'always', 'task'].includes(b.status) ? 'ok' : 'bad') }, ({ allowed: T('אושר', 'Allowed'), task: T('אושר לכל הפעולה', 'Allowed for this action'), always: T('אושר תמיד', 'Always allowed'), denied: T('נדחה', 'Denied'), timeout: T('פג תוקף', 'Timed out'), cancelled: T('בוטל', 'Cancelled') })[b.status] || b.status)));
+      el.append(askCard({ pending: pend, eyebrow: pend ? T('עצרתי לפני הפעולה', 'I stopped before this action') : T('בקשת אישור', 'Approval request'), tag: b.connector || null,
+        title: h('b', { class: 'ask-t', dir: task ? (S.lang === 'he' ? 'rtl' : 'ltr') : 'auto' }, task ? T('נדרש אישור: ', 'Approval needed: ') + b.title : b.title),
+        what: [b.items?.length ? h('ul', { class: 'askitems' }, ...b.items.map((t) => h('li', { dir: 'auto' }, t))) : null, b.detail ? h('div', { class: 'askdetail', dir: 'auto' }, b.detail) : null],
+        undo: pend ? T('אחרי "כן" הפעולה מתבצעת מיד, ולא תמיד אפשר לבטל אותה מכאן.', 'After "Yes" the action runs at once, and it cannot always be undone from here.') : null,
+        note: task && pend && (b.always ?? b.canAlways ?? true) ? T(`"אפשר תמיד" מבטל את השאלה לכל פעולות הכתיבה ב-${b.connector} של הבוט הזה. אפשר לשנות בהגדרות הבוט › הרשאות.`, `"Always allow" stops asking for every write to ${b.connector} by this bot. Change it in bot settings → Permissions.`) : null,
+        buttons: pend ? [
+          h('button', { class: 'yes', onclick: () => act(task ? 'task' : 'allow') }, task ? T('כן, לכל הפעולה', 'Yes, for this action') : T('כן', 'Yes')),
+          h('button', { class: 'no', onclick: () => act('deny') }, T('לא', 'No')),
+          (b.always ?? b.canAlways ?? (task || !!b.toolKey)) ? h('button', { class: 'alt', onclick: () => act('always') }, T('אפשר תמיד', 'Always allow')) : null] : null, // "always" only where the server remembers it (block.always; older servers: a connector task or a tool key)
+        done: pend ? null : h('span', { class: 'pill ' + (['allowed', 'always', 'task'].includes(b.status) ? 'ok' : 'bad') }, ({ allowed: T('אושר', 'Allowed'), task: T('אושר לכל הפעולה', 'Allowed for this action'), always: T('אושר תמיד', 'Always allowed'), denied: T('נדחה', 'Denied'), timeout: T('פג תוקף', 'Timed out'), cancelled: T('בוטל', 'Cancelled') })[b.status] || b.status) }));
     }
-    else if (b.type === 'takeover') el.append(h('div', { class: 'ask ' + (b.status === 'pending' ? 'pending' : '') }, h('b', {}, '🖐 ' + T('הבוט צריך אותך במחשב', 'The bot needs you at the computer')), h('div', { class: 'small muted', dir: 'auto', style: { marginBottom: '8px' } }, b.reason), b.status === 'pending' ? h('button', { class: 'btn primary sm', onclick: () => openComputer(route.id, { takeover: true }) }, T('השתלט על המחשב', 'Take over')) : h('span', { class: 'pill ok' }, T('הוחזר לבוט', 'Handed back'))));
+    else if (b.type === 'takeover') el.append(askCard({ pending: b.status === 'pending', eyebrow: T('מחכה לך במחשב של הבוט', "Waiting for you at the bot's computer"),
+      title: h('b', { class: 'ask-t' }, T('הבוט צריך אותך במחשב', 'The bot needs you at the computer')), what: [b.reason ? h('div', { class: 'askdetail', dir: 'auto' }, b.reason) : null],
+      buttons: b.status === 'pending' ? [h('button', { class: 'yes', onclick: () => openComputer(route.id, { takeover: true }) }, T('השתלט על המחשב', 'Take over'))] : null,
+      done: b.status === 'pending' ? null : h('span', { class: 'pill ok' }, T('הוחזר לבוט', 'Handed back')) }));
     else if (b.type === 'login') {
       // sign-in hand-off: the site is what the server read from the bot's browser; the user signs in on the bot's computer
       const pend = b.status === 'pending';
       const done = () => post(`/bots/${route.id}/desktop`, { action: 'release' }).catch((e) => toast(e.message));
-      el.append(h('div', { class: 'ask ' + (pend ? 'pending' : '') }, h('b', {}, '🔑 ' + T('כניסה לחשבון במחשב של הבוט', "Sign in on the bot's computer")),
-        b.site ? h('div', { class: 'asksite' }, icon('shield', 14), h('bdi', { dir: 'ltr' }, b.origin || b.site), b.verified ? null : h('span', { class: 'tiny' }, T('הכתובת שנפתחה', 'the address that was opened'))) : null,
-        b.reason ? h('div', { class: 'small muted', dir: 'auto', style: { marginBottom: '8px' } }, b.reason) : null,
-        pend ? h('div', { class: 'tiny', style: { margin: '0 0 10px' } }, T('פתח את המחשב של הבוט, היכנס לחשבון שם, וחזור לכאן. הבוט לא רואה את המסך בזמן הזה.', "Open the bot's computer, sign in there, and come back. The bot does not see the screen meanwhile.")) : null,
-        pend ? h('div', { class: 'btns' }, h('button', { class: 'btn primary sm', onclick: () => openComputer(route.id, { takeover: true }) }, T('פתח והמשך שם', 'Open and continue there')), h('button', { class: 'btn sm', onclick: done }, T('סיימתי', "I'm done")))
-          : h('span', { class: 'pill ' + (b.status === 'done' ? 'ok' : 'bad') }, b.status === 'done' ? T('הוחזר לבוט', 'Handed back') : T('בוטל', 'Cancelled'))));
+      el.append(askCard({ pending: pend, eyebrow: T('עצרתי לפני כניסה לחשבון', 'I stopped before a sign-in'),
+        title: h('b', { class: 'ask-t' }, T('כניסה לחשבון במחשב של הבוט', "Sign in on the bot's computer")),
+        what: [b.site ? h('div', { class: 'asksite' }, icon('shield', 14), h('bdi', { dir: 'ltr' }, b.origin || b.site), b.verified ? null : h('span', { class: 'tiny' }, T('הכתובת שנפתחה', 'the address that was opened'))) : null,
+          b.reason ? h('div', { class: 'askdetail', dir: 'auto' }, b.reason) : null],
+        undo: pend ? T('פתח את המחשב של הבוט, היכנס לחשבון שם, וחזור לכאן. הבוט לא רואה את המסך בזמן הזה.', "Open the bot's computer, sign in there, and come back. The bot does not see the screen meanwhile.") : null,
+        buttons: pend ? [h('button', { class: 'yes', onclick: () => openComputer(route.id, { takeover: true }) }, T('פתח והמשך שם', 'Open and continue there')), h('button', { class: 'no', onclick: done }, T('סיימתי', "I'm done"))] : null,
+        done: pend ? null : h('span', { class: 'pill ' + (b.status === 'done' ? 'ok' : 'bad') }, b.status === 'done' ? T('הוחזר לבוט', 'Handed back') : T('בוטל', 'Cancelled')) }));
     }
     else if (b.type === 'hold') {
       // a tab of the bot's browser still holds a secret that was typed for it: the owner releases it or keeps protecting
@@ -493,13 +511,15 @@ function msgEl(m, openKeys = []) {
         moved: T('הדף לא המשיך הלאה, והשדה שהוקלד בו התרוקן או הועתק על ידי הדף עצמו.', 'The page did not move on, and the field it was typed into was emptied or copied by the page itself.'),
         expired: T('הערך נשאר בדף 10 דקות ולא ניתן היה לוודא שהוסר.', 'The value stayed in the page for 10 minutes and could not be verified as removed.') }[b.why] || T('הדף לא המשיך הלאה ולא ניתן היה לוודא שהערך הוסר ממנו.', 'The page did not move on and the value could not be verified as removed from it.');
       const done = { navigated: T('הדף המשיך הלאה; ההגנה הסתיימה', 'The page moved on; protection ended'), closed: T('הלשונית נסגרה', 'The tab was closed'), owner: T('שוחרר', 'Released'), expired: T('הוסר מהדף אחרי 10 דקות', 'Removed from the page after 10 minutes'), verified: T('הערך לא נמצא בדפדפן; ההגנה הסתיימה', 'The value is nowhere in the browser; protection ended') }[b.status];
-      el.append(h('div', { class: 'ask ' + (b.status === 'pending' ? 'pending' : '') }, h('b', { dir: 'auto' }, '🔒 ' + (b.status === 'kept' ? T('הסיסמה שהוקלדה נשארת בדף בדפדפן של הבוט', "The typed password stays in a page of the bot's browser") : T('לשונית בדפדפן של הבוט עדיין מחזיקה את הסיסמה שהוקלדה', "The bot's browser tab still holds the password you typed"))),
-        b.site && b.why !== 'unverified' ? h('div', { class: 'asksite' }, icon('shield', 14), h('bdi', { dir: 'ltr' }, b.site)) : h('div', { class: 'asksite unk' }, T('היעד לא אומת', 'The destination could not be verified') + (b.site ? ' · ' + T('נשמר עבור ', 'saved for ') + b.site : '')),
-        h('div', { class: 'askdetail', dir: 'auto' }, why + ' ' + T('עד שתחליט, הבוט לא יכול לקרוא אף דף בדפדפן שלו ולא לראות את המסך.', 'Until it ends, the bot cannot read any page of its browser or see the screen.')),
-        live ? h('div', { class: 'btns' }, h('button', { class: 'btn primary sm', title: T('השדות מתרוקנים; אם הערך עדיין בדף, הלשונית נסגרת', 'The fields are emptied; if the value is still in the page, the tab is closed'), onclick: () => act('release') }, T('שחרר', 'Release')), b.status !== 'protect' ? h('button', { class: 'btn sm', onclick: () => act('keep') }, T('המשך להגן', 'Keep protecting')) : h('span', { class: 'pill' }, T('מוגן', 'Protected')))
-          : h('span', { class: 'pill ' + (b.status === 'owner' || b.status === 'navigated' || b.status === 'verified' ? 'ok' : '') }, done || b.status)));
+      el.append(askCard({ pending: b.status === 'pending', eyebrow: T('הדפדפן של הבוט מוגן', "The bot's browser is protected"),
+        title: h('b', { class: 'ask-t', dir: 'auto' }, b.status === 'kept' ? T('הסיסמה שהוקלדה נשארת בדף בדפדפן של הבוט', "The typed password stays in a page of the bot's browser") : T('לשונית בדפדפן של הבוט עדיין מחזיקה את הסיסמה שהוקלדה', "The bot's browser tab still holds the password you typed")),
+        what: [b.site && b.why !== 'unverified' ? h('div', { class: 'asksite' }, icon('shield', 14), h('bdi', { dir: 'ltr' }, b.site)) : h('div', { class: 'asksite unk' }, T('היעד לא אומת', 'The destination could not be verified') + (b.site ? ' · ' + T('נשמר עבור ', 'saved for ') + b.site : '')),
+          h('div', { class: 'askdetail', dir: 'auto' }, why)],
+        undo: live ? T('עד שתחליט, הבוט לא יכול לקרוא אף דף בדפדפן שלו ולא לראות את המסך.', 'Until it ends, the bot cannot read any page of its browser or see the screen.') : null,
+        buttons: live ? [h('button', { class: 'yes', title: T('השדות מתרוקנים; אם הערך עדיין בדף, הלשונית נסגרת', 'The fields are emptied; if the value is still in the page, the tab is closed'), onclick: () => act('release') }, T('שחרר', 'Release')), b.status !== 'protect' ? h('button', { class: 'no', onclick: () => act('keep') }, T('המשך להגן', 'Keep protecting')) : h('span', { class: 'pill' }, T('מוגן', 'Protected'))] : null,
+        done: live ? null : h('span', { class: 'pill ' + (b.status === 'owner' || b.status === 'navigated' || b.status === 'verified' ? 'ok' : '') }, done || b.status) }));
     }
-    else if (b.type === 'warn') el.append(h('div', { class: 'ask warnblk' }, h('b', { dir: 'auto' }, '⚠ ' + b.title), h('div', { class: 'small', dir: 'auto', style: { marginTop: '4px' } }, b.body)));
+    else if (b.type === 'warn') el.append(h('div', { class: 'ask warnblk' }, h('div', { class: 'ask-eb' }, h('i', { style: { background: 'var(--warn)' } }), T('לתשומת לבך', 'Please note')), h('b', { class: 'ask-t', dir: 'auto' }, b.title), h('div', { class: 'small', dir: 'auto', style: { marginTop: '6px' } }, b.body)));
     else if (b.type === 'secret') {
       const fields = b.fields?.length ? b.fields : [{ name: 'value', label: b.label, kind: 'password' }], multi = fields.length > 1;
       if (b.status === 'pending') {
@@ -507,14 +527,14 @@ function msgEl(m, openKeys = []) {
         const ins = fields.map((f) => h('input', { class: 'in', type: TYPES[f.kind] || 'password', autocomplete: f.kind === 'code' ? 'one-time-code' : 'off', inputmode: f.kind === 'code' ? 'numeric' : null, dir: 'auto', placeholder: multi ? '' : f.label }));
         const send = (save) => post('/secrets/' + b.id, { values: Object.fromEntries(fields.map((f, i) => [f.name, ins[i].value])), save }).catch((e) => toast(e.message));
         ins.forEach((inp, i) => inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (ins[i + 1]) ins[i + 1].focus(); else send(false); } }));
-        el.append(h('div', { class: 'ask pending' }, h('b', { dir: 'auto' }, '🔒 ' + b.label),
-          b.site ? h('div', { class: 'asksite' }, icon('shield', 14), h('bdi', { dir: 'ltr' }, b.origin || b.site), h('span', { class: 'tiny' }, T('הדף הפתוח בדפדפן של הבוט', "the page open in the bot's browser")))
+        el.append(askCard({ pending: true, eyebrow: T('עצרתי לפני הקלדת פרטים', 'I stopped before typing details'), title: h('b', { class: 'ask-t', dir: 'auto' }, b.label),
+          what: [b.site ? h('div', { class: 'asksite' }, icon('shield', 14), h('bdi', { dir: 'ltr' }, b.origin || b.site), h('span', { class: 'tiny' }, T('הדף הפתוח בדפדפן של הבוט', "the page open in the bot's browser")))
             : h('div', { class: 'asksite unk' }, T('לא ניתן לאמת לאן זה יוקלד: הערכים יוקלדו בחלון הפעיל במחשב של הבוט', 'Where this will be typed could not be verified: the values go to the active window on the bot\'s computer')),
-          h('div', { class: 'tiny', style: { margin: '2px 0 8px' } }, T('הערכים מוקלדים ישירות בדף במחשב של הבוט. הבוט לא רואה אותם.', "The values are typed straight into the page on the bot's computer. The bot never sees them.")),
-          ...fields.map((f, i) => (multi ? h('label', { class: 'askfield' }, h('span', { class: 'tiny', dir: 'auto' }, f.label), ins[i]) : ins[i])),
-          h('div', { class: 'btns', style: { marginTop: '10px' } }, h('button', { class: 'btn primary sm', onclick: () => send(false) }, multi || b.fields ? T('המשך', 'Continue') : T('שלח', 'Submit')),
-            b.canSave ? h('button', { class: 'btn sm', title: T('הפרטים נשמרים בכספת לבוט הזה בלבד. קוד חד-פעמי לא נשמר.', 'Saved in the vault for this bot only. A one-time code is never saved.'), onclick: () => send(true) }, T('המשך ושמור בכספת', 'Continue and save to vault')) : null,
-            h('button', { class: 'btn sm', onclick: () => post('/secrets/' + b.id, { cancel: true }) }, T('ביטול', 'Cancel')))));
+            ...fields.map((f, i) => (multi ? h('label', { class: 'askfield' }, h('span', { class: 'tiny', dir: 'auto' }, f.label), ins[i]) : ins[i]))],
+          undo: T('הערכים מוקלדים ישירות בדף במחשב של הבוט. הבוט לא רואה אותם.', "The values are typed straight into the page on the bot's computer. The bot never sees them."),
+          buttons: [h('button', { class: 'yes', onclick: () => send(false) }, multi || b.fields ? T('המשך', 'Continue') : T('שלח', 'Submit')),
+            b.canSave ? h('button', { class: 'alt', title: T('הפרטים נשמרים בכספת לבוט הזה בלבד. קוד חד-פעמי לא נשמר.', 'Saved in the vault for this bot only. A one-time code is never saved.'), onclick: () => send(true) }, T('המשך ושמור בכספת', 'Continue and save to vault')) : null,
+            h('button', { class: 'no', onclick: () => post('/secrets/' + b.id, { cancel: true }) }, T('ביטול', 'Cancel'))] }));
       }
       else el.append(h('div', { class: 'tool' }, '🔒 ', b.label, b.site ? ' · ' : '', b.site ? h('bdi', { dir: 'ltr' }, b.origin || b.site) : null, ' — ', b.status === 'done' ? T('הוזן', 'entered') + (b.saved ? ' · ' + T('נשמר בכספת', 'saved to vault') : '') : b.status === 'failed' ? T('לא הוקלד', 'not typed') : T('בוטל', 'cancelled')));
     }

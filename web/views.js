@@ -1,5 +1,6 @@
 // Pages and sheets: new bot, bot settings, routines, brain, inbox, devices, settings.
 import { S, T, h, icon, ibtn, api, post, patch, del, toast, modal, confirmDlg, fmtTime, fmtSize, avatar, mdEl, native, SHAPES, shapeOf, promptDlg, popMenu, applyPrefs, setSwitch } from './ui.js';
+import { THEMES, themeChoice, setTheme } from './duet.js';
 import { go, pageHead, rerender, botById } from './app.js';
 import { openComputer } from './panel.js';
 import * as Upd from './update.js';
@@ -23,7 +24,7 @@ export const triggerText = (t) => t.type === 'interval' ? T(`כל ${t.minutes} �
 
 // ---------------------------------------------------------------- new bot
 export function newBot() {
-  const draft = { name: '', title: '', description: '', instructions: '', tasks: '', interests: [], shape: SHAPES[Math.floor(Math.random() * SHAPES.length)][0], color: ['#d97757', '#22c55e', '#3b82f6', '#8b5cf6', '#ef4444', '#f5a524', '#14b8a6', '#ec4899'][Math.floor(Math.random() * 8)], modelMode: 'auto', effortMode: 'auto', proactive: false };
+  const draft = { name: '', title: '', description: '', instructions: '', tasks: '', interests: [], shape: 'squircle', color: ['#d97757', '#22c55e', '#3b82f6', '#8b5cf6', '#ef4444', '#f5a524', '#14b8a6', '#ec4899'][Math.floor(Math.random() * 8)], modelMode: 'auto', effortMode: 'auto', proactive: false };
   const desc = h('textarea', { class: 'in', dir: 'auto', style: { minHeight: '120px' }, placeholder: T('תאר במילים שלך מה הבוט עושה. למשל: "עוזר שמנהל לי את המיילים, מתריע על מיילים חשובים, ומכין לי כל בוקר סיכום של היום"', 'Describe in your own words what this bot does…') });
   const form = h('div');
   const drawForm = () => {
@@ -508,13 +509,15 @@ export function settingsPage(arg) {
           list.length ? h('div', { class: 'srow' }, h('button', { class: 'btn sm', onclick: () => { XI.setHosts([]); drawHosts(); toast(T('הרשימה נוקתה', 'The list was cleared')); } }, icon('trash'), T('נקה את הרשימה', 'Clear the list'))) : null); };
       drawHosts();
       const zones = ['auto', 'Asia/Jerusalem', 'Europe/London', 'Europe/Paris', 'Europe/Berlin', 'America/New_York', 'America/Chicago', 'America/Los_Angeles', 'Asia/Dubai', 'Asia/Tokyo', 'Australia/Sydney', 'UTC'];
-      const ACC = [['#d97757', T('כתום (ברירת מחדל)', 'Orange (default)')], ['bot', T('צבע הבוט', 'Bot colour')], ['#3b82f6', T('כחול', 'Blue')], ['#22c55e', T('ירוק', 'Green')], ['#8b5cf6', T('סגול', 'Purple')], ['#ec4899', T('ורוד', 'Pink')], ['#f5a524', T('ענבר', 'Amber')]];
+      const ACC = [['theme', T('לפי ערכת הצבעים', 'The theme\'s colour')], ['bot', T('צבע הבוט', 'Bot colour')], ['#3b82f6', T('כחול', 'Blue')], ['#22c55e', T('ירוק', 'Green')], ['#8b5cf6', T('סגול', 'Purple')], ['#ec4899', T('ורוד', 'Pink')], ['#f5a524', T('ענבר', 'Amber')]];
       content.replaceChildren(h('h2', {}, T('כללי', 'General')),
         ...group(T('חשבון', 'Account'), row(h('b', {}, S.settings.userName || '—'), (S.settings.allowedLogins || []).join(', ') + ' · ' + T('זהות Tailscale', 'Tailscale identity'), h('input', { class: 'in', style: { width: '150px' }, placeholder: T('איך לקרוא לך', 'Your name'), value: S.settings.userName || '', onchange: (e) => saveS({ userName: e.target.value }) }))),
         h('div', { class: 'sgroup' }, row(T('אשף ההגדרה', 'Setup wizard'), T('הרשת, ספקי המודלים, המחשב של הבוטים והאפליקציות, שלב אחרי שלב. אפשר לחזור אליו בכל רגע.', "The network, model providers, the bots' computer and the apps, step by step. Open it again whenever you like."), h('a', { class: 'btn sm', href: '/setup' }, T('פתח', 'Open')))),
         ...group(T('מראה', 'Appearance'),
-          row(T('ערכת נושא', 'Theme'), null, sel([['system', T('לפי המערכת', 'System')], ['dark', T('כהה', 'Dark')], ['light', T('בהיר', 'Light')]], pref('cbTheme', 'dark'), (v) => setPref('cbTheme', v))),
-          row(T('הדגשה', 'Accent'), null, sel(ACC, pref('cbAccent', '#d97757'), (v) => setPref('cbAccent', v))),
+          row(T('ערכת צבעים', 'Colour theme'), T('הצבע של החלון ושל הבוטים. ענבר תמיד אומר "מחכה לך" ואדום תמיד "עצור".', 'The colour of the window and of the bots. Amber always means "waiting for you" and red always "stop".')),
+          h('div', { class: 'themes' }, [...THEMES, ['system', 'לפי המערכת', 'System']].map(([id, he, en]) => h('button', { type: 'button', 'aria-pressed': String(themeChoice() === id), 'data-set': id, onclick: () => { setTheme(id); applyPrefs(); rerender(); } },
+            h('span', { class: 'swatch' + (id === 'system' ? ' half' : '') }, h('i'), id === 'system' ? null : h('b'), h('i')), T(he, en)))),
+          row(T('הדגשה', 'Accent'), T('צבע ההדגשה של החלון, אם רוצים אחר מזה של הערכה', 'The accent colour of the window, if you want another than the theme\'s'), sel(ACC, ACC.some((a) => a[0] === pref('cbAccent', 'theme')) ? pref('cbAccent', 'theme') : 'theme', (v) => setPref('cbAccent', v))),
           row(T('שפה', 'Language'), null, sel([['he', 'עברית'], ['en', 'English']], S.lang, (v) => { localStorage.cbLang = v; location.reload(); })),
           row(T('תצוגת מפתח', 'Developer view'), T('מציג בצ׳אט את הפרטים הטכניים של כל פעולה: פקודות, קלט ופלט גולמי. כבוי: רק מה נעשה ומה התוצאה.', 'Shows the technical details of every action in chat: commands, raw input and output. Off: only what was done and the result.'), sw(!!S.settings.devView, (v) => saveS({ devView: v }))),
           row(T('בדיקת איות בזמן ההקלדה', 'Spell check while typing'), null, sw(pref('cbSpell', '1') === '1', (v) => setPref('cbSpell', v ? '1' : '0'))),
@@ -807,7 +810,21 @@ export function settingsPage(arg) {
         h('p', { class: 'tiny', style: { textAlign: 'center', marginTop: '20px' } }, `WitBox ${S.server?.version || ''} · ${S.server?.host || ''} · ` + T('נוצר ע"י Avi Twil', 'Created by Avi Twil')));
     },
   };
-  const nav = h('nav', { class: 'snav' }, CATS.map(([k, ic, l]) => h('button', { class: cat === k ? 'on' : '', onclick: () => go('#/settings/' + k) }, icon(ic), h('span', {}, l))), h('div', { class: 'about' }, h('img', { src: '/assets/icon-96.png', alt: '' }), h('div', {}, h('b', {}, 'WitBox ' + (S.server?.version || '')), h('small', {}, T('נוצר ע"י Avi Twil', 'Created by Avi Twil')))));
+  // every section says where it stands, so the list can be read without opening anything
+  const cnt = (n, he1, heN, en1, enN) => (n === 1 ? T(he1, '1 ' + en1) : T(n + ' ' + heN, n + ' ' + enN));
+  const stateOf = (k) => { try { const vmS = S.vm || {}, n = S.devices?.length || 0, u = S.update || {}, th = themeChoice(), tn = [...THEMES, ['system', 'לפי המערכת', 'System']].find((x) => x[0] === th);
+    return ({
+      general: () => [(tn ? T(tn[1], tn[2]) : '') + ' · ' + (S.lang === 'he' ? 'עברית' : 'English')],
+      computer: () => vmS.problem ? [T('יש בעיה', 'There is a problem'), 1] : vmS.restartToApply ? [T('מחכה להפעלה מחדש', 'Waiting for a restart'), 1] : [vmS.ready ? T('פועל', 'Running') : vmS.running ? T('עולה…', 'Starting…') : T('כבוי', 'Off')],
+      mypc: () => [S.mypc?.enabled ? (S.mypc.session?.state ? T('פעיל עכשיו', 'In use now') : T('מופעל', 'Turned on')) : T('כבוי', 'Off')],
+      devices: () => [n ? cnt(n, 'מכשיר אחד', 'מכשירים', 'device', 'devices') : T('אין מכשירים', 'No devices')],
+      permissions: () => [(S.settings.approvalMode || 'auto') === 'auto' ? T('לפי הגדרות הבוט', 'Per bot') : T('לשאול על כל פעולה', 'Ask for everything')],
+      providers: () => { const c = (PV.connections?.length || 0) + (PV.claude?.email ? 1 : 0); return PV.ok == null ? [''] : [c ? cnt(c, 'חיבור אחד', 'חיבורים', 'connection', 'connections') : T('אין חיבור', 'Not connected'), c ? 0 : 1]; },
+      models: () => { const m = S.models?.length || 0; return [m ? cnt(m, 'מודל אחד', 'מודלים', 'model', 'models') : '']; },
+      bugs: () => [S.settings.bugReports?.enabled ? T('מופעל', 'On') : T('כבוי', 'Off')],
+      updates: () => u.available || u.latest && u.current && u.latest !== u.current ? [T('יש גרסה חדשה', 'A new version is available'), 1] : [S.server?.version ? T('גרסה ', 'Version ') + S.server.version : ''],
+    }[k] || (() => ['']))(); } catch { return ['']; } };
+  const nav = h('nav', { class: 'snav' }, CATS.map(([k, ic, l]) => { const [txt, warn] = stateOf(k); return h('button', { class: cat === k ? 'on' : '', onclick: () => go('#/settings/' + k) }, h('span', { class: 'mi' }, icon(ic)), h('span', { class: 'lt' }, h('b', {}, l), h('small', { class: warn ? 'w' : '' }, txt))); }), h('div', { class: 'about' }, h('img', { src: '/assets/icon-96.png', alt: '' }), h('div', {}, h('b', {}, 'WitBox ' + (S.server?.version || '')), h('small', {}, T('נוצר ע"י Avi Twil', 'Created by Avi Twil')))));
   if (cat && draw[cat]) draw[cat]();
   return [pageHead(cat && !matchMedia('(min-width: 821px)').matches ? CATS.find((c) => c[0] === cat)?.[2] : T('הגדרות', 'Settings')), h('div', { class: 'settings' + (cat ? ' has-cat' : '') }, nav, pane)];
 }

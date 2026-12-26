@@ -1,6 +1,7 @@
 // Voice: dictation into the composer and a hands-free voice conversation with a bot.
 // Uses the native app bridge (Android SpeechRecognizer/TTS) when present, else the browser Web Speech API.
-import { S, T, h, icon, post, patch, api, toast, native } from './ui.js';
+import { S, T, h, icon, post, patch, api, toast, native, SHAPES, shapeOf } from './ui.js';
+import { face, braid, tone } from './duet.js';
 
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 const useNativeSpeech = () => native.available && native.platform === 'android';
@@ -98,18 +99,55 @@ export function voiceMode(bot) {
   let open = true, muted = false, state = 'idle', heard = '', sentAt = 0, msgId = null, spoken = 0, queue = [], talking = false, replyDone = false, quick = 0, relisten = null;
   const session = Date.now().toString(36), lines = []; // the transcript of this conversation; the server keeps it in a log of its own
   const log = (role, text) => { text = String(text || '').trim(); if (!text) return; lines.push({ role, text, ts: Date.now() }); post(`/bots/${bot.id}/voice`, { action: 'log', session, role, text: text.slice(0, 4000) }).catch(() => {}); if (view === 'log') drawLog(); };
+  // The stage: the lower part of the bot's chat. A caption of what is heard and what is said, the braid of the two
+  // voices, the bot's face, and mute / end / type. Away from that chat it is a small bar at the bottom of the window.
+  const cap = h('p', { dir: 'auto', class: 'dim' }), capSay = h('small', {}), capBox = h('div', { class: 'cap' }, capSay, cap);
+  const braidBox = h('div', { class: 'dbraid' });
   const orb = h('button', { class: 'orb', title: T('לחיצה קוטעת את הבוט', 'Tap to cut the bot off'), onclick: () => tap() });
-  const cap = h('div', { class: 'vcap', dir: 'auto' });
-  const bHang = h('button', { class: 'vb hang', title: T('סיום השיחה', 'End the call'), onclick: () => close() }, icon('hangup'));
-  const bMic = h('button', { class: 'vb', title: T('השתקת המיקרופון', 'Mute the microphone'), onclick: () => mute(!muted) }, icon('mic'));
-  const bLog = h('button', { class: 'vb', title: T('תמלול השיחה', 'Transcript'), onclick: () => show('log') }, icon('chat'));
-  const bSet = h('button', { class: 'vb', title: T('הגדרות קול', 'Voice settings'), onclick: () => show('set') }, icon('gear'));
+  const cb = (cls, ic, label, f) => h('button', { class: 'cb ' + cls, title: label, 'aria-label': label, onclick: f }, icon(ic, 22), cls.includes('sm') ? null : h('span', { class: 'l' }, label));
+  const bMic = cb('', 'mic', T('השתקה', 'Mute'), () => mute(!muted));
+  const bHang = cb('end hang', 'hangup', T('ניתוק', 'End'), () => close());
+  const bType = cb('', 'kbd', T('להקלדה', 'Type'), () => { slim = !slim; paint(true); if (slim) document.querySelector('#main .composer textarea')?.focus(); });
+  const bLog = cb('sm', 'chat', T('תמלול השיחה', 'Transcript'), () => show('log'));
+  const bSet = cb('sm', 'gear', T('הגדרות קול', 'Voice settings'), () => show('set'));
   const panel = h('div', { class: 'vpanel', dir: S.lang === 'he' ? 'rtl' : 'ltr', style: { display: 'none' } });
-  const root = h('div', { class: 'voice vbar' }, h('div', { class: 'vpill' }, bHang, bMic, bLog, bSet, h('div', { class: 'vname', dir: 'auto' }, bot.name), orb), cap, panel);
-  document.body.append(root); unlockAudio(); loadVoices();
+  const root = h('div', { class: 'voice stage', dir: S.lang === 'he' ? 'rtl' : 'ltr' }, capBox, braidBox, orb, h('div', { class: 'ctl' }, bLog, bMic, bHang, bType, bSet), panel);
+  if (/^#[0-9a-f]{6}$/i.test(bot.color || '')) { root.style.setProperty('--fc', bot.color); root.style.setProperty('--fc2', tone(bot.color, 0.45)); }
+  let slim = false, docked = false, painted = '';
+  const $main = document.getElementById('main'), $app = document.getElementById('app');
+  // where the stage sits: in this bot's chat, above the composer; anywhere else (another screen, or a phone whose
+  // screen is covered by the bot's computer) it floats as a bar
+  function dock() {
+    if (!open) return;
+    const comp = $main?.querySelector(`.composer[data-bot="${bot.id}"]`);
+    const covered = matchMedia('(max-width: 820px)').matches && $app?.classList.contains('with-panel');
+    const want = !!comp && !covered && $main.getClientRects().length > 0;
+    if (want) { if (root.nextElementSibling !== comp) { comp.before(root); const m = $main.querySelector('.msgs'); if (m) requestAnimationFrame(() => { m.scrollTop = m.scrollHeight; }); } }
+    else if (root.parentNode !== document.body) document.body.append(root);
+    docked = want; $main?.classList.toggle('voiceon', want); $main?.classList.toggle('slim', want && slim);
+    paint(true);
+  }
+  const watch = new MutationObserver(() => { const comp = $main?.querySelector(`.composer[data-bot="${bot.id}"]`); if ((!!comp && root.nextElementSibling !== comp) || (!comp && docked) || root.parentNode == null) dock(); });
+  const onApp = new MutationObserver(() => dock());
+  // what the face and the braid show: the conversation's own state, and the bot's when it works or waits for a yes
+  const faceState = () => { const bs = S.bots.find((x) => x.id === bot.id)?.status; return state === 'listen' ? (heard ? 'hear' : 'listen') : state === 'speak' ? 'speak' : state === 'muted' ? 'muted' : state === 'think' ? (bs === 'waiting' ? 'wait' : bs && bs !== 'thinking' && bs !== 'writing' ? 'work' : 'think') : 'idle'; };
+  function paint(force) {
+    const st = faceState(), key = st + '|' + slim + '|' + docked; if (!force && key === painted) return; painted = key;
+    const mine = st === 'hear' || st === 'listen' || st === 'muted' || st === 'idle';
+    root.className = 'voice stage ' + (mine ? 'you' : 'agent') + (docked ? (slim ? ' slim' : '') : ' float');
+    $main?.classList.toggle('slim', docked && slim);
+    capSay.replaceChildren(h('i', { class: 'k ' + (st === 'wait' ? 'w' : mine ? 'y' : 'a') }), { listen: T('מקשיב', 'Listening'), hear: T('שומע אותך', 'Hearing you'), think: T('חושב', 'Thinking'), work: T('עובד', 'Working'), speak: T('עונה · אפשר לקטוע בכל רגע', 'Answering · cut in any time'), wait: T('מחכה לאישור שלך בשיחה', 'Waiting for your approval in the chat'), muted: T('המיקרופון מושתק', 'The microphone is muted'), idle: bot.name }[st]);
+    orb.replaceChildren(face(st, 132, { color: bot.color, shape: SHAPES[shapeOf(bot)][1] }));
+    const w = Math.max(200, Math.min(420, (root.clientWidth || 420) - 32));
+    braidNow.replaceWith(braidNow = braid(st, docked && !slim ? w : 160, docked && !slim ? 86 : 34, { color: bot.color }));
+    bType.title = slim ? T('לבמה', 'Stage') : T('להקלדה', 'Type'); bType.querySelector('.l').textContent = bType.title; bType.classList.toggle('on', slim);
+  }
+  let braidNow = braidBox;
+  document.body.append(root); dock(); unlockAudio(); loadVoices();
+  if ($main) watch.observe($main, { childList: true }); if ($app) onApp.observe($app, { attributes: true, attributeFilter: ['class'] });
   post(`/bots/${bot.id}/voice`, { action: 'start' }).catch(() => {}); // warm the bot up while the user starts talking
-  const HINT = { listen: T('מקשיב…', 'Listening…'), think: T('רגע…', 'One moment…'), idle: '', muted: T('המיקרופון מושתק', 'The microphone is muted') };
-  const set = (s) => { state = s; orb.className = 'orb ' + ({ listen: 'listen', speak: 'speak', think: 'think' }[s] || ''); if (s !== 'speak' && !(s === 'listen' && heard)) cap.textContent = HINT[s] || ''; cap.classList.toggle('dim', s !== 'speak' && !(s === 'listen' && heard)); };
+  const HINT = { listen: T('אפשר לדבר', 'Go ahead, I am listening'), think: T('רגע…', 'One moment…'), idle: '', muted: T('לחיצה על המיקרופון מחזירה אותו', 'Press the microphone to turn it back on') };
+  const set = (s) => { state = s; if (s !== 'speak' && !(s === 'listen' && heard)) cap.textContent = HINT[s] || ''; cap.classList.toggle('dim', s !== 'speak' && !(s === 'listen' && heard)); paint(); };
   let cancelSpeak = null;
 
   // ---- the panel under the bar: settings or the transcript
@@ -152,7 +190,7 @@ export function voiceMode(bot) {
     else startListen();
   }
   function mute(on) {
-    muted = on; bMic.classList.toggle('off', on); bMic.replaceChildren(icon(on ? 'micoff' : 'mic')); bMic.title = on ? T('הפעלת המיקרופון', 'Unmute the microphone') : T('השתקת המיקרופון', 'Mute the microphone');
+    muted = on; bMic.classList.toggle('off', on); bMic.title = on ? T('בטל השתקה', 'Unmute') : T('השתקה', 'Mute'); bMic.setAttribute('aria-label', bMic.title); bMic.replaceChildren(icon(on ? 'micoff' : 'mic', 22), h('span', { class: 'l' }, bMic.title));
     clearTimeout(relisten);
     if (on) { if (state === 'listen') { heard = ''; stopDictation(); set('muted'); } else if (state === 'idle') set('muted'); }
     else if (state === 'muted' || state === 'idle') startListen();
@@ -166,13 +204,13 @@ export function voiceMode(bot) {
   function again(t0) {
     if (!open) return; if (muted) return set('muted');
     quick = Date.now() - t0 < 700 ? quick + 1 : 0;
-    if (quick >= 3) { quick = 0; set('idle'); cap.textContent = T('המיקרופון לא זמין. לחיצה על העיגול מנסה שוב.', 'The microphone is not available. Tap the orb to try again.'); return; }
+    if (quick >= 3) { quick = 0; set('idle'); cap.textContent = T('המיקרופון לא זמין. לחיצה על הדמות מנסה שוב.', 'The microphone is not available. Tap the face to try again.'); return; }
     set('idle'); relisten = setTimeout(() => { if (open && !muted && state === 'idle') startListen(); }, 250);
   }
   function startListen() {
     if (!open || muted) return; heard = ''; set('listen');
     let timer = null; const t0 = Date.now();
-    listen({ continuous: false, onText: (t) => { if (t !== '…') heard = t; if (t) { cap.textContent = t; cap.classList.remove('dim'); } clearTimeout(timer); if (SR || useNativeSpeech()) timer = setTimeout(finish, 1000); }, onEnd: () => { clearTimeout(timer); if (open && state === 'listen') (heard.trim() ? sendIt() : again(t0)); } });
+    listen({ continuous: false, onText: (t) => { if (t !== '…') heard = t; if (t) { cap.textContent = t; cap.classList.remove('dim'); paint(); } clearTimeout(timer); if (SR || useNativeSpeech()) timer = setTimeout(finish, 1000); }, onEnd: () => { clearTimeout(timer); if (open && state === 'listen') (heard.trim() ? sendIt() : again(t0)); } });
   }
   function finish() { if (state !== 'listen') return; stopDictation(); if (!active) (heard.trim() ? sendIt() : again(0)); }
   async function sendIt() {
@@ -192,6 +230,7 @@ export function voiceMode(bot) {
   // Streams of the assistant message: speak every finished sentence as soon as it exists.
   const onStream = (e) => {
     const m = e.detail.message;
+    if (open && e.detail.botId === bot.id) paint();
     if (!open || e.detail.botId !== bot.id || !sentAt || m.ts < sentAt || (msgId && m.id !== msgId)) return;
     if (!msgId) { if (state !== 'think') return; msgId = m.id; }
     const text = (Array.isArray(m.blocks) ? m.blocks : []).filter((b) => b?.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n');
@@ -202,7 +241,7 @@ export function voiceMode(bot) {
     pump();
   };
   window.addEventListener('cb-stream', onStream);
-  function close() { open = false; clearTimeout(relisten); try { sample?.stop(); } catch {} interrupt(); if (active) stopDictation(); window.removeEventListener('cb-stream', onStream); root.remove(); post(`/bots/${bot.id}/voice`, { action: 'end', session }).catch(() => {}); }
+  function close() { open = false; clearTimeout(relisten); try { sample?.stop(); } catch {} interrupt(); if (active) stopDictation(); window.removeEventListener('cb-stream', onStream); watch.disconnect(); onApp.disconnect(); root.remove(); $main?.classList.remove('voiceon', 'slim'); post(`/bots/${bot.id}/voice`, { action: 'end', session }).catch(() => {}); }
   if (!speechSupported()) { set('idle'); cap.textContent = T('זיהוי דיבור לא נתמך כאן. באנדרואיד השתמש באפליקציית WitBox; במחשב — Chrome או Edge.', 'Speech recognition is not supported here.'); }
   else startListen();
 }
