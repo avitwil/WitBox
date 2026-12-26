@@ -242,6 +242,132 @@ try {
     ok((await local.call('/mesh/v1/memory/decision', { item: { key: 'x', text: 'y', scope: 'device' } })).status === 400, 'device-scope knowledge is refused');
   });
 
+  // ---- "link v1.1": Stop, the answer while it is written, and one conversation on both sides (docs/MESH_LINK.md 7, 8)
+  const V11 = ['memory', 'task', 'settings', 'cancel', 'progress', 'chat'];
+  const pollC = (d, wait = 0, caps = V11) => d.call('/mesh/v1/link/poll', { wait, online: true, caps });
+  const chatOf = async (botId) => (await req(`/api/bots/${botId}/messages`, { headers: owner() })).json.messages;
+  const say = (botId, text) => req(`/api/bots/${botId}/messages`, { method: 'POST', headers: owner(), body: { text } });
+  const pressStop = (botId) => req(`/api/bots/${botId}/stop`, { method: 'POST', headers: owner(), body: {} });
+  const busy = async (botId) => (await req('/api/state', { headers: owner() })).json.bots.find((b) => b.id === botId)?.status || null;
+  // a task handed to the device, which keeps a call open as a real one does
+  const handTask = async (d, botId, text, caps = V11) => { const open = pollC(d, 20, caps); await sleep(150); ok((await say(botId, text)).status === 200, 'sent'); const p = await open; const item = p.json.items.find((i) => i.type === 'task'); ok(item, 'the task reached the device: ' + p.text); return item; };
+
+  await test('the server says what it knows of link v1.1, and a task names the conversation it belongs to', async () => {
+    const h = await req('/mesh/v1/hello', { sock: SOCK }); ok(['cancel', 'progress', 'chat'].every((c) => h.json.caps.includes(c)), 'caps: ' + h.text);
+    const item = await handTask(win, winBot, 'what is on my desktop?');
+    const asked = (await chatOf(winBot)).at(-1);
+    ok(item.conv === 'witbox' && item.msgId === asked.id && item.at === asked.ts && item.source === 'chat', 'the task carries the message it came from: ' + JSON.stringify(item));
+    const r = await win.result(item.id, 'done', 'Three files.'); ok(r.json.ok && r.json.msgId, 'the answer\'s id in the chat comes back: ' + r.text);
+    await sleep(200); ok((await chatOf(winBot)).at(-1).id === r.json.msgId, 'and it is that message');
+  });
+
+  await test('the answer is shown while the device writes it, and its actions as they run', async () => {
+    const item = await handTask(win, winBot, 'tidy the downloads folder');
+    ok((await win.result(item.id, 'working', { tools: [{ id: 't1', name: 'list_files', title: 'Looking at Downloads', state: 'run' }] })).json.ok, 'progress taken');
+    await sleep(150); let m = (await chatOf(winBot)).at(-1);
+    ok(m.role === 'assistant' && m.status === 'streaming' && m.blocks[0].type === 'tool' && m.blocks[0].status === 'running' && m.blocks[0].input.title === 'Looking at Downloads', 'the action shows as running: ' + JSON.stringify(m));
+    await win.result(item.id, 'working', { text: 'I moved 4', tools: [{ id: 't1', name: 'list_files', title: 'Looking at Downloads', state: 'done' }] });
+    await win.result(item.id, 'working', { text: 'I moved 4 files' });
+    await sleep(150); m = (await chatOf(winBot)).at(-1);
+    ok(m.status === 'streaming' && m.blocks[0].status === 'done' && m.blocks.at(-1).text === 'I moved 4 files', 'the text replaces the one before, the actions stay: ' + JSON.stringify(m.blocks));
+    const n = (await chatOf(winBot)).length;
+    await win.result(item.id, 'done', 'I moved 4 files to Documents.'); await sleep(200);
+    const all = await chatOf(winBot); m = all.at(-1);
+    ok(all.length === n && m.status === 'done' && m.blocks.at(-1).text === 'I moved 4 files to Documents.' && m.blocks[0].type === 'tool', 'the same message becomes the answer: ' + JSON.stringify(m.blocks));
+    ok(JSON.parse(fs.readFileSync(path.join(DATA, 'bots', winBot, 'messages.jsonl'), 'utf8').trim().split('\n').at(-1)).status === 'done', 'and it is saved as done');
+  });
+
+  await test('Stop in the middle of an answer: the chat ends at once with what was written, and the device is told to stop', async () => {
+    const item = await handTask(win, winBot, 'write me a long summary');
+    await win.result(item.id, 'working', { text: 'The first part of the summ' }); await sleep(100);
+    ok(await busy(winBot), 'the bot shows as busy');
+    const open = pollC(win, 20); await sleep(100); // the device keeps its call open while it works
+    const t0 = Date.now(); ok((await pressStop(winBot)).status === 200, 'stop pressed');
+    const p = await open, took = Date.now() - t0;
+    ok(p.json.items.length === 1 && p.json.items[0].type === 'cancel' && p.json.items[0].id === item.id && p.json.items[0].reason === 'user', 'the device is told to stop that task: ' + p.text);
+    ok(took < 1500, 'at once, not at the end of the wait: ' + took + ' ms');
+    await sleep(150); const m = (await chatOf(winBot)).at(-1);
+    ok(m.status === 'stopped' && m.blocks.at(-1).text === 'The first part of the summ', 'what was written stays, marked as stopped: ' + JSON.stringify(m));
+    ok(!(await busy(winBot)), 'the bot is free again');
+    ok((await win.result(item.id, 'stopped', 'The first part of the summ')).json.ok === false, 'the device\'s own "stopped" finds nobody waiting');
+    ok((await win.result(item.id, 'done', 'The whole summary, written after the stop.')).json.ok === false, 'an answer that comes after Stop is dropped');
+    await sleep(150); const after = (await chatOf(winBot)).at(-1);
+    ok(after.id === m.id && after.status === 'stopped' && !JSON.stringify(after.blocks).includes('after the stop'), 'the chat does not change after Stop');
+    // the next message works as usual
+    const next = await handTask(win, winBot, 'and now a short one'); await win.result(next.id, 'done', 'Short.'); await sleep(150);
+    ok((await chatOf(winBot)).at(-1).blocks.at(-1).text === 'Short.', 'the bot answers the next message');
+  });
+
+  await test('Stop in the middle of an action: the action is marked as stopped, and the device is told', async () => {
+    const item = await handTask(win, winBot, 'install the update');
+    await win.result(item.id, 'working', { text: 'Starting.', tools: [{ id: 'a1', name: 'download', title: 'Downloading the update', state: 'done' }, { id: 'a2', name: 'run_command', title: 'Running the installer', state: 'run' }] }); await sleep(100);
+    ok((await pressStop(winBot)).status === 200, 'stop pressed');
+    await sleep(150); const m = (await chatOf(winBot)).at(-1);
+    ok(m.status === 'stopped' && m.blocks[0].status === 'done' && m.blocks[1].status === 'stopped' && m.blocks[2].text === 'Starting.', 'the running action is closed as stopped, the finished one stays done: ' + JSON.stringify(m.blocks));
+    const p = await pollC(win, 0); ok(p.json.items.some((i) => i.type === 'cancel' && i.id === item.id), 'the device gets the stop on its next call: ' + p.text);
+    ok((await win.result(item.id, 'working', { tools: [{ id: 'a2', name: 'run_command', title: 'Running the installer', state: 'done' }] })).json.ok === false, 'progress after Stop is dropped too');
+  });
+
+  await test('Stop before the task reached the device: it never leaves the server', async () => {
+    await pollC(win, 0); // online, but no call is open right now
+    ok((await say(winBot, 'delete the old backups')).status === 200, 'sent'); await sleep(150);
+    ok((await pressStop(winBot)).status === 200, 'stop pressed'); await sleep(150);
+    const m = (await chatOf(winBot)).at(-1); ok(m.role === 'assistant' && m.status === 'stopped', 'the chat says it was stopped: ' + JSON.stringify(m));
+    const p = await pollC(win, 0); ok(p.json.items.length === 0, 'neither the task nor a stop for it goes to the device: ' + p.text);
+  });
+
+  await test('the device stops a task itself, and a device that does not know "cancel" is not sent one', async () => {
+    let item = await handTask(win, winBot, 'read the long file');
+    await win.result(item.id, 'working', { text: 'So far' });
+    ok((await win.result(item.id, 'stopped', 'So far: two pages')).json.ok, 'stopped on the device');
+    await sleep(150); let m = (await chatOf(winBot)).at(-1);
+    ok(m.status === 'stopped' && m.blocks.at(-1).text === 'So far: two pages', 'the chat ends the same way: ' + JSON.stringify(m));
+    // an older WitMesh: Stop still ends the turn here, and nothing it does not know is sent to it
+    item = await handTask(win, winBot, 'an old agent', ['memory', 'task']);
+    ok(item.conv === undefined, 'no conversation fields for a device that did not name "chat"');
+    await pressStop(winBot); await sleep(150);
+    ok((await chatOf(winBot)).at(-1).status === 'stopped', 'stopped in the chat');
+    ok((await pollC(win, 0, ['memory', 'task'])).json.items.length === 0, 'no cancel item');
+    ok((await win.result(item.id, 'done', 'late')).json.ok === false, 'its late answer is dropped');
+    await pollC(win, 0);
+  });
+
+  await test('one conversation: what was written on the device shows in the bot\'s chat, once, and the device can catch up', async () => {
+    const before = (await chatOf(winBot)).length, t = Date.now();
+    const r = await win.call('/mesh/v1/link/chat', { messages: [{ id: 'm_dev_1', role: 'user', text: 'what did we decide about the report?', at: t - 2000, source: 'chat' }, { id: 'm_dev_2', role: 'assistant', text: 'To send it on Sunday.', at: t - 1000, source: 'chat' },
+      { id: 'bad id!', role: 'user', text: 'x', at: t }, { id: 'm_dev_3', role: 'system', text: 'x', at: t }, { id: 'm_dev_4', role: 'user', text: '   ', at: t }] });
+    ok(r.status === 200 && r.json.taken === 2, 'two messages taken, the bad ones skipped: ' + r.text);
+    let all = await chatOf(winBot);
+    ok(all.length === before + 2 && all.at(-2).blocks[0].text === 'what did we decide about the report?' && all.at(-2).meta.onDevice && all.at(-1).role === 'assistant' && all.at(-1).status === 'done' && all.at(-1).meta.deviceMsgId === 'm_dev_2', 'they are in the bot\'s chat, marked as written on the device');
+    ok((await win.call('/mesh/v1/link/chat', { messages: [{ id: 'm_dev_1', role: 'user', text: 'what did we decide about the report?', at: t - 2000 }] })).json.taken === 0, 'sent again: not taken twice');
+    ok((await chatOf(winBot)).length === before + 2, 'the chat did not grow');
+    ok(!(await busy(winBot)), 'a message written on the device starts no work here');
+    const c = await win.call('/mesh/v1/link/chat?after=0&limit=200');
+    ok(c.status === 200 && c.json.messages.length >= 4 && c.json.messages.every((m, i, a) => !i || a[i - 1].at <= m.at), 'the chat, oldest first: ' + c.json?.messages?.length);
+    const mine = c.json.messages.find((m) => m.deviceMsgId === 'm_dev_2'), theirs = c.json.messages.find((m) => m.text === 'Short.');
+    ok(mine?.from === 'device' && theirs?.from === 'witbox' && theirs.role === 'assistant', 'each message says where it was written');
+    ok((await win.call('/mesh/v1/link/chat?after=' + (Date.now() + 1000))).json.messages.length === 0, 'nothing after now');
+    const two = await win.call('/mesh/v1/link/chat?after=0&limit=2'); ok(two.json.messages.length === 2 && two.json.more === true, 'in pieces');
+    ok(!(await local.call('/mesh/v1/link/chat?after=0')).json.messages.some((m) => /report|Short/.test(m.text)), 'another device sees only its own conversation');
+    ok((await req('/mesh/v1/link/chat?after=0', { headers: via(WIN) })).status === 401, 'not without the key');
+  });
+
+  await test('emptying the conversation on one side empties it on the other', async () => {
+    await pollC(win, 0);
+    ok((await req(`/api/bots/${winBot}/messages`, { method: 'DELETE', headers: owner() })).status === 200, 'emptied in WitBox');
+    const p = await pollC(win, 0); ok(p.json.items.some((i) => i.type === 'chat-cleared'), 'the device is told: ' + p.text);
+    await win.call('/mesh/v1/link/chat', { messages: [{ id: 'm_dev_9', role: 'user', text: 'a new start', at: Date.now() }] });
+    ok((await chatOf(winBot)).length === 1, 'one message');
+    ok((await win.call('/mesh/v1/link/chat', { cleared: true })).json.ok, 'emptied on the device');
+    ok((await chatOf(winBot)).length === 0, 'the bot\'s chat is empty');
+    ok(!(await pollC(win, 0)).json.items.some((i) => i.type === 'chat-cleared'), 'and it is not told back what it did itself');
+    // emptied in WitBox while a task is running: the task is stopped, and nothing is written into the empty chat
+    const item = await handTask(win, winBot, 'a task that is cleared away'); await win.result(item.id, 'working', { text: 'Half of' }); await sleep(100);
+    ok((await req(`/api/bots/${winBot}/messages`, { method: 'DELETE', headers: owner() })).status === 200, 'emptied while it runs'); await sleep(200);
+    ok((await chatOf(winBot)).length === 0 && !(await busy(winBot)), 'the chat stays empty and the bot is free');
+    const p2 = await pollC(win, 0); ok(p2.json.items.some((i) => i.type === 'cancel' && i.id === item.id) && p2.json.items.some((i) => i.type === 'chat-cleared'), 'the device is told to stop it and to empty its copy: ' + p2.text);
+  });
+
   await test('the link survives a restart of the server; the device goes on by itself meanwhile', async () => {
     await stop(proc);
     let down = false; try { await win.poll(0); } catch { down = true; } ok(down, 'the server is off: the device gets no answer (and keeps working alone)');

@@ -352,6 +352,7 @@ function upsertMsg(m, isNew) {
 
 const toolLabel = (b) => {
   const n = b.name, i = b.input || {};
+  if (b.mesh) return ['spark', String(i.title || n || '').slice(0, 120)]; // an action of a WitMesh agent on its device: the device says what it is (meshlink.mjs)
   if (n === 'mcp__bot__computer') return ['monitor', ({ screenshot: T('מצלם מסך', 'Screenshot'), click: T('לוחץ', 'Click'), double_click: T('לחיצה כפולה', 'Double click'), right_click: T('קליק ימני', 'Right click'), type: T('מקליד', 'Type') + (i.text ? `: ${String(i.text).slice(0, 40)}` : ''), key: T('מקש', 'Key') + ` ${i.keys || ''}`, scroll: T('גולל', 'Scroll'), move: T('מזיז עכבר', 'Move'), drag: T('גורר', 'Drag'), wait: T('ממתין', 'Wait') })[i.action] || i.action];
   if (n === 'mcp__bot__pc_shell' || n === 'mcp__bot__windows_shell') return ['kbd', S.settings.devView ? T('טרמינל: ', 'Terminal: ') + String(i.script || '').split('\n')[0].slice(0, 60) : T('מריץ פקודה במחשב שלו', 'Running a command on its computer')];
   if (n === 'mcp__bot__pc_copy' || n === 'mcp__bot__windows_copy') return ['file', T('מעתיק קובץ', 'Copy file')];
@@ -430,6 +431,7 @@ function msgEl(m, openKeys = []) {
   { const list = msgs.get(route.id) || [], i = list.findIndex((x) => x?.id === m.id), prev = i > 0 ? list[i - 1] : i < 0 ? list[list.length - 1] : null;
     if (!prev || m.ts - prev.ts > 20 * 60000) { const d = new Date(m.ts), today = d.toDateString() === new Date().toDateString(); el.append(h('div', { class: 'tsep' }, (today ? T('היום', 'Today') : d.toLocaleDateString(S.lang === 'he' ? 'he-IL' : 'en-GB', { day: 'numeric', month: 'short' })) + ' ' + d.toLocaleTimeString(S.lang === 'he' ? 'he-IL' : 'en-GB', { hour: '2-digit', minute: '2-digit' }))); } }
   if (m.from) { const fb = S.bots.find((q) => q.name === m.from); el.append(h('div', { class: 'from' }, T('הודעה מאת', 'Message from'), fb ? avatar(fb) : null, h('b', { dir: 'auto' }, m.from))); }
+  if (m.meta?.onDevice) el.append(h('div', { class: 'from' }, T('נכתב במכשיר', 'Written on the device'))); // a turn of this conversation that happened in the WitMesh window
   if (m.meta?.routine) el.append(h('div', { class: 'from' }, '⚡ ' + T('שגרה', 'Routine') + ': ' + m.meta.routine));
   for (const q of Array.isArray(m.meta?.quota) ? m.meta.quota.slice(0, 4) : []) { try { el.append(h('div', { class: 'cutchip quotachip', role: 'status' }, icon('refresh', 14), h('span', { dir: 'auto' }, quotaText(q)))); } catch {} }
   let group = null;

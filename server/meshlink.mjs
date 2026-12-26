@@ -19,17 +19,21 @@
 //     and the other linked devices are told.
 //
 // Protocol "link v1" (docs/MESH_LINK.md). Device side: hello · link/request · link/status · link/poll · link/result ·
-// link/leave · memory/query · memory/release · memory/decision.
+// link/leave · link/chat · memory/query · memory/release · memory/decision. "link v1.1" (sections 7 and 8 there): a task
+// can be stopped, its answer is shown while it is written, and the bot's chat here and the device's conversation with
+// this server are one conversation.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { state, save, emit, uid, plainKey, VERSION, DATA, BRAIN, getBot, createBot, addMessage } from './store.mjs';
+import { state, save, emit, uid, plainKey, VERSION, DATA, BRAIN, getBot, createBot, addMessage, updateMessage, messages, clearMessages } from './store.mjs';
+import { toolBlock } from './blocks.mjs';
 import * as memory from './memory.mjs';
 import { notify } from './devices.mjs';
 import { guard } from './safe.mjs';
 
 export const PROTO = 1;
+const CAPS = ['cancel', 'progress', 'chat']; // "link v1.1": what a side must name before it is sent that part
 const en = () => state.settings.language === 'en';
 const T = (he, e) => (en() ? e : he);
 const fail = (status, message, code) => Object.assign(new Error(message), { status, ...(code ? { code } : {}) });
@@ -76,7 +80,7 @@ async function findUrl() {
     return /^[a-z0-9.-]+$/i.test(dns) ? 'https://' + dns : '';
   } catch { return ''; }
 }
-export const hello = () => ({ proto: PROTO, kind: 'witbox', version: VERSION, serverId: M().serverId, name: serverName(), caps: ['memory', 'task', 'settings'], url: tailnetUrl });
+export const hello = () => ({ proto: PROTO, kind: 'witbox', version: VERSION, serverId: M().serverId, name: serverName(), caps: ['memory', 'task', 'settings', ...CAPS], url: tailnetUrl });
 function advertise() {
   if (/^(off|0|false|no)$/i.test(String(process.env.WITBOX_MESH_ADVERTISE || ''))) return;
   const body = JSON.stringify({ product: 'witbox', proto: PROTO, version: VERSION, serverId: M().serverId, name: serverName(), socket: path.join(DATA, 'server.sock'), url: tailnetUrl }, null, 1);
@@ -134,17 +138,29 @@ function tell(d, item) {
   save(); const p = pollers.get(d.id); if (p) p.finish();
 }
 /** Hand an item to the device and wait for its answer. */
-function ask(deviceId, item, { timeoutMs = 60000, onWorking } = {}) {
+function ask(deviceId, item, { timeoutMs = 60000, onWorking, onId, replyId } = {}) {
   const d = dev(deviceId);
   if (!d || d.state !== 'linked') return Promise.reject(fail(409, T('המכשיר הזה לא מחובר ל‑WitBox', 'this device is not linked to WitBox')));
   if (!isOnline(deviceId)) return Promise.reject(fail(503, T(`${d.name} לא מחובר כרגע. הסוכן שעליו ממשיך לעבוד לבד; אפשר לנסות שוב כשהמכשיר יחזור.`, `${d.name} is offline right now. Its agent goes on working by itself; try again when the device is back.`), 'offline'));
   const id = 'i_' + uid(12);
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => { waiting.delete(id); const q = queues.get(deviceId); if (q) { const i = q.findIndex((x) => x.id === id); if (i >= 0) q.splice(i, 1); } reject(fail(504, T('המכשיר לא ענה בזמן', 'the device did not answer in time'), 'timeout')); }, timeoutMs);
+    // a task that timed out here is stopped on the device too: nobody waits for its answer any more
+    const timer = setTimeout(() => { const handed = waiting.get(id)?.handed; waiting.delete(id); unqueue(deviceId, id); if (handed && item.type === 'task' && can(dev(deviceId), 'cancel')) push(deviceId, { type: 'cancel', id, reason: 'timeout' }); reject(fail(504, T('המכשיר לא ענה בזמן', 'the device did not answer in time'), 'timeout')); }, timeoutMs);
     timer.unref?.();
-    waiting.set(id, { deviceId, resolve, reject, timer, onWorking });
+    waiting.set(id, { deviceId, type: item.type, resolve, reject, timer, onWorking, handed: false, replyId });
+    onId?.(id);
     push(deviceId, { id, ...item });
   });
+}
+const unqueue = (deviceId, id) => { const q = queues.get(deviceId); if (!q) return false; const i = q.findIndex((x) => x.id === id); if (i >= 0) q.splice(i, 1); return i >= 0; };
+/** Stop a task that waits for a device's answer: whoever waits gets { state: 'stopped' } now, and the device is told
+ *  to stop it (a task that was not handed over yet never leaves). An answer that comes later finds nobody waiting. */
+function cancel(id, reason = 'user') {
+  const w = waiting.get(id); if (!w || w.type !== 'task') return false;
+  clearTimeout(w.timer); waiting.delete(id);
+  if (!unqueue(w.deviceId, id) && w.handed && can(dev(w.deviceId), 'cancel')) push(w.deviceId, { type: 'cancel', id, reason });
+  w.resolve({ state: 'stopped', result: '', by: 'witbox' });
+  return true;
 }
 function dropWaiting(deviceId, why) {
   for (const [id, w] of waiting) if (w.deviceId === deviceId) { clearTimeout(w.timer); waiting.delete(id); w.reject(fail(409, why)); }
@@ -192,7 +208,10 @@ function describe(d, body) {
   d.name = label(pick('name'), 60) || d.name || d.id; d.role = label(pick('role'), 30) || d.role || 'personal'; d.kind = label(h.kind ?? n.kind, 20) || d.kind || 'desktop';
   d.os = OS_NAMES.includes(pick('os')) ? pick('os') : d.os || 'linux'; d.version = label(h.version, 30) || d.version || '';
   if (body?.settings) d.settings = snapshot(body.settings);
+  if (Array.isArray(h.caps)) d.caps = capsOf(h.caps);
 }
+const capsOf = (v) => (Array.isArray(v) ? [...new Set(v.filter((x) => typeof x === 'string' && CAPS.includes(x)))] : []);
+const can = (d, cap) => Array.isArray(d?.caps) && d.caps.includes(cap);
 function approveRecord(d) {
   const key = crypto.randomBytes(32).toString('base64url');
   d.key = sha(key); d.state = 'linked'; d.linkedAt = Date.now(); d.lastSeen = Date.now(); d.outbox = [];
@@ -291,38 +310,109 @@ export function botDeleted(bot) {
 }
 
 // ---- work for the agent on the device ---------------------------------------------------------------------------------------
-const running = new Map(); // botId -> { itemId }
+const running = new Map(); // botId -> { itemId, replyId, msg, tools, text, ending }
 /** Hand a task to a linked device's agent → its answer (text). */
-export async function task(deviceId, text, { localOnly = false, from = 'WitBox', onWorking, timeoutMs = 30 * 60000 } = {}) {
-  const r = await ask(deviceId, { type: 'task', text: String(text).slice(0, 8000), localOnly: !!localOnly, from: label(from, 60) }, { timeoutMs, onWorking });
+export async function task(deviceId, text, { localOnly = false, from = 'WitBox', onWorking, onId, replyId, chat = null, timeoutMs = 30 * 60000 } = {}) {
+  const d = dev(deviceId);
+  const r = await ask(deviceId, { type: 'task', text: String(text).slice(0, 8000), localOnly: !!localOnly, from: label(from, 60), ...(chat && can(d, 'chat') ? { conv: 'witbox', msgId: chat.msgId, at: chat.at, source: chat.source } : {}) }, { timeoutMs, onWorking, onId, replyId });
+  if (r.state === 'stopped') throw Object.assign(fail(409, T('נעצר', 'Stopped'), 'stopped'), { partial: typeof r.result === 'string' ? r.result.slice(0, 400000) : '', by: r.by || 'device' });
   if (r.state === 'refused') throw fail(409, T('הסוכן שעל המכשיר לא קיבל את המשימה: ', 'The agent on the device did not take the task: ') + label(r.result, 400), 'refused');
   if (r.state === 'error') throw fail(502, label(r.result, 600) || 'the device reported an error');
   return typeof r.result === 'string' ? r.result : JSON.stringify(r.result ?? '');
 }
+const TOOL_STATE = { run: 'running', done: 'done', error: 'error' };
 /** A message to the bot that stands for a device (agent.mjs sendMessage hands it here instead of to a model). */
 export async function turn(bot, text, ctx = {}) {
   const d = deviceOf(bot), source = ctx.source || 'chat';
-  if (source === 'chat') addMessage(bot.id, { role: 'user', blocks: [{ type: 'text', text }] });
-  else if (source === 'bot') addMessage(bot.id, { role: 'user', from: ctx.fromBot, blocks: [{ type: 'text', text }] });
-  running.set(bot.id, {}); emit('status', { botId: bot.id, status: 'thinking' });
-  let out = '', error = '';
+  let asked = null;
+  if (source === 'chat') asked = addMessage(bot.id, { role: 'user', blocks: [{ type: 'text', text }] });
+  else if (source === 'bot') asked = addMessage(bot.id, { role: 'user', from: ctx.fromBot, blocks: [{ type: 'text', text }] });
+  const run = { itemId: '', replyId: uid(12), msg: null, tools: [], text: '', ending: '', status: 'thinking' };
+  const meta = { source, mesh: true, routine: ctx.routineName, voice: !!ctx.voice };
+  running.set(bot.id, run); emit('status', { botId: bot.id, status: 'thinking' });
+  const blocks = () => [...run.tools, ...(run.text ? [{ type: 'text', text: run.text }] : [])];
+  // the answer while it is written on the device: its text so far and its actions, as the device reports them
+  const show = (res) => {
+    const txt = typeof res?.text === 'string' ? res.text.slice(0, 400000) : null, tools = Array.isArray(res?.tools) ? res.tools.slice(0, 40) : null;
+    if (tools) run.tools = tools.map((t) => toolBlock({ id: label(O(t).id, 60), name: label(O(t).name, 60) || 'tool', input: { title: label(O(t).title, 200) } }, { status: TOOL_STATE[O(t).state] || 'running', mesh: true }));
+    if (txt != null) run.text = txt;
+    run.status = run.tools.some((t) => t.status === 'running') || !run.text ? 'working' : 'writing'; emit('status', { botId: bot.id, status: run.status });
+    if (txt == null && !tools) return;
+    if (run.msg) { run.msg.blocks = blocks(); updateMessage(bot.id, run.msg); }
+    else if (run.tools.length || run.text) run.msg = addMessage(bot.id, { id: run.replyId, role: 'assistant', status: 'streaming', blocks: blocks(), meta });
+  };
+  let out = '', error = '', stopped = false;
   try {
     if (!d || d.state !== 'linked') throw fail(409, T('המכשיר הזה כבר לא מחובר ל‑WitBox.', 'This device is no longer linked to WitBox.'));
     if ((ctx.attachments || []).length) throw fail(400, T('קבצים לא עוברים למכשיר דרך הקישור הזה. אפשר לכתוב לסוכן איפה הקובץ נמצא במכשיר.', 'Files do not travel to the device over this link. Tell the agent where the file is on the device.'));
-    out = await task(d.id, text, { from: source === 'bot' ? ctx.fromBot || 'a WitBox bot' : source === 'routine' ? 'WitBox (scheduled)' : 'WitBox', onWorking: () => emit('status', { botId: bot.id, status: 'working' }) });
-  } catch (e) { error = String(e.message || e); }
+    out = await task(d.id, text, { from: source === 'bot' ? ctx.fromBot || 'a WitBox bot' : source === 'routine' ? 'WitBox (scheduled)' : 'WitBox', onWorking: show, onId: (id) => { run.itemId = id; }, replyId: run.replyId,
+      chat: { msgId: asked?.id || '', at: asked?.ts || Date.now(), source: ctx.voice ? 'voice' : source } });
+  } catch (e) {
+    if (e.code === 'stopped') { stopped = true; if (e.partial) run.text = e.partial; }
+    else error = String(e.message || e);
+  }
   running.delete(bot.id);
   const live = getBot(bot.id);
   let msg = null;
-  if (live) {
-    msg = addMessage(bot.id, { role: 'assistant', status: error ? 'error' : 'done', blocks: [{ type: 'text', text: error ? '⚠️ ' + error : out || T('(בוצע; בלי טקסט)', '(done; no text)') }], meta: { source, mesh: true, routine: ctx.routineName } });
+  // the chat was emptied while the task ran (that also stops it): nothing is written into the empty chat
+  const emptied = stopped && asked && !messages(bot.id).some((m) => m.id === asked.id);
+  if (live && !emptied) {
+    // what the device was in the middle of is closed: an action that was running did not end here
+    for (const t of run.tools) if (t.status === 'running') t.status = stopped || error ? 'stopped' : 'done';
+    if (!stopped && !error) run.text = out || T('(בוצע; בלי טקסט)', '(done; no text)');
+    const note = run.ending ? T('הופסק בגלל הפעלה מחדש של השרת. מה שנכתב עד כה נשמר; שולחים את הבקשה שוב כדי להמשיך.', 'Interrupted by a server restart. What was written so far is kept; send the request again to continue.') : '';
+    const end = { status: note || error ? 'error' : stopped ? 'stopped' : 'done', blocks: [...blocks(), ...(error && !note ? [{ type: 'text', text: '⚠️ ' + error }] : [])], ...(note ? { error: note } : {}), meta: { ...meta, ...(note ? { interrupted: 'restart' } : {}) } };
+    if (run.msg) { Object.assign(run.msg, end); updateMessage(bot.id, run.msg, { persist: true }); msg = run.msg; }
+    else msg = addMessage(bot.id, { id: run.replyId, role: 'assistant', ...end });
     live.lastActivity = Date.now(); if (source !== 'chat') live.unread = (live.unread || 0) + 1; save(); emit('bots');
   }
   emit('status', { botId: bot.id, status: null });
   if (error && source !== 'chat') throw new Error(error);
-  return { text: error ? '' : out, message: msg, noop: false };
+  return { text: error || stopped ? '' : out, message: msg, noop: false, ...(stopped ? { stopped: true } : {}) };
 }
+/** Stop pressed in the bot's chat: the turn ends here now, and the device is told to stop the task. → was one running */
+export function stop(botId, reason = 'user') {
+  const r = running.get(botId); if (!r) return false;
+  if (reason === 'restart') r.ending = reason;
+  if (r.itemId) cancel(r.itemId, reason);
+  return true;
+}
+/** The server is going down on purpose: every task that is with a device ends now, with a note in its chat. */
+export function stopAll(reason = 'restart') { const ids = [...running.keys()]; for (const id of ids) stop(id, reason); return ids.length; }
 export const isRunning = (botId) => running.has(botId);
+export const statusOf = (botId) => running.get(botId)?.status || null; // what the app shows for the bot while its task is with the device
+
+// ---- one conversation on both sides ---------------------------------------------------------------------------------------------
+// The bot's chat here and the device's conversation with this server are the same conversation. Each side keeps its
+// own copy: a task carries the id and time of the owner's message here; the device reports the turns of that same
+// conversation that were written on the device; and it can ask for what was said here while it was away. Only that
+// one conversation crosses: the device's other conversations stay on the device.
+const textOf = (m) => (m.blocks || []).filter((b) => b.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n');
+const botOf = (d) => { const bot = d.botId ? getBot(d.botId) : null; if (!bot) throw fail(409, 'this device has no bot here', 'no-bot'); return bot; };
+function chatIn(d, body) {
+  const bot = botOf(d);
+  if (body.cleared === true) { stop(bot.id); clearMessages(bot.id); return { ok: true, taken: 0 }; } // emptied on the device: emptied here (the bot's memory still finds what was said)
+  const have = new Set(messages(bot.id).map((m) => m.meta?.deviceMsgId).filter(Boolean));
+  let taken = 0, answers = 0;
+  for (const m of (Array.isArray(body.messages) ? body.messages : []).slice(0, 50)) {
+    if (!m || !validId(m.id) || !['user', 'assistant'].includes(m.role) || typeof m.text !== 'string' || !m.text.trim() || have.has(m.id)) continue;
+    have.add(m.id);
+    const at = Number(m.at), now = Date.now();
+    addMessage(bot.id, { role: m.role, ...(m.role === 'assistant' ? { status: 'done' } : {}), ts: at > 0 && at <= now ? at : now, blocks: [{ type: 'text', text: m.text.slice(0, 20000) }], meta: { mesh: true, onDevice: true, deviceMsgId: m.id, source: m.source === 'voice' ? 'voice' : 'chat' } });
+    taken++; if (m.role === 'assistant') answers++;
+  }
+  if (taken) { bot.lastActivity = Date.now(); if (answers) bot.unread = (bot.unread || 0) + answers; save(); emit('bots'); }
+  return { ok: true, taken };
+}
+function chatOut(d, url) {
+  const bot = botOf(d), after = Number(url.searchParams.get('after')) || 0, limit = Math.min(200, Math.max(1, Number(url.searchParams.get('limit')) || 100));
+  const all = messages(bot.id).filter((m) => (m.role === 'user' || m.role === 'assistant') && m.status !== 'streaming' && (m.ts || 0) > after)
+    .map((m) => ({ id: m.id, role: m.role, text: textOf(m).slice(0, 20000), at: m.ts || 0, from: m.meta?.onDevice ? 'device' : 'witbox', ...(m.meta?.deviceMsgId ? { deviceMsgId: m.meta.deviceMsgId } : {}) }))
+    .filter((m) => m.text).sort((a, b) => a.at - b.at);
+  return { messages: all.slice(0, limit), more: all.length > limit };
+}
+/** The owner emptied the bot's chat here: the device empties its copy of that conversation. */
+export function chatCleared(bot) { const d = deviceOf(bot); if (d && d.state === 'linked' && can(d, 'chat')) tell(d, { type: 'chat-cleared' }); }
 
 // ---- settings of the agent, changed from here -------------------------------------------------------------------------------
 // The device owns its settings; this server only passes a change on. A change of permissions (or of what other
@@ -546,10 +636,11 @@ export async function http(req, res, url) {
     const d = caller(req);
     if (m === 'POST' && p === '/mesh/v1/link/poll') {
       if (body.settings) { d.settings = snapshot(body.settings); describe(d, { device: { device: body.settings.device, kind: O(body.settings.device).kind } }); const bot = d.botId ? getBot(d.botId) : null; if (!bot || bot.name !== label(d.name, 40)) ensureBot(d); }
+      if (Array.isArray(body.caps)) d.caps = capsOf(body.caps);
       const was = isOnline(d.id); online.set(d.id, Date.now()); if (!was) emit('mesh');
       const old = pollers.get(d.id); if (old) old.finish([]);
       const wait = Math.min(50, Math.max(0, Number(body.wait) || 0)) * 1000;
-      const take = () => { const q = [...(Array.isArray(d.outbox) ? d.outbox : []), ...(queues.get(d.id) || [])]; queues.delete(d.id); if (d.outbox?.length) { d.outbox = []; save(); } return q; };
+      const take = () => { const q = [...(Array.isArray(d.outbox) ? d.outbox : []), ...(queues.get(d.id) || [])]; queues.delete(d.id); if (d.outbox?.length) { d.outbox = []; save(); } for (const i of q) { const w = waiting.get(i.id); if (w) w.handed = true; } return q; };
       const ready = take(); if (ready.length || !wait) return send(res, 200, { items: ready });
       await new Promise((done) => {
         let over = false;
@@ -563,9 +654,9 @@ export async function http(req, res, url) {
     if (m === 'POST' && p === '/mesh/v1/link/result') {
       const w = waiting.get(body.id); if (!w || w.deviceId !== d.id) return send(res, 200, { ok: false });
       if (body.state === 'working') { try { w.onWorking?.(O(body.result)); } catch {} return send(res, 200, { ok: true }); }
-      if (!['done', 'refused', 'error'].includes(body.state)) throw fail(400, 'unknown state');
+      if (!['done', 'refused', 'error', 'stopped'].includes(body.state)) throw fail(400, 'unknown state');
       clearTimeout(w.timer); waiting.delete(body.id); w.resolve({ state: body.state, result: body.result });
-      return send(res, 200, { ok: true });
+      return send(res, 200, { ok: true, ...(body.state === 'done' && w.replyId ? { msgId: w.replyId } : {}) }); // msgId: the answer's id in the bot's chat here
     }
     if (m === 'POST' && p === '/mesh/v1/link/leave') {
       const pl = pollers.get(d.id); if (pl) pl.finish([]);
@@ -573,6 +664,8 @@ export async function http(req, res, url) {
       console.log(`[mesh] ${JSON.stringify(d.name)} left`);
       return send(res, 200, { ok: true });
     }
+    if (m === 'POST' && p === '/mesh/v1/link/chat') return send(res, 200, chatIn(d, body));
+    if (m === 'GET' && p === '/mesh/v1/link/chat') return send(res, 200, chatOut(d, url));
     if (m === 'POST' && p === '/mesh/v1/memory/query') return send(res, 200, answer(d, body));
     if (m === 'POST' && p === '/mesh/v1/memory/release') return send(res, 200, release(d, body));
     if (m === 'POST' && p === '/mesh/v1/memory/decision') return send(res, 200, decision(d, body));
@@ -582,4 +675,4 @@ export async function http(req, res, url) {
     if (!res.headersSent) send(res, status, { error: status >= 500 ? 'internal error' : String(e.message || e).slice(0, 300), ...(e?.code ? { code: e.code } : {}) });
   }
 }
-export const _test = { M, snapshot, cleanItem, answer, takeIn, pub, hashOf };
+export const _test = { M, snapshot, cleanItem, answer, takeIn, pub, hashOf, waiting, queues };

@@ -32,7 +32,12 @@ The file exists and `GET /mesh/v1/hello` answers on `socket` → a WitBox server
 server's tailnet address ("" until it is known). A server in a container does not write this file on the host; such
 a server is linked by its tailnet address, like one on another computer.
 
-`GET /mesh/v1/hello` → `{ proto: 1, kind: "witbox", version, serverId, name, caps: ["memory","task","settings"], url }`
+`GET /mesh/v1/hello` → `{ proto: 1, kind: "witbox", version, serverId, name, caps: ["memory","task","settings","cancel","progress","chat"], url }`
+
+`caps` says what each side knows of "link v1.1" (sections 7 and 8): `cancel` (a task can be stopped), `progress` (the
+answer is shown while it is written), `chat` (the conversation is one, on both sides). The device names the same
+words in the `caps` of its own hello, and again as `caps` in every `link/poll`. A side that does not name a word is
+never sent that part; everything in sections 1–6 works unchanged without them.
 
 ## 2. Linking
 
@@ -73,9 +78,11 @@ such call open; while it does, WitBox shows it as online. Items:
 | `{ id, type: "memory-decision", item }` | the user settled a conflict on the server (or on another device): take the item, close the conflict |
 | `{ id, type: "revoked", deviceId, node, name }` | another linked device was cut off in WitBox |
 | `{ type: "unlinked" }` | this device was cut off or unlinked: drop the key |
+| `{ type: "cancel", id, reason }` | stop the task with that `id` (section 7). Only to a device that named `cancel` |
 
 Items with an answer are answered with `POST /mesh/v1/link/result` `{ id, state, result }`:
-`state: "working"` (optional, the task was taken) · `"done"` · `"refused"` · `"error"`. `memory-decision` and
+`state: "working"` (optional, the task was taken; may be sent again with progress, section 7) · `"done"` ·
+`"refused"` · `"error"` · `"stopped"` (the task was stopped, section 7). `memory-decision` and
 `revoked` need no answer; they are kept for a device that is off and handed over once when it next asks.
 
 A task waits up to 30 minutes for its answer, a memory question 30 seconds, a settings change 1 minute (11 minutes
@@ -146,3 +153,74 @@ The owner cuts a device off in WitBox (Settings → WitMesh). Its key stops work
 `unlinked`, its tailnet addresses are refused by the whole WitBox server (the same switch as Settings → Devices), its
 bot leaves the list, and every other linked device gets a `revoked` item. "Allow again" only lets the device ask
 anew: it has to be approved again and gets a new key.
+
+## 7. Stopping a task, and seeing it while it runs ("link v1.1")
+
+**Stop.** The owner presses Stop in the bot's chat in WitBox while a task is with the device. WitBox ends the turn
+in its own chat at once (what was written so far stays, marked as stopped) and does not wait for the device. Then:
+
+- the task was not handed over yet → it is taken out of the queue and never reaches the device;
+- it was handed over → the device's next `link/poll` answer carries `{ type: "cancel", id: <the task's id>, reason: "user" }`.
+  A device that keeps a `link/poll` open gets it at once.
+
+On `cancel` the device stops that task wherever it is: while the model writes, in the middle of an action (the
+action is aborted, or ends and nothing follows it), while it waits for an approval on the device (the card is
+closed), or while it waits in the device's own line behind another task (it never starts). It then answers
+`{ id, state: "stopped", result: "<what was written so far, or ''>" }` once. A `cancel` for an id the device does
+not know (the task ended a moment earlier) is ignored. Any answer that arrives for a task WitBox already stopped is
+acknowledged `{ ok: false }` and dropped: a task is never "done" in WitBox after its Stop.
+
+A device may also stop a task itself (Stop in its own window): it sends the same `stopped` answer, and WitBox ends
+the turn the same way.
+
+A device that is off when Stop is pressed: the turn still ends in WitBox, and the `cancel` waits for the device's
+next call (in the server's memory only; it is not kept across a server restart, where the device's own 30-minute
+limit of a task without a listener applies — see below).
+
+**The server went away.** When `link/result` for a task is answered `{ ok: false }`, nobody waits for that task any
+more (it was stopped, it timed out, or the server restarted): the device stops it.
+
+**Progress.** While it works, a device that named `progress` may send, at most twice a second:
+
+`POST /mesh/v1/link/result` `{ id, state: "working", result: { text, tools } }`
+
+- `text`: the whole answer written so far (not a piece of it: each call replaces the one before).
+- `tools`: the actions of this task so far, in order: `[{ id, name, title, state: "run" | "done" | "error" }]`
+  (`title`: one short line a person can read, no secrets; at most 40 entries, each call replaces the list).
+
+Both are optional; `{ needs: "local-approval" }` of section 4 and a bare `working` stay as they are. WitBox shows the
+text and the actions in the bot's chat as they come. The final answer is still the `done` result.
+
+## 8. One conversation on both sides ("link v1.1")
+
+The bot's chat in WitBox and the device's conversation with WitBox are the same conversation. Each side keeps its own
+copy; the copies are made equal by what follows, never by sending a file.
+
+**What WitBox sends with a task.** A `task` item now also carries
+`{ conv: "witbox", msgId, at, source: "chat" | "voice" | "bot" | "routine" }` — the id and time of the owner's
+message in WitBox's chat. The device keeps the task and its answer in ONE conversation of its own that the owner can
+open in the device's window (not a new one per task), and passes the earlier turns of that conversation to the model,
+so the agent knows what was said before. The final answer of a task is what WitBox writes into its chat; its id there
+comes back in the answer to `link/result`: `{ ok: true, msgId }`.
+
+**What the device tells WitBox.** Turns of that same conversation that happened on the device — the owner opened
+the WitBox conversation in the device's window and wrote there — are reported:
+
+`POST /mesh/v1/link/chat` `{ messages: [{ id, role: "user" | "assistant", text, at, source: "chat" | "voice" }] }`
+→ `{ ok: true, taken: <how many were new> }`
+
+`id` is the device's own id of the message (1–80 of `A-Z a-z 0-9 . _ : -`); a message WitBox already has under that
+id is skipped, so sending again is harmless. At most 50 messages a call, each text at most 20,000 characters. WitBox
+adds them to the bot's chat, marked as said on the device. Only this one conversation is reported: the device's other
+conversations (its own chats, routines, work from other devices) stay on the device.
+
+**Catching up.** `GET /mesh/v1/link/chat?after=<ms>&limit=<1..200>` →
+`{ messages: [{ id, role, text, at, from: "witbox" | "device", deviceMsgId? }], more: bool }` — the bot's chat in
+WitBox after that time, oldest first, text only (actions are not included). A device asks once after it linked or
+came back, with the time of the newest message it holds, so that what was said in WitBox while the device was away
+(messages that failed with "the device is offline", and their notes) is in its copy too. Messages the device itself
+reported come back with `deviceMsgId` (its own id), so it does not take them twice.
+
+When the owner empties the bot's chat in WitBox the device gets `{ type: "chat-cleared" }` (kept for a device that is
+off, like `memory-decision`), and empties its copy of that conversation. Emptying it on the device is reported with
+`POST /mesh/v1/link/chat` `{ cleared: true }`; WitBox then empties the bot's chat.

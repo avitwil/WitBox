@@ -625,7 +625,7 @@ async function api(req, res, url) {
       agent.sendMessage(bot, String(b.text || ''), { source: 'chat', attachments: att, voice: !!b.voice, dashboard: !!b.dashboard, ...(['button', 'widget'].includes(b.via) ? { via: b.via } : {}) }).catch((e) => console.error(e));
       return json(res, 200, { ok: true });
     }
-    if (sub === 'messages' && M === 'DELETE') { agent.stopBot(bot.id); clearMessages(bot.id); bot.sessionId = null; save(); return json(res, 200, { ok: true }); }
+    if (sub === 'messages' && M === 'DELETE') { agent.stopBot(bot.id); clearMessages(bot.id); bot.sessionId = null; save(); meshlink.chatCleared(bot); return json(res, 200, { ok: true }); }
     // the transcript of a voice conversation: a log of its own beside the chat (voice-log.jsonl in the bot's folder)
     if (sub === 'voice' && seg[3] === 'log' && M === 'GET') { let out = []; try { out = fs.readFileSync(path.join(botDir(bot.id), 'voice-log.jsonl'), 'utf8').split('\n').filter(Boolean).slice(-500).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); } catch {} return json(res, 200, { lines: out }); }
     if (sub === 'voice' && M === 'POST') { const b = await readJson(req);

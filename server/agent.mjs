@@ -71,7 +71,7 @@ export async function holdAction(bot, action) {
 }
 
 export const isRunning = (id) => running.has(id) || meshlink.isRunning(id);
-export const botStatus = (id) => running.get(id)?.status || null;
+export const botStatus = (id) => running.get(id)?.status || meshlink.statusOf(id);
 export const botWaitingFor = (id) => running.get(id)?.waitingFor || null; // the provider's name while its model has not started to answer (the app shows "waiting for <it>…")
 
 // ---------------------------------------------------------------- prompts
@@ -1245,6 +1245,7 @@ export function sendMessage(bot, text, ctx = {}) {
 }
 
 export function stopBot(botId) {
+  if (meshlink.stop(botId)) return; // a task that is with a WitMesh agent on its device: ended here, and the device is told to stop
   const r = running.get(botId); if (!r) return;
   r.interrupted = true;
   // a warm voice session is only interrupted (the process stays up for the next sentence); everything else is aborted
@@ -1255,6 +1256,7 @@ export function stopBot(botId) {
 
 /** Stop a bot's turn and wait until it has really ended (at most `ms`). */
 export async function stopAndWait(botId, ms = 6000) {
+  if (meshlink.stop(botId)) return;
   if (!running.has(botId)) return; stopBot(botId);
   for (const t0 = Date.now(); running.has(botId) && Date.now() - t0 < ms;) await new Promise((r) => setTimeout(r, 100));
 }
@@ -1262,7 +1264,8 @@ const RECOVERED_NOTE = () => (state.settings.language === 'en' ? 'Interrupted by
 const RESTART_NOTE = () => (state.settings.language === 'en' ? 'Interrupted by a server restart. What was written so far is kept; send the request again to continue.' : 'הופסק בגלל הפעלה מחדש של השרת. מה שנכתב עד כה נשמר; שולחים את הבקשה שוב כדי להמשיך.');
 /** The server is going down on purpose (restart, update): every running turn ends now, with a note in its chat. */
 export async function stopAll(reason = 'restart', ms = 8000) {
-  const ids = [...running.keys()]; if (!ids.length) return 0;
+  const mesh = meshlink.stopAll(reason); if (mesh) await new Promise((r) => setTimeout(r, 50)); // tasks that are with WitMesh agents end with a note of their own
+  const ids = [...running.keys()]; if (!ids.length) return mesh;
   for (const id of ids) { const r = running.get(id); if (r) r.ending = reason; }
   for (const id of ids) { closeWarm(id); stopBot(id); try { running.get(id)?.abort.abort(); } catch {} }
   for (const t0 = Date.now(); running.size && Date.now() - t0 < ms;) await new Promise((r) => setTimeout(r, 100));
