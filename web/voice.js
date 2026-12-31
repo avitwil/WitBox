@@ -98,33 +98,35 @@ const stopSpeak = () => { speakGen++; if (playing) { const p = playing; playing 
 // in a ring) the sound is recorded until the user is silent for a second, and written down by the server (/api/stt).
 // Not used where speech is recognised by the Android app itself (useNativeSpeech): there the microphone is the app's.
 const earPossible = () => !useNativeSpeech() && !!navigator.mediaDevices?.getUserMedia && !!(window.AudioContext || window.webkitAudioContext);
-function makeEar({ onVoice, onText, onNothing }) {
-  let stream = null, ctx = null, node = null, opening = null, on = false, since = 0, ring = [], ringN = 0, cap = null, capN = 0, hot = 0, quietAt = 0, floor = 0.004, strict = 1, closed = false, busy = false;
+function makeEar({ onVoice, onText, onNothing, diag = () => {} }) {
+  let stream = null, ctx = null, node = null, opening = null, on = false, since = 0, ring = [], ringN = 0, cap = null, capN = 0, hot = 0, loud = 0, quietAt = 0, floor = 0.004, strict = 1, closed = false, busy = false;
   const open = () => (opening ||= navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: { ideal: true }, noiseSuppression: { ideal: true }, autoGainControl: { ideal: true }, channelCount: { ideal: 1 }, ...(localStorage.cbMic ? { deviceId: { ideal: localStorage.cbMic } } : {}) } }).then((st) => {
     if (closed) { st.getTracks().forEach((t) => t.stop()); return false; }
     stream = st; ctx = new (window.AudioContext || window.webkitAudioContext)();
+    try { const g = st.getAudioTracks()[0]?.getSettings?.() || {}; diag(`ear open ok aec=${g.echoCancellation} ns=${g.noiseSuppression} agc=${g.autoGainControl} rate=${ctx.sampleRate}`); } catch {}
     const src = ctx.createMediaStreamSource(st), mute = ctx.createGain(); mute.gain.value = 0; // (the node only runs when it leads somewhere; nothing of the microphone is played)
     node = ctx.createScriptProcessor(2048, 1, 1); node.onaudioprocess = hear; src.connect(node); node.connect(mute); mute.connect(ctx.destination);
     return true;
-  }).catch(() => false));
+  }).catch((e) => { diag('ear open FAILED ' + (e?.name || '') + ' ' + String(e?.message || e).slice(0, 80)); return false; }));
   function hear(e) {
     if (!on || busy) return;
     const d = new Float32Array(e.inputBuffer.getChannelData(0)); let q = 0; for (let i = 0; i < d.length; i++) q += d[i] * d[i];
     const rms = Math.sqrt(q / d.length), now = Date.now(), rate = ctx.sampleRate;
     if (!cap) {
       ring.push(d); ringN += d.length; while (ringN - ring[0].length > rate * 0.8) ringN -= ring.shift().length;
-      if (now - since < 350) { floor = Math.max(floor * 0.8, Math.min(rms, 0.05)); return; } // the echo canceller is still settling on the bot's voice
-      const gate = Math.max(0.014, floor * 3.5) * strict;
-      if (rms > gate) hot += 2; else { hot = Math.max(0, hot - 1); floor = Math.max(0.002, floor * 0.97 + rms * 0.03); }
-      if (hot >= 8) { cap = ring.slice(); capN = ringN; ring = []; ringN = 0; hot = 0; quietAt = 0; onVoice(); } // about 0.2 s of voice above the floor
+      if (now - since < 300) { floor = Math.min(0.02, Math.max(0.002, floor * 0.7 + rms * 0.3)); return; } // the echo canceller is still settling on the bot's voice: nothing counts yet
+      const gate = Math.max(0.012, floor * 3) * strict;
+      if (rms > gate) hot += 2; else { hot = Math.max(0, hot - 1); floor = Math.min(0.03, Math.max(0.002, floor * 0.95 + rms * 0.05)); } // the floor follows the room and what is left of the bot's voice, and never climbs out of reach of a voice
+      if (hot >= 8) { cap = ring.slice(); capN = ringN; ring = []; ringN = 0; hot = 0; loud = 4; quietAt = 0; diag(`ear voice rms=${rms.toFixed(3)} gate=${gate.toFixed(3)}`); onVoice(); } // about 0.2 s of voice above the floor
       return;
     }
     cap.push(d); capN += d.length;
-    if (rms > Math.max(0.009, floor * 2.2)) quietAt = 0; else quietAt ||= now;
+    if (rms > Math.max(0.009, floor * 2.2)) { quietAt = 0; loud++; } else quietAt ||= now;
     if ((quietAt && now - quietAt > 1000) || capN > rate * 40) finish();
   }
   async function finish() {
     if (!cap || busy) return; busy = true; on = false;
+    if (loud * 2048 < ctx.sampleRate * 0.35) { cap = null; capN = 0; busy = false; strict = Math.min(3, strict * 1.25); diag('ear nothing (too short)'); return onNothing(); } // a click, a cough: not sent to be written down
     const rate = ctx.sampleRate, n = capN, pcm = new DataView(new ArrayBuffer(44 + n * 2)), w = (o, t) => { for (let i = 0; i < t.length; i++) pcm.setUint8(o + i, t.charCodeAt(i)); };
     w(0, 'RIFF'); pcm.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); pcm.setUint32(16, 16, true); pcm.setUint16(20, 1, true); pcm.setUint16(22, 1, true); pcm.setUint32(24, rate, true); pcm.setUint32(28, rate * 2, true); pcm.setUint16(32, 2, true); pcm.setUint16(34, 16, true); w(36, 'data'); pcm.setUint32(40, n * 2, true);
     let o = 44; for (const c of cap) for (let i = 0; i < c.length; i++, o += 2) pcm.setInt16(o, Math.max(-1, Math.min(1, c[i])) * 32767, true);
@@ -132,13 +134,15 @@ function makeEar({ onVoice, onText, onNothing }) {
     let text = '';
     try { const r = await fetch('/api/stt?lang=' + (autoLang() ? 'auto' : lang().slice(0, 2)), { method: 'POST', headers: { 'X-CB': '1' }, body: new Blob([pcm.buffer], { type: 'audio/wav' }) }).then((x) => x.json()); text = String(r.text || '').trim(); } catch {}
     busy = false; if (closed) return;
+    diag(text ? `ear text ${text.length} chars, ${(n / rate).toFixed(1)} s` : `ear nothing (no words in ${(n / rate).toFixed(1)} s)`);
     if (text) { strict = 1; onText(text); } else { strict = Math.min(3, strict * 1.5); onNothing(); } // a noise that was not speech: the next one has to be louder
   }
   return {
     // listen from now (the bot starts a sentence); → false when the microphone cannot be opened this way
     start: async () => { if (closed || busy || cap) return true; if (!(await open())) return false; if (ctx.state === 'suspended') ctx.resume().catch(() => {}); if (!on) { on = true; since = Date.now(); hot = 0; ring = []; ringN = 0; } return true; },
     stop: () => { if (!cap && !busy) on = false; },                 // the bot stopped speaking and nobody spoke over it
-    drop: () => { on = false; cap = null; capN = 0; hot = 0; },      // what is being heard is thrown away (mute, a tap)
+    drop: () => { on = false; cap = null; capN = 0; hot = 0; },
+    get on() { return on; },      // what is being heard is thrown away (mute, a tap)
     finish, get hearing() { return !!cap || busy; },
     close: () => { closed = true; on = false; cap = null; try { stream?.getTracks().forEach((t) => t.stop()); } catch {} try { ctx?.close(); } catch {} },
   };
@@ -256,14 +260,24 @@ export function voiceMode(bot) {
   }
   // talking over the bot: its voice stops at once, what was said is written down and sent as the next message; a noise
   // that turns out not to be speech lets the bot go on from the sentence it was in
-  ear = earPossible() ? makeEar({
-    onVoice: () => { if (!open || muted || state !== 'speak') return ear.drop();
-      held = [...(nowSaying ? [nowSaying] : []), ...queue]; queue = []; talking = false; cancelSpeak = null; stopSpeak(); over = true; heard = '…'; set('listen'); cap.textContent = T('שומע אותך…', 'Hearing you…'); cap.classList.remove('dim'); },
-    onText: (t) => { if (!open || !over) return; over = false; held = null; if (!replyDone && msgId) post(`/bots/${bot.id}/stop?lane=chat`).catch(() => {}); heard = t; cap.textContent = t; sendIt(); },
-    onNothing: () => { if (!open || !over) return; over = false; heard = ''; queue = [...(held || []), ...queue]; held = null; if (queue.length) pump(); else if (muted) set('muted'); else startListen(); },
+  const dbg = (ev) => { try { window.__voiceDbg?.push({ t: Date.now(), state, ev }); } catch {} };
+  const diag = (text) => { dbg(text); post(`/bots/${bot.id}/voice`, { action: 'diag', session, text: String(text).slice(0, 200) }).catch(() => {}); }; // one line in the server's journal: which path this app took (no words of the conversation)
+  let overFrom = '', missed = null, earWarned = false;
+  const earOn = () => { if (!ear || muted) return; ear.start().then((okk) => { if (!okk && !earWarned) { earWarned = true; toast(T('המיקרופון לא נפתח להקשבה רציפה: בזמן שהבוט חושב או מדבר הוא לא ישמע אותך כאן.', 'The microphone could not be opened for continuous listening: while the bot thinks or speaks it will not hear you here.'), 7000); } }); };
+  ear = earPossible() ? makeEar({ diag,
+    onVoice: () => { if (!open || muted || (state !== 'speak' && state !== 'think')) return ear.drop();
+      overFrom = state; dbg('over:' + state);
+      held = state === 'speak' ? [...(nowSaying ? [nowSaying] : []), ...queue] : null; if (state === 'speak') { queue = []; talking = false; cancelSpeak = null; stopSpeak(); }
+      over = true; missed = null; heard = '…'; set('listen'); cap.textContent = T('שומע אותך…', 'Hearing you…'); cap.classList.remove('dim'); },
+    // what was said over the bot is the next message; the turn it was said over (still thinking, or still writing) ends
+    onText: (t) => { if (!open || !over) return; over = false; held = null; missed = null; dbg('text:' + overFrom); if (!replyDone) post(`/bots/${bot.id}/stop?lane=chat`).catch(() => {}); heard = t; cap.textContent = t; sendIt(overFrom); },
+    onNothing: () => { if (!open || !over) return; over = false; heard = ''; dbg('nothing:' + overFrom);
+      if (overFrom === 'think') { set('think'); earOn(); const m = missed; missed = null; if (m) onStream({ detail: { botId: bot.id, message: m } }); return; } // the answer that came meanwhile is taken up
+      queue = [...(held || []), ...queue]; held = null; if (queue.length) pump(); else if (muted) set('muted'); else startListen(); },
   }) : null;
+  diag(`open sr=${!!SR} native=${useNativeSpeech()} rec=${!!(navigator.mediaDevices?.getUserMedia && window.MediaRecorder)} ear=${!!ear} ua=${navigator.userAgent.replace(/[^\x20-\x7e]/g, '').slice(-90)}`);
   function interrupt() {
-    ear?.drop(); over = false; held = null;
+    ear?.drop(); over = false; held = null; missed = null;
     queue = []; talking = false; cancelSpeak = null; stopSpeak();
     if (!replyDone && msgId) post(`/bots/${bot.id}/stop?lane=chat`).catch(() => {}); // the spoken turn only: a background task goes on
     msgId = null; sentAt = 0;
@@ -281,27 +295,29 @@ export function voiceMode(bot) {
     listen({ continuous: false, onText: (t) => { if (t !== '…') heard = t; if (t) { cap.textContent = t; cap.classList.remove('dim'); paint(); } clearTimeout(timer); if (SR || useNativeSpeech()) timer = setTimeout(finish, 1000); }, onEnd: () => { clearTimeout(timer); if (open && state === 'listen') (heard.trim() ? sendIt() : again(t0)); } });
   }
   function finish() { if (state !== 'listen') return; stopDictation(); if (!active) (heard.trim() ? sendIt() : again(0)); }
-  async function sendIt() {
+  async function sendIt(overWhat) { // overWhat: 'think' | 'speak' when this was said over the bot (the turn it was said over was just stopped)
     const text = heard.trim(); heard = ''; if (!text || state === 'think') return;
     if (jobNow()?.state === 'running' && /^(עצור|תעצור|עצרי|תעצרי|עצור את המשימה|תעצור את המשימה|stop|stop it|stop the task)[\s.!]*$/i.test(text)) { log('user', text); stopTask(); return; } // "stop" needs no model
-    set('think'); cap.textContent = text; cap.classList.remove('dim'); log('user', text);
+    set('think'); cap.textContent = text; cap.classList.remove('dim'); log('user', text); dbg('send');
+    earOn(); // the microphone stays open while the bot thinks
     msgId = null; spoken = 0; queue = []; replyDone = false; sentAt = Date.now() - 1500;
-    try { await post(`/bots/${bot.id}/messages`, { text, voice: true }); } catch (e) { toast(e.message); again(0); }
+    try { await post(`/bots/${bot.id}/messages`, { text, voice: true, ...(overWhat === 'think' || overWhat === 'speak' ? { over: overWhat } : {}) }); } catch (e) { toast(e.message); again(0); }
   }
   function pump() {
     if (!open || talking) return;
     const next = queue.shift();
     if (next == null) { if (replyDone && state !== 'listen') { if (muted) set('muted'); else startListen(); } return; }
     talking = true; set('speak'); cap.textContent = cleanSpeech(next.text); cap.classList.remove('dim');
-    const tok = {}; cancelSpeak = tok; nowSaying = next;
-    if (ear && !muted) ear.start(); // the microphone stays open while the bot speaks
-    speak(next.text, () => { if (cancelSpeak !== tok) return; talking = false; nowSaying = null; if (open && state === 'speak') pump(); }, next.audio);
+    const tok = {}; cancelSpeak = tok; nowSaying = next; dbg('say'); Promise.resolve(next.audio).then((b) => dbg(b ? 'audio ' + b.duration.toFixed(1) + ' s' : 'no audio (device voice)'));
+    earOn(); // the microphone stays open while the bot speaks
+    speak(next.text, () => { if (cancelSpeak !== tok) return; dbg('said'); talking = false; nowSaying = null; if (open && state === 'speak') pump(); }, next.audio);
   }
   // Streams of the assistant message: speak every finished sentence as soon as it exists.
   const onStream = (e) => {
     const m = e.detail.message;
     if (open && e.detail.botId === bot.id) paint();
-    if (!open || e.detail.botId !== bot.id || m.meta?.job || !sentAt || m.ts < sentAt || (msgId && m.id !== msgId)) return; // (the background task's own message is not the spoken reply)
+    if (!open || e.detail.botId !== bot.id || m.meta?.job || !sentAt || m.ts < sentAt || (msgId && m.id !== msgId)) return;
+    if (over && overFrom === 'think' && !msgId) { missed = m; return; } // the user is speaking over the thinking: the answer waits for what they said // (the background task's own message is not the spoken reply)
     if (!msgId) { if (state !== 'think') return; msgId = m.id; }
     const text = (Array.isArray(m.blocks) ? m.blocks : []).filter((b) => b?.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n');
     const fin = m.status !== 'streaming';

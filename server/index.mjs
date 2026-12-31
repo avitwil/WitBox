@@ -395,6 +395,9 @@ async function api(req, res, url) {
     }
     catch (e) { return json(res, 503, { error: 'tts unavailable: ' + e.message }); }
   }
+  // The speech model sometimes writes one sentence two to four times over (it loops on a short clip). A text that is
+  // nothing but the same run of three words or more, repeated, is that sentence once.
+  const onceOnly = (text) => { const w = text.split(' '); for (let n = 3; n * 2 <= w.length; n++) { if (w.length % n) continue; let same = true; for (let i = n; i < w.length && same; i++) same = w[i] === w[i % n]; if (same) return w.slice(0, n).join(' '); } return text; };
   if (p === '/stt' && M === 'POST') { // server-side speech-to-text (whisper.cpp) for clients without a speech API
     const audio = await readBody(req, 30 * 1024 * 1024);
     const av = addons.voice();
@@ -417,7 +420,7 @@ async function api(req, res, url) {
         if (det) { const d = await vm.run('whisper-cli', ['-m', det, '-dl', '-t', threads, '-f', wav], { timeout: 60000 }); const m = /auto-detected language: ([a-z]{2,3})/.exec((d.stderr || '') + (d.stdout || '')); lang = m && ['he', 'en'].includes(m[1]) ? m[1] : state.settings.language === 'en' ? 'en' : 'he'; }
       }
       const w = await vm.run('whisper-cli', ['-m', model, '-l', lang, ...(lang !== 'auto' && ac < 1400 ? ['-ac', String(Math.max(256, ac))] : []), '-nt', '-np', '-t', threads, '-f', wav], { timeout: 120000 });
-      return json(res, 200, { text: (w.stdout || '').replace(/\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim() });
+      return json(res, 200, { text: onceOnly((w.stdout || '').replace(/\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim()) });
     } finally { fs.rmSync(src, { force: true }); fs.rmSync(wav, { force: true }); }
   }
   // ---- add-on packages (Settings → Add-ons)
@@ -622,7 +625,7 @@ async function api(req, res, url) {
       const att = b.attachments == null ? [] : V.list(V.obj({ name: V.str(300), path: V.str(600), size: V.num(0, 1e12) }), 40)(b.attachments, 'attachments').filter((a) => a.path);
       for (const a of att) botFile(bot.id, a.path);
       if (!String(b.text || '').trim() && !att.length) return json(res, 400, { error: 'empty' });
-      agent.sendMessage(bot, String(b.text || ''), { source: 'chat', attachments: att, voice: !!b.voice, dashboard: !!b.dashboard, ...(['button', 'widget'].includes(b.via) ? { via: b.via } : {}) }).catch((e) => console.error(e));
+      agent.sendMessage(bot, String(b.text || ''), { source: 'chat', attachments: att, voice: !!b.voice, ...(b.voice && (b.over === 'think' || b.over === 'speak') ? { over: b.over } : {}), dashboard: !!b.dashboard, ...(['button', 'widget'].includes(b.via) ? { via: b.via } : {}) }).catch((e) => console.error(e));
       return json(res, 200, { ok: true });
     }
     if (sub === 'messages' && M === 'DELETE') { agent.stopBot(bot.id); clearMessages(bot.id); bot.sessionId = null; save(); meshlink.chatCleared(bot); return json(res, 200, { ok: true }); }
@@ -630,6 +633,7 @@ async function api(req, res, url) {
     if (sub === 'voice' && seg[3] === 'log' && M === 'GET') { let out = []; try { out = fs.readFileSync(path.join(botDir(bot.id), 'voice-log.jsonl'), 'utf8').split('\n').filter(Boolean).slice(-500).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); } catch {} return json(res, 200, { lines: out }); }
     if (sub === 'voice' && M === 'POST') { const b = await readJson(req);
       if (b.action === 'log') { const text = String(b.text || '').slice(0, 4000).trim(); if (text) fs.appendFileSync(path.join(botDir(bot.id), 'voice-log.jsonl'), JSON.stringify({ ts: Date.now(), session: String(b.session || '').replace(/[^a-z0-9]/gi, '').slice(0, 20), role: b.role === 'user' ? 'user' : 'bot', text }) + '\n', { mode: 0o600 }); return json(res, 200, { ok: true }); }
+      if (b.action === 'diag') { console.log('[voice]', bot.id.slice(0, 6), String(b.session || '').replace(/[^\w-]/g, '').slice(0, 12), String(b.text || '').replace(/[^\x20-\x7e]/g, '?').slice(0, 220)); return json(res, 200, { ok: true }); } // which listening path the app took (voice.js): for finding out why it does not hear
       if (b.action === 'end') agent.closeWarm(bot.id); else agent.openWarm(bot).catch((e) => console.error('voice warm-up failed', e.message)); return json(res, 200, { ok: true }); }
     if (sub === 'stop' && M === 'POST') { // the voice screen stops only the spoken turn (?lane=chat): a background task goes on
       const lane = url.searchParams.get('lane'); agent.stopBot(bot.id, lane === 'chat' || lane === 'job' ? lane : undefined); return json(res, 200, { ok: true }); }
