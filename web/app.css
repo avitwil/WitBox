@@ -242,6 +242,15 @@ a.dcard:hover,button.dcard:hover{border-color:var(--line2);background:var(--bg3)
 @media (min-width: 1181px){.app.with-details.with-panel{grid-template-columns:310px minmax(360px,1fr) minmax(380px,46%)}}
 @media (min-width: 821px) and (max-width: 1180px){.app.with-details.with-panel{grid-template-columns:76px minmax(320px,1fr) minmax(360px,50%)}}
 .voice .said{max-width:min(640px,88vw);text-align:center;color:var(--tx2);font-size:15px;min-height:1.5em}
+.voice .vjob{display:flex;align-items:center;gap:8px;max-width:min(640px,92vw);margin:2px auto 0;padding:6px 10px;border:1px solid var(--line);border-radius:999px;font-size:13px;color:var(--tx2);background:var(--p1)}
+.voice .vjob>i{width:8px;height:8px;border-radius:50%;background:var(--fc,var(--co));flex:none;animation:vjob 1.4s ease-in-out infinite}
+.voice .vjob.w>i{background:var(--warn)}
+.voice .vjob>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.voice .vjob .jstop{display:inline-flex;align-items:center;gap:4px;flex:none;border:1px solid var(--line2);border-radius:999px;background:transparent;color:inherit;font:inherit;padding:3px 9px;cursor:pointer}
+.voice .vjob .jstop:hover{border-color:currentColor}
+.voice.float .vjob>span{display:none}
+@keyframes vjob{50%{opacity:.35}}
+@media (prefers-reduced-motion:reduce){.voice .vjob>i{animation:none}}
 .voice .cap{max-width:min(640px,88vw);text-align:center;font-size:19px;line-height:1.5;min-height:3em;max-height:38vh;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end}
 
 /* ---- bot faces ---- */

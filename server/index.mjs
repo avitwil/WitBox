@@ -247,7 +247,7 @@ const sameOrigin = (req) => { const o = req.headers.origin; if (!o) return true;
 const pubDesk = (d) => { const { vncSocket, vncPort, ...rest } = d || {}; return rest; };
 async function fullState() {
   return {
-    bots: state.bots.map((b) => ({ ...publicBot(b), status: agent.botStatus(b.id), waitingFor: agent.botWaitingFor(b.id) || '', desktop: pubDesk(vm.desktopInfo(b.id)), claudeConnectors: agent.claudeConnectorsFor(b) })),
+    bots: state.bots.map((b) => ({ ...publicBot(b), status: agent.botStatus(b.id), waitingFor: agent.botWaitingFor(b.id) || '', job: agent.jobOf(b.id), desktop: pubDesk(vm.desktopInfo(b.id)), claudeConnectors: agent.claudeConnectorsFor(b) })),
     routines: state.routines.map(({ history, ...r }) => ({ ...r, stats: routines.routineStats({ history }) })),
     settings: publicSettings(),
     models: allModels(), efforts: EFFORTS,
@@ -631,7 +631,9 @@ async function api(req, res, url) {
     if (sub === 'voice' && M === 'POST') { const b = await readJson(req);
       if (b.action === 'log') { const text = String(b.text || '').slice(0, 4000).trim(); if (text) fs.appendFileSync(path.join(botDir(bot.id), 'voice-log.jsonl'), JSON.stringify({ ts: Date.now(), session: String(b.session || '').replace(/[^a-z0-9]/gi, '').slice(0, 20), role: b.role === 'user' ? 'user' : 'bot', text }) + '\n', { mode: 0o600 }); return json(res, 200, { ok: true }); }
       if (b.action === 'end') agent.closeWarm(bot.id); else agent.openWarm(bot).catch((e) => console.error('voice warm-up failed', e.message)); return json(res, 200, { ok: true }); }
-    if (sub === 'stop' && M === 'POST') { agent.stopBot(bot.id); return json(res, 200, { ok: true }); }
+    if (sub === 'stop' && M === 'POST') { // the voice screen stops only the spoken turn (?lane=chat): a background task goes on
+      const lane = url.searchParams.get('lane'); agent.stopBot(bot.id, lane === 'chat' || lane === 'job' ? lane : undefined); return json(res, 200, { ok: true }); }
+    if (sub === 'job' && M === 'POST') { const b = await readJson(req); if (b.action !== 'stop') return json(res, 400, { error: 'unknown action' }); return json(res, 200, { ok: true, stopped: agent.stopJob(bot.id) }); }
     // the owner's answer on the card "the bot's browser still holds the password you typed": release | keep
     if (sub === 'hold' && M === 'POST') { const b = await readJson(req); return json(res, 200, await agent.holdAction(bot, V.oneOf(['release', 'keep'])(b.action, 'action'))); }
     if (sub === 'upload' && M === 'POST') {

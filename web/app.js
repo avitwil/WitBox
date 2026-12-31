@@ -93,6 +93,7 @@ function onEvent(e) {
     case 'mesh': window.dispatchEvent(new CustomEvent('cb-mesh')); break; // WitMesh agents linked to this server changed (web/mesh.js)
     case 'net': window.dispatchEvent(new CustomEvent('cb-net', { detail: e.net })); break; // the built-in network changed state (web/net.js)
     case 'status': { const b = botById(e.botId); if (b) { const was = b.status; b.status = e.status; b.statusText = e.statusText || e.detail || ''; b.waitingFor = e.waitingFor || e.provider || ''; if (e.status !== was) b._since = Date.now(); if (was && !e.status) { b._doneAt = Date.now(); setTimeout(() => { renderSidebar(); if (route.name === 'bot' && route.id === b.id) renderChatHead(); }, 2700); } renderSidebarSoon(); if (route.name === 'dashboard') Dash.update(); if (route.name === 'bot' && route.id === e.botId) { renderStatus(); if (was !== e.status) renderChatHead(); } } break; }
+    case 'job': { const b = botById(e.botId); if (b) { b.job = e.job; window.dispatchEvent(new CustomEvent('cb-job', { detail: { botId: e.botId, job: e.job } })); } break; } // the background task of a voice conversation (voice.js)
     case 'cleared': msgs.set(e.botId, []); if (route.name === 'bot' && route.id === e.botId) renderChat(); break;
     case 'desktop': { const b = botById(e.botId); if (b) b.desktop = e.desktop; else if (e.botId === 'admin') S.adminDesktop = e.desktop; onDesktopEvent(e.botId, e.desktop); if (route.name === 'bot' && route.id === e.botId) syncDetails(botById(route.id)); break; }
     case 'notification': S.inbox.unshift(e.notification); renderSidebarSoon(); webNotify(e.notification); if (route.name === 'inbox') renderMain(); break;
@@ -433,6 +434,7 @@ function msgEl(m, openKeys = []) {
   if (m.from) { const fb = S.bots.find((q) => q.name === m.from); el.append(h('div', { class: 'from' }, T('הודעה מאת', 'Message from'), fb ? avatar(fb) : null, h('b', { dir: 'auto' }, m.from))); }
   if (m.meta?.onDevice) el.append(h('div', { class: 'from' }, T('נכתב במכשיר', 'Written on the device'))); // a turn of this conversation that happened in the WitMesh window
   if (m.meta?.routine) el.append(h('div', { class: 'from' }, '⚡ ' + T('שגרה', 'Routine') + ': ' + m.meta.routine));
+  if (m.meta?.job) el.append(h('div', { class: 'from' }, '🎙 ' + T('משימה מהשיחה הקולית', 'Task from the voice conversation') + ': ' + m.meta.job.title));
   for (const q of Array.isArray(m.meta?.quota) ? m.meta.quota.slice(0, 4) : []) { try { el.append(h('div', { class: 'cutchip quotachip', role: 'status' }, icon('refresh', 14), h('span', { dir: 'auto' }, quotaText(q)))); } catch {} }
   let group = null;
   const blocks = Array.isArray(m.blocks) ? m.blocks : [];

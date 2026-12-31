@@ -1,6 +1,6 @@
 // Voice: dictation into the composer and a hands-free voice conversation with a bot.
 // Uses the native app bridge (Android SpeechRecognizer/TTS) when present, else the browser Web Speech API.
-import { S, T, h, icon, post, patch, api, toast, native, SHAPES, shapeOf } from './ui.js';
+import { S, T, h, icon, post, patch, api, toast, native, SHAPES, shapeOf, statusText } from './ui.js';
 import { face, braid, tone } from './duet.js';
 
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -103,7 +103,7 @@ export function voiceMode(bot) {
   // voices, the bot's face, and mute / end / type. Away from that chat it is a small bar at the bottom of the window.
   const cap = h('p', { dir: 'auto', class: 'dim' }), capSay = h('small', {}), capBox = h('div', { class: 'cap' }, capSay, cap);
   const braidBox = h('div', { class: 'dbraid' });
-  const orb = h('button', { class: 'orb', title: T('לחיצה קוטעת את הבוט', 'Tap to cut the bot off'), onclick: () => tap() });
+  const orb = h('button', { class: 'orb', title: T('לחיצה משתיקה את הבוט', 'Tap to silence the bot'), onclick: () => tap() });
   const cb = (cls, ic, label, f) => h('button', { class: 'cb ' + cls, title: label, 'aria-label': label, onclick: f }, icon(ic, 22), cls.includes('sm') ? null : h('span', { class: 'l' }, label));
   const bMic = cb('', 'mic', T('השתקה', 'Mute'), () => mute(!muted));
   const bHang = cb('end hang', 'hangup', T('ניתוק', 'End'), () => close());
@@ -111,7 +111,11 @@ export function voiceMode(bot) {
   const bLog = cb('sm', 'chat', T('תמלול השיחה', 'Transcript'), () => show('log'));
   const bSet = cb('sm', 'gear', T('הגדרות קול', 'Voice settings'), () => show('set'));
   const panel = h('div', { class: 'vpanel', dir: S.lang === 'he' ? 'rtl' : 'ltr', style: { display: 'none' } });
-  const root = h('div', { class: 'voice stage', dir: S.lang === 'he' ? 'rtl' : 'ltr' }, capBox, braidBox, orb, h('div', { class: 'ctl' }, bLog, bMic, bHang, bType, bSet), panel);
+  // the background task of this conversation (server: agent.mjs, "the background task of a voice conversation"): a line
+  // that says it is working and that the user can go on talking, with a stop button of its own
+  const jobText = h('span', { dir: 'auto' }), bJobStop = h('button', { class: 'jstop', onclick: () => stopTask() }, icon('stop', 14), h('span', {}, T('עצור משימה', 'Stop the task')));
+  const jobBar = h('div', { class: 'vjob', role: 'status', style: { display: 'none' } }, h('i', {}), jobText, bJobStop);
+  const root = h('div', { class: 'voice stage', dir: S.lang === 'he' ? 'rtl' : 'ltr' }, capBox, jobBar, braidBox, orb, h('div', { class: 'ctl' }, bLog, bMic, bHang, bType, bSet), panel);
   if (/^#[0-9a-f]{6}$/i.test(bot.color || '')) { root.style.setProperty('--fc', bot.color); root.style.setProperty('--fc2', tone(bot.color, 0.45)); }
   let slim = false, docked = false, painted = '';
   const $main = document.getElementById('main'), $app = document.getElementById('app');
@@ -197,7 +201,7 @@ export function voiceMode(bot) {
   }
   function interrupt() {
     queue = []; talking = false; cancelSpeak = null; stopSpeak();
-    if (!replyDone && msgId) post(`/bots/${bot.id}/stop`).catch(() => {});
+    if (!replyDone && msgId) post(`/bots/${bot.id}/stop?lane=chat`).catch(() => {}); // the spoken turn only: a background task goes on
     msgId = null; sentAt = 0;
   }
   // nothing was heard: it keeps listening by itself (a microphone that fails at once, three times, stops the loop)
@@ -215,6 +219,7 @@ export function voiceMode(bot) {
   function finish() { if (state !== 'listen') return; stopDictation(); if (!active) (heard.trim() ? sendIt() : again(0)); }
   async function sendIt() {
     const text = heard.trim(); heard = ''; if (!text || state === 'think') return;
+    if (jobNow()?.state === 'running' && /^(עצור|תעצור|עצרי|תעצרי|עצור את המשימה|תעצור את המשימה|stop|stop it|stop the task)[\s.!]*$/i.test(text)) { log('user', text); stopTask(); return; } // "stop" needs no model
     set('think'); cap.textContent = text; cap.classList.remove('dim'); log('user', text);
     msgId = null; spoken = 0; queue = []; replyDone = false; sentAt = Date.now() - 1500;
     try { await post(`/bots/${bot.id}/messages`, { text, voice: true }); } catch (e) { toast(e.message); again(0); }
@@ -231,7 +236,7 @@ export function voiceMode(bot) {
   const onStream = (e) => {
     const m = e.detail.message;
     if (open && e.detail.botId === bot.id) paint();
-    if (!open || e.detail.botId !== bot.id || !sentAt || m.ts < sentAt || (msgId && m.id !== msgId)) return;
+    if (!open || e.detail.botId !== bot.id || m.meta?.job || !sentAt || m.ts < sentAt || (msgId && m.id !== msgId)) return; // (the background task's own message is not the spoken reply)
     if (!msgId) { if (state !== 'think') return; msgId = m.id; }
     const text = (Array.isArray(m.blocks) ? m.blocks : []).filter((b) => b?.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n');
     const fin = m.status !== 'streaming';
@@ -241,7 +246,39 @@ export function voiceMode(bot) {
     pump();
   };
   window.addEventListener('cb-stream', onStream);
-  function close() { open = false; clearTimeout(relisten); try { sample?.stop(); } catch {} interrupt(); if (active) stopDictation(); window.removeEventListener('cb-stream', onStream); watch.disconnect(); onApp.disconnect(); root.remove(); $main?.classList.remove('voiceon', 'slim'); post(`/bots/${bot.id}/voice`, { action: 'end', session }).catch(() => {}); }
+  // ---- the background task: shown, stopped, and spoken about only in a quiet moment
+  const jobNow = () => S.bots.find((x) => x.id === bot.id)?.job || null;
+  let jobId = null, jobEnded = false, toldWait = false, progN = 0, progAt = 0;
+  const quiet = () => open && !talking && !queue.length && (state === 'idle' || state === 'muted' || (state === 'listen' && !heard));
+  // the app's own words (no model): said when nobody is speaking, then it listens again
+  function sayNow(text) {
+    if (state === 'listen') stopDictation();
+    clearTimeout(relisten); msgId = null; sentAt = 0; replyDone = true; queue.push({ text, audio: prepare(text) }); log('bot', cleanSpeech(text)); pump();
+  }
+  function stopTask() {
+    post(`/bots/${bot.id}/job`, { action: 'stop' }).catch((e) => toast(e.message));
+    jobEnded = true; if (state === 'listen') stopDictation(); set('idle'); sayNow(T('עצרתי את המשימה.', 'I stopped the task.'));
+  }
+  function jobWatch() {
+    if (!open) return; const j = jobNow(), on = j?.state === 'running';
+    jobBar.style.display = on ? '' : 'none';
+    if (on) { jobText.textContent = (j.waiting ? T('מחכה לאישור שלך בכרטיס בצ\'אט', 'Waiting for your approval on the card in the chat') : T('עובד ברקע', 'Working in the background')) + ' · ' + j.title + ' · ' + T('אפשר לדבר', 'you can keep talking'); jobBar.classList.toggle('w', !!j.waiting); }
+    if (!j) return;
+    if (on) {
+      if (jobId !== j.id || jobEnded) { jobId = j.id; jobEnded = false; toldWait = false; progN = 0; progAt = Date.now() + 30000; }
+      if (!j.waiting) toldWait = false;
+      if (!quiet()) return;
+      if (j.waiting && !toldWait) { toldWait = true; progAt = Date.now() + 30000 * 2 ** progN; sayNow(T('אני מחכה לאישור שלך בכרטיס בצ\'אט. אפשר להמשיך לדבר בינתיים.', 'I am waiting for your approval on the card in the chat. You can keep talking meanwhile.')); }
+      else if (!j.waiting && Date.now() >= progAt) { progN++; progAt = Date.now() + 30000 * 2 ** progN; const what = String(statusText(j.status) || '').replace(/[….]+$/, ''); sayNow(T('עדיין עובד על זה', 'Still working on it') + (what ? ': ' + what + '.' : '.')); } // every 30 s, 1, 2, 4… minutes
+    } else if (jobId === j.id && !jobEnded && quiet()) {
+      jobEnded = true;
+      if (j.state === 'done') sayNow(j.say || T('המשימה הסתיימה. התוצאה בצ\'אט.', 'The task is finished. The result is in the chat.'));
+      else if (j.state === 'error') sayNow(T('לא הצלחתי לסיים את המשימה. הפרטים בצ\'אט.', 'I could not finish the task. The details are in the chat.'));
+    }
+  }
+  const onJob = (e) => { if (e.detail.botId === bot.id) jobWatch(); };
+  window.addEventListener('cb-job', onJob); const jobTimer = setInterval(jobWatch, 800); jobWatch();
+  function close() { open = false; clearTimeout(relisten); clearInterval(jobTimer); window.removeEventListener('cb-job', onJob); try { sample?.stop(); } catch {} interrupt(); if (active) stopDictation(); window.removeEventListener('cb-stream', onStream); watch.disconnect(); onApp.disconnect(); root.remove(); $main?.classList.remove('voiceon', 'slim'); post(`/bots/${bot.id}/voice`, { action: 'end', session }).catch(() => {}); }
   if (!speechSupported()) { set('idle'); cap.textContent = T('זיהוי דיבור לא נתמך כאן. באנדרואיד השתמש באפליקציית WitBox; במחשב — Chrome או Edge.', 'Speech recognition is not supported here.'); }
   else startListen();
 }
