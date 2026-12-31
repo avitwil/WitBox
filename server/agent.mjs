@@ -16,7 +16,7 @@ import * as mskills from './model-skills.mjs';
 import * as limits from './limits.mjs';
 import os from 'node:os';
 import * as memory from './memory.mjs';
-import { state, save, emit, bus, uid, createBot, botDir, shareDir, realOf, botFile, getBot, addMessage, updateMessage, messages, MODELS, SHARED_DIR, SKILLS_DIR, BRAIN, memFile, journal, DATA, CONFIG, inside, tz } from './store.mjs';
+import { state, save, emit, bus, uid, createBot, botDir, shareDir, realOf, botFile, getBot, addMessage, updateMessage, messages, MODELS, SHARED_DIR, SKILLS_DIR, BRAIN, memFile, journal, DATA, CONFIG, inside, tz, dayOf, momentOf, sourceTime } from './store.mjs';
 import * as mypc from './mypc.mjs';
 import * as vm from './pc.mjs';
 const OWN_PC = vm.BACKEND === 'containers'; // each bot has a computer of its own (a container) instead of a user on the shared machine: the words to the bot differ
@@ -108,7 +108,7 @@ ${bot.description ? 'About you: ' + bot.description + '\n' : ''}${bot.instructio
 - Talk like a capable colleague in a chat app: short, direct messages. Reply in the language the user writes in (default ${s.language === 'en' ? 'English' : 'Hebrew'}). No preamble, no filler.
 - You act, not just advise. Use your tools to actually get things done, then report the outcome briefly: done / waiting on the user / failed (and why).
 ${UNTRUSTED_RULE}
-- Today is ${new Date().toLocaleDateString('en-GB', { timeZone: tz(), dateStyle: 'full' })} (${tz()}); the time comes with each message.
+- Today is ${new Date().toLocaleDateString('en-GB', { timeZone: tz(), dateStyle: 'full' })} (${tz()}); the time and the date come with each message, and the one on the latest message is the current one.
 ${ctx.voice ? '- THIS IS A LIVE VOICE CONVERSATION: the user is speaking to you and your reply is read aloud by a speech engine. Answer the way a person talks on the phone: one to three short spoken sentences, plain words, no markdown, no lists, no emojis, no URLs or code, numbers written the way they are said. Answer first, then stop — the user will ask for more if they want it. If a task needs real work (tools, the computer), say in one sentence that you are on it, do it, then say the result in one or two sentences.\n' : ''}${ctx.dashboard ? '- The user sent this message from the dashboard screen: treat it as a request to add or change something on the dashboard (usually a new widget) unless it clearly says otherwise. Build it, then confirm in one short line.\n' : ''}${ctx.source === 'routine' ? `- This turn was started automatically by your routine "${ctx.routineName}". Nobody is watching live. If there is nothing worth telling the user, reply with exactly NOOP and nothing else.\n` : ''}${ctx.source === 'bot' ? `- This message was sent to you by another bot (${ctx.fromBot}). Answer it concisely; your reply is returned to that bot.\n` : ''}
 # Your computer
 ${OWN_PC ? 'You have your own Ubuntu Linux PC' : 'You have your own desktop on a shared Ubuntu Linux PC'} (XFCE desktop; a taskbar at the bottom: a start button (the menu of all installed apps; type there to search), pinned apps, the open windows; the thin orange tab on the right edge is the user's chat sidebar to you and the moon button near the clock their light/dark switch — leave both alone and never type in the sidebar; ${OWN_PC ? 'user "bot", home /home/bot' : `user "${bot.pcUser || 'created on first use'}", home /home/${bot.pcUser || '<you>'}`}${bot.pcSudo ? ', passwordless sudo' : ', no sudo'}). ${OWN_PC ? 'It is yours alone: no other bot can see it or your files. The user can reset it: your home folder is normally kept, everything installed outside it is removed. Installed: Google Chrome (google-chrome), a terminal, file manager, Python 3, Node.js, git, ImageMagick.' : 'Every bot has a separate user and desktop session on the same machine, all running in parallel; installed apps are shared, and /srv/shared is a folder all bots can read and write. Installed: Google Chrome (google-chrome), Firefox, LibreOffice (Writer/Calc/Impress), a terminal, file manager, Python 3, Node.js, git, ffmpeg, ImageMagick.'}
@@ -451,6 +451,27 @@ function canUseToolFor(turn) {
   return gate;
 }
 
+// The bot's list of items already handled (seen.json in its folder): one reader and writer, for the `seen` tool and for
+// a notification that names its item (the item is recorded at the moment it is reported, not at the end of the run).
+// → { ks: the keys as kept, fresh: those not seen before }
+function seenOp(botId, op, keys, list) {
+  const f = path.join(botDir(botId), 'seen.json'), name = 'l:' + String(list || 'default').replace(/[^\p{L}\p{N}_-]/gu, '_').slice(0, 40), now = Date.now();
+  // null-prototype maps: list names and keys come from the model and must never reach Object.prototype
+  const nul = (o) => Object.assign(Object.create(null), o && typeof o === 'object' ? o : {});
+  let all = nul(); { const j = readJsonSafe(f); if (j) for (const k of Object.keys(j)) all[k] = nul(j[k]); } // damaged: logged and kept aside
+  if (name === 'l:mail' && !all[name]) { try { const raw = fs.readFileSync(path.join(botDir(botId), 'email-state.json'), 'utf8'); let ids; try { ids = JSON.parse(raw).handled || []; } catch { ids = raw.match(/[0-9a-f]{12,}/g) || []; } all[name] = nul(Object.fromEntries(ids.map((k) => [String(k), now]))); } catch {} } // mail ids handled before 1.7 lived in a state file
+  const cur = (all[name] ||= nul());
+  for (const k of Object.keys(cur)) if (now - cur[k] > 60 * 864e5) delete cur[k];
+  const ks = [...new Set(keys.map((k) => String(k).trim().slice(0, 300)).filter(Boolean))];
+  const fresh = ks.filter((k) => !(k in cur));
+  if (op !== 'check') {
+    for (const k of ks) cur[k] = cur[k] || now;
+    const ents = Object.entries(cur); if (ents.length > 4000) all[name] = nul(Object.fromEntries(ents.sort((a, b) => b[1] - a[1]).slice(0, 4000)));
+    writeAtomic(f, JSON.stringify(all), { mode: 0o666 });
+  }
+  return { ks, fresh };
+}
+
 // ---------------------------------------------------------------- bot tools
 function botTools(turn) {
   const bot = turn.bot;
@@ -688,13 +709,18 @@ function botTools(turn) {
         return txt('File sent.');
       })),
 
-    def('notify', 'Push a notification to the user\'s phone and desktop apps. Use only for things worth interrupting the user.',
-      { title: z.string(), body: z.string(), priority: z.enum(['normal', 'high']).optional() },
-      safe(async ({ title, body, priority }) => {
-        notify({ botId: bot.id, botName: bot.name, title, body, priority: priority || 'normal' });
-        pushBlock(turn, { type: 'notice', title, body, priority: priority || 'normal' });
+    def('notify', 'Push a notification to the user\'s phone and desktop apps. Use only for things worth interrupting the user. When the notification is about one item from a source (a mail, a message, a post, an alert), give key = that item\'s own id at the source (the mail\'s message id, the message\'s id or link): the same item is then never pushed twice within 24 hours, by you or by any other bot (the existing notification is updated instead), and the item is recorded as handled in your `seen` list at once (list = the list name you use for it, e.g. "mail"). Two different items always need two different keys, even when their text is the same. source_time = when the item itself arrived or happened (ISO 8601 with its zone, or epoch seconds), when you know it: it is shown to the user in their own time zone.',
+      { title: z.string(), body: z.string(), priority: z.enum(['normal', 'high']).optional(), key: z.string().optional(), list: z.string().optional(), source_time: z.string().optional() },
+      safe(async ({ title, body, priority, key, list, source_time }) => {
+        const at = sourceTime(source_time), en = state.settings.language === 'en';
+        const text = at ? `${body}\n${en ? 'Received' : 'התקבל'}: ${momentOf(at)}` : body;
+        const n = notify({ botId: bot.id, botName: bot.name, title, body: text, priority: priority || 'normal', ...(key ? { key } : {}), ...(at ? { sourceTs: at } : {}) });
+        // the item is recorded the moment it is reported: a run that is cut short after this does not report it again
+        if (key) try { seenOp(bot.id, 'mark', [key], list); } catch (e) { console.error(`bot ${bot.id}: could not record a reported item:`, e.message); }
+        if (n.duplicate) return txt(`This item was already reported in the last 24 hours${n.botName && n.botId !== bot.id ? ' (by ' + n.botName + ')' : ''}: the existing notification was updated and nothing new was pushed. Do not report it again.`);
+        pushBlock(turn, { type: 'notice', title, body: text, priority: priority || 'normal' });
         turn.notified = true;
-        return txt('Notification sent.');
+        return txt('Notification sent.' + (source_time && !at ? ' (source_time was not a time I could read and was left out.)' : ''));
       })),
 
     def('recall', 'Ask your memory. It searches by meaning in the shared Brain and, when the Brain does not hold the answer, in your past conversations and the activity journal, and returns the relevant facts with their sources. Use it for an earlier decision, what was said or done before, or what is known about a person, project or account — before asking the user again or researching from scratch. Ask a full question in natural language.',
@@ -713,7 +739,7 @@ function botTools(turn) {
         const f = scope === 'user' || scope === 'shared' ? path.join(BRAIN, 'User/Preferences.md') : memFile(bot);
         const cur = fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '';
         if (cur.includes(line)) return txt('Already known.');
-        fs.appendFileSync(f, `${cur && !cur.endsWith('\n') ? '\n' : ''}- ${line} _(${bot.name}, ${new Date().toLocaleDateString('sv-SE')})_\n`);
+        fs.appendFileSync(f, `${cur && !cur.endsWith('\n') ? '\n' : ''}- ${line} _(${bot.name}, ${dayOf()})_\n`);
         emit('brain', {});
         if (f === memFile(bot)) import('./learn.mjs').then((L) => L.tidySoon(bot)).catch(() => {});
         return txt('Saved.');
@@ -785,20 +811,10 @@ function botTools(turn) {
     def('seen', 'Your list of items already handled or reported, so nothing is reported twice and no such list ever sits in memory or in a file. A key is anything that identifies the item for good: a message or thread id, a link, or "<source>|<title>|<date>". op: check (which of these keys are new) | mark (record them as handled) | check_mark (return the new ones and record them, in one call — the usual choice). list = a name that separates kinds of items (e.g. "mail", "whatsapp", "jobs"). Entries are forgotten after 60 days.',
       { op: z.enum(['check', 'mark', 'check_mark']), keys: z.array(z.string()).max(400), list: z.string().optional() },
       safe(async ({ op, keys, list }) => {
-        const f = path.join(botDir(bot.id), 'seen.json'), name = 'l:' + String(list || 'default').replace(/[^\p{L}\p{N}_-]/gu, '_').slice(0, 40), now = Date.now();
-        // null-prototype maps: list names and keys come from the model and must never reach Object.prototype
-        const nul = (o) => Object.assign(Object.create(null), o && typeof o === 'object' ? o : {});
-        let all = nul(); { const j = readJsonSafe(f); if (j) for (const k of Object.keys(j)) all[k] = nul(j[k]); } // damaged: logged and kept aside
-        if (name === 'l:mail' && !all[name]) { try { const raw = fs.readFileSync(path.join(botDir(bot.id), 'email-state.json'), 'utf8'); let ids; try { ids = JSON.parse(raw).handled || []; } catch { ids = raw.match(/[0-9a-f]{12,}/g) || []; } all[name] = nul(Object.fromEntries(ids.map((k) => [String(k), now]))); } catch {} } // mail ids handled before 1.7 lived in a state file
-        const cur = (all[name] ||= nul());
-        for (const k of Object.keys(cur)) if (now - cur[k] > 60 * 864e5) delete cur[k];
-        const ks = [...new Set(keys.map((k) => String(k).trim().slice(0, 300)).filter(Boolean))];
-        const fresh = ks.filter((k) => !(k in cur));
-        if (op !== 'check') {
-          for (const k of ks) cur[k] = cur[k] || now;
-          const ents = Object.entries(cur); if (ents.length > 4000) all[name] = nul(Object.fromEntries(ents.sort((a, b) => b[1] - a[1]).slice(0, 4000)));
-          writeAtomic(f, JSON.stringify(all), { mode: 0o666 });
-        }
+        const { ks, fresh } = seenOp(bot.id, op, keys, list);
+        // no keys at all is not "nothing new": nothing was looked at. Said in so many words, so that a search that failed or
+        // was never made is not reported as a quiet run.
+        if (!ks.length) return txt(JSON.stringify({ nothing_checked: true, new: [], already_handled: 0, note: 'NOTHING WAS CHECKED: no keys were given, so this answer says nothing about new items. If your search really returned no items, there is nothing new. If the search failed, did not run or returned an error, this is a FAILED check: say so in one line (what failed and why) instead of NOOP.' }));
         return txt(op === 'mark' ? `marked ${ks.length}` : JSON.stringify({ new: fresh, already_handled: ks.length - fresh.length }));
       })),
 
@@ -852,9 +868,10 @@ function botTools(turn) {
         return txt('ok');
       })),
 
-    def('message_bot', 'Send a message to another bot on the team and get its reply (consult or delegate).',
-      { bot_name: z.string(), message: z.string() },
-      safe(async ({ bot_name, message }) => {
+    def('message_bot', 'Send a message to another bot on the team and get its reply (consult or delegate). When you pass on something that arrived from outside (a mail, a message), give source_time = when it arrived at its source (ISO 8601 with its zone, or epoch seconds): the other bot is told that time, in the user\'s time zone, instead of taking the time of your message for it.',
+      { bot_name: z.string(), message: z.string(), source_time: z.string().optional() },
+      safe(async ({ bot_name, message: message0, source_time }) => {
+        const at = sourceTime(source_time), message = at ? `[Source time: ${momentOf(at)} (${tz()}) — when what is passed on here arrived or happened; not the time of this message]\n${message0}` : message0;
         if ((turn.ctx.depth || 0) >= 2) return errOut('delegation depth limit reached');
         const mates = state.bots.filter((b) => b.id !== bot.id && !b.hidden);
         const target = mates.find((b) => b.name.toLowerCase() === bot_name.toLowerCase()) || mates.find((b) => b.name.toLowerCase().includes(bot_name.toLowerCase()));
@@ -1588,7 +1605,8 @@ async function runTurn(bot, text, ctx) {
       }
       // The clock rides on the message, not in the system prompt: a prompt that changed every minute could never be read
       // from the provider's prompt cache (system prompt and conversation were paid in full on every turn in a new minute).
-      prompt = `[Time now: ${new Date().toLocaleTimeString('en-GB', { timeZone: tz(), timeStyle: 'short' })}]\n` + prompt;
+      // the date rides with the hour: a session that runs past midnight, or is resumed days later, still knows the day
+      prompt = `[Time now: ${new Date().toLocaleTimeString('en-GB', { timeZone: tz(), timeStyle: 'short' })}, ${new Date().toLocaleDateString('en-GB', { timeZone: tz(), weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}]\n` + prompt;
       if (!isolated) bot.lastTurnTs = Date.now();
       const baseOpts = warmS ? null : buildOpts(bot, turn, ctx, prov, choice.effort, abort, isolated);
       if (baseOpts) {

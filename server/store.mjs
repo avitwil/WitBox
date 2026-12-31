@@ -85,6 +85,27 @@ seed('Skills/Skills.md', '# Skills\n\nProcedures the bots learned (taught by the
 export const botSlug = (bot) => (bot.name || 'bot').replace(/[\\/:*?"<>|#^\[\]]/g, ' ').trim().slice(0, 40) + ' (' + bot.id.slice(0, 4) + ')';
 export function memFile(bot) { const d = path.join(BRAIN, 'Bots', botSlug(bot)); fs.mkdirSync(d, { recursive: true }); const f = path.join(d, 'Memory.md'); if (!fs.existsSync(f)) fs.writeFileSync(f, `# ${bot.name} — memory\n\n`); return f; }
 export const tz = () => { const z = state.settings.timezone; const sys = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; if (!z || z === 'auto') return sys; try { new Intl.DateTimeFormat('en', { timeZone: z }); return z; } catch { return sys; } };
+/** The calendar day (YYYY-MM-DD) and the moment (YYYY-MM-DD HH:MM) of a time stamp, in the owner's time zone — never the server's own zone or UTC. */
+export const dayOf = (ts = Date.now()) => new Date(ts).toLocaleDateString('sv-SE', { timeZone: tz() });
+export const momentOf = (ts = Date.now()) => new Date(ts).toLocaleString('sv-SE', { timeZone: tz() }).slice(0, 16);
+/** When something at the source happened (a mail's date, a message's time), as given by a bot: ISO 8601, or epoch seconds or milliseconds. → ms, or null when it is not a time. A time with no zone is read as the owner's local time. */
+export function sourceTime(v) {
+  if (v == null || v === '') return null;
+  let ms = null; const s = String(v).trim();
+  if (/^\d{9,11}$/.test(s)) ms = Number(s) * 1000; else if (/^\d{12,14}$/.test(s)) ms = Number(s);
+  else {
+    const zoned = /(z|[+-]\d{2}:?\d{2})$/i.test(s), t = Date.parse(s);
+    if (Number.isFinite(t)) {
+      if (zoned || !/\d{1,2}:\d{2}/.test(s)) ms = t;
+      else { // no zone in the text: these are the digits of the owner's clock. Find the moment whose local reading is those digits.
+        const asUtc = Date.parse(s.replace(' ', 'T').replace(/$/, 'Z')); if (!Number.isFinite(asUtc)) return null;
+        const off = (at) => Date.parse(new Date(at).toLocaleString('sv-SE', { timeZone: tz() }).replace(' ', 'T') + 'Z') - at;
+        ms = asUtc - off(asUtc - off(asUtc));
+      }
+    }
+  }
+  return ms != null && ms > 0 && ms < Date.now() + 366 * 864e5 ? ms : null;
+}
 export function journal(line) { const d = new Date().toLocaleDateString('sv-SE', { timeZone: tz() }); const f = path.join(BRAIN, 'Journal', d + '.md'); if (!fs.existsSync(f)) fs.writeFileSync(f, `# ${d}\n\n`); fs.appendFileSync(f, line + '\n'); }
 
 // The whole file must be an object, and its collections of the right kind: a state.json whose "bots" is not a list is

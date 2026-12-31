@@ -84,8 +84,22 @@ export function pushAll(obj) { const s = JSON.stringify(obj); for (const set of 
 
 // actions: optional buttons [{id, label, url}] — a client that knows them shows them, opening that address in the app;
 // an older client ignores them and the notification's own address offers the same choice (docs/CLIENT_CONTRACT.md §3).
-export function notify({ botId, botName, title, body, priority = 'normal', url, actions, tag }) {
-  const n = { type: 'notification', id: uid(12), botId, botName, title, body, priority, url: url || `/#/bot/${botId}`, ts: Date.now(), ...(actions?.length ? { actions } : {}), ...(tag ? { tag } : {}) };
+// key: what identifies the item the notification is about at its source (a mail's id, a message's id). The same key
+// within 24 hours — from any bot — is the same item: the notification that is already there is brought up to date and
+// nothing is pushed again. → the notification, with duplicate: true in that case. Notifications without a key, and two
+// notifications with the same text and different keys, are always shown: equal text does not make two items one.
+const DUP_MS = 24 * 3600000;
+export function notify({ botId, botName, title, body, priority = 'normal', url, actions, tag, key, sourceTs }) {
+  const k = key ? String(key).trim().slice(0, 300) : '';
+  if (k) {
+    const old = state.inbox.find((x) => x.key === k && Date.now() - x.ts < DUP_MS);
+    if (old) {
+      old.title = title; old.body = body; old.updated = Date.now(); if (priority === 'high') old.priority = 'high'; if (sourceTs) old.sourceTs = sourceTs;
+      save(); emit('inbox');
+      return { ...old, duplicate: true };
+    }
+  }
+  const n = { type: 'notification', id: uid(12), botId, botName, title, body, priority, url: url || `/#/bot/${botId}`, ts: Date.now(), ...(actions?.length ? { actions } : {}), ...(tag ? { tag } : {}), ...(k ? { key: k } : {}), ...(sourceTs ? { sourceTs } : {}) };
   state.inbox.unshift(n); state.inbox = state.inbox.slice(0, 200); save();
   const s = JSON.stringify(n);
   for (const set of notifySockets.values()) for (const ws of set) { try { ws.send(s); } catch {} }

@@ -9,7 +9,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { def } from './engine/tools.mjs';
 import { auxRun } from './engine/aux.mjs';
-import { state, BRAIN, messages, botDir, memFile, journal, emit, tz } from './store.mjs';
+import { state, BRAIN, messages, botDir, memFile, journal, emit, tz, dayOf } from './store.mjs';
 import { flatten } from './witui.mjs';
 import { writeAtomic } from './persist.mjs';
 
@@ -96,7 +96,7 @@ function brain() {
 // The history of one bot: what is still in its chat and what was cleared from it (kept in history.jsonl for memory only).
 const histCache = new Map(); // botId -> { key, docs }
 const textOf = (m) => flatten((m.blocks || []).filter((b) => b.type === 'text' && b.text).map((b) => b.text).join('\n')).trim();
-const day = (ts) => new Date(ts).toLocaleDateString('sv-SE');
+const day = (ts) => dayOf(ts);
 export const archiveFile = (botId) => path.join(botDir(botId), 'history.jsonl');
 function archived(botId) {
   try { const m = new Map(); for (const l of fs.readFileSync(archiveFile(botId), 'utf8').split('\n')) { if (!l) continue; try { const x = JSON.parse(l); if (x && typeof x === 'object' && !Array.isArray(x) && x.id != null) m.set(x.id, { ...x, blocks: Array.isArray(x.blocks) ? x.blocks.filter((b) => b && typeof b === 'object') : [] }); } catch {} } return [...m.values()]; } catch { return []; } // a damaged line costs that line
@@ -161,7 +161,7 @@ function inbox(bot, lines) {
   if (!cur) cur = '# Inbox\n\nFacts the memory found in old conversations and not in the Brain. The learner files each one in the note it belongs to and removes it from here.\n\n';
   const add = lines.filter((l) => !cur.includes(l));
   if (!add.length) return 0;
-  writeAtomic(f, cur.replace(/\n*$/, '\n') + add.map((l) => `- ${l} _(${new Date().toLocaleDateString('sv-SE')}, from ${bot.name}'s history)_`).join('\n') + '\n', { mode: 0o666 });
+  writeAtomic(f, cur.replace(/\n*$/, '\n') + add.map((l) => `- ${l} _(${dayOf()}, from ${bot.name}'s history)_`).join('\n') + '\n', { mode: 0o666 });
   emit('brain', {});
   return add.length;
 }

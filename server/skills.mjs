@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { state, save, DATA, SKILLS_DIR, botFile, realOf, shareDir } from './store.mjs';
+import { state, save, DATA, SKILLS_DIR, botFile, realOf, shareDir, dayOf } from './store.mjs';
 import * as vm from './pc.mjs';
 import { writeAtomic } from './persist.mjs';
 
@@ -169,7 +169,7 @@ export function saveSkill(bot, { name, description, content, code_dir, run, setu
   }
   if (hasCode && runCmd) { const same = !files && runCmd === (old?.run || '') && setupCmd === (old?.setup || ''); (state.skillMeta ||= {})[slug] = { run: runCmd, setup: setupCmd, by: old?.by && same ? old.by : bot.id, updated: Date.now(), ...(connector ? { connector } : {}), ...(dirty || (same && old?.outside) ? { outside: true } : {}) }; save(); }
   fs.mkdirSync(SKILLS_DIR, { recursive: true });
-  writeAtomic(f, `---\nname: ${slug}\ndescription: ${String(description || fm(prev, 'description')).replace(/[\r\n]+/g, ' ')}\norigin: ${fm(prev, 'origin') || bot.name}\nupdated: ${new Date().toISOString().slice(0, 10)}\nuses: ${Number(fm(prev, 'uses') || 0)}\ntags: [skill${hasCode && runCmd ? ', coded' : ''}${connector ? ', connector' : ''}]\n---\n\n${connector ? `> Connector for ${connector.title}: run a command with the skill_run tool, args [command, …]. Commands: ${connector.commands.map((c) => c.name + (c.mode === 'write' ? '*' : '')).join(', ')} (* = writes)\n\n` : hasCode && runCmd ? `> Coded skill: run it with the skill_run tool. Command: \`${runCmd.replace(/`/g, "'")}\`\n\n` : ''}${content}\n`, { mode: 0o666 });
+  writeAtomic(f, `---\nname: ${slug}\ndescription: ${String(description || fm(prev, 'description')).replace(/[\r\n]+/g, ' ')}\norigin: ${fm(prev, 'origin') || bot.name}\nupdated: ${dayOf()}\nuses: ${Number(fm(prev, 'uses') || 0)}\ntags: [skill${hasCode && runCmd ? ', coded' : ''}${connector ? ', connector' : ''}]\n---\n\n${connector ? `> Connector for ${connector.title}: run a command with the skill_run tool, args [command, …]. Commands: ${connector.commands.map((c) => c.name + (c.mode === 'write' ? '*' : '')).join(', ')} (* = writes)\n\n` : hasCode && runCmd ? `> Coded skill: run it with the skill_run tool. Command: \`${runCmd.replace(/`/g, "'")}\`\n\n` : ''}${content}\n`, { mode: 0o666 });
   const accept = () => fs.rmSync(prevDir(slug), { recursive: true, force: true });
   if (!connector) accept();
   return { slug, file: f, coded: hasCode && !!runCmd, files, connector, undo, accept };

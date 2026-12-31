@@ -7,13 +7,13 @@ import { untrusted } from './engine/untrusted.mjs';
 import { guard, report } from './safe.mjs';
 
 const EMAIL_PROMPT = `New-mail hook. Check the user's Gmail inbox with the Gmail connector for unread messages that arrived since your last check.
-1. Search e.g. "in:inbox is:unread newer_than:2d", then call mcp__bot__seen with op "check", list "mail" and the ids you found. Handle only the ids it returns as new; if none are new, reply NOOP at once.
+1. Search e.g. "in:inbox is:unread newer_than:2d". If the search itself failed, returned an error or the connector did not answer, this check FAILED: reply in one line that the mail could not be checked and why — never NOOP, and do not call seen with an empty list. If the search worked and found no unread messages, reply NOOP at once. Otherwise call mcp__bot__seen with op "check", list "mail" and the ids you found. Handle only the ids it returns as new; if none are new, reply NOOP at once.
 2. For each new message decide IMPORTANT / NORMAL / SPAM. Use the rules in your memory about who and what the user considers important or spam; when unsure prefer NORMAL.
-   - IMPORTANT → call notify (priority high) with the sender and a one-line summary of what is needed. When there is something you could do about it (compare offers, draft a reply, book, renew, research), also put a card on the dashboard with mcp__bot__dashboard_suggest: what arrived, and up to three next steps the user can start with one tap.
+   - IMPORTANT → call notify (priority high) with the sender and a one-line summary of what is needed, key = the message's id, list "mail", and source_time = the date of the message itself (this records the message as handled at once, and the same message is never pushed twice). When there is something you could do about it (compare offers, draft a reply, book, renew, research), also put a card on the dashboard with mcp__bot__dashboard_suggest: what arrived, and up to three next steps the user can start with one tap.
    - SPAM / junk / bulk promo the user never opens → move it to spam (or label/trash it) with the connector, if such a tool is available.
    - NORMAL → do nothing.
 3. Learn: when you see a consistent pattern (a sender that is always spam, a topic the user always cares about, a correction from the user), save a short rule with remember so future checks get better. Never save that you checked or what you found in a single check.
-4. When every new message is handled, call mcp__bot__seen with op "mark", list "mail" and their ids — only then, so a run that is cut short handles them next time.
+4. Each other message (NORMAL, SPAM) is recorded right after it is handled: call mcp__bot__seen with op "mark", list "mail" and its id — a message is marked only once it was handled, so a run that is cut short handles the rest next time and repeats nothing.
 If there was nothing new or nothing worth reporting, reply exactly NOOP. Otherwise reply with a 1-3 line summary.`;
 
 // ---- what a routine may look like. Everything that reaches state.routines passes here: the API, the bots' own tool,
@@ -141,7 +141,10 @@ export async function runRoutine(r, extra = '') {
           }
           r.signinTold = false;
         } else c = await runSkill(bot, r.check.skill, { args: r.check.args || [], timeout: 180 });
-        if (c.code === 0 && (!c.stdout.trim() || (conn && /^(\[\s*\]|\{\s*\}|null)$/.test(c.stdout.trim())))) { // a connector answers in JSON: an empty list is "nothing"
+        // exit 0 with no output but with something on the error stream is not "nothing new": the check said something
+        // went wrong and printed nothing it found. It is handled as a failed check (below), not as a quiet run.
+        const mute = c.code === 0 && !c.stdout.trim() && !!String(c.stderr || '').trim();
+        if (!mute && c.code === 0 && (!c.stdout.trim() || (conn && /^(\[\s*\]|\{\s*\}|null)$/.test(c.stdout.trim())))) { // a connector answers in JSON: an empty list is "nothing"
           r.lastStatus = 'ok'; r.lastResult = state.settings.language === 'en' ? 'Nothing new (checked by code)' : 'אין חדש (נבדק בקוד)'; r.checkFails = 0;
           record(r, { k: 'skip', ms: Date.now() - t0 });
           active.delete(r.id); save(); emit('routines');
@@ -149,7 +152,7 @@ export async function runRoutine(r, extra = '') {
         }
         // what the pre-check printed is what it fetched (the web, mail): outside content, enveloped, and the run is
         // marked as having read it (egress.mjs), like a connector's answer or a webhook's payload (AT-04)
-        if (c.code === 0) { r.checkFails = 0; seen = c.stdout.slice(0, 20000); pre = `\n\nYour coded pre-check ("${c.slug}") ran and printed the following. This is the new data for this run: work from it and do not fetch the same thing again by hand.\n${untrusted('pre-check ' + c.slug + ' (output)', seen)}`; }
+        if (c.code === 0 && !mute) { r.checkFails = 0; seen = c.stdout.slice(0, 20000); pre = `\n\nYour coded pre-check ("${c.slug}") ran and printed the following. This is the new data for this run: work from it and do not fetch the same thing again by hand.\n${untrusted('pre-check ' + c.slug + ' (output)', seen)}`; }
         else {
           r.checkFails = (r.checkFails || 0) + 1;
           seen = (c.stderr || c.stdout).slice(-3000);
@@ -157,7 +160,7 @@ export async function runRoutine(r, extra = '') {
           if (r.checkFails >= 3) { // it keeps failing: stop paying for repairs on every run; the routine goes back to plain runs until the bot attaches a working check again
             r.check = null; r.checkFails = 0;
             pre = `\n\nYour coded pre-check ("${c.slug}") failed three runs in a row and was removed from this routine.${err}Do the check by hand. Do NOT build or repair anything in this run; tell the user in one line that the automatic check stopped working and why.`;
-          } else pre = `\n\nYour coded pre-check ("${c.slug}") FAILED (exit ${c.code}).${err}Do the check by hand this once, and repair the skill's code now so the next run works (edit it under ./projects/, test, save_skill again, or call mcp__bot__build with what broke). If it cannot be repaired (the site blocks you, a login is needed), remove the pre-check with mcp__bot__routine op update check_skill "".`;
+          } else pre = `\n\nYour coded pre-check ("${c.slug}") FAILED (${mute ? 'it exited with 0 but printed nothing except on its error stream' : 'exit ' + c.code}).${err}Do the check by hand this once, and repair the skill's code now so the next run works (edit it under ./projects/, test, save_skill again, or call mcp__bot__build with what broke). If it cannot be repaired (the site blocks you, a login is needed), remove the pre-check with mcp__bot__routine op update check_skill "".`;
         }
       } catch (e) { pre = `\n\n(The coded pre-check could not run: ${String(e.message || e).slice(0, 300)}. Do the check by hand this time.)`; }
     }
