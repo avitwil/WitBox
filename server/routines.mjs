@@ -16,6 +16,15 @@ const EMAIL_PROMPT = `New-mail hook. Check the user's Gmail inbox with the Gmail
 4. Each other message (NORMAL, SPAM) is recorded right after it is handled: call mcp__bot__seen with op "mark", list "mail" and its id — a message is marked only once it was handled, so a run that is cut short handles the rest next time and repeats nothing.
 If there was nothing new or nothing worth reporting, reply exactly NOOP. Otherwise reply with a 1-3 line summary.`;
 
+/** What a coded pre-check's run says: 'nothing' (it ran and found nothing: a quiet run), 'data' (what it printed is the
+ *  new data), 'failed' (a non-zero exit — or exit 0 with nothing printed except on the error stream). conn: a connector
+ *  command, which answers in JSON (an empty list is nothing). */
+export function checkVerdict(c, conn = false) {
+  const out = String(c.stdout || '').trim(), err = String(c.stderr || '').trim();
+  if (c.code !== 0 || (!out && err)) return 'failed';
+  return !out || (conn && /^(\[\s*\]|\{\s*\}|null)$/.test(out)) ? 'nothing' : 'data';
+}
+
 // ---- what a routine may look like. Everything that reaches state.routines passes here: the API, the bots' own tool,
 // and what was read from disk at start-up — so the scheduler never meets a shape it cannot handle.
 const bad = (m) => Object.assign(new Error(m), { status: 400 });
@@ -143,8 +152,8 @@ export async function runRoutine(r, extra = '') {
         } else c = await runSkill(bot, r.check.skill, { args: r.check.args || [], timeout: 180 });
         // exit 0 with no output but with something on the error stream is not "nothing new": the check said something
         // went wrong and printed nothing it found. It is handled as a failed check (below), not as a quiet run.
-        const mute = c.code === 0 && !c.stdout.trim() && !!String(c.stderr || '').trim();
-        if (!mute && c.code === 0 && (!c.stdout.trim() || (conn && /^(\[\s*\]|\{\s*\}|null)$/.test(c.stdout.trim())))) { // a connector answers in JSON: an empty list is "nothing"
+        const verdict = checkVerdict(c, !!conn), mute = verdict === 'failed' && c.code === 0;
+        if (verdict === 'nothing') {
           r.lastStatus = 'ok'; r.lastResult = state.settings.language === 'en' ? 'Nothing new (checked by code)' : 'אין חדש (נבדק בקוד)'; r.checkFails = 0;
           record(r, { k: 'skip', ms: Date.now() - t0 });
           active.delete(r.id); save(); emit('routines');
@@ -152,7 +161,7 @@ export async function runRoutine(r, extra = '') {
         }
         // what the pre-check printed is what it fetched (the web, mail): outside content, enveloped, and the run is
         // marked as having read it (egress.mjs), like a connector's answer or a webhook's payload (AT-04)
-        if (c.code === 0 && !mute) { r.checkFails = 0; seen = c.stdout.slice(0, 20000); pre = `\n\nYour coded pre-check ("${c.slug}") ran and printed the following. This is the new data for this run: work from it and do not fetch the same thing again by hand.\n${untrusted('pre-check ' + c.slug + ' (output)', seen)}`; }
+        if (verdict === 'data') { r.checkFails = 0; seen = c.stdout.slice(0, 20000); pre = `\n\nYour coded pre-check ("${c.slug}") ran and printed the following. This is the new data for this run: work from it and do not fetch the same thing again by hand.\n${untrusted('pre-check ' + c.slug + ' (output)', seen)}`; }
         else {
           r.checkFails = (r.checkFails || 0) + 1;
           seen = (c.stderr || c.stdout).slice(-3000);

@@ -30,7 +30,7 @@ function compact(m) {
     if (b.type === 'text' && b.text?.trim()) parts.push(flatten(b.text).trim().slice(0, 2500));
     else if (b.type === 'tool') parts.push(`[tool ${b.name.replace('mcp__bot__', '')} ${JSON.stringify(b.input || {}).slice(0, 400)} → ${b.status}${b.result && !b.result.startsWith('[Image') ? ': ' + b.result.slice(0, 200) : ''}]`);
     else if (b.type === 'artifact') parts.push(`[showed artifact "${b.title}" (${b.kind})]`);
-    else if (b.type === 'approval') parts.push(`[asked the user to approve "${b.title}"${(b.items || []).length ? ': ' + b.items.join(' | ').slice(0, 400) : ''} → the user answered: ${b.status}]`);
+    else if (b.type === 'approval') parts.push(`[asked the user to approve "${b.title}"${(b.items || []).length ? ': ' + b.items.join(' | ').slice(0, 400) : ''} → ${b.status === 'timeout' ? 'the user did NOT ANSWER in time (not a refusal: nothing can be learned from it about what the user wants)' : b.status === 'pending' ? 'still waiting for the user\'s answer (no answer yet: not a refusal)' : b.status === 'cancelled' ? 'the request was cancelled before the user answered (not a refusal)' : 'the user answered: ' + b.status}]`);
   }
   return parts.length ? `${who}${m.meta?.routine ? ' (routine ' + m.meta.routine + ')' : ''}: ${parts.join('\n')}` : '';
 }

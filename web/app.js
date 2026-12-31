@@ -477,16 +477,16 @@ function msgEl(m, openKeys = []) {
       const pend = b.status === 'pending';
       const act = (d) => post('/approvals/' + b.id, { decision: d }).catch((e) => toast(e.message));
       const task = b.mode === 'task';
-      el.append(askCard({ pending: pend, eyebrow: pend ? T('עצרתי לפני הפעולה', 'I stopped before this action') : T('בקשת אישור', 'Approval request'), tag: b.connector || null,
+      el.append(askCard({ pending: pend, eyebrow: pend ? (b.later ? T('מחכה לאישור שלך', 'Waiting for your approval') : T('עצרתי לפני הפעולה', 'I stopped before this action')) : T('בקשת אישור', 'Approval request'), tag: b.connector || null,
         title: h('b', { class: 'ask-t', dir: task ? (S.lang === 'he' ? 'rtl' : 'ltr') : 'auto' }, task ? T('נדרש אישור: ', 'Approval needed: ') + b.title : b.title),
         what: [b.items?.length ? h('ul', { class: 'askitems' }, ...b.items.map((t) => h('li', { dir: 'auto' }, t))) : null, b.detail ? h('div', { class: 'askdetail', dir: 'auto' }, b.detail) : null],
-        undo: pend ? T('אחרי "כן" הפעולה מתבצעת מיד, ולא תמיד אפשר לבטל אותה מכאן.', 'After "Yes" the action runs at once, and it cannot always be undone from here.') : null,
+        undo: pend ? (b.later ? T('הפעולה לא בוצעה. אחרי "כן" תתבצע רק הפעולה הזאת, ולא תמיד אפשר לבטל אותה מכאן. הבקשה נשמרת 24 שעות.', 'The action was not carried out. After "Yes" only this action runs, and it cannot always be undone from here. The request is kept for 24 hours.') : T('אחרי "כן" הפעולה מתבצעת מיד, ולא תמיד אפשר לבטל אותה מכאן.', 'After "Yes" the action runs at once, and it cannot always be undone from here.')) : null,
         note: task && pend && (b.always ?? b.canAlways ?? true) ? T(`"אפשר תמיד" מבטל את השאלה לכל פעולות הכתיבה ב-${b.connector} של הבוט הזה. אפשר לשנות בהגדרות הבוט › הרשאות.`, `"Always allow" stops asking for every write to ${b.connector} by this bot. Change it in bot settings → Permissions.`) : null,
         buttons: pend ? [
           h('button', { class: 'yes', onclick: () => act(task ? 'task' : 'allow') }, task ? T('כן, לכל הפעולה', 'Yes, for this action') : T('כן', 'Yes')),
           h('button', { class: 'no', onclick: () => act('deny') }, T('לא', 'No')),
           (b.always ?? b.canAlways ?? (task || !!b.toolKey)) ? h('button', { class: 'alt', onclick: () => act('always') }, T('אפשר תמיד', 'Always allow')) : null] : null, // "always" only where the server remembers it (block.always; older servers: a connector task or a tool key)
-        done: pend ? null : h('span', { class: 'pill ' + (['allowed', 'always', 'task'].includes(b.status) ? 'ok' : 'bad') }, ({ allowed: T('אושר', 'Allowed'), task: T('אושר לכל הפעולה', 'Allowed for this action'), always: T('אושר תמיד', 'Always allowed'), denied: T('נדחה', 'Denied'), timeout: T('פג תוקף', 'Timed out'), cancelled: T('בוטל', 'Cancelled') })[b.status] || b.status) }));
+        done: pend ? null : h('span', { class: 'pill ' + (['allowed', 'always', 'task'].includes(b.status) ? 'ok' : 'bad') }, ({ allowed: T('אושר', 'Allowed'), task: T('אושר לכל הפעולה', 'Allowed for this action'), always: T('אושר תמיד', 'Always allowed'), denied: T('נדחה', 'Denied'), timeout: T('לא נענה', 'Not answered'), cancelled: T('בוטל', 'Cancelled') })[b.status] || b.status) }));
     }
     else if (b.type === 'takeover') el.append(askCard({ pending: b.status === 'pending', eyebrow: T('מחכה לך במחשב של הבוט', "Waiting for you at the bot's computer"),
       title: h('b', { class: 'ask-t' }, T('הבוט צריך אותך במחשב', 'The bot needs you at the computer')), what: [b.reason ? h('div', { class: 'askdetail', dir: 'auto' }, b.reason) : null],

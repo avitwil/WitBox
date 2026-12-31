@@ -2,6 +2,8 @@
 // The agent loop itself runs in an engine (server/engine — today Claude Code on the local Claude subscription);
 // this file builds what a turn needs and consumes the engine's neutral events.
 import fs from 'node:fs';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import crypto from 'node:crypto';
 import path from 'node:path';
 import { z } from 'zod';
 import { engineFor, providerOf, resolveLocal, freshLimit, tryChain } from './engine/index.mjs';
@@ -37,6 +39,68 @@ import * as meshlink from './meshlink.mjs';
 const running = new Map();   // botId -> {abort, msg}
 const chains = new Map();    // botId -> Promise (turn queue)
 const approvals = new Map(); // id -> { res, turn, connector }
+
+// ---- an approval asked in a run nobody watches (a routine)
+// Such a run does not wait for the owner: the exact tool call that needed the approval is kept (pending-actions.json in
+// the data folder, 0600), one card is shown for it, the bot is told it is waiting and goes on with the rest. An
+// approval, also a late one (24 hours), runs that one call and nothing else, with the arguments that were kept.
+// Nothing runs without the approval; no answer is "not answered", never "refused". A live chat works as it always did.
+const inFlight = new AsyncLocalStorage();   // the tool call being judged or run: { name, input, later, unanswered, full }
+const LATER_MS = Number(process.env.WITBOX_LATER_MS) || 24 * 3600000, LATER_MAX = 30; // (the variable: tests only)
+const PENDING_FILE = path.join(DATA, 'pending-actions.json');
+let pendingList = null;
+const pendingActions = () => (pendingList ||= (() => { const j = readJsonSafe(PENDING_FILE)?.actions; return Array.isArray(j) ? j.filter((a) => a && typeof a === 'object' && typeof a.id === 'string') : []; })());
+const savePending = () => { const now = Date.now(); pendingList = pendingActions().filter((a) => a.status === 'pending' || now - a.at < 7 * 864e5).slice(-300); try { writeAtomic(PENDING_FILE, JSON.stringify({ v: 1, actions: pendingList }), { mode: 0o600 }); } catch (e) { console.error('pending actions: could not be saved:', e.message); } };
+const unattended = (turn) => turn.ctx?.source === 'routine';
+const askSig = (a) => crypto.createHash('sha256').update(JSON.stringify([a.title || '', a.detail || '', a.items || [], a.connector || '', a.toolKey || ''])).digest('hex').slice(0, 24);
+const FREE_ASK = 'mcp__bot__ask_approval'; // the bot's own question in words: there is no tool call behind it to keep
+const MSG_LATER = 'This action needs the user\'s approval, and nobody is watching this run. It was NOT carried out. It is saved exactly as you asked for it, and the user was asked on a card: if they approve within 24 hours, that one action runs then, by itself. Do not retry it, do not try another way to do it, and do not wait for an answer. Go on with the rest of the task, and in your summary say in one line that this action is waiting for the user\'s approval.';
+const MSG_FULL = 'This action needs the user\'s approval, and too many actions of this bot are already waiting for one. It was NOT carried out and was not saved. Do not retry it; say so in your summary.';
+const MSG_UNANSWERED = 'The user did not answer the approval request in time. This is NOT a refusal: they may simply be away. The action was NOT carried out. Do not retry it now and do not treat it as something the user does not want; tell the user it is still waiting for their answer.';
+const MSG_ONLY = 'This turn exists only to carry out the one action the user approved. No other tool can be used in it.';
+/** A tool call, start to finish, known to whatever asks for an approval inside it. In a turn that carries out an approved
+ *  action (ctx.only) the kept arguments replace whatever the model sent, and no other call gets through. */
+async function inCall(turn, name, input, fn, { judge = false } = {}) {
+  const only = turn.ctx?.only;
+  if (only && !only.free && !(judge && name === 'ToolSearch' && !only.name.startsWith('mcp__bot__'))) { // (a connector's tool may have to be loaded first)
+    if (name !== only.name || only.used) return judge ? { behavior: 'deny', message: MSG_ONLY } : errOut(MSG_ONLY);
+    if (!(judge && name.startsWith('mcp__bot__'))) only.used = true; // a bot tool is judged and then run: it is used when it runs
+    input = only.input;
+  }
+  const call = { name, input };
+  const out = await inFlight.run(call, () => fn(input));
+  const say = call.later ? MSG_LATER : call.full ? MSG_FULL : call.unanswered ? MSG_UNANSWERED : null;
+  if (!say) return out;
+  if (judge) return out?.behavior === 'deny' ? { behavior: 'deny', message: say } : out;
+  return out?.isError ? errOut(say) : out;
+}
+function cardOf(a) { const m = messages(a.botId).find((x) => x.id === a.msgId); return m ? { m, b: (m.blocks || []).find((x) => x.type === 'approval' && x.id === a.id) } : {}; }
+function settleCard(a, status) { try { const { m, b } = cardOf(a); if (b) { b.status = status; updateMessage(a.botId, m, { persist: true }); } } catch (e) { console.error('pending action: its card could not be updated:', e.message); } }
+/** Cards nobody answered in 24 hours: recorded as not answered (never as refused). */
+export function expirePending(now = Date.now()) {
+  let n = 0;
+  for (const a of pendingActions()) if (a.status === 'pending' && now >= a.until) { a.status = 'unanswered'; a.endedAt = now; settleCard(a, 'timeout'); n++; }
+  if (n) savePending();
+  return n;
+}
+setInterval(() => { try { expirePending(); } catch (e) { console.error('pending actions:', e.message); } }, 10 * 60000).unref?.();
+/** The owner's answer to a card that was kept for later. → true when the id is such a card that still waits. */
+function answerPending(id, decision) {
+  expirePending();
+  const a = pendingActions().find((x) => x.id === id && x.status === 'pending'); if (!a) return false;
+  const bot = getBot(a.botId);
+  if (decision === 'deny' || !bot) { a.status = decision === 'deny' ? 'denied' : 'failed'; a.endedAt = Date.now(); savePending(); settleCard(a, decision === 'deny' ? 'denied' : 'cancelled'); return true; }
+  a.status = 'approved'; a.approvedAt = Date.now(); savePending(); settleCard(a, 'allowed'); // "always" has nothing to attach to here: it counts for this one action
+  const free = a.tool === FREE_ASK, only = free ? { free: true, sig: a.sig } : { name: a.tool, input: a.input, sig: a.sig };
+  const when = momentOf(a.at), from = a.routine ? ` while running the routine "${a.routine}"` : '';
+  const prompt = free
+    ? `[Approved request] At ${when}${from} you asked the user to approve this, and they have now approved it:\n${untrusted('the request you wrote on the approval card', [a.title, a.detail, ...(a.items || [])].filter(Boolean).join('\n'))}\nCarry out exactly what the card describes, and nothing beyond it. Then tell the user in one or two lines what was done, or that it failed and why.`
+    : `[Approved action] At ${when}${from} you tried an action that needed the user's approval. The user has now approved it. Carry out exactly this one action: call the tool ${a.tool} once. It runs with the arguments that were kept when you first asked — they are applied for you, whatever you send. No other tool can be used in this turn${a.tool.startsWith('mcp__bot__') ? '' : ' (ToolSearch is available if the tool has to be loaded first)'}. Then tell the user in one or two lines what was done, or that it failed and why.`;
+  sendMessage(bot, prompt, { source: 'routine', routineName: a.routine || '', journalText: 'Approved action: ' + a.title, only, approvedAction: a.id })
+    .then((res) => { a.status = free || only.used ? (res.message?.status === 'done' ? 'done' : 'failed') : 'failed'; a.result = String(res.text || res.message?.error || '').slice(0, 300); }, (e) => { a.status = 'failed'; a.result = String(e.message || e).slice(0, 300); })
+    .finally(() => { a.endedAt = Date.now(); savePending(); });
+  return true;
+}
 const secrets = new Map();   // id -> resolve(value)
 // Secret values that were typed for a bot (vault, secure form): kept in memory only, so that no tool result of that
 // bot ever carries one back to the model or into a log — in plain form or in a trivial re-encoding (mask.mjs).
@@ -257,6 +321,24 @@ const strictMode = () => state.settings.approvalMode === 'strict';
 async function askUser(turn, { title, detail, items, toolKey, connector }) {
   const bot = turn.bot;
   if (toolKey && !connector && bot.allowTools?.includes(toolKey)) return 'allow';
+  const call = inFlight.getStore(), only = turn.ctx?.only, sig = askSig({ title, detail, items, connector, toolKey });
+  // the turn that carries out an approved action: the very question the owner said yes to is answered, once
+  if (only && !only.passed && only.sig === sig && call && (only.free ? call.name === FREE_ASK : call.name === only.name)) { only.passed = true; return 'allow'; }
+  if (unattended(turn) && call) {
+    const mine = pendingActions().filter((a) => a.botId === bot.id && a.status === 'pending');
+    let input = null; try { input = JSON.parse(JSON.stringify(call.input ?? {})); } catch {}
+    const same = input && mine.find((a) => a.tool === call.name && a.sig === sig && JSON.stringify(a.input) === JSON.stringify(input)); // asked again by a later run: the card that waits is the card
+    if (same) { call.later = true; return 'deny'; }
+    if (!input || mine.length >= LATER_MAX || JSON.stringify(input).length > 400000) { call.full = true; return 'deny'; }
+    turn.reveal?.();
+    const now = Date.now(), block = pushBlock(turn, { type: 'approval', id: uid(10), title, detail: String(detail || '').slice(0, 1500), items: (items || []).filter(Boolean).slice(0, 60), status: 'pending', connector: connector ? prettyConnector(connector) : undefined, mode: 'plain', always: false, later: true, until: now + LATER_MS });
+    pendingActions().push({ id: block.id, botId: bot.id, msgId: turn.msg.id, tool: call.name, input, sig, title: String(title || '').slice(0, 300), detail: String(detail || '').slice(0, 1500), items: block.items, routine: turn.ctx.routineName || '', at: now, until: now + LATER_MS, status: 'pending' });
+    savePending();
+    notify({ botId: bot.id, botName: bot.name, title: `${bot.name} מבקש אישור`, body: title, priority: 'high' });
+    turn.notified = true; // the run's message carries the card: it is kept in the chat even when the bot has nothing else to say
+    call.later = true;
+    return 'deny';
+  }
   turn.reveal?.();
   const mode = connector ? (strictMode() ? 'single' : 'task') : 'plain';
   // always: can "always allow" be honoured for this card? Only when there is something to remember it by — a connector
@@ -272,6 +354,7 @@ async function askUser(turn, { title, detail, items, toolKey, connector }) {
     setTimeout(() => res('timeout'), 30 * 60000);
   });
   approvals.delete(block.id);
+  if (decision === 'timeout' && call) call.unanswered = true; // not a refusal: the bot is told so (inCall)
   if (mode === 'single' && (decision === 'task' || decision === 'always')) decision = 'allow';
   if (mode === 'plain' && decision === 'task') decision = 'allow';
   if (decision === 'always' && !canAlways) decision = 'allow'; // nothing to remember it by: it counts for this one request, and the card says so
@@ -326,7 +409,7 @@ async function egressCheck(turn, targets) {
 const markTaint = (turn) => { const b = turn.bot; if ((turn.ek || b.id) !== b.id || !turn.msg?.ts) return; if (!(b.egressTaint >= turn.msg.ts)) { b.egressTaint = turn.msg.ts; save(); } };
 const outside = (turn, text) => { try { egress.sawOutside(turn.ek || turn.bot.id, text); markTaint(turn); } catch {} };
 
-export function resolveApproval(id, decision) { const r = approvals.get(id); if (r) r.res(decision); return !!r; }
+export function resolveApproval(id, decision) { const r = approvals.get(id); if (r) { r.res(decision); return true; } return answerPending(id, decision); }
 export function resolveSecret(id, value) { const r = secrets.get(id); if (r) r(value); return !!r; }
 
 // Approval for a write to a connector. Calls that arrive while a card for the same connector is open join that card.
@@ -354,7 +437,7 @@ async function connectorGate(turn, server, toolName, d) {
   const decision = await entry.promise;
   if (turn.asking.get(server) === entry) turn.asking.delete(server);
   if (decision === 'task' || decision === 'always') (turn.granted ||= new Set()).add(server);
-  if (decision === 'deny' && !strictMode()) (turn.denied ||= new Set()).add(server);
+  if (decision === 'deny' && !strictMode() && !inFlight.getStore()?.later) (turn.denied ||= new Set()).add(server); // a call kept for the owner's later answer closes nothing: the next one gets its own card
   return decision !== 'deny';
 }
 
@@ -418,7 +501,8 @@ function canUseToolFor(turn) {
     for (const p of Object.values(tp.paths)) if (p.mode === 'write' && under(p.real, acc.brain) && !(turn.wrote ||= new Set()).has(p.real)) { turn.wrote.add(p.real); try { journal(`- ✎ ${bot.name} wrote the note ${path.relative(acc.brain, p.real)}`); } catch {} } // who wrote what in the shared Brain
     return { ctx: { paths: tp.paths, access: acc } };
   };
-  const gate = async (toolName, input) => {
+  const gate = (toolName, input) => inCall(turn, toolName, input, (kept) => judge(toolName, kept), { judge: true });
+  const judge = async (toolName, input) => {
     const allow = { behavior: 'allow', updatedInput: input };
     const deny = (message) => ({ behavior: 'deny', message });
     if (toolName.startsWith('mcp__bot__')) return allow; // gated inside each tool
@@ -473,7 +557,8 @@ function seenOp(botId, op, keys, list) {
 }
 
 // ---------------------------------------------------------------- bot tools
-function botTools(turn) {
+function botTools(turn) { return botTools0(turn).map((t) => ({ ...t, handler: (args, x) => inCall(turn, 'mcp__bot__' + t.name, args, (kept) => t.handler(kept, x)) })); }
+function botTools0(turn) {
   const bot = turn.bot;
   // every result of every tool passes the filter for typed secrets, whatever the tool
   const clean = (r) => { if (typedBy.get(bot.id)?.size) for (const p of r?.content || []) if (p.type === 'text') p.text = hideTyped(turn, p.text); return r; };
@@ -921,7 +1006,7 @@ function botTools(turn) {
           if (turn.denied?.has(server)) return errOut('The user did not approve this.');
           if (!strictMode() && (turn.granted?.has(server) || (!cp.ask && !delegatedRisk(turn)))) return txt('approved');
           const d = await askUser(turn, { title: `${prettyConnector(server)}: ${title}`, detail, items, connector: server });
-          if (d === 'deny') { if (!strictMode()) (turn.denied ||= new Set()).add(server); return errOut('The user did not approve this. Do not perform these actions.'); }
+          if (d === 'deny') { if (!strictMode() && !inFlight.getStore()?.later) (turn.denied ||= new Set()).add(server); return errOut('The user did not approve this. Do not perform these actions.'); }
           if (d === 'task' || d === 'always') (turn.granted ||= new Set()).add(server);
           return txt('approved');
         }
@@ -1314,7 +1399,7 @@ export async function stopAll(reason = 'restart', ms = 8000) {
 // A message that will never be finished: what it holds stays, everything that was waiting is closed.
 function closeMessage(msg, note) {
   msg.status = 'error'; msg.error = note; (msg.meta ||= {}).interrupted = 'restart';
-  for (const b of msg.blocks || []) { if (b.type === 'tool' && b.status === 'running') b.status = 'stopped'; if (['approval', 'secret', 'login', 'takeover'].includes(b.type) && b.status === 'pending') b.status = 'cancelled'; }
+  for (const b of msg.blocks || []) { if (b.type === 'tool' && b.status === 'running') b.status = 'stopped'; if (['approval', 'secret', 'login', 'takeover'].includes(b.type) && b.status === 'pending' && !b.later) b.status = 'cancelled'; }
 }
 const persistMessage = (botId, msg) => { try { updateMessage(botId, msg, { persist: true, quiet: true }); } catch {} }; // through the store: one writer of the file (store.mjs appendLine)
 /**
@@ -1383,7 +1468,7 @@ function buildOpts(bot, turn, ctx, prov, effort, abort, isolated) {
   const sys = systemPrompt(bot, { ...ctx, engineName: prov.engineName }), gate = canUseToolFor(turn);
   return {
     model: prov.model, effort, cwd: botDir(bot.id), addDirs: [SHARED_DIR, shareDir(bot.id)],
-    env: prov.env, toolTimeoutMs: 1800000, toolSearch: claude,
+    env: prov.env, toolTimeoutMs: 1860000, toolSearch: claude,
     disallowed: [...off].map((k) => 'mcp__' + k),
     system: gen ? genericPrompt(sys, tier) : fileNames(claude ? sys : editSections(sys, noConnectors)), freshSystem: true,
     ...(gen ? { sessionFile: path.join(botDir(bot.id), 'engine-session.jsonl'), summarize: async (text) => (await auxRun('draft', { prompt: text, system: 'You compress the earlier part of a conversation between a user and an AI agent so the agent can continue it. Write a faithful summary: what the user asked for, decisions and facts established, what was done and its results that still matter, what is still open. Plain text, at most 400 words. No preamble.', maxTurns: 1, builtins: [], tools: [], strictMcp: true, persist: false, cwd: DATA, effort: 'low' })).text } : {}),
@@ -1717,7 +1802,7 @@ async function runTurn(bot, text, ctx) {
     if (running.get(bot.id)?.ending === 'restart' && msg.status !== 'done') { msg.status = 'error'; msg.error = RESTART_NOTE(); msg.meta.interrupted = 'restart'; turn.reveal?.(); }
     if (msg.status === 'error' && msg.meta?.interrupted !== 'restart') bus.emit('incident', { where: source === 'routine' ? 'routine' : 'chat turn', text: msg.error, model: msg.meta?.model }); // bugs.mjs records it (a failure, not a stop or a restart)
     if (!getBot(bot.id)) { running.delete(bot.id); emit('status', { botId: bot.id, status: null }); return { text: finalText, message: msg, noop: true }; } // the bot was deleted while it worked: nothing is written for it any more
-    msg.blocks.forEach((b) => { if (b.type === 'tool' && b.status === 'running') b.status = msg.status === 'done' ? 'done' : 'stopped'; if ((b.type === 'approval' || b.type === 'secret' || b.type === 'login' || b.type === 'takeover') && b.status === 'pending') b.status = 'cancelled'; });
+    msg.blocks.forEach((b) => { if (b.type === 'tool' && b.status === 'running') b.status = msg.status === 'done' ? 'done' : 'stopped'; if ((b.type === 'approval' || b.type === 'secret' || b.type === 'login' || b.type === 'takeover') && b.status === 'pending' && !b.later) b.status = 'cancelled'; });
     running.delete(bot.id);
     forgetTyped(bot.id);
     const allText = msg.blocks.filter((b) => b.type === 'text').map((b) => b.text).join('').trim();
@@ -1772,7 +1857,7 @@ export function claudeConnectorsFor(bot) {
 }
 /** The connectors of the Claude account this bot would reach on a Claude model (whatever model it is on now). */
 export const claudeConnectorNames = (bot) => (connCache.v || []).filter((c) => c.status === 'connected' && connPerm(bot, c.key).level !== 'none').map((c) => c.name);
-export const _test = { connectorGate, askUser, canUseToolFor, buildOpts, genericPrompt, connectorNeed, systemPrompt, botTools, fileAccess };
+export const _test = { pendingActions, inCall, connectorGate, askUser, canUseToolFor, buildOpts, genericPrompt, connectorNeed, systemPrompt, botTools, fileAccess };
 
 // the team, for a WitMesh agent that asks one of the bots (meshlink.mjs imports nothing from here)
 meshlink.setTeam({ send: sendMessage, stopCall, busy: isRunning });
