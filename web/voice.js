@@ -90,6 +90,60 @@ function speak(text, onEnd, prepared) {
 }
 const stopSpeak = () => { speakGen++; if (playing) { const p = playing; playing = null; p.onended = null; try { p.stop(); } catch {} } if (useNativeSpeech()) native.call('stopSpeaking'); else window.speechSynthesis?.cancel(); };
 
+// The ear: the microphone stays open while the bot is speaking, so the user can talk over it and be heard.
+// The stream is opened with the browser's echo cancellation (echoCancellation, with noise suppression and gain control):
+// what the bot says through this device's loudspeaker is taken out of what the microphone hears, so the bot does not
+// hear, or write down, its own voice. What is left of it sets a floor that follows the room, and only a voice clearly
+// above that floor for about a fifth of a second counts as the user. From that moment (and the 0.8 s before it, kept
+// in a ring) the sound is recorded until the user is silent for a second, and written down by the server (/api/stt).
+// Not used where speech is recognised by the Android app itself (useNativeSpeech): there the microphone is the app's.
+const earPossible = () => !useNativeSpeech() && !!navigator.mediaDevices?.getUserMedia && !!(window.AudioContext || window.webkitAudioContext);
+function makeEar({ onVoice, onText, onNothing }) {
+  let stream = null, ctx = null, node = null, opening = null, on = false, since = 0, ring = [], ringN = 0, cap = null, capN = 0, hot = 0, quietAt = 0, floor = 0.004, strict = 1, closed = false, busy = false;
+  const open = () => (opening ||= navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: { ideal: true }, noiseSuppression: { ideal: true }, autoGainControl: { ideal: true }, channelCount: { ideal: 1 }, ...(localStorage.cbMic ? { deviceId: { ideal: localStorage.cbMic } } : {}) } }).then((st) => {
+    if (closed) { st.getTracks().forEach((t) => t.stop()); return false; }
+    stream = st; ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const src = ctx.createMediaStreamSource(st), mute = ctx.createGain(); mute.gain.value = 0; // (the node only runs when it leads somewhere; nothing of the microphone is played)
+    node = ctx.createScriptProcessor(2048, 1, 1); node.onaudioprocess = hear; src.connect(node); node.connect(mute); mute.connect(ctx.destination);
+    return true;
+  }).catch(() => false));
+  function hear(e) {
+    if (!on || busy) return;
+    const d = new Float32Array(e.inputBuffer.getChannelData(0)); let q = 0; for (let i = 0; i < d.length; i++) q += d[i] * d[i];
+    const rms = Math.sqrt(q / d.length), now = Date.now(), rate = ctx.sampleRate;
+    if (!cap) {
+      ring.push(d); ringN += d.length; while (ringN - ring[0].length > rate * 0.8) ringN -= ring.shift().length;
+      if (now - since < 350) { floor = Math.max(floor * 0.8, Math.min(rms, 0.05)); return; } // the echo canceller is still settling on the bot's voice
+      const gate = Math.max(0.014, floor * 3.5) * strict;
+      if (rms > gate) hot += 2; else { hot = Math.max(0, hot - 1); floor = Math.max(0.002, floor * 0.97 + rms * 0.03); }
+      if (hot >= 8) { cap = ring.slice(); capN = ringN; ring = []; ringN = 0; hot = 0; quietAt = 0; onVoice(); } // about 0.2 s of voice above the floor
+      return;
+    }
+    cap.push(d); capN += d.length;
+    if (rms > Math.max(0.009, floor * 2.2)) quietAt = 0; else quietAt ||= now;
+    if ((quietAt && now - quietAt > 1000) || capN > rate * 40) finish();
+  }
+  async function finish() {
+    if (!cap || busy) return; busy = true; on = false;
+    const rate = ctx.sampleRate, n = capN, pcm = new DataView(new ArrayBuffer(44 + n * 2)), w = (o, t) => { for (let i = 0; i < t.length; i++) pcm.setUint8(o + i, t.charCodeAt(i)); };
+    w(0, 'RIFF'); pcm.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); pcm.setUint32(16, 16, true); pcm.setUint16(20, 1, true); pcm.setUint16(22, 1, true); pcm.setUint32(24, rate, true); pcm.setUint32(28, rate * 2, true); pcm.setUint16(32, 2, true); pcm.setUint16(34, 16, true); w(36, 'data'); pcm.setUint32(40, n * 2, true);
+    let o = 44; for (const c of cap) for (let i = 0; i < c.length; i++, o += 2) pcm.setInt16(o, Math.max(-1, Math.min(1, c[i])) * 32767, true);
+    cap = null; capN = 0;
+    let text = '';
+    try { const r = await fetch('/api/stt?lang=' + (autoLang() ? 'auto' : lang().slice(0, 2)), { method: 'POST', headers: { 'X-CB': '1' }, body: new Blob([pcm.buffer], { type: 'audio/wav' }) }).then((x) => x.json()); text = String(r.text || '').trim(); } catch {}
+    busy = false; if (closed) return;
+    if (text) { strict = 1; onText(text); } else { strict = Math.min(3, strict * 1.5); onNothing(); } // a noise that was not speech: the next one has to be louder
+  }
+  return {
+    // listen from now (the bot starts a sentence); → false when the microphone cannot be opened this way
+    start: async () => { if (closed || busy || cap) return true; if (!(await open())) return false; if (ctx.state === 'suspended') ctx.resume().catch(() => {}); if (!on) { on = true; since = Date.now(); hot = 0; ring = []; ringN = 0; } return true; },
+    stop: () => { if (!cap && !busy) on = false; },                 // the bot stopped speaking and nobody spoke over it
+    drop: () => { on = false; cap = null; capN = 0; hot = 0; },      // what is being heard is thrown away (mute, a tap)
+    finish, get hearing() { return !!cap || busy; },
+    close: () => { closed = true; on = false; cap = null; try { stream?.getTracks().forEach((t) => t.stop()); } catch {} try { ctx?.close(); } catch {} },
+  };
+}
+
 // Live conversation, hands-free: a small bar over the chat. It listens, sends what was said when you stop talking,
 // reads the answer aloud sentence by sentence while it is still being written, and listens again by itself. The
 // buttons: end the call, mute the microphone, the transcript of this conversation, settings (voice, speed, language).
@@ -97,6 +151,7 @@ const stopSpeak = () => { speakGen++; if (playing) { const p = playing; playing 
 export function voiceMode(bot) {
   if (document.querySelector('.voice')) return toast(T('כבר יש שיחה קולית פתוחה', 'A voice conversation is already open')); // one conversation at a time
   let open = true, muted = false, state = 'idle', heard = '', sentAt = 0, msgId = null, spoken = 0, queue = [], talking = false, replyDone = false, quick = 0, relisten = null;
+  let ear = null, held = null, over = false, nowSaying = null; // the open microphone while the bot speaks (makeEar)
   const session = Date.now().toString(36), lines = []; // the transcript of this conversation; the server keeps it in a log of its own
   const log = (role, text) => { text = String(text || '').trim(); if (!text) return; lines.push({ role, text, ts: Date.now() }); post(`/bots/${bot.id}/voice`, { action: 'log', session, role, text: text.slice(0, 4000) }).catch(() => {}); if (view === 'log') drawLog(); };
   // The stage: the lower part of the bot's chat. A caption of what is heard and what is said, the braid of the two
@@ -140,7 +195,7 @@ export function voiceMode(bot) {
     const mine = st === 'hear' || st === 'listen' || st === 'muted' || st === 'idle';
     root.className = 'voice stage ' + (mine ? 'you' : 'agent') + (docked ? (slim ? ' slim' : '') : ' float');
     $main?.classList.toggle('slim', docked && slim);
-    capSay.replaceChildren(h('i', { class: 'k ' + (st === 'wait' ? 'w' : mine ? 'y' : 'a') }), { listen: T('מקשיב', 'Listening'), hear: T('שומע אותך', 'Hearing you'), think: T('חושב', 'Thinking'), work: T('עובד', 'Working'), speak: T('עונה · אפשר לקטוע בכל רגע', 'Answering · cut in any time'), wait: T('מחכה לאישור שלך בשיחה', 'Waiting for your approval in the chat'), muted: T('המיקרופון מושתק', 'The microphone is muted'), idle: bot.name }[st]);
+    capSay.replaceChildren(h('i', { class: 'k ' + (st === 'wait' ? 'w' : mine ? 'y' : 'a') }), { listen: T('מקשיב', 'Listening'), hear: T('שומע אותך', 'Hearing you'), think: T('חושב', 'Thinking'), work: T('עובד', 'Working'), speak: ear ? T('עונה · אפשר לדבר בכל רגע', 'Answering · speak any time') : T('עונה · אפשר לקטוע בכל רגע', 'Answering · cut in any time'), wait: T('מחכה לאישור שלך בשיחה', 'Waiting for your approval in the chat'), muted: T('המיקרופון מושתק', 'The microphone is muted'), idle: bot.name }[st]);
     orb.replaceChildren(face(st, 132, { color: bot.color, shape: SHAPES[shapeOf(bot)][1] }));
     const w = Math.max(200, Math.min(420, (root.clientWidth || 420) - 32));
     braidNow.replaceWith(braidNow = braid(st, docked && !slim ? w : 160, docked && !slim ? 86 : 34, { color: bot.color }));
@@ -189,17 +244,26 @@ export function voiceMode(bot) {
   function tap() {
     unlockAudio();
     if (state === 'speak' || state === 'think') { interrupt(); if (!muted) startListen(); else set('muted'); }
-    else if (state === 'listen') finish();
+    else if (state === 'listen') { if (over) ear.finish(); else finish(); }
     else if (muted) mute(false);
     else startListen();
   }
   function mute(on) {
     muted = on; bMic.classList.toggle('off', on); bMic.title = on ? T('בטל השתקה', 'Unmute') : T('השתקה', 'Mute'); bMic.setAttribute('aria-label', bMic.title); bMic.replaceChildren(icon(on ? 'micoff' : 'mic', 22), h('span', { class: 'l' }, bMic.title));
     clearTimeout(relisten);
-    if (on) { if (state === 'listen') { heard = ''; stopDictation(); set('muted'); } else if (state === 'idle') set('muted'); }
+    if (on) { ear?.drop(); if (over) { over = false; held = null; heard = ''; set('muted'); } else if (state === 'listen') { heard = ''; stopDictation(); set('muted'); } else if (state === 'idle') set('muted'); }
     else if (state === 'muted' || state === 'idle') startListen();
   }
+  // talking over the bot: its voice stops at once, what was said is written down and sent as the next message; a noise
+  // that turns out not to be speech lets the bot go on from the sentence it was in
+  ear = earPossible() ? makeEar({
+    onVoice: () => { if (!open || muted || state !== 'speak') return ear.drop();
+      held = [...(nowSaying ? [nowSaying] : []), ...queue]; queue = []; talking = false; cancelSpeak = null; stopSpeak(); over = true; heard = '…'; set('listen'); cap.textContent = T('שומע אותך…', 'Hearing you…'); cap.classList.remove('dim'); },
+    onText: (t) => { if (!open || !over) return; over = false; held = null; if (!replyDone && msgId) post(`/bots/${bot.id}/stop?lane=chat`).catch(() => {}); heard = t; cap.textContent = t; sendIt(); },
+    onNothing: () => { if (!open || !over) return; over = false; heard = ''; queue = [...(held || []), ...queue]; held = null; if (queue.length) pump(); else if (muted) set('muted'); else startListen(); },
+  }) : null;
   function interrupt() {
+    ear?.drop(); over = false; held = null;
     queue = []; talking = false; cancelSpeak = null; stopSpeak();
     if (!replyDone && msgId) post(`/bots/${bot.id}/stop?lane=chat`).catch(() => {}); // the spoken turn only: a background task goes on
     msgId = null; sentAt = 0;
@@ -212,7 +276,7 @@ export function voiceMode(bot) {
     set('idle'); relisten = setTimeout(() => { if (open && !muted && state === 'idle') startListen(); }, 250);
   }
   function startListen() {
-    if (!open || muted) return; heard = ''; set('listen');
+    if (!open || muted) return; ear?.stop(); heard = ''; set('listen');
     let timer = null; const t0 = Date.now();
     listen({ continuous: false, onText: (t) => { if (t !== '…') heard = t; if (t) { cap.textContent = t; cap.classList.remove('dim'); paint(); } clearTimeout(timer); if (SR || useNativeSpeech()) timer = setTimeout(finish, 1000); }, onEnd: () => { clearTimeout(timer); if (open && state === 'listen') (heard.trim() ? sendIt() : again(t0)); } });
   }
@@ -229,8 +293,9 @@ export function voiceMode(bot) {
     const next = queue.shift();
     if (next == null) { if (replyDone && state !== 'listen') { if (muted) set('muted'); else startListen(); } return; }
     talking = true; set('speak'); cap.textContent = cleanSpeech(next.text); cap.classList.remove('dim');
-    const tok = {}; cancelSpeak = tok;
-    speak(next.text, () => { if (cancelSpeak !== tok) return; talking = false; if (open && state === 'speak') pump(); }, next.audio);
+    const tok = {}; cancelSpeak = tok; nowSaying = next;
+    if (ear && !muted) ear.start(); // the microphone stays open while the bot speaks
+    speak(next.text, () => { if (cancelSpeak !== tok) return; talking = false; nowSaying = null; if (open && state === 'speak') pump(); }, next.audio);
   }
   // Streams of the assistant message: speak every finished sentence as soon as it exists.
   const onStream = (e) => {
@@ -249,7 +314,7 @@ export function voiceMode(bot) {
   // ---- the background task: shown, stopped, and spoken about only in a quiet moment
   const jobNow = () => S.bots.find((x) => x.id === bot.id)?.job || null;
   let jobId = null, jobEnded = false, toldWait = false, progN = 0, progAt = 0;
-  const quiet = () => open && !talking && !queue.length && (state === 'idle' || state === 'muted' || (state === 'listen' && !heard));
+  const quiet = () => open && !talking && !queue.length && !over && (state === 'idle' || state === 'muted' || (state === 'listen' && !heard));
   // the app's own words (no model): said when nobody is speaking, then it listens again
   function sayNow(text) {
     if (state === 'listen') stopDictation();
@@ -278,7 +343,7 @@ export function voiceMode(bot) {
   }
   const onJob = (e) => { if (e.detail.botId === bot.id) jobWatch(); };
   window.addEventListener('cb-job', onJob); const jobTimer = setInterval(jobWatch, 800); jobWatch();
-  function close() { open = false; clearTimeout(relisten); clearInterval(jobTimer); window.removeEventListener('cb-job', onJob); try { sample?.stop(); } catch {} interrupt(); if (active) stopDictation(); window.removeEventListener('cb-stream', onStream); watch.disconnect(); onApp.disconnect(); root.remove(); $main?.classList.remove('voiceon', 'slim'); post(`/bots/${bot.id}/voice`, { action: 'end', session }).catch(() => {}); }
+  function close() { open = false; clearTimeout(relisten); clearInterval(jobTimer); window.removeEventListener('cb-job', onJob); ear?.close(); try { sample?.stop(); } catch {} interrupt(); if (active) stopDictation(); window.removeEventListener('cb-stream', onStream); watch.disconnect(); onApp.disconnect(); root.remove(); $main?.classList.remove('voiceon', 'slim'); post(`/bots/${bot.id}/voice`, { action: 'end', session }).catch(() => {}); }
   if (!speechSupported()) { set('idle'); cap.textContent = T('זיהוי דיבור לא נתמך כאן. באנדרואיד השתמש באפליקציית WitBox; במחשב — Chrome או Edge.', 'Speech recognition is not supported here.'); }
   else startListen();
 }
