@@ -278,6 +278,40 @@ async function settleLegacy(bot, r, hold) {
   await rpc(bot, { op: 'cdp', target: id, method: 'Runtime.evaluate', params: { expression: WIPE_PW } }); r.hold = 'wiped';
 }
 
+// ---- typing that is checked -------------------------------------------------------------------------------------------
+// Keys sent to the desktop (xdotool, or a paste for text that is not plain ASCII) are not looked at again: a wrong
+// keyboard layout, a paste that did not land or a field that lost the focus leave a text nobody compared. When the
+// keyboard focus is in a text field of a page in the bot's Chrome, the text is put in through Chrome itself — at the
+// cursor, in place of the selection, exactly where the keys would have gone — and the field is read back and compared.
+// Never for: a password field (it is not read back, so the old route types it), a page that holds a typed secret, text
+// with Enter or Tab in it (those are keys, not text), and anything that is not an input or a textarea.
+const TYPE_JS = `(t => { try {
+  if (!document.hasFocus()) return { no: 'focus' };
+  const e = document.activeElement; if (!e) return { no: 'focus' };
+  const tag = e.tagName, ty = String(e.type || 'text').toLowerCase();
+  if (tag !== 'INPUT' && tag !== 'TEXTAREA') return { no: 'kind' };
+  if (tag === 'INPUT' && ty === 'password') return { no: 'password' };
+  if (tag === 'INPUT' && !['text', 'search', 'email', 'url', 'tel', 'number'].includes(ty)) return { no: 'kind' };
+  if (/password|one-time-code|cc-/.test(String(e.autocomplete || ''))) return { no: 'password' };
+  if (e.readOnly || e.disabled) return { no: 'readonly' };
+  const before = String(e.value); let a = null, b = null; try { a = e.selectionStart; b = e.selectionEnd; } catch (_) {}
+  let done = false; try { done = document.execCommand('insertText', false, t); } catch (_) {}
+  const after = String(e.value);
+  if (!done && after === before) return { no: 'refused' };
+  const want = a == null || b == null ? null : before.slice(0, a) + t + before.slice(b);
+  const same = want == null ? after.includes(t) : after === want;
+  return same ? { same: true } : { same: false, now: after.slice(0, 300), more: after.length > 300 };
+} catch (x) { return { no: 'error' }; } })`;
+/** → { ok: true, same, now } when the text went in through Chrome and was compared; { ok: false, reason } when this route does not apply (the caller types the old way). */
+export async function typeChecked(bot, text) {
+  text = String(text ?? '');
+  if (!text || /[\n\r\t]/.test(text) || text.length > 20000) return { ok: false, reason: 'text' };
+  const p = await pageInfo(bot); if (!p.ok || p.held) return { ok: false, reason: p.held ? 'held' : p.reason || 'no-focus' };
+  let v; try { v = (await cdp(bot, 'Runtime.evaluate', { expression: `${TYPE_JS}(${JSON.stringify(text)})`, returnByValue: true, userGesture: true }, p.id))?.result?.value; } catch { return { ok: false, reason: 'cdp' }; }
+  if (!v || v.no) return { ok: false, reason: v?.no || 'eval' };
+  return { ok: true, same: v.same === true, now: v.same ? '' : String(v.now || ''), more: !!v.more, url: p.url };
+}
+
 // ---- the Google account of a bot's browser ------------------------------------------------------------------------------
 /** { known: true, signedIn, emails[] } read from the profile's cookie jar (presence only), or { known: false, reason }. */
 export async function google(bot) {

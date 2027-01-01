@@ -3,6 +3,7 @@
 //  2. a failed run keeps a short reason; the card and the usage figures say it
 //  3. the Google connector's "mail new" records a thread as handled only after "mail seen" (run after a good run)
 //  4. the user's notes are put in order before they pass what the bots are shown: a backup, nothing lost
+//  5. text typed into a field of a Chrome page goes in through Chrome and is read back; a password field is not
 //   node tests/rest-fixes.test.mjs
 import fs from 'node:fs';
 import os from 'node:os';
@@ -128,6 +129,35 @@ await test('4. a user note near its shown length is put in order with a backup; 
   eq(Object.keys(await Lrn.tidyUser()), [], 'a short note is left alone');
   mock.script = prev;
 });
+
+const CHROME = [process.env.CHROME_BIN, path.join(os.homedir(), '.cache/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-linux64/chrome-headless-shell'), '/usr/bin/chromium', '/usr/bin/google-chrome'].find((f) => f && fs.existsSync(f));
+let chrome = null;
+await test('5. typing into a field of a Chrome page is done through Chrome and compared; other cases go the old way', async () => {
+  ok(CHROME, 'a Chrome to test with');
+  const { spawn } = await import('node:child_process'), http = await import('node:http'), browser = await import('../server/browser.mjs'), pc = await import('./helpers/fake-pc.mjs');
+  const site = http.createServer((q, res) => { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end('<!doctype html><title>Form</title><input id=name value="Dear "><input id=short maxlength=5><input id=pw type=password><textarea id=ta></textarea><button id=b>x</button>'); });
+  await new Promise((r) => site.listen(0, '127.0.0.1', r)); const PAGE = 'http://127.0.0.1:' + site.address().port + '/';
+  const cdpPort = Number(process.env.WB_TEST_CDP_PORT || 47975); process.env.FAKE_PC_CDP_PORT = String(cdpPort);
+  chrome = spawn(CHROME, ['--no-sandbox', '--remote-debugging-port=' + cdpPort, '--user-data-dir=' + path.join(TMP, 'chrome'), 'about:blank'], { stdio: 'ignore' });
+  for (let i = 0; i < 50; i++) { try { await (await fetch(`http://127.0.0.1:${cdpPort}/json/version`)).json(); break; } catch { await sleep(200); } }
+  const o = await browser.rpc(bot, { op: 'open', url: PAGE }); ok(o.ok, 'the page opened: ' + JSON.stringify(o));
+  const js = async (code) => (await browser.rpc(bot, { op: 'eval', js: code })).value;
+  const tools = agent._test.botTools({ bot, ctx: { source: 'chat' }, abort: new AbortController(), rk: bot.id, status: 'thinking', msg: { id: 'm-test', blocks: [], meta: {} } });
+  const computer = tools.find((t) => t.name === 'computer'); const type = async (text) => { const n = pc.log.actions.length; const r = await computer.handler({ action: 'type', text }, {}); return { said: r.content.filter((c) => c.type === 'text').map((c) => c.text).join(' '), keys: pc.log.actions.slice(n) }; };
+  await js('document.getElementById("name").focus(); document.getElementById("name").setSelectionRange(5, 5); 1');
+  let r = await type('דנה כהן'); eq(r.keys, [], 'no keys were sent to the desktop'); ok(/holds exactly what you typed/.test(r.said), 'compared: ' + r.said);
+  eq(await js('document.getElementById("name").value'), 'Dear דנה כהן', 'the text went in at the cursor, after what was there');
+  await js('document.getElementById("short").focus(); 1');
+  r = await type('1234567890'); ok(/does NOT hold exactly/.test(r.said) && /12345/.test(r.said) && !/1234567890\n|67890</.test(r.said.split('now holds')[1] || ''), 'a field that cut the text is reported, with what it holds: ' + r.said);
+  await js('document.getElementById("pw").focus(); 1');
+  r = await type('hunter2secret'); eq(r.keys.map((k) => k.action), ['type'], 'a password field is typed as keys'); ok(!/hunter2|holds/.test(r.said), 'and is never read back: ' + r.said);
+  await js('document.getElementById("ta").focus(); 1');
+  r = await type('line one\nline two'); eq(r.keys.length, 1, 'text with Enter in it is keys, as before');
+  await js('document.getElementById("b").focus(); 1');
+  r = await type('abc'); eq([r.keys.length, r.said], [1, ''], 'no text field has the focus: the old way, nothing added');
+  site.close();
+});
+try { if (chrome && chrome.exitCode === null) { const gone = new Promise((r) => chrome.once('exit', r)); chrome.kill('SIGKILL'); await Promise.race([gone, sleep(5000)]); } } catch {}
 
 console.log(fail ? `\nFAILED ${fail} of ${pass + fail}: ${failed.join(' | ')}` : `\nALL PASS (${pass})`);
 if (fail) console.log(logged.slice(-40).join('\n'));

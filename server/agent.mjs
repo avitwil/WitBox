@@ -658,9 +658,15 @@ function botTools0(turn) {
         setStatus(turn, 'computer');
         await vm.ensureDesktop(bot);
         if (vm.desktopInfo(bot.id).takeover) { await vm.waitTakeoverEnd(bot.id); }
-        if (a.action !== 'screenshot') { await vm.desktopAction(bot.id, a); await new Promise((r) => setTimeout(r, a.action === 'wait' ? 0 : 900)); }
+        // text for a field of a Chrome page goes in through Chrome and is read back (browser.mjs, typeChecked); everything
+        // else — another program, a password field, text with Enter or Tab — is typed as keys, as it always was
+        let typed = null;
+        if (a.action === 'type') { try { typed = await browser.typeChecked(bot, a.text); } catch { typed = null; } if (!typed?.ok) typed = null; }
+        if (a.action !== 'screenshot') { if (!typed) await vm.desktopAction(bot.id, a); await new Promise((r) => setTimeout(r, a.action === 'wait' ? 0 : 900)); }
+        const note = !typed ? [] : typed.same ? [{ type: 'text', text: 'The text was put into the focused field of the page and read back: the field holds exactly what you typed.' }]
+          : [{ type: 'text', text: 'The text was put into the focused field of the page, but the field does NOT hold exactly what you typed (the page changed, cut or refused part of it). Look at it and put it right before you go on — select the field\'s content and type again, or use mcp__bot__browser op fill. The field now holds' + (typed.more ? ' (its beginning)' : '') + ':\n' + (outside(turn, typed.now), hide(untrusted('the field on ' + String(typed.url || '').slice(0, 60), typed.now))) }];
         // shared control: the user watches live and may click or type on the same desktop while the bot works
-        return { content: vm.desktopInfo(bot.id).shared ? [await shot(), { type: 'text', text: 'The user is sharing control of this desktop with you right now: they see every move live and may click or type too. If something changed that you did not do, the user did it — work with it, do not undo it.' }] : [await shot()] };
+        return { content: [await shot(), ...note, ...(vm.desktopInfo(bot.id).shared ? [{ type: 'text', text: 'The user is sharing control of this desktop with you right now: they see every move live and may click or type too. If something changed that you did not do, the user did it — work with it, do not undo it.' }] : [])] };
       })),
 
     def('pc_shell', (OWN_PC ? 'Run a bash script on your Ubuntu PC as its user "bot".' : 'Run a bash script on the shared Ubuntu PC as your own Linux user.') + ' Returns stdout/stderr.',
