@@ -96,7 +96,7 @@ export function sanitize() {
     if (typeof r.name !== 'string') r.name = 'Routine'; if (typeof r.prompt !== 'string') r.prompt = ''; if (typeof r.enabled !== 'boolean') r.enabled = !!r.enabled;
     if (r.model != null && typeof r.model !== 'string') r.model = null; if (r.history && !Array.isArray(r.history)) r.history = [];
     try { r.check = normCheck(r.check); } catch { r.check = null; }
-    if (r.lastStatus === 'running') r.lastStatus = 'error'; // the server stopped while it ran
+    if (r.lastStatus === 'running') { r.lastStatus = 'error'; r.lastWhy = 'restart'; } // the server stopped while it ran
     keep.push(r);
   }
   const dropped = (Array.isArray(state.routines) ? state.routines.length : 0) - keep.length;
@@ -114,7 +114,7 @@ export function routineStats(r) {
   const sum = (from, to) => {
     const h = (r.history || []).filter((x) => x.t >= from && x.t < to), model = h.filter((x) => x.k !== 'skip');
     const tok = model.reduce((a, x) => a + (x.i || 0) + (x.o || 0), 0), cost = model.reduce((a, x) => a + (x.c || 0), 0);
-    return { runs: h.length, skipped_by_code: h.length - model.length, reports: h.filter((x) => x.k === 'report').length, errors: h.filter((x) => x.k === 'error').length, tokens: tok, cost: Math.round(cost * 1000) / 1000, tokens_per_run: h.length ? Math.round(tok / h.length) : 0 };
+    return { runs: h.length, skipped_by_code: h.length - model.length, reports: h.filter((x) => x.k === 'report').length, errors: h.filter((x) => x.k === 'error').length, error_reasons: h.filter((x) => x.k === 'error').reduce((a, x) => { const w = x.w || 'error'; a[w] = (a[w] || 0) + 1; return a; }, {}), tokens: tok, cost: Math.round(cost * 1000) / 1000, tokens_per_run: h.length ? Math.round(tok / h.length) : 0 };
   };
   return { week: sum(now - W, now + 1), prev_week: sum(now - 2 * W, now - W) };
 }
@@ -153,6 +153,18 @@ function held(r, bot, now) {
 }
 const quotaFailed = (m) => { if (!m || m.status !== 'error') return false; const ks = (m.meta?.failed || []).map((f) => f.kind); return (ks.length ? ks[ks.length - 1] : classify(m.error || '')) === 'rate_limit'; };
 
+// Why a run failed, in one word. It is kept in the run's record (w), so the card and the usage screen can say it.
+const WHY = { rate_limit: 'quota', billing: 'credit', auth: 'signin', overloaded: 'busy', server_error: 'provider', timeout: 'no_answer', model_not_found: 'model', context_overflow: 'too_long', empty: 'empty' };
+export function whyOf(m) {
+  if (!m || m.status === 'done') return null;
+  if (m.status === 'stopped') return 'stopped';
+  if (m.meta?.interrupted === 'restart') return 'restart';
+  if (/מגבלת הצעדים|error_max_turns/.test(m.error || '')) return 'steps';
+  const kinds = (m.meta?.failed || []).map((f) => f.kind).filter(Boolean), k = kinds.length ? kinds[kinds.length - 1] : classify(m.error || '');
+  return WHY[k] || 'error';
+}
+const fail = (r, w, ms) => { r.lastWhy = w; record(r, { k: 'error', w, ms }); };
+
 const active = new Set();
 export async function runRoutine(r, extra = '', { manual = false } = {}) {
   const bot = getBot(r.botId);
@@ -181,7 +193,7 @@ export async function runRoutine(r, extra = '', { manual = false } = {}) {
             const en = state.settings.language === 'en';
             r.lastStatus = 'error'; r.lastResult = en ? `Sign-in to ${conn.title} is needed on the bot's computer` : `נדרשת כניסה ל-${conn.title} במחשב של הבוט`;
             if (!r.signinTold) { r.signinTold = true; const { notify } = await import('./devices.mjs'); notify({ botId: bot.id, botName: bot.name, title: en ? `${bot.name}: sign-in to ${conn.title} is needed` : `${bot.name}: נדרשת כניסה ל-${conn.title}`, body: en ? `The routine "${r.name}" cannot check until you sign in on the bot's computer.` : `השגרה "${r.name}" לא יכולה לבדוק עד שתיכנס לחשבון במחשב של הבוט.`, priority: 'normal' }); }
-            record(r, { k: 'error', ms: Date.now() - t0 });
+            fail(r, 'connector_signin', Date.now() - t0);
             active.delete(r.id); save(); emit('routines');
             return;
           }
@@ -191,7 +203,7 @@ export async function runRoutine(r, extra = '', { manual = false } = {}) {
         // went wrong and printed nothing it found. It is handled as a failed check (below), not as a quiet run.
         const verdict = checkVerdict(c, !!conn), mute = verdict === 'failed' && c.code === 0;
         if (verdict === 'nothing') {
-          r.lastStatus = 'ok'; r.lastResult = state.settings.language === 'en' ? 'Nothing new (checked by code)' : 'אין חדש (נבדק בקוד)'; r.checkFails = 0;
+          r.lastStatus = 'ok'; r.lastResult = state.settings.language === 'en' ? 'Nothing new (checked by code)' : 'אין חדש (נבדק בקוד)'; r.checkFails = 0; delete r.lastWhy;
           record(r, { k: 'skip', ms: Date.now() - t0 });
           active.delete(r.id); save(); emit('routines');
           return;
@@ -219,8 +231,9 @@ export async function runRoutine(r, extra = '', { manual = false } = {}) {
     // the run itself met a used-up quota on every model it could try: scheduled runs wait for the reset (said once).
     // Any other end — also another kind of failure — means the quota is not what stands in the way: the pause is over.
     if (quotaFailed(m)) { const now = Date.now(), b = quotaBlock(r, bot) || turnModels(bot, m.meta?.model).map((x) => limits.blockOf(x)).filter(Boolean).sort((x, y) => x.until - y.until)[0] || { until: now + 600000, label: '', kind: 'short' }; const err = r.lastResult; if (hold) r.paused = { ...hold, n: (hold.n || 0) + 1 }; pause(r, bot, hold ? { ...b, until: Math.max(b.until, now + Math.min(600000 * 2 ** (hold.n || 0), 6 * 3600000)) } : b, now, { tell: !manual }); if (manual) { r.lastStatus = 'error'; r.lastResult = err; } }
-    record(r, { k: m.status !== 'done' ? 'error' : res.noop ? 'noop' : 'report', ms: Date.now() - t0, c: Math.round((m.meta?.cost || 0) * 10000) / 10000, i: m.meta?.tok?.in || 0, o: m.meta?.tok?.out || 0, m: m.meta?.model });
-  } catch (e) { r.lastStatus = 'error'; r.lastResult = String(e.message || e).slice(0, 300); record(r, { k: 'error', ms: Date.now() - t0 }); bus.emit('incident', { where: 'routine', text: String(e.message || e) }); }
+    const w = whyOf(m); if (w) r.lastWhy = w; else delete r.lastWhy;
+    record(r, { k: m.status !== 'done' ? 'error' : res.noop ? 'noop' : 'report', ...(w ? { w } : {}), ms: Date.now() - t0, c: Math.round((m.meta?.cost || 0) * 10000) / 10000, i: m.meta?.tok?.in || 0, o: m.meta?.tok?.out || 0, m: m.meta?.model });
+  } catch (e) { r.lastStatus = 'error'; r.lastResult = String(e.message || e).slice(0, 300); fail(r, 'internal', Date.now() - t0); bus.emit('incident', { where: 'routine', text: String(e.message || e) }); }
   active.delete(r.id); save(); emit('routines');
 }
 

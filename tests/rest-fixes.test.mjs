@@ -76,6 +76,20 @@ await test('1. a daily routine that was held past its hour is made up once after
   R.deleteRoutine(d.id);
 });
 
+await test('2. a failed run keeps a short reason, on the routine and in its record', async () => {
+  const f = R.createRoutine({ botId: bot.id, name: 'Fails', prompt: 'Report.', trigger: { type: 'interval', minutes: 60 } });
+  fault = { status: 401, error: 'invalid api key' }; await R.runRoutine(f, '', { manual: true });
+  eq([f.lastStatus, f.lastWhy, f.history.at(-1).k, f.history.at(-1).w, f.paused], ['error', 'signin', 'error', 'signin', undefined], 'a rejected key: ' + f.lastResult);
+  fault = { status: 503, error: 'service unavailable' }; await R.runRoutine(f, '', { manual: true });
+  eq([f.lastWhy, f.history.at(-1).w], ['busy', 'busy'], 'an overloaded provider');
+  const st = R.routineStats(f).week; eq([st.errors, st.error_reasons], [2, { signin: 1, busy: 1 }], 'the usage figures count the failures by reason');
+  fault = null; await R.runRoutine(f, '', { manual: true });
+  eq([f.lastStatus, f.lastWhy, f.history.at(-1).w], ['ok', undefined, undefined], 'a good run clears the reason');
+  eq(R.whyOf({ status: 'stopped' }), 'stopped', 'stopped'); eq(R.whyOf({ status: 'error', error: 'x', meta: { interrupted: 'restart' } }), 'restart', 'restart'); eq(R.whyOf({ status: 'error', error: 'something odd' }), 'error', 'unknown');
+  ok(r.history.some((x) => x.k === 'error' && x.w === 'quota'), 'the quota failure of fix 1 is recorded as quota');
+  R.deleteRoutine(f.id);
+});
+
 console.log(fail ? `\nFAILED ${fail} of ${pass + fail}: ${failed.join(' | ')}` : `\nALL PASS (${pass})`);
 if (fail) console.log(logged.slice(-40).join('\n'));
 await mock.close?.(); fs.rmSync(TMP, { recursive: true, force: true });
