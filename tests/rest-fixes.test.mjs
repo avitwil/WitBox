@@ -1,0 +1,82 @@
+// The remaining fixes after 1.28.0, in one process with a scripted model (nothing billed):
+//  1. a routine whose quota is used up is held until the reset: one notice, resumed by itself, one run to make up
+//  2. a failed run keeps a short reason; the card and the usage figures say it
+//   node tests/rest-fixes.test.mjs
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { register } from 'node:module';
+import { startMock } from './mock-llm.mjs';
+
+register('./helpers/fake-pc-hooks.mjs', import.meta.url);
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'witbox-rest-'));
+process.env.WITBOX_DATA = path.join(TMP, 'data'); process.env.PC_BACKEND = 'containers'; process.env.WITBOX_NO_SCHEDULER = '1';
+const logged = []; for (const k of ['log', 'error', 'warn']) { const o = console[k]; console[k] = (...a) => { logged.push(a.map(String).join(' ')); if (k === 'log' && /^(  ok|  FAIL|\n?(ALL PASS|FAILED))/.test(String(a[0]))) o(...a); }; }
+
+const { state, createBot, bus } = await import('../server/store.mjs');
+const agent = await import('../server/agent.mjs');
+const providers = await import('../server/providers/store.mjs');
+const L = await import('../server/limits.mjs');
+const R = await import('../server/routines.mjs');
+let pass = 0, fail = 0; const failed = [];
+const ok = (v, what) => { if (!v) throw new Error(what); };
+const eq = (a, b, what) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: expected ${JSON.stringify(b)}, got ${JSON.stringify(a)}`.slice(0, 700)); };
+async function test(name, fn) { try { await fn(); pass++; console.log('  ok   ' + name); } catch (e) { fail++; failed.push(name); console.log('  FAIL ' + name + '\n       ' + String(e.stack || e).split('\n').slice(0, 4).join('\n       ')); } }
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (fn, ms = 15000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await fn()) return true; await sleep(40); } return false; };
+
+const mock = await startMock(); let out = false, chats = 0, fault = null;
+mock.script = (rq) => { if (!rq.tools.length) return { text: '{"complexity":2,"effort":"low","kind":"chat","accounts":false}' }; chats++; if (fault) return fault; return out ? { status: 429, error: 'You have reached your usage limit for this plan.' } : { text: 'Report: all is well.' }; };
+state.settings.language = 'en'; state.settings.liveMemory = false; state.settings.autoModels = [];
+const conn = await providers.create({ provider: 'custom', kind: 'custom', baseUrl: mock.url + '/v1', apiKey: 'sk-test-' + 'a'.repeat(12), label: 'Account A' });
+const model = providers.publicModels().find((m) => m.id.startsWith(`p:${conn.id}:`) && /mock-1$/.test(m.id)).id;
+providers.setAux({ classify: model, memory: model, draft: model, learn: model, routine: model });
+const bot = createBot({ name: 'Rita', model, modelMode: 'manual', effortMode: 'manual', effort: 'low' }); bot.learning = false; bot.pcUser = 'bot';
+const told = () => state.inbox.filter((n) => /on hold/.test(n.title || ''));
+const idle = () => until(() => !agent.isRunning(bot.id) && !state.routines.some((r) => r.lastStatus === 'running'));
+
+let r, t0 = Date.now();
+await test('1. a routine that is due runs as before while there is quota', async () => {
+  r = R.createRoutine({ botId: bot.id, name: 'Hourly look', prompt: 'Look and report.', trigger: { type: 'interval', minutes: 60 } });
+  R.tick(t0); await idle();
+  eq([r.lastStatus, r.paused, chats], ['ok', undefined, 1], 'ran');
+});
+await test('1. the quota runs out: the run fails once, and the routine is put on hold with one notice', async () => {
+  out = true; r.lastRun = t0 - 2 * 3600000;
+  R.tick(Date.now()); await idle(); await sleep(100);
+  eq(r.lastStatus, 'paused', 'status ' + r.lastResult); ok(r.paused?.until > Date.now(), 'until when'); ok(/On hold until .*quota of Account A/.test(r.lastResult), 'the card says why: ' + r.lastResult);
+  ok(L.blockOf(model), 'the account rests');
+});
+await test('1. while on hold nothing runs and nothing more is said, however often the scheduler looks', async () => {
+  const before = chats, n = told().length; r.lastRun = t0 - 2 * 3600000;
+  for (let i = 0; i < 5; i++) R.tick(Date.now() + i * 20000); await sleep(200);
+  eq([chats, told().length, r.lastStatus, r.paused.missed], [before, n, 'paused', true], 'held');
+});
+await test('1. a long limit is said once; "Run now" still tries', async () => {
+  r.paused.since = Date.now() - 2 * 3600000; r.paused.until = Date.now() - 1; const n = told().length; // the short limit went on for two hours
+  R.tick(Date.now()); await sleep(200);
+  eq([told().length, r.paused.told, r.lastStatus], [n + 1, true, 'paused'], 'one notice');
+  R.tick(Date.now() + 1000); await sleep(100); eq(told().length, n + 1, 'not said again');
+  const before = chats; await R.runRoutine(r, '', { manual: true });
+  ok(chats > before, 'the model was asked'); eq(r.lastStatus, 'error', 'the owner sees the failure of their own try'); ok(r.paused, 'scheduled runs stay on hold'); eq(told().length, n + 1, 'no second notice');
+});
+await test('1. the quota is back: the routine resumes by itself with one run, and the hold is over', async () => {
+  out = false; L._test.reset(); r.paused.until = Date.now() - 1; r.lastRun = Date.now(); const before = chats; // not due by its interval: the run is the make-up run
+  R.tick(Date.now()); await idle();
+  eq([chats - before, r.lastStatus, r.paused], [1, 'ok', undefined], 'one make-up run');
+  R.tick(Date.now() + 20000); await sleep(150); eq(chats - before, 1, 'and no second one');
+});
+await test('1. a daily routine that was held past its hour is made up once after the reset', async () => {
+  const d = R.createRoutine({ botId: bot.id, name: 'Morning', prompt: 'Morning report.', trigger: { type: 'daily', time: '00:00' } });
+  d.paused = { since: Date.now() - 86400000, until: Date.now() - 1, told: true, missed: true }; d.lastDay = '2000-01-01'; d.lastRun = Date.now() - 86400000;
+  const now = new Date(); const late = R.due(d, Date.now()); const before = chats;
+  R.tick(Date.now()); await idle();
+  eq([chats - before, d.lastStatus, d.paused], [1, 'ok', undefined], 'made up (due by the clock: ' + late + ')');
+  R.tick(Date.now() + 20000); await sleep(150); eq(chats - before, 1, 'once');
+  R.deleteRoutine(d.id);
+});
+
+console.log(fail ? `\nFAILED ${fail} of ${pass + fail}: ${failed.join(' | ')}` : `\nALL PASS (${pass})`);
+if (fail) console.log(logged.slice(-40).join('\n'));
+await mock.close?.(); fs.rmSync(TMP, { recursive: true, force: true });
+process.exit(fail ? 1 : 0);

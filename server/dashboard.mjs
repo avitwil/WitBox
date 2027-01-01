@@ -253,7 +253,7 @@ export async function removeWidget(id) {
 
 export async function refreshWidget(id) {
   const r = state.routines.find((x) => x.widgetId === id); if (!r) return false;
-  (await import('./routines.mjs')).runRoutine(r);
+  (await import('./routines.mjs')).runRoutine(r, '', { manual: true });
   return true;
 }
 

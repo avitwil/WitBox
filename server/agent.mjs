@@ -1267,6 +1267,8 @@ async function quickClassify(text) {
   return { complexity: Math.max(1, Math.min(4, Number(j.complexity) || 2)), effort: ['low', 'medium', 'high'].includes(j.effort) ? j.effort : 'medium', kind: mskills.KINDS.includes(j.kind) ? j.kind : 'chat', accounts: j.accounts === true };
 }
 
+/** Every model a turn of this bot could end up on (its own or the automatic pool, then the fallbacks). `model` = a model set for this turn. */
+export const turnModels = (bot, model = null) => { const pool = !model && bot.modelMode === 'auto' ? autoPool() : []; return [...new Set([...(model ? [model] : pool.length ? pool : [bot.model]), ...(bot.fallbackModel ? [bot.fallbackModel] : []), ...providers.fallbackChain()].filter(Boolean))]; };
 export async function chooseModel(bot, text, ctx = {}) {
   let model = bot.model, effort = bot.effort, why = 'manual', alternates = [], skipped = null;
   const needAutoModel = bot.modelMode === 'auto', needAutoEffort = bot.effortMode === 'auto';

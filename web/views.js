@@ -204,7 +204,7 @@ export function botSettings(bot, startTab = 'profile') {
 // ---------------------------------------------------------------- routines
 function routineCard(r, redraw) {
   const bot = botById(r.botId);
-  const st = r.lastStatus === 'running' ? h('span', { class: 'pill acc' }, T('רץ', 'running')) : r.lastStatus === 'ok' ? h('span', { class: 'pill ok' }, 'OK') : r.lastStatus ? h('span', { class: 'pill bad' }, r.lastStatus) : null;
+  const st = r.lastStatus === 'running' ? h('span', { class: 'pill acc' }, T('רץ', 'running')) : r.lastStatus === 'ok' ? h('span', { class: 'pill ok' }, 'OK') : r.lastStatus === 'paused' ? h('span', { class: 'pill warn' }, T('מושהית', 'on hold')) : r.lastStatus ? h('span', { class: 'pill bad' }, r.lastStatus) : null;
   return h('div', { class: 'card' }, h('div', { class: 'row' }, bot ? avatar(bot, 'sm') : null, h('div', { class: 'grow' }, h('b', { dir: 'auto' }, r.name), h('div', { class: 'tiny' }, (bot?.name || '') + ' · ' + triggerText(r.trigger) + (r.lastRun ? ' · ' + T('ריצה אחרונה ', 'last run ') + fmtTime(r.lastRun) : ''))), st, sw(r.enabled, async (v) => { r.enabled = v; await patch('/routines/' + r.id, { enabled: v }); })),
     r.trigger.type === 'webhook' ? h('div', { class: 'tooldetail', style: { marginTop: '8px' } }, `POST ${location.origin}/api/hooks/${r.trigger.key}`) : null,
     (r.trigger.type === 'email' || r.trigger.type === 'webhook') && bot && !bot.proactive ? h('div', { class: 'tiny', style: { color: 'var(--warn)', marginTop: '6px' } }, T('הבוט לא מוגדר כפרואקטיבי — ההוק לא ירוץ', 'Bot is not proactive — this hook will not run')) : null,

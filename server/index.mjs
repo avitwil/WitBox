@@ -784,7 +784,7 @@ async function api(req, res, url) {
     const r = state.routines.find((x) => x.id === seg[1]); if (!r) return json(res, 404, { error: 'not found' });
     if (M === 'PATCH') { const b = await readJson(req); if (b.model && !knownModel(b.model)) throw bad('model: unknown model'); return json(res, 200, routines.patchRoutine(r, 'check' in b && b.check ? (({ check, ...x }) => x)(b) : b)); } // every field is checked; a bad one is a 400 and changes nothing
     if (M === 'DELETE') { routines.deleteRoutine(r.id); return json(res, 200, { ok: true }); }
-    if (seg[2] === 'run' && M === 'POST') { routines.runRoutine(r).catch((e) => safe.report('routine ' + r.id, e)); return json(res, 200, { ok: true }); }
+    if (seg[2] === 'run' && M === 'POST') { routines.runRoutine(r, '', { manual: true }).catch((e) => safe.report('routine ' + r.id, e)); return json(res, 200, { ok: true }); }
   }
   if (seg[0] === 'hooks' && seg[1] && M === 'POST') { const body = (await readBody(req, 1024 * 1024)).toString(); return json(res, routines.webhook(seg[1], body) ? 200 : 404, { accepted: true }); }
 

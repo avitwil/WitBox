@@ -1,8 +1,10 @@
 // Routines & triggers: schedules, new-email hooks, webhooks. Only proactive bots run email/webhook hooks.
-import { state, save, emit, bus, uid, getBot, tz, STATE_PATH } from './store.mjs';
+import { state, save, emit, bus, uid, getBot, tz, momentOf, STATE_PATH } from './store.mjs';
 import * as persist from './persist.mjs';
-import { sendMessage, isRunning } from './agent.mjs';
+import * as limits from './limits.mjs';
+import { sendMessage, isRunning, turnModels } from './agent.mjs';
 import { auxModel } from './engine/aux.mjs';
+import { classify } from './engine/errors.mjs';
 import { untrusted } from './engine/untrusted.mjs';
 import { guard, report } from './safe.mjs';
 
@@ -75,7 +77,7 @@ export function patchRoutine(r, b) {
   if ('model' in b) n.model = normModel(b.model);
   if ('trigger' in b && b.trigger != null) { if (b.trigger?.type != null && b.trigger.type !== r.trigger?.type) throw bad('the kind of trigger cannot be changed; create a new routine'); n.trigger = normTrigger(b.trigger, r.trigger); }
   if ('check' in b) n.check = normCheck(b.check);
-  Object.assign(r, n); if (n.trigger) delete r.lastDay;
+  Object.assign(r, n); if (n.trigger) delete r.lastDay; if ('model' in n) delete r.paused; // another model may have quota: the pause is judged again
   save(); emit('routines');
   return r;
 }
@@ -117,11 +119,46 @@ export function routineStats(r) {
   return { week: sum(now - W, now + 1), prev_week: sum(now - 2 * W, now - W) };
 }
 
+// ---- a used-up quota. A routine whose every model is out of quota would fail on each run and say so each time.
+// Instead its scheduled runs are held until the quota resets: said once, resumed by itself, and the runs that were
+// missed are made up by ONE run. "Run now" is the owner's own try and always runs.
+const en = () => state.settings.language === 'en';
+const whenText = (t) => { const a = momentOf(t), b = momentOf(Date.now()); return a.slice(0, 10) === b.slice(0, 10) ? a.slice(11) : `${a.slice(8, 10)}/${a.slice(5, 7)} ${a.slice(11)}`; };
+/** The limit that keeps every model this routine could run on from answering now (the one that opens first), or null. */
+export function quotaBlock(r, bot) {
+  let ms = []; try { ms = turnModels(bot, auxModel('routine', { routine: r })); } catch { return null; }
+  let first = null;
+  for (const m of ms) { const b = limits.blockOf(m); if (!b) return null; if (!first || b.until < first.until) first = b; }
+  return first;
+}
+const LONG = 3600000; // a short limit (a few minutes, no full window behind it) is said only when it has gone on this long
+function pause(r, bot, b, now, { tell = true } = {}) {
+  const p = (r.paused ||= { since: now, until: 0, told: false, missed: false });
+  p.until = Math.max(b.until, now + 60000); p.label = b.label || ''; p.kind = b.kind;
+  r.lastStatus = 'paused';
+  r.lastResult = en() ? `On hold until ${whenText(p.until)}: the quota of ${p.label || 'the model'} is used up. It resumes by itself and makes up for what was missed with one run.` : `מושהית עד ${whenText(p.until)}: המכסה של ${p.label || 'המודל'} נגמרה. היא תתחדש לבד ותשלים את מה שהוחמץ בריצה אחת.`;
+  if (tell && !p.told && (b.kind !== 'short' || now - p.since >= LONG)) {
+    p.told = true;
+    import('./devices.mjs').then(({ notify }) => notify({ botId: bot.id, botName: bot.name, key: 'routine-quota:' + r.id + ':' + p.since, title: en() ? `${bot.name}: the routine "${r.name}" is on hold` : `${bot.name}: השגרה "${r.name}" מושהית`, body: r.lastResult, priority: 'normal' })).catch((e) => report('routine pause notice', e));
+  }
+  save(); emit('routines');
+}
+/** Scheduled runs only: true when this run is held for a used-up quota (nothing runs, nothing is recorded as a failure). */
+function held(r, bot, now) {
+  const p = r.paused;
+  if (p && now < p.until) { if (!p.missed) { p.missed = true; save(); } return true; }
+  const b = quotaBlock(r, bot);
+  if (b) { pause(r, bot, b, now); r.paused.missed = true; return true; }
+  return false;
+}
+const quotaFailed = (m) => { if (!m || m.status !== 'error') return false; const ks = (m.meta?.failed || []).map((f) => f.kind); return (ks.length ? ks[ks.length - 1] : classify(m.error || '')) === 'rate_limit'; };
+
 const active = new Set();
-export async function runRoutine(r, extra = '') {
+export async function runRoutine(r, extra = '', { manual = false } = {}) {
   const bot = getBot(r.botId);
   if (!bot || active.has(r.id)) return;
   active.add(r.id);
+  const hold = r.paused || null; delete r.paused; // a run is a new try: only a quota failure of this very run keeps the pause
   r.lastRun = Date.now(); r.runs = (r.runs || 0) + 1; r.lastStatus = 'running'; save(); emit('routines');
   const t0 = Date.now();
   try {
@@ -179,6 +216,9 @@ export async function runRoutine(r, extra = '') {
     const m = res.message || {};
     r.lastStatus = m.status === 'done' ? 'ok' : (m.status || 'error');
     r.lastResult = (m.status === 'error' && m.error ? m.error : res.text || '').slice(0, 300);
+    // the run itself met a used-up quota on every model it could try: scheduled runs wait for the reset (said once).
+    // Any other end — also another kind of failure — means the quota is not what stands in the way: the pause is over.
+    if (quotaFailed(m)) { const now = Date.now(), b = quotaBlock(r, bot) || turnModels(bot, m.meta?.model).map((x) => limits.blockOf(x)).filter(Boolean).sort((x, y) => x.until - y.until)[0] || { until: now + 600000, label: '', kind: 'short' }; const err = r.lastResult; if (hold) r.paused = { ...hold, n: (hold.n || 0) + 1 }; pause(r, bot, hold ? { ...b, until: Math.max(b.until, now + Math.min(600000 * 2 ** (hold.n || 0), 6 * 3600000)) } : b, now, { tell: !manual }); if (manual) { r.lastStatus = 'error'; r.lastResult = err; } }
     record(r, { k: m.status !== 'done' ? 'error' : res.noop ? 'noop' : 'report', ms: Date.now() - t0, c: Math.round((m.meta?.cost || 0) * 10000) / 10000, i: m.meta?.tok?.in || 0, o: m.meta?.tok?.out || 0, m: m.meta?.model });
   } catch (e) { r.lastStatus = 'error'; r.lastResult = String(e.message || e).slice(0, 300); record(r, { k: 'error', ms: Date.now() - t0 }); bus.emit('incident', { where: 'routine', text: String(e.message || e) }); }
   active.delete(r.id); save(); emit('routines');
@@ -220,7 +260,12 @@ export function tick(now = Date.now()) {
       if (!r.enabled) continue;
       const bot = getBot(r.botId); if (!bot) continue;
       if ((r.trigger.type === 'email' || r.trigger.type === 'webhook') && !bot.proactive) continue;
-      if (due(r, now) && !isRunning(bot.id)) { if (r.trigger.type === 'daily') r.lastDay = local(now).date; runRoutine(r).catch((e) => report('routine ' + r?.id, e)); }
+      // a run that is due — or the one run that makes up for those missed while the routine waited for a quota
+      const isDue = due(r, now);
+      if (!isDue && !(r.paused?.missed && now >= r.paused.until)) continue;
+      if (isDue && r.trigger.type === 'daily') r.lastDay = local(now).date; // today's run is either made now or counted as missed
+      if (held(r, bot, now) || isRunning(bot.id)) { if (isDue && r.trigger.type === 'daily' && !r.paused) delete r.lastDay; continue; }
+      runRoutine(r).catch((e) => report('routine ' + r?.id, e));
     } catch (e) {
       // one bad record never stops the others (or the server): it is said once and switched off
       if (!told.has(r?.id)) { told.add(r?.id); report('routine ' + (r?.id || '?'), e); }
