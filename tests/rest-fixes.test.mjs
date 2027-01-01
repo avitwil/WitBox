@@ -4,6 +4,7 @@
 //  3. the Google connector's "mail new" records a thread as handled only after "mail seen" (run after a good run)
 //  4. the user's notes are put in order before they pass what the bots are shown: a backup, nothing lost
 //  5. text typed into a field of a Chrome page goes in through Chrome and is read back; a password field is not
+//  6. what a device answers when it refuses is said to the bot as a sentence: what happened, what to do
 //   node tests/rest-fixes.test.mjs
 import fs from 'node:fs';
 import os from 'node:os';
@@ -158,6 +159,17 @@ await test('5. typing into a field of a Chrome page is done through Chrome and c
   site.close();
 });
 try { if (chrome && chrome.exitCode === null) { const gone = new Promise((r) => chrome.once('exit', r)); chrome.kill('SIGKILL'); await Promise.race([gone, sleep(5000)]); } } catch {}
+
+await test('6. a device that refuses is explained to the bot: what happened and what to do', async () => {
+  const d = { id: 'd1', name: "Avi's phone", platform: 'android' }, say = (m) => agent.deviceErr(m, d);
+  ok(/switched off on the device itself/.test(say('not_enabled')) && /accessibility service/.test(say('not_enabled')) && /Avi's phone/.test(say('not_enabled')), 'not_enabled');
+  ok(/refused/.test(say('denied')) && /Do not try again by yourself/.test(say('denied')), 'denied');
+  ok(/not connected right now/.test(say('device is offline (the WitBox app must be running on it)')), 'offline');
+  ok(/did not answer in time/.test(say('device did not answer in time')) && /may or may not have run/.test(say('device did not answer in time')), 'no answer');
+  ok(/did not understand/.test(say('bad_request')) && /cannot do this kind of action/.test(say('unsupported')), 'bad request, unsupported');
+  eq(say("no visible element with the text 'OK'"), "no visible element with the text 'OK'", 'the device\'s own words are passed on as they are');
+  for (const c of ['not_enabled', 'denied', 'bad_request', 'unsupported', 'busy']) ok(say(c).length > 60 && !say(c).startsWith(c), c + ' is a sentence');
+});
 
 console.log(fail ? `\nFAILED ${fail} of ${pass + fail}: ${failed.join(' | ')}` : `\nALL PASS (${pass})`);
 if (fail) console.log(logged.slice(-40).join('\n'));

@@ -1190,7 +1190,7 @@ function botTools0(turn) {
           else if (m.startsWith('tool_off')) return errOut(m + '. Tell the user to switch it on in the WitBox app on that device (Devices → Device tools); do not fall back to screenshots for this unless the user asks.');
           else if (m.startsWith('permission_missing')) return errOut(m + '. Tell the user to switch the tool off and on again in the WitBox app on that device to grant it.');
           else if (m.startsWith('unsupported action')) return errOut(m + ' (the WitBox app on that device is too old or is not the full Android edition).');
-          else throw new Error(m);
+          else throw new Error(deviceErr(m, d));
         }
         if (r.image) return { content: [{ type: 'image', data: r.image, mimeType: 'image/jpeg' }, { type: 'text', text: `screenshot ${r.width}x${r.height}` }] };
         outside(turn, JSON.stringify(r));
@@ -1275,6 +1275,23 @@ async function quickClassify(text) {
   return { complexity: Math.max(1, Math.min(4, Number(j.complexity) || 2)), effort: ['low', 'medium', 'high'].includes(j.effort) ? j.effort : 'medium', kind: mskills.KINDS.includes(j.kind) ? j.kind : 'chat', accounts: j.accounts === true };
 }
 
+// What a device answered when it did not do what was asked, as a sentence for the bot: what happened, and what to do
+// about it. (The apps answer with a bare code; passed on as it was, the bot could only guess — and guess wrong.)
+// Anything that is not a known code is the device's own words and is passed on as it is.
+export function deviceErr(m, d = {}) {
+  const raw = String(m || '').trim(), name = d.name || d.id || 'the device', phone = /android|phone|tablet/i.test(String(d.platform || d.kind || d.os || ''));
+  const t = {
+    not_enabled: `Controlling "${name}" is switched off on the device itself, so nothing was done. ${phone ? 'On Android the WitBox accessibility service must be on' : 'On a computer "let bots control this device" must be on; on Android the WitBox accessibility service must be on'}: the user switches it on in the WitBox app on that device (Devices). Tell the user that, and try again only after they say it is on.`,
+    denied: `"${name}" refused: the user set this bot to "never" on that device, answered "no" to the question on its screen, or pressed Stop. Nothing was done. Do not try again by yourself and do not look for another way in; tell the user what you wanted to do and that they can allow it on the device (WitBox app → Devices).`,
+    bad_request: `"${name}" did not understand the request, so nothing was done: the action was missing or malformed. Check the action's type and fields against this tool's description and send it again.`,
+    unsupported: `"${name}" cannot do this kind of action (it exists only on the other kind of device, or the WitBox app there is too old). Nothing was done. Use an action this device supports, or tell the user the app on it needs an update.`,
+    busy: `"${name}" is in the middle of another action. Nothing was done. Wait a few seconds and send the action once more.`,
+  }[raw];
+  if (t) return t;
+  if (/^device is offline/.test(raw)) return `"${name}" is not connected right now, so nothing was done: the WitBox app must be open (or running in the background) on it, with a connection to the server. Tell the user; try again when they say it is open.`;
+  if (/^device did not answer in time/.test(raw)) return `"${name}" did not answer in time. The action may or may not have run: the device may be locked, asleep, or showing the user a question that nobody answered. Look before repeating anything that sends or changes (a screenshot or read_screen), and tell the user if it still does not answer.`;
+  return raw;
+}
 /** Every model a turn of this bot could end up on (its own or the automatic pool, then the fallbacks). `model` = a model set for this turn. */
 export const turnModels = (bot, model = null) => { const pool = !model && bot.modelMode === 'auto' ? autoPool() : []; return [...new Set([...(model ? [model] : pool.length ? pool : [bot.model]), ...(bot.fallbackModel ? [bot.fallbackModel] : []), ...providers.fallbackChain()].filter(Boolean))]; };
 export async function chooseModel(bot, text, ctx = {}) {
