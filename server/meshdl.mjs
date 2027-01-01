@@ -5,6 +5,7 @@
 export const REPO = process.env.WITMESH_REPO || 'avitwil/WitMesh';
 export const PAGE = `https://github.com/${REPO}/releases/latest`;
 const KINDS = { windows: /^WitMesh-Setup(-[0-9][\w.]*)?\.exe$/, android: /^WitMesh(-[0-9][\w.]*)?\.apk$/ }; // the regular Android edition, not adb or root
+const EARLIER = { android: 'v0.2.0' }; // the last release known to carry a platform's file, for a later release that has none
 const versionOf = (name) => /-(\d+\.\d+\.\d+)\.(exe|apk)$/.exec(name)?.[1] || '';
 /** assets: { <file name>: { url, sha256? } } of one release → { windows, android }, each { name, url, sha256, version }
  *  or null. Only an https address under `base` whose last part is the file's own name is handed on. */
@@ -32,7 +33,17 @@ export async function latest({ fetch: f = fetch, ua = {}, now = Date.now() } = {
     const h = await f(base + n, { method: 'HEAD', redirect: 'manual', headers: ua, signal: AbortSignal.timeout(20000) }).catch(() => null);
     if (h && (h.ok || (h.status >= 300 && h.status < 400))) assets[n] = { url: base + n };
   }
-  return { tag, version, ...pick(assets, base), at: now };
+  const got = pick(assets, base);
+  // A release that carries one platform only (an update for Windows alone): the other platform's button keeps the
+  // last release that has its file, instead of opening a release page where the file is not.
+  for (const [kind, t] of Object.entries(EARLIER)) {
+    if (got[kind] || t === tag) continue;
+    const b2 = `https://github.com/${REPO}/releases/download/${t}/`, a2 = {};
+    const s2 = await f(b2 + 'SHA256SUMS', { headers: ua, signal: AbortSignal.timeout(30000) }).catch(() => null);
+    if (s2?.ok) for (const l of (await s2.text()).slice(0, 100000).split('\n').map((x) => x.trim().split(/\s+/))) if (/^[0-9a-f]{64}$/.test(l[0]) && l[1]) { const n = l[1].replace(/^\*/, ''); if (/^[\w.-]{1,80}$/.test(n)) a2[n] = { url: b2 + n, sha256: l[0] }; }
+    got[kind] = pick(a2, b2)[kind];
+  }
+  return { tag, version, ...got, at: now };
 }
 /** What the screen gets: the releases page always; the two files when the last look found them. Android is a beta. */
 export const view = (memo) => ({ page: PAGE, windows: memo?.windows || null, android: memo?.android ? { ...memo.android, beta: true } : null, androidBeta: true, checkedAt: memo?.at || 0 });
