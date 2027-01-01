@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { WebSocketServer } from 'ws';
-import { ROOT, DATA, SHARED_DIR, BRAIN, SKILLS_DIR, memFile, state, save, saveNow, bus, emit, uid, plainKey, botDir, getBot, createBot, publicBot, messages, clearMessages, MODELS, EFFORTS, inside, realOf, shareDir, botFile, botSlug, hooks as storeHooks, tz } from './store.mjs';
+import { ROOT, DATA, SHARED_DIR, BRAIN, SKILLS_DIR, memFile, state, save, saveNow, bus, emit, uid, plainKey, botDir, getBot, createBot, publicBot, messages, clearMessages, MODELS, EFFORTS, inside, realOf, shareDir, botFile, botSlug, hooks as storeHooks, tz, noteRename } from './store.mjs';
 import * as safe from './safe.mjs';
 import { V, pick, bad } from './validate.mjs';
 import { safeFetch, assertNotLinkLocal } from './safefetch.mjs';
@@ -569,6 +569,7 @@ async function api(req, res, url) {
       if ('model' in b && b.model !== bot.model && b.model !== '' && !knownModel(b.model)) throw bad('model: unknown model');
       if (b.fallbackModel && b.fallbackModel !== 'auto' && (typeof b.fallbackModel !== 'string' || !knownModel(b.fallbackModel))) throw bad('fallbackModel: unknown model');
       const change = 'model' in b && b.model !== was ? modelChange(bot, b.model) : null; // what the bot gains or loses with the new model (Claude-account connectors)
+      if (typeof b.name === 'string') noteRename(bot, b.name);
       for (const k of Object.keys(BOT_SPEC)) if (k in b && k !== 'perms') bot[k] = b[k];
       if ('fallbackModel' in b) { if (b.fallbackModel && typeof b.fallbackModel === 'string' && b.fallbackModel !== 'auto') bot.fallbackModel = b.fallbackModel.slice(0, 200); else delete bot.fallbackModel; }
       const LV = ['always', 'ask', 'never'];

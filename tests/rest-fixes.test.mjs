@@ -5,6 +5,7 @@
 //  4. the user's notes are put in order before they pass what the bots are shown: a backup, nothing lost
 //  5. text typed into a field of a Chrome page goes in through Chrome and is read back; a password field is not
 //  6. what a device answers when it refuses is said to the bot as a sentence: what happened, what to do
+//  7. a renamed bot is still reached by the name it had, unless another bot carries that name now
 //   node tests/rest-fixes.test.mjs
 import fs from 'node:fs';
 import os from 'node:os';
@@ -169,6 +170,27 @@ await test('6. a device that refuses is explained to the bot: what happened and 
   ok(/did not understand/.test(say('bad_request')) && /cannot do this kind of action/.test(say('unsupported')), 'bad request, unsupported');
   eq(say("no visible element with the text 'OK'"), "no visible element with the text 'OK'", 'the device\'s own words are passed on as they are');
   for (const c of ['not_enabled', 'denied', 'bad_request', 'unsupported', 'busy']) ok(say(c).length > 60 && !say(c).startsWith(c), c + ' is a sentence');
+});
+
+await test('7. a renamed bot is reached by its old name too — unless another bot has that name now', async () => {
+  const S = await import('../server/store.mjs');
+  const dana = createBot({ name: 'Dana', model }), other = createBot({ name: 'Dana 2', model }); for (const b of [dana, other]) { b.learning = false; b.pcUser = 'bot'; }
+  S.noteRename(dana, 'Rina'); dana.name = 'Rina'; eq(dana.pastNames, ['Dana'], 'the old name is kept');
+  S.noteRename(dana, 'rina'); eq(dana.pastNames, ['Dana'], 'a change of letter case is not a new name');
+  const mates = state.bots.filter((b) => b.id !== bot.id);
+  eq([S.botByName(mates, 'rina').bot.id, S.botByName(mates, 'rina').past], [dana.id, null], 'by the name now');
+  eq([S.botByName(mates, 'Dana').bot.id, S.botByName(mates, 'Dana').past], [dana.id, 'Dana'], 'by the old name, before a bot whose name only contains it');
+  eq(S.botByName(mates, 'Dana 2').bot.id, other.id, 'the other bot by its own name');
+  const third = createBot({ name: 'Dana', model }); third.learning = false; third.pcUser = 'bot';
+  eq(S.botByName(state.bots.filter((b) => b.id !== bot.id), 'Dana').bot.id, third.id, 'another bot took the name: the name means that bot now');
+  state.bots.splice(state.bots.indexOf(third), 1);
+  eq(S.botByName(mates, 'nobody'), null, 'an unknown name');
+  const prev = mock.script; mock.script = (rq) => (!rq.tools.length ? prev(rq) : { text: 'Rina here.' });
+  const tools = agent._test.botTools({ bot, ctx: { source: 'chat' }, abort: new AbortController(), rk: bot.id, status: 'thinking', msg: { id: 'm-test2', blocks: [], meta: {} } });
+  const r = await tools.find((t) => t.name === 'message_bot').handler({ bot_name: 'Dana', message: 'Are you there?' }, {}); const said = r.content.map((c) => c.text).join(' ');
+  ok(/Rina here\./.test(said) && /is now named "Rina"/.test(said), 'the message reached the renamed bot, and the caller is told its name now: ' + said);
+  const no = await tools.find((t) => t.name === 'message_bot').handler({ bot_name: 'Zed', message: 'x' }, {}); ok(no.isError && /no such bot/.test(no.content[0].text) && /Rina/.test(no.content[0].text), 'an unknown name lists the teammates');
+  mock.script = prev; for (const b of [dana, other]) state.bots.splice(state.bots.indexOf(b), 1);
 });
 
 console.log(fail ? `\nFAILED ${fail} of ${pass + fail}: ${failed.join(' | ')}` : `\nALL PASS (${pass})`);

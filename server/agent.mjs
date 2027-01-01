@@ -18,7 +18,7 @@ import * as mskills from './model-skills.mjs';
 import * as limits from './limits.mjs';
 import os from 'node:os';
 import * as memory from './memory.mjs';
-import { state, save, emit, bus, uid, createBot, botDir, shareDir, realOf, botFile, getBot, addMessage, updateMessage, messages, MODELS, SHARED_DIR, SKILLS_DIR, BRAIN, memFile, journal, DATA, CONFIG, inside, tz, dayOf, momentOf, sourceTime } from './store.mjs';
+import { state, save, emit, bus, uid, createBot, botDir, shareDir, realOf, botFile, getBot, addMessage, updateMessage, messages, MODELS, SHARED_DIR, SKILLS_DIR, BRAIN, memFile, journal, DATA, CONFIG, inside, tz, dayOf, momentOf, sourceTime, noteRename, botByName } from './store.mjs';
 import * as mypc from './mypc.mjs';
 import * as vm from './pc.mjs';
 const OWN_PC = vm.BACKEND === 'containers'; // each bot has a computer of its own (a container) instead of a user on the shared machine: the words to the bot differ
@@ -988,8 +988,10 @@ function botTools0(turn) {
         const at = sourceTime(source_time), message = at ? `[Source time: ${momentOf(at)} (${tz()}) — when what is passed on here arrived or happened; not the time of this message]\n${message0}` : message0;
         if ((turn.ctx.depth || 0) >= 2) return errOut('delegation depth limit reached');
         const mates = state.bots.filter((b) => b.id !== bot.id && !b.hidden);
-        const target = mates.find((b) => b.name.toLowerCase() === bot_name.toLowerCase()) || mates.find((b) => b.name.toLowerCase().includes(bot_name.toLowerCase()));
-        if (!target) return errOut('no such bot');
+        // a teammate is found by its name now, and also by a name it had before it was renamed (store.mjs, botByName)
+        const found = botByName(mates, bot_name), target = found?.bot;
+        if (!target) return errOut('no such bot' + (mates.length ? '. Your teammates: ' + mates.map((b) => b.name).join(', ') : ''));
+        const renamed = found.past ? `\n(Note: the bot you called "${found.past}" is now named "${target.name}". Use that name from now on.)` : '';
         // a request never comes back to a bot it already passed through: two bots must not wait for each other
         const chain = [...(turn.ctx.chain || []), bot.id];
         if (chain.includes(target.id)) return errOut(`${target.name} is already part of this request (it is waiting for an answer here, directly or through another bot). Answer it instead of asking it back.`);
@@ -999,7 +1001,7 @@ function botTools0(turn) {
         let res; try { res = await sendMessage(target, message, { source: 'bot', fromBot: bot.name, depth: (turn.ctx.depth || 0) + 1, chain, callId, outside: egress.tainted(turn.ek || bot.id) }); } finally { calls?.delete(callId); }
         if (res.stopped) return errOut('stopped');
         if (res.text) outside(turn, res.text);
-        return txt(res.text ? untrusted('reply from ' + target.name + ' (a teammate bot)', res.text) : '(no reply)');
+        return txt((res.text ? untrusted('reply from ' + target.name + ' (a teammate bot)', res.text) : '(no reply)') + renamed);
       })),
 
     def('request_takeover', 'Hand your desktop to the user for a step only they can do (login, 2FA, CAPTCHA, payment); blocks until they hand it back. url = a sign-in page to open first: you then get only {origin, title, loggedInHint}.',
@@ -1231,6 +1233,7 @@ function botTools0(turn) {
         const LBL = en ? { name: 'Name', title: 'Title', description: 'Description', instructions: 'Instructions', tasks: 'Tasks', interests: 'Interests', emoji: 'Emoji', proactive: 'Works on its own' } : { name: 'שם', title: 'תפקיד', description: 'תיאור', instructions: 'הוראות', tasks: 'משימות', interests: 'תחומי עניין', emoji: 'אימוג׳י', proactive: 'יוזם בעצמו' };
         const show = (v) => { const t = Array.isArray(v) ? v.join(', ') : typeof v === 'boolean' ? (v ? (en ? 'yes' : 'כן') : (en ? 'no' : 'לא')) : String(v); return t.length > 160 ? t.slice(0, 160) + '…' : t; };
         if ((target.id !== bot.id || egress.tainted(turn.ek || bot.id)) && (await askUser(turn, { title: (en ? 'Change the bot: ' : 'שינוי הבוט: ') + target.name, items: Object.entries(clean).map(([k, v]) => `${LBL[k]}: ${show(v)}`) })) === 'deny') return errOut('The user did not approve this.');
+        if (clean.name) noteRename(target, clean.name);
         Object.assign(target, clean);
         save(); emit('bots');
         journal(`${bot.name} updated the bot "${target.name}" (${Object.keys(clean).join(', ')})`);

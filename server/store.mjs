@@ -223,6 +223,26 @@ export function botFile(id, rel) {
   return r;
 }
 export const getBot = (id) => state.bots.find((b) => b.id === id);
+/** Called before a bot's name changes: the name it had is kept (newest first, a few), so a teammate that still knows it by that name reaches it. */
+export function noteRename(bot, newName) {
+  const old = String(bot.name || '').trim(), next = String(newName ?? '').trim();
+  if (!old || !next || old.toLowerCase() === next.toLowerCase()) return;
+  bot.pastNames = [old, ...(Array.isArray(bot.pastNames) ? bot.pastNames : []).filter((n) => typeof n === 'string' && n.toLowerCase() !== old.toLowerCase() && n.toLowerCase() !== next.toLowerCase())].slice(0, 8);
+}
+/**
+ * The bot a name means, among `bots`: its name now (exactly), a name it had before (exactly), then a part of a name
+ * now, then a part of a name it had. A name another bot carries NOW always means that bot: its exact match comes
+ * first. → { bot, past: the old name that matched | null } | null.
+ */
+export function botByName(bots, name) {
+  const q = String(name || '').trim().toLowerCase(); if (!q) return null;
+  const past = (b) => (Array.isArray(b.pastNames) ? b.pastNames : []).filter((n) => typeof n === 'string');
+  let b = bots.find((x) => x.name.toLowerCase() === q); if (b) return { bot: b, past: null };
+  b = bots.find((x) => past(x).some((n) => n.toLowerCase() === q)); if (b) return { bot: b, past: past(b).find((n) => n.toLowerCase() === q) };
+  b = bots.find((x) => x.name.toLowerCase().includes(q)); if (b) return { bot: b, past: null };
+  b = bots.find((x) => past(x).some((n) => n.toLowerCase().includes(q))); if (b) return { bot: b, past: past(b).find((n) => n.toLowerCase().includes(q)) };
+  return null;
+}
 
 // hooks.defaultModel(): the model of a bot that is created without one (set by index.mjs, which knows the models).
 export const hooks = { defaultModel: null };
