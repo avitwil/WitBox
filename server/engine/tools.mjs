@@ -37,6 +37,22 @@ export const slim = (tools, { images = true } = {}) => tools.filter((t) => CORE_
 // CLI engine through its MCP endpoint): the registry under mcp__<server>__<name>, the file tools of builtins.mjs under
 // their own names. → { tools: Map(name → { name, description, schema, safe, run }), defs, todo, call }.
 const says = (text) => ({ isError: true, content: [{ type: 'text', text }] });
+// A model that asks for a tool this run does not have usually means one that exists under another name: the tool of
+// another product (Bash, a terminal) or the bare name without its server prefix. The answer names the tool to use.
+const ALIAS = [
+  [/^(bash|shell|sh|zsh|terminal|exec|execute|run|run_command|run_terminal_cmd|run_shell_command|execute_command|shell_command|local_shell|container\.exec|command)$/i, 'pc_shell', 'it runs a bash script on your computer'],
+  [/^(computer|computer_use|screenshot|take_screenshot|mouse|keyboard|desktop|click|type)$/i, 'computer', 'it controls your desktop and returns a screenshot'],
+  [/^(browser|browse|open_url|navigate|web_browser|chrome)$/i, 'browser', 'it opens and reads pages in your Chrome'],
+  [/^(memory|save_memory|remember_fact|store_memory)$/i, 'remember', 'it saves a fact to the Brain'],
+  [/^(search_memory|memory_search|recall_memory)$/i, 'recall', 'it searches the Brain'],
+];
+export function unknownTool(name, tools, server = 'bot') {
+  const n = String(name || ''), bare = n.replace(/^mcp__[^_]+(?:_[^_]+)*__/, '').replace(/^functions?[.:]/, ''), has = (x) => tools.has(x);
+  let hint = '';
+  for (const c of [`mcp__${server}__${bare}`, bare, bare.charAt(0).toUpperCase() + bare.slice(1).toLowerCase()]) if (!hint && c !== n && has(c)) hint = ` Use ${c}.`;
+  if (!hint) { const a = ALIAS.find(([re]) => re.test(bare)), t = a && `mcp__${server}__${a[1]}`; if (t && has(t)) hint = ` Use ${t}: ${a[2]}.`; }
+  return `Error: there is no tool named ${n}.${hint || ' Use only the tools you were given, by their exact names.'}`;
+}
 export function toolset(spec) {
   const todo = { todos: [] }, tools = new Map(), own = makeBuiltins(spec.cwd || process.cwd(), todo);
   for (const n of spec.builtins || []) if (own[n]) tools.set(n, { ...own[n], builtin: true });
@@ -54,7 +70,7 @@ export function toolset(spec) {
   async function call(name, input, { racing = (p) => p, bad = null } = {}) {
     let out; const tool = tools.get(name);
     if (bad != null) out = says('Error: the arguments of this call were not valid JSON, so it did not run. Send the call again with a complete, valid JSON object.');
-    else if (!tool) out = says(`Error: there is no tool named ${name}.`);
+    else if (!tool) out = says(unknownTool(name, tools, spec.toolServer || 'bot'));
     else {
       // A built-in is checked against its own schema BEFORE the gate sees the call: an argument the tool does not have
       // is dropped (and said so in the result), a wrong type is an error. The gate then judges exactly what will run,

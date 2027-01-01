@@ -7,6 +7,7 @@
 //  6. what a device answers when it refuses is said to the bot as a sentence: what happened, what to do
 //  7. a renamed bot is still reached by the name it had, unless another bot carries that name now
 //  8. the bots know that WitBox Live exists and that the user starts it with the button
+//  9. a call to a tool that does not exist (Bash) is answered with the tool to use (mcp__bot__pc_shell)
 //   node tests/rest-fixes.test.mjs
 import fs from 'node:fs';
 import os from 'node:os';
@@ -198,6 +199,20 @@ await test('8. the bots are told what WitBox Live is and that only the user star
   const p = agent._test.systemPrompt(bot, {}); const line = p.split('\n').find((l) => /^WitBox Live/.test(l)) || '';
   ok(/Control my computer/.test(line) && /שלוט במחשב שלי/.test(line) && /Only the user starts it/.test(line) && /you have no tool that starts it/.test(line), 'the line: ' + line);
   eq(p.split('\n').filter((l) => /WitBox Live/.test(l)).length, 1, 'one line');
+});
+
+await test('9. a call to a tool that does not exist names the tool to use', async () => {
+  const T = await import('../server/engine/tools.mjs'), { z } = await import('../server/node_modules/zod/index.js');
+  const mk = (names) => T.toolset({ cwd: TMP, builtins: ['Read'], tools: names.map((n) => T.def(n, n, { script: z.string().optional() }, async () => T.txt('ran ' + n))) });
+  const ts = mk(['pc_shell', 'computer', 'remember']);
+  let r = await ts.call('Bash', { command: 'ls' }); ok(r.isError && /no tool named Bash\. Use mcp__bot__pc_shell: it runs a bash script/.test(r.text), 'Bash: ' + r.text);
+  r = await ts.call('run_terminal_cmd', {}); ok(/Use mcp__bot__pc_shell/.test(r.text), 'another product\'s name for a shell: ' + r.text);
+  r = await ts.call('pc_shell', {}); ok(r.isError && /Use mcp__bot__pc_shell\./.test(r.text), 'the bare name without its prefix: ' + r.text);
+  r = await ts.call('read', {}); ok(/Use Read\./.test(r.text), 'a built-in in the wrong case: ' + r.text);
+  r = await ts.call('screenshot', {}); ok(/Use mcp__bot__computer/.test(r.text), 'screenshot: ' + r.text);
+  r = await ts.call('frobnicate', {}); ok(/no tool named frobnicate\. Use only the tools you were given/.test(r.text) && !/mcp__/.test(r.text), 'nothing is guessed for an unknown name: ' + r.text);
+  r = await mk(['computer']).call('Bash', {}); ok(!/pc_shell/.test(r.text), 'a tool this run does not have is never pointed at: ' + r.text);
+  r = await ts.call('mcp__bot__pc_shell', { script: 'x' }); eq([r.isError, r.text], [false, 'ran pc_shell'], 'a real tool runs as before');
 });
 
 console.log(fail ? `\nFAILED ${fail} of ${pass + fail}: ${failed.join(' | ')}` : `\nALL PASS (${pass})`);
