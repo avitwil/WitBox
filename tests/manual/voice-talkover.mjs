@@ -1,7 +1,7 @@
 // A real recorded Hebrew sentence is the microphone (it repeats every 16 s). It is heard while the screen listens, again
 // while the bot is still thinking, and again while the bot is speaking. Each time the words must reach the bot as a message.
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { spawn } from 'node:child_process';
-const ROOT = process.argv[2], WAV = process.argv[3], LIVE_MODELS = process.argv[4] || path.join(ROOT, 'data/models'), PORT = 47975, CDP = 47976, B = `http://127.0.0.1:${PORT}`;
+const ROOT = process.argv[2], WAV = process.argv[3], LIVE_MODELS = process.argv[5] || path.join(ROOT, 'data/models'), PORT = 47975, CDP = 47976, B = `http://127.0.0.1:${PORT}`;
 const { default: WebSocket } = await import(path.join(ROOT, 'server/node_modules/ws/wrapper.mjs'));
 const { startMock } = await import(path.join(ROOT, 'tests/mock-llm.mjs'));
 const d = path.join(os.homedir(), '.cache/ms-playwright');

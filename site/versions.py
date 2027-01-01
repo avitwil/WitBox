@@ -1,6 +1,13 @@
 # Version history of WitBox, newest first. The website page "What's new" and CHANGELOG.md / CHANGELOG.he.md in the
 # repository are both generated from this list by build.py — add a new entry here with every release.
 VERSIONS = [
+    dict(v='1.28.1', date='2027-01-01', he_title='שיחה קולית שממשיכה להקשיב, תיקון אבטחה ותיקוני באגים', en_title='A voice conversation that keeps listening, a security fix and bug fixes',
+         he=['<b>שיחה קולית:</b> הבוט ממשיך להקשיב גם כשהוא חושב וגם כשהוא עונה, ומה שאומרים לו מגיע אליו מיד. עבודה שהוא מתחיל בשיחה רצה ברקע, והשיחה נמשכת. בדפדפן ובאפליקציה למחשב.',
+             '<b>תיקון אבטחה.</b>',
+             '<b>תיקוני באגים.</b>'],
+         en=['<b>Voice conversation:</b> the bot keeps listening while it thinks and while it answers, and what you say reaches it at once. Work it starts in the conversation runs in the background, and the conversation goes on. In the browser and in the desktop app.',
+             '<b>Security fix.</b>',
+             '<b>Bug fixes.</b>']),
     dict(v='1.28.0', date='2026-12-26', he_title='חיבור ל‑WitMesh, ומראה חדש', en_title='Connecting to WitMesh, and a new look',
          he=['<b>חיבור ל‑WitMesh:</b> WitMesh הוא סוכן שמותקן על המכשיר עצמו. סוכן שמחובר לשרת מופיע ב‑WitBox כבוט נוסף: הודעה אליו היא עבודה בשביל הסוכן שעל המכשיר. המכשיר מבקש להתחבר מתוך WitMesh, ומאשרים אותו בהגדרות ← WitMesh.',
              '<b>שיחה אחת בשני הצדדים:</b> מה שנכתב לסוכן ב‑WitBox ומה שנכתב לו במכשיר מופיעים באותה שיחה. התשובה מוצגת בזמן שהיא נכתבת, יחד עם הפעולות שהסוכן עושה, וכפתור העצירה עוצר גם את העבודה שעל המכשיר.',

@@ -2,6 +2,14 @@
 
 Every version, newest first. All versions can be downloaded from [GitHub Releases](https://github.com/avitwil/WitBox/releases). [עברית](CHANGELOG.he.md)
 
+## [1.28.1](https://github.com/avitwil/WitBox/releases/tag/v1.28.1) — 1 January 2027
+
+**A voice conversation that keeps listening, a security fix and bug fixes**
+
+- **Voice conversation:** the bot keeps listening while it thinks and while it answers, and what you say reaches it at once. Work it starts in the conversation runs in the background, and the conversation goes on. In the browser and in the desktop app.
+- **Security fix.**
+- **Bug fixes.**
+
 ## [1.28.0](https://github.com/avitwil/WitBox/releases/tag/v1.28.0) — 26 December 2026
 
 **Connecting to WitMesh, and a new look**
