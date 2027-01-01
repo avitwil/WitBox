@@ -1,6 +1,7 @@
 // The remaining fixes after 1.28.0, in one process with a scripted model (nothing billed):
 //  1. a routine whose quota is used up is held until the reset: one notice, resumed by itself, one run to make up
 //  2. a failed run keeps a short reason; the card and the usage figures say it
+//  3. the Google connector's "mail new" records a thread as handled only after "mail seen" (run after a good run)
 //   node tests/rest-fixes.test.mjs
 import fs from 'node:fs';
 import os from 'node:os';
@@ -88,6 +89,23 @@ await test('2. a failed run keeps a short reason, on the routine and in its reco
   eq(R.whyOf({ status: 'stopped' }), 'stopped', 'stopped'); eq(R.whyOf({ status: 'error', error: 'x', meta: { interrupted: 'restart' } }), 'restart', 'restart'); eq(R.whyOf({ status: 'error', error: 'something odd' }), 'error', 'unknown');
   ok(r.history.some((x) => x.k === 'error' && x.w === 'quota'), 'the quota failure of fix 1 is recorded as quota');
   R.deleteRoutine(f.id);
+});
+
+await test('3. "mail new" gives the same threads again until "mail seen" records them (the stand-in for gwscli, no account)', async () => {
+  const { execFileSync } = await import('node:child_process'), ROOT = path.resolve(import.meta.dirname, '..');
+  const home = path.join(TMP, 'gwhome'), st = path.join(TMP, 'gwstate'); fs.mkdirSync(path.join(home, '.config/fake-gwscli'), { recursive: true }); fs.mkdirSync(st, { recursive: true });
+  fs.writeFileSync(path.join(home, '.config/fake-gwscli/token.json'), '{"t":1}');
+  const bin = path.join(TMP, 'gwscli'); fs.writeFileSync(bin, `#!/bin/sh\nexec python3 "${path.join(ROOT, 'connectors/google-workspace/fake-gwscli.py')}" "$@"\n`, { mode: 0o755 });
+  const gw = (...a) => { try { return { code: 0, out: execFileSync('python3', [path.join(ROOT, 'connectors/google-workspace/gw.py'), ...a, '--json'], { env: { ...process.env, HOME: home, GWSCLI: bin, PYTHONPATH: path.join(ROOT, 'vm/desktop'), WITBOX_STATE_DIR: st }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim() }; } catch (e) { return { code: e.status, out: String(e.stdout || '').trim(), err: String(e.stderr || '') }; } };
+  const ids = (x) => (x.out ? JSON.parse(x.out).map((t) => t.threadId) : []);
+  const a = gw('mail', 'new'); eq([a.code, ids(a)], [0, ['t1']], 'the first look: ' + (a.err || ''));
+  const b = gw('mail', 'new'); eq(ids(b), ['t1'], 'the run that handled it did not end well: the thread comes again');
+  const c = gw('mail', 'seen'); eq([c.code, JSON.parse(c.out).recorded], [0, 1], 'recorded after a good run');
+  const d = gw('mail', 'new'); eq([d.code, d.out], [0, ''], 'now it is not new any more, and nothing is printed');
+  eq(JSON.parse(gw('mail', 'seen', 't9').out).recorded, 1, 'an id can be named');
+  const S = await import('../server/skills.mjs'), man = (cmds) => ({ service: 'demo_x', title: 'Demo', auth: 'none', domains: [], commands: cmds });
+  eq(S.checkManifest(man([{ name: 'list fresh', mode: 'read', ack: 'list seen' }, { name: 'list seen', mode: 'read' }])).commands[0].ack, 'list seen', 'a read command may name the command that records its items as handled');
+  let err = ''; try { S.checkManifest(man([{ name: 'list fresh', mode: 'read', ack: 'send all' }, { name: 'send all', mode: 'write' }])); } catch (e) { err = e.message; } ok(/ack/.test(err), 'never a write command: ' + err);
 });
 
 console.log(fail ? `\nFAILED ${fail} of ${pass + fail}: ${failed.join(' | ')}` : `\nALL PASS (${pass})`);

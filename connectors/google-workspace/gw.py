@@ -140,21 +140,43 @@ def mail_search(args):
     return threads(' '.join(rest) or 'in:inbox', min(50, int(o.get('max', 15))))
 
 
+def _seen(name):
+    f = os.path.join(witbox.state_dir(), name)
+    try:
+        d = json.load(open(f))
+    except (OSError, ValueError):
+        d = {}
+    return f, d if isinstance(d, dict) else {}
+
+
 @c.command('mail new', mode='read')
 def mail_new(args):
-    f = os.path.join(witbox.state_dir(), 'mail-seen.json')
-    try:
-        seen = json.load(open(f))
-    except (OSError, ValueError):
-        seen = {}
+    """Unread inbox threads that were not handled yet. A thread is recorded as handled only by `mail seen` — which
+    WitBox runs by itself after a routine run that used this as its pre-check ended well. A run that failed or was cut
+    short therefore gets the same threads again next time, and no mail is lost."""
+    f, seen = _seen('mail-seen.json')
     now = time.time()
     seen = {k: t for k, t in seen.items() if now - t < 30 * 86400}
     new = [t for t in threads('in:inbox is:unread newer_than:3d', 30) if t['threadId'] and t['threadId'] not in seen]
-    seen.update({t['threadId']: now for t in new})
     json.dump(seen, open(f, 'w'))
+    json.dump({t['threadId']: now for t in new}, open(os.path.join(witbox.state_dir(), 'mail-new.json'), 'w'))
     if not new:
         sys.exit(0)
     return new
+
+
+@c.command('mail seen', mode='read')
+def mail_seen(args):
+    """Records threads as handled: the given ids, or with no id everything the last `mail new` returned. Changes
+    nothing in the mailbox — only this connector's own list."""
+    f, seen = _seen('mail-seen.json')
+    pf, pending = _seen('mail-new.json')
+    ids = [a for a in args if not a.startswith('--')] or list(pending)
+    now = time.time()
+    seen.update({i: now for i in ids})
+    json.dump(seen, open(f, 'w'))
+    json.dump({k: t for k, t in pending.items() if k not in ids}, open(pf, 'w'))
+    return {'recorded': len(ids)}
 
 
 @c.command('mail read', mode='read')

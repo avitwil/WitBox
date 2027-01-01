@@ -4,7 +4,7 @@ Gmail, Google Calendar and Google Drive through **gwscli**, Google's official co
 sign-in there; each bot signs in for itself.
 
 ## Commands (mcp__bot__skill_run name "Google Workspace", args [command, …])
-- `mail search <Gmail query> [--max N]` · `mail new` (unread inbox threads not reported before; prints nothing when none — the pre-check for a mail routine) · `mail read <threadId>` · `mail labels`
+- `mail search <Gmail query> [--max N]` · `mail new` (unread inbox threads not handled yet; prints nothing when none — the pre-check for a mail routine. A thread counts as handled only after `mail seen`: WitBox runs it by itself when a routine run that used `mail new` as its pre-check ends well, so a failed run gets the same threads again. When you call `mail new` yourself, call `mail seen <threadId …>` once you handled them) · `mail seen [threadId …]` · `mail read <threadId>` · `mail labels`
 - `mail send --to a@b[,c@d] --subject S [--cc …]` with the body as `input` · `mail label <threadId> --add ID[,ID] | --remove ID[,ID]`
 - `cal list [--from ISO] [--to ISO] [--max N]` · `cal create --title T --start ISO --end ISO [--with a@b,…] [--where P]` · `cal update <eventId> [--title …] [--start …] [--end …] [--where …]`
 - `drive search <query, e.g. title contains 'report'> [--max N]` · `drive read <fileId>` · `drive upload <path on your computer> [--title T]`

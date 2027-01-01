@@ -46,8 +46,12 @@ export function checkManifest(m) {
     // "read" lets a command run without the owner's card and as an unattended pre-check: a name that says it sends,
     // changes or deletes cannot be declared read (AT-03)
     if (c.mode === 'read') { const w = name.split(/[ _-]/); if (!READ_FIRST.has(w[0]) && w.some((x) => WRITE_VERBS.has(x))) bad(`command "${name}" sends, changes or deletes something: its "mode" must be "write"`); }
-    seen.add(name); commands.push({ name, summary: String(c.summary || '').replace(/\s+/g, ' ').trim().slice(0, 120), mode: c.mode });
+    seen.add(name); commands.push({ name, summary: String(c.summary || '').replace(/\s+/g, ' ').trim().slice(0, 120), mode: c.mode, ...(c.mode === 'read' && typeof c.ack === 'string' && CMD.test(c.ack.trim()) ? { ack: c.ack.trim() } : {}) });
   }
+  // "ack": the read command that records what this command returned as handled. WitBox runs it after a routine run
+  // that used the command as its pre-check ended well — so what a failed run fetched is fetched again. It must be
+  // another read command of this connector.
+  for (const c of commands) if (c.ack && !commands.some((x) => x.name === c.ack && x.mode === 'read' && x !== c)) bad(`command "${c.name}": "ack" must name another read command of this connector`);
   if (!commands.length) bad('"commands" has no command besides auth status and selftest');
   let login_url = '';
   if (m.login_url) { let u; try { u = new URL(String(m.login_url)); } catch { bad('"login_url" is not a URL'); } if (!/^https?:$/.test(u.protocol) || !domains.some((d) => u.host === d || u.host.endsWith('.' + d))) bad('"login_url" must be a page of one of "domains"'); login_url = u.href; }

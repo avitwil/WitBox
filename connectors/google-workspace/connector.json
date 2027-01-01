@@ -9,7 +9,8 @@
   "auth": "oauth",
   "commands": [
     {"name": "mail search", "summary": "Threads matching a Gmail query: mail search <query> [--max N]", "mode": "read"},
-    {"name": "mail new", "summary": "Unread inbox threads not reported before (prints nothing when none)", "mode": "read"},
+    {"name": "mail new", "summary": "Unread inbox threads not handled yet (prints nothing when none); handled = mail seen", "mode": "read", "ack": "mail seen"},
+    {"name": "mail seen", "summary": "Record threads as handled: mail seen [threadId …] (no id: all of the last mail new)", "mode": "read"},
     {"name": "mail read", "summary": "One thread with its messages: mail read <threadId>", "mode": "read"},
     {"name": "mail labels", "summary": "The labels and their ids", "mode": "read"},
     {"name": "mail send", "summary": "Send: mail send --to a@b[,c@d] --subject S [--cc …] (body on stdin)", "mode": "write"},

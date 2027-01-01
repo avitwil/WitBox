@@ -174,7 +174,7 @@ export async function runRoutine(r, extra = '', { manual = false } = {}) {
   r.lastRun = Date.now(); r.runs = (r.runs || 0) + 1; r.lastStatus = 'running'; save(); emit('routines');
   const t0 = Date.now();
   try {
-    let pre = '', seen = '';
+    let pre = '', seen = '', ack = null;
     if (r.check?.skill) {
       // coded pre-check: the bot's own program decides whether there is anything to do — no model, no tokens
       try {
@@ -210,6 +210,7 @@ export async function runRoutine(r, extra = '', { manual = false } = {}) {
         }
         // what the pre-check printed is what it fetched (the web, mail): outside content, enveloped, and the run is
         // marked as having read it (egress.mjs), like a connector's answer or a webhook's payload (AT-04)
+        if (verdict === 'data' && conn) { const cmd = conns.command(conn, r.check.args || [])?.cmd; if (cmd?.ack) ack = () => conns.run(bot, conn, cmd.ack.split(' '), { timeout: 60, count: false }); }
         if (verdict === 'data') { r.checkFails = 0; seen = c.stdout.slice(0, 20000); pre = `\n\nYour coded pre-check ("${c.slug}") ran and printed the following. This is the new data for this run: work from it and do not fetch the same thing again by hand.\n${untrusted('pre-check ' + c.slug + ' (output)', seen)}`; }
         else {
           r.checkFails = (r.checkFails || 0) + 1;
@@ -231,6 +232,9 @@ export async function runRoutine(r, extra = '', { manual = false } = {}) {
     // the run itself met a used-up quota on every model it could try: scheduled runs wait for the reset (said once).
     // Any other end — also another kind of failure — means the quota is not what stands in the way: the pause is over.
     if (quotaFailed(m)) { const now = Date.now(), b = quotaBlock(r, bot) || turnModels(bot, m.meta?.model).map((x) => limits.blockOf(x)).filter(Boolean).sort((x, y) => x.until - y.until)[0] || { until: now + 600000, label: '', kind: 'short' }; const err = r.lastResult; if (hold) r.paused = { ...hold, n: (hold.n || 0) + 1 }; pause(r, bot, hold ? { ...b, until: Math.max(b.until, now + Math.min(600000 * 2 ** (hold.n || 0), 6 * 3600000)) } : b, now, { tell: !manual }); if (manual) { r.lastStatus = 'error'; r.lastResult = err; } }
+    // what the pre-check fetched is recorded as handled only now, after a run that ended well: a run that failed or was
+    // cut short gets the same items again next time
+    if (ack && m.status === 'done') { try { const a = await ack(); if (a.code !== 0) console.error(`[routine] ${r.name}: the pre-check's "handled" command failed (exit ${a.code})`); } catch (e) { console.error('[routine] ack failed:', e.message); } }
     const w = whyOf(m); if (w) r.lastWhy = w; else delete r.lastWhy;
     record(r, { k: m.status !== 'done' ? 'error' : res.noop ? 'noop' : 'report', ...(w ? { w } : {}), ms: Date.now() - t0, c: Math.round((m.meta?.cost || 0) * 10000) / 10000, i: m.meta?.tok?.in || 0, o: m.meta?.tok?.out || 0, m: m.meta?.model });
   } catch (e) { r.lastStatus = 'error'; r.lastResult = String(e.message || e).slice(0, 300); fail(r, 'internal', Date.now() - t0); bus.emit('incident', { where: 'routine', text: String(e.message || e) }); }
