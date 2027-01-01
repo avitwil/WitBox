@@ -6,6 +6,7 @@
 //  5. text typed into a field of a Chrome page goes in through Chrome and is read back; a password field is not
 //  6. what a device answers when it refuses is said to the bot as a sentence: what happened, what to do
 //  7. a renamed bot is still reached by the name it had, unless another bot carries that name now
+//  8. the bots know that WitBox Live exists and that the user starts it with the button
 //   node tests/rest-fixes.test.mjs
 import fs from 'node:fs';
 import os from 'node:os';
@@ -191,6 +192,12 @@ await test('7. a renamed bot is reached by its old name too — unless another b
   ok(/Rina here\./.test(said) && /is now named "Rina"/.test(said), 'the message reached the renamed bot, and the caller is told its name now: ' + said);
   const no = await tools.find((t) => t.name === 'message_bot').handler({ bot_name: 'Zed', message: 'x' }, {}); ok(no.isError && /no such bot/.test(no.content[0].text) && /Rina/.test(no.content[0].text), 'an unknown name lists the teammates');
   mock.script = prev; for (const b of [dana, other]) state.bots.splice(state.bots.indexOf(b), 1);
+});
+
+await test('8. the bots are told what WitBox Live is and that only the user starts it', async () => {
+  const p = agent._test.systemPrompt(bot, {}); const line = p.split('\n').find((l) => /^WitBox Live/.test(l)) || '';
+  ok(/Control my computer/.test(line) && /שלוט במחשב שלי/.test(line) && /Only the user starts it/.test(line) && /you have no tool that starts it/.test(line), 'the line: ' + line);
+  eq(p.split('\n').filter((l) => /WitBox Live/.test(l)).length, 1, 'one line');
 });
 
 console.log(fail ? `\nFAILED ${fail} of ${pass + fail}: ${failed.join(' | ')}` : `\nALL PASS (${pass})`);
