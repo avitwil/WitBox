@@ -174,6 +174,65 @@ When done, reply with one line: "TIDIED: <characters before> → <characters aft
   return line;
 }
 
+// ---- the two notes about the user that every bot is shown (User/Profile.md, User/Preferences.md). Only their first
+// part is shown (USER_SHOWN: what agent.mjs reads of each), so a note that grew past it silently lost its end: the bots
+// stopped seeing the newest preferences. Before that happens the note is put in order — the same lines merged and
+// grouped, most important first — with the previous text kept in data/backups/memory. Nothing the user asked for is
+// dropped: what does not fit moves, whole, to a "(more)" note beside it, which the bots' live memory still finds.
+export const USER_SHOWN = { 'User/Profile.md': 5000, 'User/Preferences.md': 7000 };
+const userBusy = new Set(); let userTimer = null;
+const userTidyTs = () => (state.settings.userTidy ||= {});
+export function tidyUserSoon() {
+  try {
+    if (userTimer) return;
+    const due = Object.entries(USER_SHOWN).some(([rel, n]) => { try { return fs.readFileSync(path.join(BRAIN, rel), 'utf8').length >= n * 0.85 && Date.now() - (userTidyTs()[rel] || 0) > 3 * 3600e3; } catch { return false; } });
+    if (due) userTimer = setTimeout(() => { userTimer = null; tidyUser().catch((e) => console.error('user tidy', e.message)); }, 90000);
+  } catch {}
+}
+/** Puts the user notes that are near their shown length in order. force: whatever their length. → { rel: result line } */
+export async function tidyUser({ force = false } = {}) {
+  const res = {};
+  for (const [rel, shown] of Object.entries(USER_SHOWN)) {
+    const f = path.join(BRAIN, rel); let before = ''; try { before = fs.readFileSync(f, 'utf8'); } catch { continue; }
+    if (userBusy.has(rel) || (!force && before.length < shown * 0.85)) continue;
+    if (state.bots.some((b) => isRunning(b.id))) { res[rel] = 'later'; if (!userTimer) userTimer = setTimeout(() => { userTimer = null; tidyUser().catch(() => {}); }, 120000); continue; } // a bot at work may be adding a line to it
+    userBusy.add(rel);
+    const more = rel.replace(/\.md$/, ' (more).md'), mf = path.join(BRAIN, more), moreBefore = fs.existsSync(mf) ? fs.readFileSync(mf, 'utf8') : null;
+    try {
+      const bdir = path.join(DATA, 'backups', 'memory'); fs.mkdirSync(bdir, { recursive: true });
+      const tag = 'user-' + path.basename(rel, '.md').toLowerCase() + '-', stamp = new Date().toISOString().replace(/[:.]/g, '-');
+      fs.writeFileSync(path.join(bdir, tag + stamp + '.md'), before);
+      if (moreBefore != null) fs.writeFileSync(path.join(bdir, tag + 'more-' + stamp + '.md'), moreBefore);
+      for (const old of fs.readdirSync(bdir).filter((x) => x.startsWith(tag)).sort().slice(0, -40)) fs.rmSync(path.join(bdir, old), { force: true });
+      const target = Math.round(shown * 0.6);
+      const out = await brainRun(`You maintain the shared Brain of WitBox, a team of personal AI bots (an Obsidian vault in the current directory). The note "${rel}" holds what every bot must know about the user. Each bot is shown only about the first ${shown} characters of it, and it has grown to ${before.length}: what is past that point is no longer seen. Put it in order. Think it through before writing.
+
+Read "${rel}" fully first${moreBefore != null ? `, and "${more}"` : ''}. Then Write "${rel}" again:
+- Keep its front matter (the --- block at the top) and its first heading as they are.
+- Every preference, rule and fact the user gave STAYS. You never delete one and never soften one. You only: merge lines that say the same thing into one line; when two lines contradict, keep the later one; group the lines under a few short headings (in the language the notes are written in); put what matters on every task first.
+- The trailing "_(bot name, date)_" of a line may be dropped when lines are merged.
+- Aim at about ${target} characters. If everything does not fit in about ${shown - 600} characters, move the most specific, least often needed lines — whole, unchanged in meaning — to the note "${more}" (create it with the front matter "---\ntags: [user]\n---", or add to it), and end "${rel}" with the line "More, less often needed: [[${more.replace(/\.md$/, '')}]]". A line is moved only after it is written there.
+- Do not invent anything. Do not touch any other file, and never a file named Live.md or a bot's folder.
+
+When done, reply with one line: "TIDIED: <characters before> → <characters after>; <what was merged or moved, in a few words, in the user's language>".`, 30);
+      const after = fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '', moreAfter = fs.existsSync(mf) ? fs.readFileSync(mf, 'utf8') : '';
+      // nothing of the user's may be lost: an empty or implausibly short rewrite is thrown away and both notes are put back
+      const facts = (t) => t.split('\n').filter((l) => /^\s*[-*•]\s+\S/.test(l)).length;
+      if (!after.trim() || (facts(before) && !facts(after)) || after.length + moreAfter.length - (moreBefore || '').length < before.length * 0.3) {
+        writeAtomic(f, before, { mode: 0o666 }); if (moreBefore != null) writeAtomic(mf, moreBefore, { mode: 0o666 }); else fs.rmSync(mf, { force: true });
+        throw new Error('the rewrite came back empty or far too short; the note was left as it was');
+      }
+      res[rel] = (out.match(/TIDIED:.*/s) || [`TIDIED: ${before.length} → ${after.length}`])[0].trim().slice(0, 300);
+      journal(`- 🧹 ${rel} put in order: ${before.length} → ${after.length} characters${after.length > shown ? ' (still longer than what the bots are shown)' : ''}; the previous text is in data/backups/memory`);
+      if (after.length > shown) console.warn(`[memory] ${rel} is ${after.length} characters after being put in order; the bots are shown the first ${shown}`);
+      emit('brain', {});
+    } catch (e) { console.error('user tidy failed', rel, e.message); res[rel] = 'failed: ' + e.message; }
+    userTidyTs()[rel] = Date.now(); save();
+    userBusy.delete(rel);
+  }
+  return res;
+}
+
 // Once a day (at night): learn from the day's reports and reactions of every bot, and put memories in order.
 export function startDaily() {
   let running = false;
@@ -190,6 +249,7 @@ export function startDaily() {
         if (messages(bot.id).some((m) => m.ts > (bot.lastLearnTs || 0))) await reflect(bot, { force: true }).catch((e) => console.error('daily learn', e.message));
         try { const st = fs.statSync(memFile(bot)); if (st.size > 2500 && st.mtimeMs > (bot.memTidyTs || 0) + 60000) await consolidate(bot); } catch (e) { console.error('daily tidy', e.message); }
       }
+      await tidyUser().catch((e) => console.error('daily user tidy', e.message));
     } finally { running = false; }
   }), 10 * 60000);
 }

@@ -2,6 +2,7 @@
 //  1. a routine whose quota is used up is held until the reset: one notice, resumed by itself, one run to make up
 //  2. a failed run keeps a short reason; the card and the usage figures say it
 //  3. the Google connector's "mail new" records a thread as handled only after "mail seen" (run after a good run)
+//  4. the user's notes are put in order before they pass what the bots are shown: a backup, nothing lost
 //   node tests/rest-fixes.test.mjs
 import fs from 'node:fs';
 import os from 'node:os';
@@ -106,6 +107,26 @@ await test('3. "mail new" gives the same threads again until "mail seen" records
   const S = await import('../server/skills.mjs'), man = (cmds) => ({ service: 'demo_x', title: 'Demo', auth: 'none', domains: [], commands: cmds });
   eq(S.checkManifest(man([{ name: 'list fresh', mode: 'read', ack: 'list seen' }, { name: 'list seen', mode: 'read' }])).commands[0].ack, 'list seen', 'a read command may name the command that records its items as handled');
   let err = ''; try { S.checkManifest(man([{ name: 'list fresh', mode: 'read', ack: 'send all' }, { name: 'send all', mode: 'write' }])); } catch (e) { err = e.message; } ok(/ack/.test(err), 'never a write command: ' + err);
+});
+
+await test('4. a user note near its shown length is put in order with a backup; a bad rewrite is thrown away', async () => {
+  const Lrn = await import('../server/learn.mjs'), { BRAIN, DATA } = await import('../server/store.mjs');
+  const f = path.join(BRAIN, 'User/Preferences.md'), head = '---\ntags: [user, preferences]\n---\n# Preferences\n\n';
+  const lines = Array.from({ length: 120 }, (_, i) => `- The user wants report number ${i % 60} short and in Hebrew, without tables _(Rita, 2026-12-0${1 + (i % 9)})_`);
+  const big = head + lines.join('\n') + '\n- LAST: never send mail without asking\n'; fs.writeFileSync(f, big); ok(big.length > 7000, 'longer than what is shown');
+  ok(/this note is longer than what is shown here/.test(agent._test.systemPrompt(bot, {})) && !/LAST: never send mail/.test(agent._test.systemPrompt(bot, {})), 'until then the bot is told that the note goes on');
+  const tidy = head + '## Reports\n' + [...new Set(lines.map((l) => l.replace(/ _\(.*$/, '')))].slice(0, 60).join('\n') + '\n## Rules\n- LAST: never send mail without asking\n';
+  let mode = 'good'; const prev = mock.script;
+  mock.script = (rq) => { if (!/shared Brain of WitBox/.test(rq.history)) return prev(rq); if (rq.results.length) return { text: 'TIDIED: 9000 → 5000; merged repeats' }; return { calls: [{ name: 'Write', args: { file_path: 'User/Preferences.md', content: mode === 'good' ? tidy : '# Preferences\n' } }] }; };
+  mode = 'bad'; let res = await Lrn.tidyUser();
+  ok(/^failed/.test(res['User/Preferences.md']), 'an empty rewrite is refused: ' + JSON.stringify(res)); eq(fs.readFileSync(f, 'utf8'), big, 'and the note is as it was');
+  mode = 'good'; res = await Lrn.tidyUser({ force: true });
+  ok(/^TIDIED/.test(res['User/Preferences.md']), 'put in order: ' + JSON.stringify(res)); const after = fs.readFileSync(f, 'utf8');
+  ok(after.length < 7000 && /LAST: never send mail/.test(after), 'short enough to be shown whole, the last rule kept');
+  ok(/LAST: never send mail/.test(agent._test.systemPrompt(bot, {})), 'the bot now sees the rule that was cut off');
+  const baks = fs.readdirSync(path.join(DATA, 'backups/memory')).filter((x) => x.startsWith('user-preferences-')); ok(baks.length >= 2 && baks.some((b) => fs.readFileSync(path.join(DATA, 'backups/memory', b), 'utf8') === big), 'the previous text is kept');
+  eq(Object.keys(await Lrn.tidyUser()), [], 'a short note is left alone');
+  mock.script = prev;
 });
 
 console.log(fail ? `\nFAILED ${fail} of ${pass + fail}: ${failed.join(' | ')}` : `\nALL PASS (${pass})`);

@@ -157,7 +157,9 @@ A connector is a small command-line program for one service (mail, calendar, any
 function systemPrompt(bot, ctx) {
   const rd = (f, n) => { try { return fs.readFileSync(f, 'utf8').slice(0, n); } catch { return ''; } };
   const mem = rd(memFile(bot), 8000);
-  const profile = rd(path.join(BRAIN, 'User/Profile.md'), 5000), prefs = rd(path.join(BRAIN, 'User/Preferences.md'), 7000);
+  // a note longer than what is shown says so (the rest is reached with Read or recall; learn.mjs puts the note in order)
+  const rdU = (rel, n) => { let t = ''; try { t = fs.readFileSync(path.join(BRAIN, rel), 'utf8'); } catch {} return t.length > n ? t.slice(0, n) + `\n(… this note is longer than what is shown here: ${t.length - n} more characters. Read ${rel} when you need the rest.)` : t; };
+  const profile = rdU('User/Profile.md', 5000), prefs = rdU('User/Preferences.md', 7000);
   const brainIndex = (() => { const out = []; const walk = (d, rel) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { if (e.name.startsWith('.')) continue; const r = rel ? rel + '/' + e.name : e.name; if (e.isDirectory()) { if (!['Journal', 'Skills'].includes(r)) walk(path.join(d, e.name), r); } else if (e.name.endsWith('.md') && e.name !== 'Live.md') out.push(r); } }; try { walk(BRAIN, ''); } catch {} return out.slice(0, 250).join('\n'); })();
   const skills = listSkills();
   const others = state.bots.filter((b) => b.id !== bot.id && !b.hidden).map((b) => `- ${b.name}${b.title ? ' — ' + b.title : ''}${meshlink.isMeshBot(b) ? ` (a WitMesh agent that works on the user's own computer, with that computer's files and programs${meshlink.botOnline(b) ? '' : '; that computer is off right now'})` : ''}`).join('\n');
@@ -829,7 +831,7 @@ function botTools0(turn) {
         if (cur.includes(line)) return txt('Already known.');
         fs.appendFileSync(f, `${cur && !cur.endsWith('\n') ? '\n' : ''}- ${line} _(${bot.name}, ${dayOf()})_\n`);
         emit('brain', {});
-        if (f === memFile(bot)) import('./learn.mjs').then((L) => L.tidySoon(bot)).catch(() => {});
+        import('./learn.mjs').then((L) => (f === memFile(bot) ? L.tidySoon(bot) : L.tidyUserSoon())).catch(() => {});
         return txt('Saved.');
       })),
 
